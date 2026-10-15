@@ -276,11 +276,14 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="capitalize">{currentRole === 'assistant' ? 'Assistant' : currentRole}</span>
             </span>
 
-            {/* Secure session Indicator */}
-            <div className={`${currentRole === 'assistant' ? 'inline-flex' : 'hidden xl:inline-flex'} items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold px-2 sm:px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs shrink-0`}>
+            {/* Secure session Indicator with 1-min Inactivity Lock */}
+            <div
+              title="Zero-Trust Healthcare Session: 1-minute automatic inactivity logoff active in compliance with Kenya ODPC & PPB health data protection standards"
+              className={`${currentRole === 'assistant' ? 'inline-flex' : 'hidden xl:inline-flex'} items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold px-2 sm:px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-2xs shrink-0`}
+            >
               <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0" />
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-              <span className="whitespace-nowrap">Secure session</span>
+              <span className="whitespace-nowrap">1m Inactivity Lock</span>
             </div>
 
             {/* Tenant switcher when SuperAdmin */}

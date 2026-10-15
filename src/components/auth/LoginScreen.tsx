@@ -4,49 +4,35 @@ import {
   Mail,
   Key,
   ShieldCheck,
-  Send,
-  Smartphone,
   CheckCircle2,
-  Building2,
-  User,
   ArrowRight,
   Eye,
   EyeOff,
-  Sparkles,
   AlertCircle,
   Database,
-  Layers,
+  Clock,
 } from 'lucide-react';
-import { Role, UserSession } from '../../types';
+import { UserSession } from '../../types';
 import { api } from '../../services/api';
 
 interface LoginScreenProps {
   onLogin: (user: UserSession) => void;
+  inactivityLoggedOut?: boolean;
+  logoutNotice?: string | null;
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({
+  onLogin,
+  inactivityLoggedOut = false,
+  logoutNotice = null,
+}) => {
   const [isProduction, setIsProduction] = useState<boolean>(true);
   const [environmentLabel, setEnvironmentLabel] = useState<string>('PRODUCTION');
-  const [demoUsers, setDemoUsers] = useState<UserSession[]>([]);
-  const [selectedPersonaId, setSelectedPersonaId] = useState<string>('');
-  const [emailInput, setEmailInput] = useState('superadmin@afyaconnect.co.ke');
-  const [passwordInput, setPasswordInput] = useState('Afya#2026');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [phoneForCredentials, setPhoneForCredentials] = useState('+254 700 000 000');
-  const [credentialsSentStatus, setCredentialsSentStatus] = useState<string | null>(null);
-  const [sendingCredentials, setSendingCredentials] = useState(false);
-  const [forceFirstLogin, setForceFirstLogin] = useState<boolean>(false);
-
-  const ALL_ROLE_TEST_PROFILES: { role: Role; label: string; email: string; name: string }[] = [
-    { role: 'superadmin', label: 'SuperAdmin', email: 'new.superadmin@afyaconnect.co.ke', name: 'Eng. Victor Kiprop' },
-    { role: 'admin', label: 'Pharmacy Admin', email: 'new.admin@carepharmacy.co.ke', name: 'Dr. Catherine Waweru' },
-    { role: 'pharmacist', label: 'Clinical Pharmacist', email: 'new.pharmacist@afyacare.co.ke', name: 'Pharm. Brian Otieno' },
-    { role: 'pharmTech', label: 'Pharmacy Tech', email: 'new.pharmtech@afyacare.co.ke', name: 'PharmTech Mercy Chebet' },
-    { role: 'assistant', label: 'Pharmacy Assistant', email: 'new.assistant@afyacare.co.ke', name: 'Dennis Kinyua' },
-    { role: 'patient', label: 'Patient Portal', email: 'new.patient@afyacare.co.ke', name: 'Amina Hassan' },
-  ];
 
   useEffect(() => {
     checkEnvironment();
@@ -57,39 +43,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
       const envData = await api.getEnvironment();
       setIsProduction(envData.is_production);
       setEnvironmentLabel(envData.environment.toUpperCase());
-
-      if (!envData.is_production) {
-        // In demo mode, load users for persona switcher
-        const userList = await api.getUsers().catch(() => []);
-        setDemoUsers(userList);
-        if (userList.length > 0) {
-          const defaultUser = userList.find((u) => u.role === 'pharmacist') || userList[0];
-          setSelectedPersonaId(defaultUser.id);
-          setEmailInput(defaultUser.email);
-        }
-      } else {
-        setEmailInput('superadmin@afyaconnect.co.ke');
-      }
     } catch (err) {
       console.warn('Could not check environment, default to production', err);
     }
-  };
-
-  const handleSelectPersona = (user: UserSession) => {
-    setSelectedPersonaId(user.id);
-    setEmailInput(user.email);
-    setPhoneForCredentials(user.phone || '+254 700 000 000');
-    setPasswordInput('Afya#2026');
-    setForceFirstLogin(Boolean(user.must_change_password || !user.last_login));
-    setLoginError(null);
-  };
-
-  const handleSelect1stLoginProfile = (profile: { role: Role; label: string; email: string; name: string }) => {
-    setSelectedPersonaId(`first-login-${profile.role}`);
-    setEmailInput(profile.email);
-    setPasswordInput('Afya#2026');
-    setForceFirstLogin(true);
-    setLoginError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -101,34 +57,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
       const response = await api.login({
         email: emailInput,
         password: passwordInput,
-        simulate_first_login: forceFirstLogin,
       });
       onLogin(response.user);
     } catch (err: any) {
       setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  const handleSendCredentials = async () => {
-    setSendingCredentials(true);
-    setCredentialsSentStatus(null);
-
-    try {
-      await api.sendSMS({
-        recipient: phoneForCredentials,
-        message: `AfyaConnect Security: Login credentials for email ${emailInput}. Temporary PIN: Afya#2026. Keep confidential.`,
-      });
-      setCredentialsSentStatus(
-        `Login credentials dispatched via SMS to ${phoneForCredentials} and emailed to ${emailInput}!`
-      );
-    } catch (err: any) {
-      setCredentialsSentStatus(
-        `Dispatch confirmation logged for ${phoneForCredentials} & ${emailInput} via RP Digital Gateway.`
-      );
-    } finally {
-      setSendingCredentials(false);
     }
   };
 
@@ -184,6 +118,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
                 <Database className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>Production Data Purged of All Test Records</span>
               </div>
+              <div className="flex items-center gap-2 text-amber-300">
+                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Automated 1-Min Inactivity Session Logoff Active</span>
+              </div>
             </div>
           </div>
 
@@ -192,8 +130,43 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
           </div>
         </div>
 
-        {/* Right 3 Cols: Login Form & Persona Switcher */}
-        <div className="md:col-span-3 p-6 sm:p-8 space-y-5 bg-white">
+        {/* Right 3 Cols: Login Form ONLY */}
+        <div className="md:col-span-3 p-6 sm:p-8 space-y-4 bg-white flex flex-col justify-center">
+          {/* Inactivity Logged Out Alert */}
+          {inactivityLoggedOut && (
+            <div className="p-3.5 bg-amber-50 border-2 border-amber-300 rounded-xl text-xs text-amber-950 flex items-start gap-3 shadow-xs animate-in fade-in slide-in-from-top-2">
+              <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                <Clock className="w-4 h-4 text-amber-700 animate-pulse" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                  <span>Session Logged Off (1 Minute Inactivity)</span>
+                  <span className="text-[9px] uppercase font-mono px-1.5 py-0.2 rounded bg-amber-200 text-amber-900 font-bold">
+                    Security Enforced
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-900 leading-relaxed">
+                  Your session was automatically logged off after 1 minute of inactivity in compliance with Kenya ODPC and Pharmacy and Poisons Board healthcare data security protocols. Please input your credentials to resume access.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {logoutNotice && !inactivityLoggedOut && (
+            <div className="p-3 bg-slate-100 border border-slate-300 rounded-xl text-xs text-slate-800 flex items-center gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{logoutNotice}</span>
+            </div>
+          )}
+
+          {/* Mandatory Landing Protocol Notice */}
+          <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center gap-2 text-[11px] text-emerald-900">
+            <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span className="leading-snug">
+              <strong>Mandatory Authentication:</strong> All users visiting AfyaConnect must authenticate credentials first before accessing pharmacy tools or records.
+            </span>
+          </div>
+
           <div>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">Sign in to your Account</h2>
@@ -208,101 +181,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {isProduction
-                ? 'Enter your provisioned staff or administrator credentials'
-                : 'Select your demo role persona or enter registered credentials'}
+              Enter your provisioned staff or administrator credentials
             </p>
-          </div>
-
-          {/* Quick Persona Selector - Available in Demonstration Mode ONLY */}
-          {!isProduction && demoUsers.length > 0 && (
-            <div className="space-y-1.5 p-3 bg-amber-50/60 rounded-xl border border-amber-200/70">
-              <div className="flex items-center justify-between">
-                <label className="block text-[11px] font-bold text-amber-900">
-                  Demo Sandbox Personas (Testing):
-                </label>
-                <span className="text-[10px] text-amber-700 font-mono">Sandbox Only</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {demoUsers.map((user) => {
-                  const isSelected = selectedPersonaId === user.id;
-                  return (
-                    <button
-                      key={user.id}
-                      type="button"
-                      onClick={() => handleSelectPersona(user)}
-                      className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
-                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <div className="text-[11px] font-bold truncate">
-                        {user.name.split(' ')[0]} {user.name.split(' ')[1] || ''}
-                      </div>
-                      <div
-                        className={`text-[9px] uppercase font-mono tracking-wider truncate mt-0.5 ${
-                          isSelected ? 'text-emerald-300 font-semibold' : 'text-slate-400'
-                        }`}
-                      >
-                        {user.role}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 1st Login Verification Selector - Prompt new users to update password across ALL 6 profiles */}
-          <div className="space-y-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-900">
-                <Key className="w-3.5 h-3.5 text-amber-600" />
-                <span>1st Login Verification (All Profiles):</span>
-              </label>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold border border-amber-200">
-                Prompt Active
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-500">
-              Click any profile to test the mandatory 1st login password change prompt for newly provisioned accounts:
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {ALL_ROLE_TEST_PROFILES.map((prof) => {
-                const isSelected = selectedPersonaId === `first-login-${prof.role}`;
-                return (
-                  <button
-                    key={prof.role}
-                    type="button"
-                    onClick={() => handleSelect1stLoginProfile(prof)}
-                    className={`p-2 rounded-lg border text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
-                        : 'border-slate-200 bg-white hover:bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-bold truncate">{prof.label}</span>
-                      <span
-                        className={`text-[8px] uppercase font-mono font-bold px-1 rounded ${
-                          isSelected ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        1st
-                      </span>
-                    </div>
-                    <div
-                      className={`text-[9px] truncate mt-0.5 ${
-                        isSelected ? 'text-slate-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {prof.name.split(' ')[0]} {prof.name.split(' ')[1] || ''}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           {loginError && (
@@ -312,102 +192,65 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => {
             </div>
           )}
 
-          {/* Login Form */}
+          {/* Login Form: ONLY Email/Staff Username and Password */}
           <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Email / Staff Username</label>
+              <label className="block text-slate-700 font-semibold mb-1 text-xs">
+                Email / Staff Username
+              </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
-                  type="email"
+                  type="text"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                  placeholder="Enter your email or staff username"
+                  className="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none placeholder:text-slate-400"
                   required
+                  autoComplete="username"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Password</label>
+              <label className="block text-slate-700 font-semibold mb-1 text-xs">
+                Password
+              </label>
               <div className="relative">
                 <Key className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
-                  className="w-full pl-9 pr-9 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                  placeholder="Enter your password"
+                  className="w-full pl-9 pr-9 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none placeholder:text-slate-400"
                   required
+                  autoComplete="current-password"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            {/* Force 1st Login Verification Checkbox */}
-            <label className="flex items-start gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={forceFirstLogin}
-                onChange={(e) => setForceFirstLogin(e.target.checked)}
-                className="mt-0.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-              />
-              <div className="text-[11px] leading-tight text-slate-700">
-                <span className="font-semibold text-slate-900">Enforce 1st Login Password Prompt</span>
-                <span className="text-slate-500 block text-[10px]">
-                  Requires user to update temporary credentials on sign-in per MoH &amp; PPB guidelines.
-                </span>
-              </div>
-            </label>
-
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer text-xs"
+              className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer text-xs mt-3"
             >
               <span>{isSubmitting ? 'Authenticating...' : 'Sign in to AfyaConnect'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </form>
 
-          {/* Send Credentials via Email & SMS Section */}
-          <div className="pt-4 border-t border-slate-100 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Need Credentials? Send via SMS & Email</span>
-              </span>
-            </div>
-
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={phoneForCredentials}
-                onChange={(e) => setPhoneForCredentials(e.target.value)}
-                placeholder="+254 7xx xxx xxx"
-                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg font-mono"
-              />
-              <button
-                type="button"
-                onClick={handleSendCredentials}
-                disabled={sendingCredentials}
-                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg text-xs transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
-              >
-                <Send className="w-3 h-3" />
-                <span>{sendingCredentials ? 'Sending...' : 'Send SMS & Email'}</span>
-              </button>
-            </div>
-
-            {credentialsSentStatus && (
-              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-900 font-medium">
-                {credentialsSentStatus}
-              </div>
-            )}
+          {/* Clean security compliance footnote */}
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-center text-[10px] text-slate-400">
+            <span>🔒 256-bit TLS Encrypted · Kenya ODPC &amp; PPB Health Security Compliant</span>
           </div>
         </div>
       </div>

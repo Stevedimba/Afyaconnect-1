@@ -1490,4 +1490,6 @@ export const api = {
     }
     return data;
   },
+  getSession,
+  clearSession,
 };

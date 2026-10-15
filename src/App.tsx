@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AppShell } from './components/layout/AppShell';
 import { IdorSecurityTester } from './components/security/IdorSecurityTester';
 import { GitHubConnectorModal } from './components/github/GitHubConnectorModal';
@@ -14,10 +14,11 @@ import { PharmacyLogoUploadModal } from './components/pharmacy/PharmacyLogoUploa
 import { RoleAccessMatrixModal } from './components/security/RoleAccessMatrixModal';
 import { UserProfileModal } from './components/users/UserProfileModal';
 import { FirstLoginPasswordModal } from './components/auth/FirstLoginPasswordModal';
+import { InactivityWarningModal } from './components/auth/InactivityWarningModal';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
 import { Role, UserSession, PharmacyTenant, PatientRecord } from './types';
-import { api, getSession, setSession } from './services/api';
+import { api, getSession, setSession, clearSession } from './services/api';
 import { INITIAL_USERS } from './server/mockData';
 
 export default function App() {
@@ -36,17 +37,79 @@ export default function App() {
   const [showLogoModal, setShowLogoModal] = useState<boolean>(false);
   const [isRbacModalOpen, setIsRbacModalOpen] = useState<boolean>(false);
   const [isUserProfileModalOpen, setIsUserProfileModalOpen] = useState<boolean>(false);
-  const [isFirstLoginModalOpen, setIsFirstLoginModalOpen] = useState<boolean>(() => {
-    const s = getSession();
-    return Boolean(s?.must_change_password || (!s?.last_login && s?.temp_password));
-  });
-  const [isLoggedOut, setIsLoggedOut] = useState<boolean>(false);
+  const [isFirstLoginModalOpen, setIsFirstLoginModalOpen] = useState<boolean>(false);
+  // Mandatory Login: Anyone accessing https://afyaconnect.ai.studio/ must land on the login page 1st
+  const [isLoggedOut, setIsLoggedOut] = useState<boolean>(true);
+  const [inactivityLoggedOut, setInactivityLoggedOut] = useState<boolean>(false);
+  const [inactivityWarningSeconds, setInactivityWarningSeconds] = useState<number | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
   const [loading, setLoading] = useState<boolean>(true);
   const [notification, setNotification] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserSession>(initialSession);
 
-  const handleLogout = () => {
+  // 1-minute inactivity timeout configuration (60,000 ms)
+  const INACTIVITY_TIMEOUT_MS = 60 * 1000;
+  const WARNING_THRESHOLD_MS = 45 * 1000; // Warning shown when 15 seconds remaining
+
+  // Activity listeners to reset inactivity timer when user is logged in
+  useEffect(() => {
+    if (isLoggedOut) {
+      setInactivityWarningSeconds(null);
+      return;
+    }
+
+    lastActivityRef.current = Date.now();
+
+    const handleUserActivity = () => {
+      lastActivityRef.current = Date.now();
+      setInactivityWarningSeconds((prev) => (prev !== null ? null : null));
+    };
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click', 'wheel'];
+    events.forEach((evt) => {
+      window.addEventListener(evt, handleUserActivity, { passive: true });
+    });
+
+    const intervalId = setInterval(() => {
+      const elapsed = Date.now() - lastActivityRef.current;
+      if (elapsed >= INACTIVITY_TIMEOUT_MS) {
+        // Automatically log off when page is inactive for 1 minute
+        handleAutoLogout();
+      } else if (elapsed >= WARNING_THRESHOLD_MS) {
+        const remaining = Math.max(1, Math.ceil((INACTIVITY_TIMEOUT_MS - elapsed) / 1000));
+        setInactivityWarningSeconds(remaining);
+      } else {
+        setInactivityWarningSeconds(null);
+      }
+    }, 1000);
+
+    return () => {
+      events.forEach((evt) => {
+        window.removeEventListener(evt, handleUserActivity);
+      });
+      clearInterval(intervalId);
+    };
+  }, [isLoggedOut]);
+
+  const handleAutoLogout = () => {
+    api.clearSession();
     setIsLoggedOut(true);
+    setInactivityLoggedOut(true);
+    setInactivityWarningSeconds(null);
+    setIsUserProfileModalOpen(false);
+    setIsSecurityModalOpen(false);
+    setIsGitHubModalOpen(false);
+    setIsRbacModalOpen(false);
+    setIsFirstLoginModalOpen(false);
+    setNotification('🔒 Automatically logged out due to 1 minute of inactivity.');
+    setTimeout(() => setNotification(null), 5000);
+  };
+
+  const handleLogout = () => {
+    api.clearSession();
+    setIsLoggedOut(true);
+    setInactivityLoggedOut(false);
+    setInactivityWarningSeconds(null);
     setIsUserProfileModalOpen(false);
     setNotification('You have successfully logged out of AfyaCare.');
     setTimeout(() => setNotification(null), 3500);
@@ -57,10 +120,26 @@ export default function App() {
     setCurrentUser(user);
     setCurrentRole(user.role);
     setIsLoggedOut(false);
+    setInactivityLoggedOut(false);
+    setInactivityWarningSeconds(null);
+    lastActivityRef.current = Date.now();
 
     // Prompt new users to update password on 1st login (all profiles)
     if (user.must_change_password || !user.last_login) {
       setIsFirstLoginModalOpen(true);
+    }
+
+    // Refresh scoped data for this user
+    api.getPharmacies().then((phList) => {
+      setPharmacies(phList);
+      if (user.role !== 'superadmin') {
+        const match = phList.find((p) => p.id === user.pharmacy_id);
+        if (match) setActivePharmacy(match);
+      }
+    }).catch(console.error);
+
+    if (user.role !== 'superadmin' && user.role !== 'patient') {
+      api.getPatients().then(setPatients).catch(console.error);
     }
 
     // If pharmacy user, switch to their pharmacy
@@ -228,10 +307,15 @@ export default function App() {
   if (isLoggedOut) {
     return (
       <>
-        <LoginScreen onLogin={handleLogin} />
+        <LoginScreen
+          onLogin={handleLogin}
+          inactivityLoggedOut={inactivityLoggedOut}
+          logoutNotice={notification}
+        />
         {notification && (
-          <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left">
-            {notification}
+          <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>{notification}</span>
           </div>
         )}
       </>
@@ -484,6 +568,17 @@ export default function App() {
           setTimeout(() => setNotification(null), 3500);
         }}
         onClose={() => setIsFirstLoginModalOpen(false)}
+      />
+
+      {/* 1-Minute Inactivity Warning Modal */}
+      <InactivityWarningModal
+        isOpen={inactivityWarningSeconds !== null}
+        remainingSeconds={inactivityWarningSeconds ?? 15}
+        onStayLoggedIn={() => {
+          lastActivityRef.current = Date.now();
+          setInactivityWarningSeconds(null);
+        }}
+        onLogout={handleLogout}
       />
     </AppShell>
   );

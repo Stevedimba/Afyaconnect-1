@@ -427,7 +427,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                    Secure Session • TLS 1.3
+                    TLS 1.3 • <span className="text-emerald-700 font-semibold">1m Inactivity Lock Active</span>
                   </span>
                 </div>
               </div>

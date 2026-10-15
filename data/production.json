@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-15T08:23:21.230Z",
+  "last_updated_at": "2026-10-15T09:01:52.305Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -819,7 +819,10 @@
       "status": "active",
       "mfa_enabled": true,
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
-      "employee_id": "AFYA-HQ-001"
+      "employee_id": "AFYA-HQ-001",
+      "must_change_password": false,
+      "last_login": "2026-10-15T09:07:39.870Z",
+      "temp_password": "DatalinK123*"
     },
     {
       "id": "user-admin-1791962027267-464",
@@ -841,7 +844,8 @@
       "status": "active",
       "mfa_enabled": true,
       "temp_password": "Afya#2026",
-      "must_change_password": true
+      "must_change_password": true,
+      "last_login": "2026-10-15T08:39:55.520Z"
     },
     {
       "email": "new.patient@afyacare.co.ke",
@@ -930,6 +934,20 @@
       "temp_password": "Afya#2026",
       "must_change_password": true,
       "last_login": "2026-10-15T08:23:28.734Z"
+    },
+    {
+      "email": "stevedimba@gmail.com",
+      "id": "user-superadmin-steve",
+      "pharmacy_id": "klinik_platform",
+      "name": "Steve Dimba",
+      "role": "superadmin",
+      "phone": "+254 700 000 000",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "Afya#2026",
+      "employee_id": "AFYA-DIR-001",
+      "must_change_password": true,
+      "last_login": "2026-10-15T09:01:52.304Z"
     }
   ],
   "patients": [],
@@ -945,6 +963,136 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1792054912305-784",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Steve Dimba (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-15T09:01:52.305Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792054909475-479",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-10-15T09:01:49.475Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792054905995-66",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-10-15T09:01:45.995Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792053893640-673",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-10-15T08:44:53.640Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792053711962-187",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_PASSWORD_RESET",
+      "severity": "info",
+      "details": "User Platform SuperAdmin (superadmin) changed their own account password.",
+      "timestamp": "2026-10-15T08:41:51.962Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792053678905-111",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-15T08:41:18.905Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792053595520-84",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-new-pharmacist",
+      "user_name": "Pharm. Brian Otieno",
+      "user_role": "pharmacist",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Pharm. Brian Otieno (pharmacist) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-15T08:39:55.520Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792053592841-406",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "invalid@afyaconnect.co.ke",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt for unregistered email: invalid@afyaconnect.co.ke",
+      "timestamp": "2026-10-15T08:39:52.841Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792053588726-65",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-15T08:39:48.726Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792052608735-736",
+      "pharmacy_id": "pharmacy-1792052601229-290",
+      "pharmacy_name": "Nairobi Apex Chemist",
+      "user_id": "user-admin-1792052601230-267",
+      "user_name": "Dr. Joseph Kamau",
+      "user_role": "admin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Dr. Joseph Kamau (admin) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-15T08:23:28.735Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1792052601230-536",
       "pharmacy_id": "pharmacy-1792052601229-290",

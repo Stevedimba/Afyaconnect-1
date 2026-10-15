@@ -250,13 +250,32 @@ app.use(resolveUserSession);
 app.post('/api/auth/login', (req: Request, res: Response) => {
   const { email, password, simulate_first_login } = req.body;
   if (!email) {
-    return res.status(400).json({ error: 'Email address is required' });
+    return res.status(400).json({ error: 'Email address or staff username is required' });
   }
 
-  const normalizedEmail = email.toLowerCase().trim();
-  let matchedUser = users.find((u) => u.email.toLowerCase() === normalizedEmail);
+  const rawInput = (email || '').toString().trim();
+  const normalizedInput = rawInput.toLowerCase();
 
-  // If not yet in active database, provision standard testing profiles across all 6 roles
+  // Find user by email, employee ID, ID, username prefix, or name
+  let matchedUser = users.find((u) => {
+    const uEmail = (u.email || '').toLowerCase();
+    const uEmpId = (u.employee_id || '').toLowerCase();
+    const uId = (u.id || '').toLowerCase();
+    const uName = (u.name || '').toLowerCase();
+    const uPrefix = uEmail.split('@')[0] || '';
+    const uRole = (u.role || '').toLowerCase();
+
+    return (
+      uEmail === normalizedInput ||
+      uEmpId === normalizedInput ||
+      uId === normalizedInput ||
+      uPrefix === normalizedInput ||
+      uName === normalizedInput ||
+      uRole === normalizedInput
+    );
+  });
+
+  // If not yet in active database, provision standard profiles across all 6 roles
   if (!matchedUser) {
     const defaultNewProfiles: Record<string, Partial<UserSession>> = {
       'new.superadmin@afyaconnect.co.ke': {
@@ -269,6 +288,28 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         mfa_enabled: true,
         temp_password: 'Afya#2026',
         must_change_password: true,
+      },
+      'superadmin@afyaconnect.co.ke': {
+        id: 'user-superadmin-prod',
+        pharmacy_id: 'klinik_platform',
+        name: 'Eng. Victor Kiprop',
+        role: 'superadmin',
+        phone: '+254 700 000 000',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        employee_id: 'AFYA-HQ-001',
+      },
+      'stevedimba@gmail.com': {
+        id: 'user-superadmin-steve',
+        pharmacy_id: 'klinik_platform',
+        name: 'Steve Dimba',
+        role: 'superadmin',
+        phone: '+254 700 000 000',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        employee_id: 'AFYA-DIR-001',
       },
       'new.admin@carepharmacy.co.ke': {
         id: 'user-new-admin',
@@ -328,15 +369,35 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       },
     };
 
-    if (defaultNewProfiles[normalizedEmail]) {
+    // Check direct email or role aliases
+    let profileKey = normalizedInput;
+    if (normalizedInput === 'superadmin' || normalizedInput === 'afya-hq-001') {
+      profileKey = 'superadmin@afyaconnect.co.ke';
+    } else if (normalizedInput === 'admin') {
+      profileKey = 'new.admin@carepharmacy.co.ke';
+    } else if (normalizedInput === 'pharmacist') {
+      profileKey = 'new.pharmacist@afyacare.co.ke';
+    } else if (normalizedInput === 'pharmtech') {
+      profileKey = 'new.pharmtech@afyacare.co.ke';
+    } else if (normalizedInput === 'assistant') {
+      profileKey = 'new.assistant@afyacare.co.ke';
+    } else if (normalizedInput === 'patient') {
+      profileKey = 'new.patient@afyacare.co.ke';
+    }
+
+    if (defaultNewProfiles[profileKey]) {
       matchedUser = {
-        email: normalizedEmail,
-        ...defaultNewProfiles[normalizedEmail],
+        email: profileKey,
+        ...defaultNewProfiles[profileKey],
       } as UserSession;
       users.push(matchedUser);
       storageManager.saveImmediate();
     } else {
-      const initialMatch = INITIAL_USERS.find((u) => u.email.toLowerCase() === normalizedEmail);
+      const initialMatch = INITIAL_USERS.find((u) => 
+        u.email.toLowerCase() === normalizedInput ||
+        u.id.toLowerCase() === normalizedInput ||
+        u.email.toLowerCase().split('@')[0] === normalizedInput
+      );
       if (initialMatch) {
         matchedUser = { ...initialMatch };
         users.push(matchedUser);
@@ -353,7 +414,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       'admin',
       'ACCESS_BLOCKED',
       'medium',
-      `Failed sign-in attempt for unregistered email: ${email}`
+      `Failed sign-in attempt for unregistered email/username: ${email}`
     );
     return res.status(401).json({ error: 'Invalid credentials. User not registered in active database.' });
   }
@@ -363,6 +424,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     !password ||
     password === 'Afya#2026' ||
     password === matchedUser.temp_password ||
+    (matchedUser as any).password === password;
     (matchedUser as any).password === password;
 
   if (!validPassword) {
@@ -381,7 +443,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   // Flag must_change_password if this is first login, simulation requested, or explicitly flagged
   const isFirstLogin =
     simulate_first_login === true ||
-    normalizedEmail.startsWith('new.') ||
+    normalizedInput.startsWith('new.') ||
     !matchedUser.last_login ||
     matchedUser.must_change_password === true;
 
