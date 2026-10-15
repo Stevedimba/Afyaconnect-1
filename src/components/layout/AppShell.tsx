@@ -1,0 +1,1000 @@
+import React, { useState } from 'react';
+import {
+  Building2,
+  Bell,
+  Search,
+  HelpCircle,
+  LogOut,
+  ChevronDown,
+  Menu,
+  X,
+  LayoutDashboard,
+  Users,
+  HeartPulse,
+  Pill,
+  MessageSquare,
+  Truck,
+  BarChart3,
+  Settings,
+  ShieldCheck,
+  CreditCard,
+  PhoneCall,
+  Calendar,
+  CheckCircle2,
+  FileText,
+  Activity,
+  UserCheck,
+  Layers,
+  Sparkles,
+  ExternalLink,
+  Lock,
+  Share2,
+  FileCheck,
+  ShoppingCart,
+} from 'lucide-react';
+import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
+import { INITIAL_USERS } from '../../server/mockData';
+import { NotificationDrawer } from './NotificationDrawer';
+import { HelpGuideModal } from './HelpGuideModal';
+import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
+
+interface AppShellProps {
+  currentRole: Role;
+  currentUser: UserSession;
+  activePharmacy: PharmacyTenant | null;
+  allPharmacies: PharmacyTenant[];
+  onRoleChange: (newRole: Role, userId: string, pharmacyId: string) => void;
+  onPharmacyChange: (pharmacyId: string) => void;
+  impersonatedTenant?: PharmacyTenant | null;
+  onExitImpersonation?: () => void;
+  activeTab: string;
+  onTabChange: (tab: string) => void;
+  onOpenSecurityModal: () => void;
+  onOpenLogoModal: () => void;
+  onOpenUserProfileModal?: () => void;
+  onOpenRbacModal?: () => void;
+  onOpenGitHubModal?: () => void;
+  onOpenFirstLoginModal?: () => void;
+  onLogout: () => void;
+  onGlobalSearch?: (query: string) => void;
+  environment?: 'production' | 'demonstration';
+  children: React.ReactNode;
+}
+
+interface NavSection {
+  title: string;
+  items: {
+    id: string;
+    label: string;
+    icon: React.ReactNode;
+    badge?: string;
+  }[];
+}
+
+export const AppShell: React.FC<AppShellProps> = ({
+  currentRole,
+  currentUser,
+  activePharmacy,
+  allPharmacies,
+  onRoleChange,
+  onPharmacyChange,
+  impersonatedTenant,
+  onExitImpersonation,
+  activeTab,
+  onTabChange,
+  onOpenSecurityModal,
+  onOpenLogoModal,
+  onOpenUserProfileModal,
+  onOpenRbacModal,
+  onOpenGitHubModal,
+  onOpenFirstLoginModal,
+  onLogout,
+  onGlobalSearch,
+  environment = 'production',
+  children,
+}) => {
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [pharmacyDropdownOpen, setPharmacyDropdownOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [showPackageModal, setShowPackageModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (onGlobalSearch) {
+      onGlobalSearch(searchQuery);
+    }
+  };
+
+  // Determine search placeholder based on role
+  const searchPlaceholder =
+    currentRole === 'pharmacist' || currentRole === 'pharmTech'
+      ? 'Search patient, medication or prescription...'
+      : currentRole === 'admin'
+      ? 'Search patient, staff, task or delivery...'
+      : currentRole === 'assistant'
+      ? 'Search patient or delivery task...'
+      : currentRole === 'superadmin'
+      ? 'Search pharmacy, facility or user account...'
+      : 'Search medicines or care plan...';
+
+  // Role-Specific Navigation Groups (Requirements 4 & 12)
+  const getNavSections = (): NavSection[] => {
+    if (currentRole === 'pharmacist' || currentRole === 'pharmTech') {
+      return [
+        {
+          title: 'HOME',
+          items: [
+            { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'PATIENT CARE',
+          items: [
+            { id: 'patients', label: 'Patients', icon: <Users className="w-4 h-4" /> },
+            { id: 'care:plans', label: 'Care Plans', icon: <HeartPulse className="w-4 h-4" /> },
+            { id: 'renewals', label: 'Refills & Renewals', icon: <Calendar className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'PHARMACY',
+          items: [
+            { id: 'pos', label: 'Point of Sale (POS)', icon: <ShoppingCart className="w-4 h-4" /> },
+            { id: 'prescriptions', label: 'Prescriptions', icon: <FileText className="w-4 h-4" /> },
+            { id: 'pharmacy:dispensing', label: 'Dispensing', icon: <Pill className="w-4 h-4" /> },
+            { id: 'inventory', label: 'Dispensary Stock & Pricing', icon: <Layers className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'COMMUNICATION',
+          items: [
+            { id: 'communications', label: 'Messages & Calls', icon: <MessageSquare className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'INSIGHTS',
+          items: [
+            { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    if (currentRole === 'admin') {
+      return [
+        {
+          title: 'HOME',
+          items: [
+            { id: 'dashboard', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'PATIENT CARE',
+          items: [
+            { id: 'patients:directory', label: 'Patients', icon: <Users className="w-4 h-4" /> },
+            { id: 'patients:chronic', label: 'Chronic Care', icon: <HeartPulse className="w-4 h-4" /> },
+            { id: 'patients:followups', label: 'Follow-ups', icon: <Calendar className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'PHARMACY',
+          items: [
+            { id: 'pharmacy:pos', label: 'Point of Sale (POS)', icon: <ShoppingCart className="w-4 h-4" /> },
+            { id: 'pharmacy:inventory', label: 'Inventory & Pricing', icon: <Pill className="w-4 h-4" /> },
+            { id: 'pharmacy:dispensing', label: 'Dispensing Oversight', icon: <Layers className="w-4 h-4" /> },
+            { id: 'pharmacy:expiry', label: 'Expiry & Stock Alerts', icon: <FileText className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'OPERATIONS',
+          items: [
+            { id: 'delivery', label: 'Deliveries', icon: <Truck className="w-4 h-4" /> },
+            { id: 'staff', label: 'Staff & Tasks', icon: <UserCheck className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'COMMUNICATION',
+          items: [
+            { id: 'communications', label: 'Communications', icon: <MessageSquare className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'INSIGHTS',
+          items: [
+            { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'ADMIN',
+          items: [
+            { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    if (currentRole === 'assistant') {
+      return [
+        {
+          title: 'TODAY\'S WORK',
+          items: [
+            { id: 'deliveries', label: 'Today\'s Work', icon: <LayoutDashboard className="w-4 h-4" /> },
+            { id: 'work:deliveries', label: 'Deliveries', icon: <Truck className="w-4 h-4" /> },
+            { id: 'work:reminders', label: 'Reminder Calls', icon: <PhoneCall className="w-4 h-4" /> },
+            { id: 'work:vitals', label: 'Record Vitals', icon: <Activity className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'PATIENT CARE',
+          items: [
+            { id: 'care:lookup', label: 'Patient Lookup', icon: <Users className="w-4 h-4" /> },
+            { id: 'care:refills', label: 'Refills Handover', icon: <Pill className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'ACTIVITY & REPORTS',
+          items: [
+            { id: 'reporting:activity', label: 'My Activity', icon: <Activity className="w-4 h-4" /> },
+            { id: 'reports', label: 'Shift & SLA Reports', icon: <BarChart3 className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    if (currentRole === 'superadmin') {
+      return [
+        {
+          title: 'PLATFORM',
+          items: [
+            { id: 'tenants', label: 'Facilities & Tenants', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'onboarding', label: 'Onboarding Engine', icon: <Users className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'COMMERCIAL',
+          items: [
+            { id: 'subscriptions', label: 'Packages & Billing', icon: <CreditCard className="w-4 h-4" /> },
+            { id: 'metrics', label: 'Performance Metrics', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'reports', label: 'Platform Reports & Audits', icon: <FileText className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'GATEWAYS',
+          items: [
+            { id: 'communications', label: 'Carrier Bouquets', icon: <PhoneCall className="w-4 h-4" /> },
+            { id: 'integrations', label: 'Integrations', icon: <Layers className="w-4 h-4" /> },
+            { id: 'data_flow', label: 'Data Flow Map', icon: <Share2 className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'GOVERNANCE',
+          items: [
+            { id: 'security', label: 'Security Operations', icon: <ShieldCheck className="w-4 h-4" /> },
+            { id: 'access_review', label: 'Access Review', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'governance', label: 'Data Governance', icon: <FileText className="w-4 h-4" /> },
+            { id: 'certification', label: 'Health Certification', icon: <FileCheck className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    // Patient
+    return [
+      {
+        title: 'MY CARE',
+        items: [
+          { id: 'my-health', label: 'Home', icon: <LayoutDashboard className="w-4 h-4" /> },
+          { id: 'care-plan', label: 'My Care Plan', icon: <HeartPulse className="w-4 h-4" /> },
+          { id: 'prescriptions', label: 'My Medicines', icon: <Pill className="w-4 h-4" /> },
+          { id: 'refills', label: 'Refill Requests', icon: <Calendar className="w-4 h-4" /> },
+          { id: 'messages', label: 'Messages', icon: <MessageSquare className="w-4 h-4" /> },
+          { id: 'reports', label: 'Health Reports', icon: <BarChart3 className="w-4 h-4" /> },
+        ],
+      },
+    ];
+  };
+
+  const checkIsActive = (itemId: string, currentTab: string): boolean => {
+    if (itemId === currentTab) return true;
+    if ((itemId === 'pharmacy:pos' || itemId === 'pos') && (currentTab === 'pos' || currentTab === 'pharmacy:pos')) return true;
+    if (itemId === 'patients' && currentTab.startsWith('patients')) return true;
+    if (itemId === 'patients:directory' && (currentTab === 'patients' || currentTab === 'patients:directory')) return true;
+    if (itemId === 'patients:chronic' && currentTab === 'patients:chronic') return true;
+    if (itemId === 'patients:followups' && currentTab === 'patients:followups') return true;
+    if (itemId === 'pharmacy:inventory' && (currentTab === 'inventory' || currentTab === 'pharmacy:inventory')) return true;
+    if (itemId === 'inventory' && (currentTab === 'inventory' || currentTab === 'pharmacy:inventory')) return true;
+    if (itemId === 'pharmacy:dispensing' && currentTab === 'pharmacy:dispensing') return true;
+    if (itemId === 'pharmacy:expiry' && currentTab === 'pharmacy:expiry') return true;
+    if (itemId === 'delivery' && currentTab === 'delivery') return true;
+    if (itemId === 'deliveries' && (currentTab === 'deliveries' || currentTab === 'work:dashboard')) return true;
+    if (itemId === 'work:deliveries' && currentTab === 'work:deliveries') return true;
+    if (itemId === 'work:reminders' && currentTab === 'work:reminders') return true;
+    if (itemId === 'work:vitals' && currentTab === 'work:vitals') return true;
+    if (itemId === 'care:lookup' && currentTab === 'care:lookup') return true;
+    if (itemId === 'care:refills' && currentTab === 'care:refills') return true;
+    if (itemId === 'reporting:activity' && currentTab === 'reporting:activity') return true;
+    if (itemId === 'communications' && currentTab.startsWith('communications')) return true;
+    if (itemId === 'care:plans' && (currentTab === 'care:plans' || currentTab === 'care_plans')) return true;
+    if (itemId === 'care-plan' && (currentTab === 'care-plan' || currentTab === 'my-vitals')) return true;
+    if (itemId === 'prescriptions' && (currentTab === 'prescriptions' || currentTab === 'my-medications')) return true;
+    if (itemId === 'refills' && (currentTab === 'refills' || currentTab === 'my-refills')) return true;
+    if (itemId === 'reports' && currentTab === 'reports') return true;
+    if (itemId === 'tenants' && (currentTab === 'tenants' || currentTab === 'dashboard')) return true;
+    if ((itemId === 'subscriptions' || itemId === 'subscription') && (currentTab === 'subscriptions' || currentTab === 'subscription')) return true;
+    if (itemId === 'security' && (currentTab === 'security' || currentTab === 'security_suite')) return true;
+    if (itemId === 'communications' && (currentTab === 'communications' || currentTab.startsWith('communications'))) return true;
+    if (itemId === 'onboarding' && currentTab === 'onboarding') return true;
+    if (itemId === 'metrics' && currentTab === 'metrics') return true;
+    if (itemId === 'integrations' && currentTab === 'integrations') return true;
+    if (itemId === 'data_flow' && currentTab === 'data_flow') return true;
+    if (itemId === 'access_review' && currentTab === 'access_review') return true;
+    if (itemId === 'governance' && currentTab === 'governance') return true;
+    if (itemId === 'certification' && currentTab === 'certification') return true;
+    return false;
+  };
+
+  const navSections = getNavSections();
+
+  const handleNavClick = (tabId: string) => {
+    onTabChange(tabId);
+    setMobileSidebarOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans antialiased text-slate-900">
+      {/* Support Mode Top Bar if impersonating a tenant */}
+      {impersonatedTenant && (
+        <div className="bg-amber-600 text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+            <span className="font-bold tracking-wide uppercase text-[10px] bg-amber-800 px-2 py-0.5 rounded">
+              Tenant Support Mode Active
+            </span>
+            <span>
+              Operating inside <strong className="underline">{impersonatedTenant.name}</strong> ({impersonatedTenant.pharmacy_code}) with SuperAdmin clearance.
+            </span>
+          </div>
+          {onExitImpersonation && (
+            <button
+              onClick={onExitImpersonation}
+              className="px-2.5 py-1 text-xs font-bold text-amber-950 bg-white hover:bg-amber-50 rounded-md transition-colors cursor-pointer"
+            >
+              ✕ Exit Support Mode
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* 1. TOP BAR (Clean, Spacious, Healthcare Focused) */}
+      {/* ============================================================ */}
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16 gap-3">
+            {/* Left: Mobile Toggle + AfyaCare Brand + Facility Context */}
+            <div className="flex items-center gap-3 min-w-0">
+              {/* Mobile Hamburger Toggle */}
+              <button
+                onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
+                className="lg:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                aria-label="Toggle Navigation"
+              >
+                {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+
+              {/* AfyaCare Logo */}
+              <button
+                onClick={() => handleNavClick(currentRole === 'superadmin' ? 'tenants' : 'dashboard')}
+                className="flex items-center gap-2 text-left cursor-pointer group shrink-0"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-lg shadow-2xs group-hover:bg-emerald-700 transition-colors">
+                  A
+                </div>
+                <div className="hidden sm:block">
+                  <span className="text-base font-bold tracking-tight text-slate-900 block leading-tight">
+                    Afya<span className="text-emerald-600">Care</span>
+                  </span>
+                  <span className="text-[10px] font-medium text-slate-400 block leading-tight">
+                    Pharmacy Network
+                  </span>
+                </div>
+              </button>
+
+              <span className="text-slate-200 hidden md:inline">|</span>
+
+              {/* Facility Context Indicator (Clean & Informative) */}
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <div className="truncate">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-800 block truncate">
+                      {impersonatedTenant
+                        ? impersonatedTenant.name
+                        : activePharmacy?.name ||
+                          (currentRole === 'superadmin' ? 'AfyaConnect Platform HQ' : 'No Facility Assigned')}
+                    </span>
+                    <span
+                      className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${
+                        environment === 'demonstration'
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                          : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                      }`}
+                    >
+                      {environment === 'demonstration' ? 'DEMO' : 'PROD'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                    Secure Session • TLS 1.3
+                  </span>
+                </div>
+              </div>
+
+              {/* Tenant switcher when SuperAdmin */}
+              {currentRole === 'superadmin' && allPharmacies.length > 0 && (
+                <div className="relative hidden md:block">
+                  <button
+                    onClick={() => setPharmacyDropdownOpen(!pharmacyDropdownOpen)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+                    title="Switch tenant context or inspect other pharmacy"
+                  >
+                    <Building2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <span className="max-w-[110px] lg:max-w-[140px] truncate">
+                      {impersonatedTenant ? impersonatedTenant.name : 'Switch Facility'}
+                    </span>
+                    <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+
+                  {pharmacyDropdownOpen && (
+                    <div className="absolute left-0 mt-1 w-64 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
+                      <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                        Enter Tenant Support Mode
+                      </div>
+                      <div className="max-h-60 overflow-y-auto divide-y divide-slate-50">
+                        {allPharmacies.map((pharmacy) => (
+                          <button
+                            key={pharmacy.id}
+                            onClick={() => {
+                              onPharmacyChange(pharmacy.id);
+                              setPharmacyDropdownOpen(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs flex flex-col hover:bg-slate-50 transition-colors cursor-pointer ${
+                              impersonatedTenant?.id === pharmacy.id
+                                ? 'bg-amber-50 text-amber-900 font-semibold'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            <span className="font-medium truncate">{pharmacy.name}</span>
+                            <span className="text-[10px] text-slate-400 font-mono">
+                              {pharmacy.pharmacy_code} · {pharmacy.county}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      {impersonatedTenant && onExitImpersonation && (
+                        <div className="pt-1 mt-1 border-t border-slate-100">
+                          <button
+                            onClick={() => {
+                              onExitImpersonation();
+                              setPharmacyDropdownOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-1.5 text-xs text-rose-700 hover:bg-rose-50 font-medium cursor-pointer"
+                          >
+                            ✕ Exit Support Mode to Platform
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Middle: Role-Scoped Global Search Bar (Requirement 16) */}
+            <div className="hidden md:flex flex-1 max-w-md mx-2">
+              <form onSubmit={handleSearchSubmit} className="relative w-full">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder={searchPlaceholder}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-slate-800"
+                />
+              </form>
+            </div>
+
+            {/* Right: Actions, Notifications, Help, Profile */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Packages & Billing Quick Launch for SuperAdmin */}
+              {currentRole === 'superadmin' && (
+                <button
+                  onClick={() => handleNavClick('subscriptions')}
+                  className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors border border-emerald-200 cursor-pointer shadow-2xs"
+                  title="Configure Software Packages, Tiers, Pricing & Quotas"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Packages &amp; Billing</span>
+                </button>
+              )}
+
+              {/* Security Suite Quick Launch for SuperAdmin */}
+              {currentRole === 'superadmin' && (
+                <button
+                  onClick={() => handleNavClick('security')}
+                  title="Navigate to Security Operations & Zero-Trust Telemetry"
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="hidden lg:inline">Security</span>
+                </button>
+              )}
+
+              {/* RBAC Matrix Quick Launch for SuperAdmin */}
+              {currentRole === 'superadmin' && (
+                <button
+                  onClick={() => handleNavClick('access_review')}
+                  title="Navigate to Access Review & Role-Based Permissions Matrix"
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                  <span className="hidden lg:inline">RBAC</span>
+                </button>
+              )}
+
+              {/* GitHub Repo Connector for SuperAdmin */}
+              {currentRole === 'superadmin' && onOpenGitHubModal && (
+                <button
+                  onClick={onOpenGitHubModal}
+                  title="Connect & Push to Stevedimba GitHub Repository"
+                  className="hidden md:flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                  <span className="hidden xl:inline font-mono">GitHub</span>
+                </button>
+              )}
+
+              {/* Subscription Pill (Clean & Non-Intrusive - Requirement 22) for non-superadmin */}
+              {currentRole !== 'superadmin' && currentRole !== 'patient' && activePharmacy && (
+                <button
+                  onClick={() => setShowPackageModal(true)}
+                  className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  title="View Subscription & Feature Entitlements"
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="capitalize">{activePharmacy.subscription_plan || 'Standard'} Plan</span>
+                </button>
+              )}
+
+              {/* Global Notifications Trigger (Requirement 17) */}
+              <button
+                onClick={() => setNotificationsOpen(true)}
+                className="relative p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                title="Notifications & Alerts"
+                aria-label="Open notifications"
+              >
+                <Bell className="w-4 h-4" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-600 ring-2 ring-white" />
+              </button>
+
+              {/* Help & First-Time User Guide (Requirement 28) */}
+              <button
+                onClick={() => setHelpOpen(true)}
+                className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                title="Help & Quick Guide"
+                aria-label="Open help and guide"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+
+              {/* User Profile Dropdown */}
+              <div className="relative">
+                <button
+                  onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                  className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer text-left"
+                  aria-expanded={userDropdownOpen}
+                >
+                  <div className="w-7 h-7 rounded-full bg-slate-900 text-white font-bold text-xs flex items-center justify-center">
+                    {currentUser?.name?.[0] || 'U'}
+                  </div>
+                  <div className="hidden lg:block">
+                    <span className="text-xs font-semibold text-slate-800 block leading-tight truncate max-w-[120px]">
+                      {currentUser?.name || 'David Ochieng'}
+                    </span>
+                    <span className="text-[10px] text-emerald-700 capitalize block leading-tight font-medium">
+                      {currentRole}
+                    </span>
+                  </div>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
+                </button>
+
+                {/* Profile Dropdown Menu */}
+                {userDropdownOpen && (
+                  <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
+                    <div className="px-3.5 py-2 border-b border-slate-100">
+                      <div className="font-bold text-slate-900">{currentUser?.name}</div>
+                      <div className="text-[11px] text-slate-500 font-mono">{currentUser?.email}</div>
+                      <div className="mt-1">
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold uppercase">
+                          {currentRole}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Role Acceptance Switcher */}
+                    <div className="p-2 border-b border-slate-100">
+                      {environment === 'demonstration' ? (
+                        <>
+                          <div className="flex items-center justify-between px-2 mb-1">
+                            <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">
+                              Sandbox Personas (Testing)
+                            </span>
+                            <span className="text-[9px] font-mono bg-amber-100 text-amber-800 px-1 rounded font-bold">
+                              DEMO ONLY
+                            </span>
+                          </div>
+                          <div className="space-y-0.5">
+                            {[
+                              { role: 'superadmin' as Role, label: 'SuperAdmin (Dr. Sarah Nduta)' },
+                              { role: 'admin' as Role, label: 'Administrator (David Ochieng)' },
+                              { role: 'pharmacist' as Role, label: 'Pharmacist (Pharm. Faith)' },
+                              { role: 'assistant' as Role, label: 'Assistant (Kevin Mutua)' },
+                              { role: 'patient' as Role, label: 'Patient (Juma Kimani)' },
+                            ].map((item) => (
+                              <button
+                                key={item.role}
+                                onClick={() => {
+                                  const match = INITIAL_USERS.find((u) => u.role === item.role);
+                                  if (match) {
+                                    onRoleChange(item.role, match.id, match.pharmacy_id);
+                                  }
+                                  setUserDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer flex items-center justify-between ${
+                                  currentRole === item.role
+                                    ? 'bg-amber-50 text-amber-900 font-semibold'
+                                    : 'text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                <span>{item.label}</span>
+                                {currentRole === item.role && (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-600" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="px-2 py-1 space-y-1 text-xs">
+                          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            Production Isolation Active
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-tight">
+                            Account: <strong className="text-slate-800">{currentUser?.name}</strong> ({currentRole.toUpperCase()})
+                          </p>
+                          <p className="text-[10px] text-slate-400 leading-tight mt-1">
+                            Demo shortcuts are suppressed in production mode to enforce tenant data isolation.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Profile & Security Links */}
+                    <div className="p-1 border-b border-slate-100">
+                      {currentUser?.must_change_password && onOpenFirstLoginModal && (
+                        <button
+                          onClick={() => {
+                            onOpenFirstLoginModal();
+                            setUserDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-md transition-colors cursor-pointer flex items-center gap-2 font-bold border border-amber-200 mb-1"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-amber-700" />
+                          <span>1st Login: Set Password</span>
+                        </button>
+                      )}
+
+                      {onOpenUserProfileModal && (
+                        <button
+                          onClick={() => {
+                            onOpenUserProfileModal();
+                            setUserDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
+                        >
+                          <UserCheck className="w-3.5 h-3.5 text-slate-500" />
+                          <span>My Account Profile</span>
+                        </button>
+                      )}
+
+                      {onOpenRbacModal && (
+                        <button
+                          onClick={() => {
+                            onOpenRbacModal();
+                            setUserDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Access Control (RBAC Matrix)</span>
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => {
+                          onOpenSecurityModal();
+                          setUserDropdownOpen(false);
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Security &amp; Audit Logs</span>
+                      </button>
+
+                      {currentRole === 'admin' && (
+                        <button
+                          onClick={() => {
+                            onOpenLogoModal();
+                            setUserDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
+                        >
+                          <Building2 className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Pharmacy Logo &amp; Theme</span>
+                        </button>
+                      )}
+
+                      {onOpenGitHubModal && (
+                        <button
+                          onClick={() => {
+                            onOpenGitHubModal();
+                            setUserDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+                          <span>GitHub Connector</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Logout */}
+                    <div className="p-1">
+                      <button
+                        onClick={() => {
+                          setUserDropdownOpen(false);
+                          onLogout();
+                        }}
+                        className="w-full text-left px-3 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer flex items-center gap-2 font-medium"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Sign out of AfyaCare</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* ============================================================ */}
+      {/* 2. BODY LAYOUT: LEFT SIDEBAR + MAIN CONTENT AREA */}
+      {/* ============================================================ */}
+      <div className="flex-1 flex w-full">
+        {/* DESKTOP SIDEBAR (Requirement 4) */}
+        <aside className="hidden lg:flex flex-col w-60 bg-white border-r border-slate-200 shrink-0">
+          <div className="p-4 flex-1 overflow-y-auto space-y-6">
+            {navSections.map((section, idx) => (
+              <div key={idx} className="space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 font-mono px-3 block">
+                  {section.title}
+                </span>
+                <div className="space-y-0.5">
+                  {section.items.map((item) => {
+                    const isActive = checkIsActive(item.id, activeTab);
+
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => handleNavClick(item.id)}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-left ${
+                          isActive
+                            ? 'bg-slate-900 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className={isActive ? 'text-white' : 'text-slate-500'}>
+                            {item.icon}
+                          </span>
+                          <span>{item.label}</span>
+                        </div>
+                        {item.badge && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Sidebar Footer: Clean Status Indicator */}
+          <div className="p-3 border-t border-slate-100 bg-slate-50/70 text-xs text-slate-500 flex items-center justify-between">
+            <span className="text-[11px] font-mono flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>RP Digital Gateway</span>
+            </span>
+            <span className="text-[10px] font-bold text-slate-400">99.9% Up</span>
+          </div>
+        </aside>
+
+        {/* MOBILE SIDEBAR DRAWER */}
+        {mobileSidebarOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <div
+              onClick={() => setMobileSidebarOpen(false)}
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            />
+            <div className="relative w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col justify-between p-4 z-10 overflow-y-auto">
+              <div className="space-y-5">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-bold text-sm flex items-center justify-center">
+                      A
+                    </div>
+                    <span className="font-bold text-sm text-slate-900">AfyaCare Navigation</span>
+                  </div>
+                  <button
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Mobile Drawer Active Profile Card */}
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-slate-900 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                        {currentUser?.name?.[0] || 'U'}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-slate-900 truncate">
+                          {currentUser?.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono truncate">
+                          {currentUser?.email}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                      {currentRole}
+                    </span>
+                  </div>
+
+                  <div className="text-[10px] text-slate-500 font-medium truncate pt-1 border-t border-slate-200/60">
+                    Facility: {impersonatedTenant ? impersonatedTenant.name : activePharmacy?.name || 'Central Chemist'}
+                  </div>
+
+                  {onOpenUserProfileModal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileSidebarOpen(false);
+                        onOpenUserProfileModal();
+                      }}
+                      className="w-full py-2 px-2.5 text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:bg-slate-50 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
+                    >
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>View Profile &amp; Clearance</span>
+                    </button>
+                  )}
+                </div>
+
+                {navSections.map((section, idx) => (
+                  <div key={idx} className="space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 font-mono px-2 block">
+                      {section.title}
+                    </span>
+                    <div className="space-y-1">
+                      {section.items.map((item) => {
+                        const isActive = checkIsActive(item.id, activeTab);
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => handleNavClick(item.id)}
+                            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-left min-h-[44px] ${
+                              isActive
+                                ? 'bg-slate-900 text-white'
+                                : 'text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              {item.icon}
+                              <span>{item.label}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-4 border-t border-slate-100">
+                <button
+                  onClick={onLogout}
+                  className="w-full py-2.5 text-xs text-rose-600 font-semibold flex items-center justify-center gap-2 rounded-lg hover:bg-rose-50"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MAIN WORKSPACE AREA */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
+          {currentUser?.must_change_password && onOpenFirstLoginModal && (
+            <div className="mb-5 p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-xs animate-in fade-in duration-200">
+              <div className="flex items-start sm:items-center gap-2.5">
+                <span className="px-2 py-0.5 rounded bg-amber-200 text-amber-950 font-bold shrink-0 text-[10px] uppercase font-mono border border-amber-300">
+                  1st Login
+                </span>
+                <span className="leading-snug">
+                  <strong>Security Requirement:</strong> Welcome <strong>{currentUser.name}</strong> ({currentUser.role.toUpperCase()})! A temporary password is currently in effect. Please update your personal confidential password before continuing clinical or pharmacy operations.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenFirstLoginModal}
+                className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer shrink-0 text-[11px] flex items-center justify-center gap-1.5 shadow-xs"
+              >
+                <span>Update Password Now</span>
+              </button>
+            </div>
+          )}
+          {children}
+        </main>
+      </div>
+
+      {/* Global Modals Mounted from Shell */}
+      <NotificationDrawer
+        isOpen={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        role={currentRole}
+        onNavigate={handleNavClick}
+      />
+
+      <HelpGuideModal
+        isOpen={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        role={currentRole}
+        onNavigateTab={handleNavClick}
+      />
+
+      {showPackageModal && activePharmacy && (
+        <PackageComparisonModal
+          isOpen={true}
+          onClose={() => setShowPackageModal(false)}
+          currentPlan={(activePharmacy.subscription_plan as SubscriptionTier) || 'standard'}
+          pharmacyId={activePharmacy.id}
+          onPlanChanged={(newPlan) => {
+            activePharmacy.subscription_plan = newPlan;
+            setShowPackageModal(false);
+          }}
+        />
+      )}
+    </div>
+  );
+};

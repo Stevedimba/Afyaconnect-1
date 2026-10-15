@@ -1,0 +1,1882 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Users,
+  Building,
+  DollarSign,
+  AlertTriangle,
+  FileText,
+  Shield,
+  Plus,
+  Lock,
+  RefreshCw,
+  Search,
+  CheckCircle2,
+  Key,
+  Upload,
+  Image as ImageIcon,
+  Building2,
+  UserCheck,
+  UserX,
+  Smartphone,
+  ExternalLink,
+  Activity,
+  HeartPulse,
+  Pill,
+  Truck,
+  ArrowRight,
+  Filter,
+  FileCheck,
+  Calendar,
+  PhoneCall,
+  Clock,
+  Layers,
+  BarChart3,
+  Stethoscope,
+  CreditCard,
+  UserPlus,
+  Edit3,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+} from 'lucide-react';
+import {
+  PatientRecord,
+  UserSession,
+  Sponsor,
+  RenewalAlert,
+  InventoryItem,
+  AuditLog,
+  PharmacyTenant,
+  SubscriptionTier,
+  DeliveryTask,
+} from '../../types';
+import { api, getSession } from '../../services/api';
+import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
+import { CreateUserModal } from '../users/CreateUserModal';
+import { RoleReportsView } from '../reports/RoleReportsView';
+import { UserCredentialsSlipModal } from '../users/UserCredentialsSlipModal';
+import { TodayPharmacyCommandCentre } from './TodayPharmacyCommandCentre';
+import { StaffWorkloadWidget } from './StaffWorkloadWidget';
+import { AdminKpiCards } from './AdminKpiCards';
+import { CareCircleCoverageManagement } from '../sponsors/CareCircleCoverageManagement';
+import { FeatureGatedCard } from '../subscription/FeatureGatedCard';
+import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
+import { PharmacySubscriptionBillingPage } from '../subscription/PharmacySubscriptionBillingPage';
+import { PatientFormModal } from '../patient/PatientFormModal';
+import { PatientAssignmentModal } from '../patient/PatientAssignmentModal';
+
+interface AdminOperationsProps {
+  patients: PatientRecord[];
+  onRefresh: () => void;
+  activeSection: string;
+  activePharmacy?: PharmacyTenant | null;
+  allPharmacies?: PharmacyTenant[];
+  onPharmacyUpdated?: (pharmacy: PharmacyTenant) => void;
+  onTabChange?: (tab: string) => void;
+}
+
+export const AdminOperations: React.FC<AdminOperationsProps> = ({
+  patients,
+  onRefresh,
+  activeSection,
+  activePharmacy,
+  allPharmacies = [],
+  onPharmacyUpdated,
+  onTabChange,
+}) => {
+  const activeUser = getSession();
+  const [users, setUsers] = useState<UserSession[]>([]);
+  const [sponsors, setSponsors] = useState<Sponsor[]>([]);
+  const [renewalAlerts, setRenewalAlerts] = useState<RenewalAlert[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedConditionFilter, setSelectedConditionFilter] = useState<string>('all');
+
+  // Modals state
+  const [showLogoModal, setShowLogoModal] = useState(false);
+  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
+  const [showPackageComparisonModal, setShowPackageComparisonModal] = useState(false);
+  const [selectedUserForCredentials, setSelectedUserForCredentials] = useState<UserSession | null>(null);
+
+  // Patient Add/Edit Modal State (Strictly scoped to current pharmacy)
+  const [showPatientModal, setShowPatientModal] = useState(false);
+  const [patientModalMode, setPatientModalMode] = useState<'add' | 'edit'>('add');
+  const [selectedPatientForEdit, setSelectedPatientForEdit] = useState<PatientRecord | null>(null);
+
+  // Patient Care Assignment Modal State
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [selectedPatientForAssign, setSelectedPatientForAssign] = useState<PatientRecord | null>(null);
+
+  // Delivery & Dispatch Operations State
+  const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
+  const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'pending' | 'out_for_delivery' | 'delivered'>('all');
+  const [showScheduleDeliveryModal, setShowScheduleDeliveryModal] = useState(false);
+  const [deliverySuccessMsg, setDeliverySuccessMsg] = useState<string | null>(null);
+  const [newDeliveryForm, setNewDeliveryForm] = useState({
+    patient_id: '',
+    medication_summary: '',
+    delivery_address: '',
+    delivery_window: 'After 10:00 AM',
+    contact_phone: '',
+    notes: '',
+  });
+
+  const handleOpenAddPatient = () => {
+    setPatientModalMode('add');
+    setSelectedPatientForEdit(null);
+    setShowPatientModal(true);
+  };
+
+  const handleOpenEditPatient = (pt: PatientRecord) => {
+    setPatientModalMode('edit');
+    setSelectedPatientForEdit(pt);
+    setShowPatientModal(true);
+  };
+
+  const handleOpenAssignModal = (pt: PatientRecord) => {
+    setSelectedPatientForAssign(pt);
+    setShowAssignModal(true);
+  };
+
+  useEffect(() => {
+    loadAdminData();
+  }, []);
+
+  const loadAdminData = async () => {
+    try {
+      const [uList, sList, rList, iList, aList, dList] = await Promise.all([
+        api.getUsers(),
+        api.getSponsors(),
+        api.getRenewalAlerts(),
+        api.getInventory(),
+        api.getAuditLogs(),
+        api.getDeliveryTasks(),
+      ]);
+      setUsers(uList);
+      setSponsors(sList);
+      setRenewalAlerts(rList);
+      setInventory(iList);
+      setAuditLogs(aList);
+      if (dList && dList.length > 0) {
+        setDeliveryTasks(dList);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleUpdateDeliveryStatus = async (id: string, newStatus: DeliveryTask['status']) => {
+    try {
+      await api.updateDeliveryStatus(id, newStatus);
+      const updated = await api.getDeliveryTasks();
+      setDeliveryTasks(updated);
+      setDeliverySuccessMsg(`Delivery task status updated to ${newStatus.replace('_', ' ')}.`);
+      setTimeout(() => setDeliverySuccessMsg(null), 3500);
+    } catch (e: any) {
+      alert(e.message || 'Failed to update delivery status');
+    }
+  };
+
+  const handleScheduleDelivery = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetPt = patients.find((p) => p.id === (newDeliveryForm.patient_id || patients[0]?.id)) || patients[0];
+    const newTask: DeliveryTask = {
+      id: `del-${Date.now()}`,
+      task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
+      pharmacy_id: activePharmacy?.id || 'pharmacy-a',
+      patient_id: targetPt?.id || 'patient-001',
+      patient_name: targetPt?.name || 'Patient Handover',
+      patient_number: targetPt?.patient_number || 'AFYA-PT-1008',
+      medication_summary: newDeliveryForm.medication_summary || 'Prescribed Chronic Care Package (30-day supply)',
+      item_count: 2,
+      supply_days: 30,
+      delivery_window: newDeliveryForm.delivery_window || 'After 10:00 AM',
+      due_time: '11:00 AM',
+      task_type: 'delivery',
+      priority: 'normal',
+      is_overdue: false,
+      escalated: false,
+      recipient_name: targetPt?.name || 'Recipient',
+      delivery_address: newDeliveryForm.delivery_address || targetPt?.address || 'Plainsview Estate, Nairobi',
+      contact_phone: newDeliveryForm.contact_phone || targetPt?.phone || '+254 712 345 678',
+      assigned_to_id: 'user-assistant-a',
+      assigned_to_name: 'Kevin Mutua (Field Courier)',
+      status: 'pending',
+      scheduled_date: new Date().toISOString().split('T')[0],
+      delivery_notes: newDeliveryForm.notes || 'Handle with care. Tamper-proof seal verified.',
+      doorstep_instructions: 'Contactless handover. Verify patient identification before unsealing.',
+    };
+    setDeliveryTasks([newTask, ...deliveryTasks]);
+    setShowScheduleDeliveryModal(false);
+    setNewDeliveryForm({
+      patient_id: '',
+      medication_summary: '',
+      delivery_address: '',
+      delivery_window: 'After 10:00 AM',
+      contact_phone: '',
+      notes: '',
+    });
+    setDeliverySuccessMsg(`Delivery task ${newTask.task_code} scheduled successfully.`);
+    setTimeout(() => setDeliverySuccessMsg(null), 3500);
+  };
+
+  const handleToggleUserStatus = async (user: UserSession) => {
+    try {
+      const newStatus = user.status === 'active' ? 'suspended' : 'active';
+      const updated = await api.setUserStatus(user.id, newStatus);
+      setUsers(users.map((u) => (u.id === updated.id ? updated : u)));
+    } catch (e: any) {
+      alert(e.message || 'Failed to update user status');
+    }
+  };
+
+  const filteredPatients = patients.filter((p) => {
+    const matchesQuery =
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.patient_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.phone.includes(searchQuery);
+
+    if (selectedConditionFilter === 'all') return matchesQuery;
+    const matchesCondition = p.chronic_conditions.some((c) =>
+      c.condition_name.toLowerCase().includes(selectedConditionFilter.toLowerCase())
+    );
+    return matchesQuery && matchesCondition;
+  });
+
+  const isOverview = activeSection === 'dashboard' || activeSection === 'overview' || !activeSection;
+  const isPatientsSection = activeSection.startsWith('patients');
+  const isPharmacySubSection = activeSection.startsWith('pharmacy:');
+  const isCareSubSection = activeSection.startsWith('care:');
+  const isSponsorsSection = activeSection === 'sponsors';
+  const isReportsSection = activeSection === 'reports';
+  const isStaffSection = activeSection === 'staff';
+  const isDeliverySection = activeSection === 'delivery' || activeSection === 'deliveries';
+  const isSettingsSection = activeSection === 'settings';
+  const isSecuritySection = activeSection === 'security' || activeSection === 'audit';
+  const isSubscriptionSection =
+    activeSection === 'subscription' ||
+    activeSection === 'billing' ||
+    activeSection === 'usage' ||
+    activeSection === 'pricing';
+
+  return (
+    <div className="space-y-6">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            Pharmacy Administration &amp; Operational Management
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Facility branding, real-time command centre, staff workload distribution, patient cohort oversight &amp; logistics
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => setShowLogoModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5 text-slate-600" />
+            <span>Upload Logo &amp; Theme</span>
+          </button>
+
+          <button
+            onClick={() => setShowCreateUserModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-xs"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Staff Account</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Pharmacy Facility Branding Banner */}
+      {activePharmacy && (
+        <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="relative group shrink-0">
+              <div
+                className="w-14 h-14 rounded-xl border border-slate-200 flex items-center justify-center overflow-hidden bg-slate-50 shadow-xs"
+                style={{ borderColor: activePharmacy.brand_color || '#059669' }}
+              >
+                {activePharmacy.logo_url ? (
+                  <img
+                    src={activePharmacy.logo_url}
+                    alt={activePharmacy.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Building2 className="w-7 h-7 text-slate-400" />
+                )}
+              </div>
+              <button
+                onClick={() => setShowLogoModal(true)}
+                className="absolute inset-0 bg-black/40 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center rounded-xl transition-opacity cursor-pointer"
+                title="Change Logo"
+              >
+                <Upload className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-slate-900">{activePharmacy.name}</h2>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-medium border border-emerald-200">
+                  {activePharmacy.pharmacy_code}
+                </span>
+                <span
+                  className={`text-[11px] px-2 py-0.5 rounded font-mono font-bold uppercase ${
+                    activePharmacy.subscription_plan === 'basic'
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                      : activePharmacy.subscription_plan === 'premium'
+                      ? 'bg-blue-100 text-blue-900 border border-blue-300'
+                      : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                  }`}
+                >
+                  {activePharmacy.subscription_plan} Plan
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Reg: <span className="font-mono text-slate-700">{activePharmacy.registration_number}</span> · {activePharmacy.county} · {activePharmacy.phone}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+            {onTabChange && (
+              <button
+                onClick={() => onTabChange('pharmacy:pos')}
+                className="px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                title="Launch counter Point of Sale (POS)"
+              >
+                <ShoppingCart className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Point of Sale (POS)</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => onTabChange && onTabChange('subscription')}
+              className="px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title="Manage software subscription, communication bouquets, usage quotas and billing"
+            >
+              <CreditCard className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Subscription &amp; Billing</span>
+            </button>
+
+            <button
+              onClick={() => setShowPackageComparisonModal(true)}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title="Compare Basic, Standard and Premium feature entitlements"
+            >
+              <Layers className="w-3.5 h-3.5 text-slate-600" />
+              <span>Compare Packages</span>
+            </button>
+
+            <button
+              onClick={() => setShowLogoModal(true)}
+              className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
+              <span>Customize Logo</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 1. OVERVIEW SCREEN (Default view with Command Centre, Workload & KPIs) */}
+      {/* ========================================================================= */}
+      {isOverview && (
+        <div className="space-y-6">
+          {/* Redesigned 4 KPI Cards (Patients, Care, Inventory, Operations + Active Staff baseline) */}
+          <AdminKpiCards
+            patients={patients}
+            renewalAlerts={renewalAlerts}
+            inventory={inventory}
+            users={users}
+          />
+
+          {/* CENTRE OF DASHBOARD: 🔴 Today's Pharmacy Command Centre */}
+          <TodayPharmacyCommandCentre
+            patients={patients}
+            onNavigateToTab={onTabChange}
+            onRefresh={onRefresh}
+          />
+
+          {/* GENUINE STAFF WORKLOAD WIDGET */}
+          <StaffWorkloadWidget />
+
+          {/* Quick Staff Credentials Roster Summary */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Active Staff Directory &amp; Account Clearance
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {users.length} accounts provisioned with scoped MFA and role clearances
+                </p>
+              </div>
+              <button
+                onClick={() => setShowCreateUserModal(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New Staff Account</span>
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                  <tr>
+                    <th className="px-4 py-3">Staff Member</th>
+                    <th className="px-4 py-3">Role &amp; Clearance</th>
+                    <th className="px-4 py-3">Username (Email)</th>
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Account Status</th>
+                    <th className="px-4 py-3 text-right">Credentials Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {users.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                            {u.name.charAt(0)}
+                          </div>
+                          <div>
+                            <div className="font-semibold text-slate-900">{u.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {u.employee_id || u.id}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-800 border border-slate-200">
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-slate-700">{u.email}</td>
+                      <td className="px-4 py-3 font-mono text-slate-600">{u.phone}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold capitalize ${
+                            u.status === 'active'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-800 border border-rose-200'
+                          }`}
+                        >
+                          {u.status === 'active' ? (
+                            <UserCheck className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <UserX className="w-3 h-3 text-rose-600" />
+                          )}
+                          {u.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => setSelectedUserForCredentials(u)}
+                            className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <Key className="w-3 h-3 text-slate-500" />
+                            <span>Credentials</span>
+                          </button>
+                          <button
+                            onClick={() => handleToggleUserStatus(u)}
+                            className={`text-[11px] font-medium underline ${
+                              u.status === 'active'
+                                ? 'text-rose-600 hover:text-rose-700'
+                                : 'text-emerald-600 hover:text-emerald-700'
+                            }`}
+                          >
+                            {u.status === 'active' ? 'Suspend' : 'Activate'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 2. PATIENTS PILLAR SECTIONS (Directory, Chronic Care, Follow-ups, Referrals) */}
+      {/* ========================================================================= */}
+      {isPatientsSection && (
+        <div className="space-y-6">
+          {/* Subtab quick switcher */}
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+            {[
+              { id: 'patients:directory', label: 'Patient Directory' },
+              { id: 'patients:chronic', label: 'Chronic Care' },
+              { id: 'patients:followups', label: 'Follow-ups' },
+              { id: 'patients:referrals', label: 'Referrals' },
+            ].map((sub) => {
+              const isActive = activeSection === sub.id || (activeSection === 'patients' && sub.id === 'patients:directory');
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => onTabChange && onTabChange(sub.id)}
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Section 2A: Patient Directory */}
+          {(activeSection === 'patients' || activeSection === 'patients:directory') && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Facility Patient Directory ({patients.length} Active Records)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Scoped to {activePharmacy?.name || 'your pharmacy tenant'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Search patient, phone, or ID..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-md w-52 sm:w-60 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    />
+                  </div>
+                  <button
+                    onClick={handleOpenAddPatient}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                    title={`Register new patient exclusively to ${activePharmacy?.name || 'this pharmacy'}`}
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Register Patient</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                    <tr>
+                      <th className="px-4 py-3">Patient ID</th>
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Phone</th>
+                      <th className="px-4 py-3">Chronic Conditions</th>
+                      <th className="px-4 py-3">Assigned Clinician</th>
+                      <th className="px-4 py-3">Assigned Assistant</th>
+                      <th className="px-4 py-3">Adherence Rate</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredPatients.map((patient) => (
+                      <tr key={patient.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-mono font-medium text-slate-900">
+                          {patient.patient_number}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-900">{patient.name}</td>
+                        <td className="px-4 py-3 font-mono text-slate-600">{patient.phone}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {patient.chronic_conditions.map((c) => (
+                              <span
+                                key={c.id}
+                                className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px]"
+                              >
+                                {c.condition_name.split('(')[0]}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-medium text-slate-800 flex items-center gap-1.5">
+                            <Stethoscope className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span>{patient.assigned_pharmacist_name || 'Unassigned'}</span>
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          {patient.assigned_assistant_name ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-cyan-50 text-cyan-800 border border-cyan-200">
+                              <Users className="w-2.5 h-2.5 text-cyan-600" />
+                              <span>{patient.assigned_assistant_name}</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 text-[11px] italic">None</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-medium text-emerald-700">
+                          {patient.adherence_rate}%
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 uppercase">
+                            {patient.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => handleOpenAssignModal(patient)}
+                              className="px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                              title={`Assign or reassign clinician and assistant for ${patient.name}`}
+                            >
+                              <UserCheck className="w-3 h-3 text-emerald-600" />
+                              <span>Assign / Reassign</span>
+                            </button>
+                            <button
+                              onClick={() => handleOpenEditPatient(patient)}
+                              className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                              title={`Edit patient details for ${patient.name}`}
+                            >
+                              <Edit3 className="w-3 h-3 text-slate-500" />
+                              <span>Edit</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Section 2B: Chronic Care Cohorts */}
+          {activeSection === 'patients:chronic' && (
+            activePharmacy?.subscription_plan === 'basic' ? (
+              <FeatureGatedCard
+                featureId="chronic_care"
+                featureName="Chronic Disease Registries & Cohort Management"
+                requiredPlan="standard"
+                currentPlan="basic"
+                pharmacyId={activePharmacy.id}
+                onUpgradeSuccess={(newPlan) => {
+                  activePharmacy.subscription_plan = newPlan;
+                  onRefresh();
+                }}
+              />
+            ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                  <div className="text-xs font-semibold text-slate-500 uppercase">Hypertension Cohort</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">48</div>
+                  <div className="text-[11px] text-emerald-600 mt-1">37 well-controlled (77%)</div>
+                </div>
+                <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                  <div className="text-xs font-semibold text-slate-500 uppercase">Diabetes Cohort</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">32</div>
+                  <div className="text-[11px] text-emerald-600 mt-1">22 in glycemic target (68%)</div>
+                </div>
+                <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                  <div className="text-xs font-semibold text-slate-500 uppercase">Asthma Cohort</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">14</div>
+                  <div className="text-[11px] text-blue-600 mt-1">11 well-controlled</div>
+                </div>
+                <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                  <div className="text-xs font-semibold text-slate-500 uppercase">Other Complex Care</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">21</div>
+                  <div className="text-[11px] text-slate-500 mt-1">Dyslipidemia, CKD &amp; Thyroid</div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-900 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                  <div>
+                    <span className="font-bold">At-Risk Chronic Patients: 9</span>
+                    <p className="text-[11px] text-rose-700">
+                      Patients with adherence rate &lt; 75% or uncontrolled systolic BP &gt; 140 mmHg.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => onTabChange && onTabChange('patients:followups')}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold transition-colors cursor-pointer"
+                >
+                  View Follow-up Tasks
+                </button>
+              </div>
+            </div>
+            )
+          )}
+
+          {/* Section 2C: Patient Follow-ups */}
+          {activeSection === 'patients:followups' && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Clinical Follow-ups &amp; Outreach Tracker
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Telephone check-ins, medication adherence reviews, and vitals titration
+                  </p>
+                </div>
+                <span className="text-xs font-mono font-bold bg-amber-100 text-amber-900 px-2.5 py-1 rounded-md">
+                  2 Overdue Follow-ups
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {[
+                  {
+                    patient: 'Faith Mwangi (#AF-8910)',
+                    due: 'Due 2 days ago',
+                    task: 'Post-discharge 14-day evaluation and dizzy spell check with Enalapril',
+                    assigned: 'Pharm. Faith Mwangi',
+                    status: 'Overdue',
+                  },
+                  {
+                    patient: 'John Kiprono (#AF-9055)',
+                    due: 'Due today',
+                    task: 'Blood pressure titration check (BP 148/92 mmHg last reading)',
+                    assigned: 'PharmTech Sarah Otieno',
+                    status: 'Due Today',
+                  },
+                  {
+                    patient: 'Grace Achieng (#AF-9104)',
+                    due: 'Due in 3 days',
+                    task: 'Pre-refill adherence check-in and courier delivery window confirmation',
+                    assigned: 'Kevin Mutua',
+                    status: 'Scheduled',
+                  },
+                ].map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900">{item.patient}</div>
+                      <div className="text-slate-600 text-[11px] mt-0.5">{item.task}</div>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        Assigned: {item.assigned} · {item.due}
+                      </div>
+                    </div>
+                    <button className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors">
+                      Complete Call
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Section 2D: Referrals */}
+          {activeSection === 'patients:referrals' && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Clinical Referral Queue &amp; Specialist Network
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Coordination with Kenyatta National Hospital, Aga Khan, and MP Shah specialist clinics
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-xs">
+                {patients.length === 0 ? (
+                  <div className="p-6 bg-slate-50 rounded-lg border border-slate-200 text-center text-slate-400">
+                    <p className="font-semibold text-slate-700">No active specialist referrals</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">Specialist clinical referrals will appear here when generated from patient charts.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {patients.slice(0, 2).map((p, idx) => (
+                      <div key={p.id} className="p-3.5 border border-slate-200 rounded-lg bg-slate-50 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-900">{p.name} → Specialized Review</span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            Active Monitoring
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Conditions: {(p.chronic_conditions || []).join(", ") || "General Care"}
+                        </p>
+                        <div className="text-[10px] text-slate-400 pt-1">
+                          Patient Ref: {p.patient_number || p.id}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 3. PHARMACY SUB-SECTIONS (Dispensing, Prescriptions, Suppliers, Orders, Expiry) */}
+      {/* ========================================================================= */}
+      {isPharmacySubSection && (
+        <div className="space-y-6">
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+            {[
+              { id: 'pharmacy:inventory', label: 'Inventory' },
+              { id: 'pharmacy:dispensing', label: 'Dispensing' },
+              { id: 'pharmacy:prescriptions', label: 'Prescriptions' },
+              { id: 'pharmacy:suppliers', label: 'Suppliers' },
+              { id: 'pharmacy:orders', label: 'Purchase Orders' },
+              { id: 'pharmacy:expiry', label: 'Expiry & Stock Alerts' },
+            ].map((sub) => {
+              const isActive = activeSection === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => onTabChange && onTabChange(sub.id)}
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {(activeSection === 'pharmacy:suppliers' || activeSection === 'pharmacy:orders') && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Verified Pharmaceutical Suppliers &amp; Purchase Orders (PO)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Medsource Kenya, KEMSA, Surgipharm EA &amp; Cosmos Pharmaceuticals
+                  </p>
+                </div>
+                <button className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg">
+                  + Create New PO Requisition
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {[
+                  {
+                    name: 'Medsource Kenya Ltd',
+                    code: 'SUP-001',
+                    leadTime: '24 hours',
+                    activePO: 'PO-2026-881 (Metformin 500mg, 50 packs)',
+                    status: 'PO Approved',
+                  },
+                  {
+                    name: 'Surgipharm Ltd',
+                    code: 'SUP-002',
+                    leadTime: '48 hours',
+                    activePO: 'PO-2026-882 (Amlodipine 10mg, 30 packs)',
+                    status: 'In Transit',
+                  },
+                  {
+                    name: 'KEMSA National Depot',
+                    code: 'SUP-003',
+                    leadTime: '3–5 days',
+                    activePO: 'PO-2026-879 (Losartan 50mg, 100 packs)',
+                    status: 'Delivered',
+                  },
+                  {
+                    name: 'Cosmos Pharmaceuticals',
+                    code: 'SUP-004',
+                    leadTime: '24 hours',
+                    activePO: 'PO-2026-884 (Stock return & credit note)',
+                    status: 'Credit Pending',
+                  },
+                ].map((sup, idx) => (
+                  <div key={idx} className="p-3.5 border border-slate-200 rounded-lg bg-slate-50 space-y-1">
+                    <div className="flex items-center justify-between font-bold text-slate-900">
+                      <span>{sup.name}</span>
+                      <span className="font-mono text-[10px] text-slate-500">{sup.code}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-600">Lead time: {sup.leadTime}</div>
+                    <div className="text-[11px] text-slate-800 font-medium">Active: {sup.activePO}</div>
+                    <div className="pt-1 flex items-center justify-between text-[10px]">
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                        {sup.status}
+                      </span>
+                      <button className="text-blue-600 underline font-medium">View Requisition</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(activeSection === 'pharmacy:dispensing' || activeSection === 'pharmacy:prescriptions') && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Dispensing Register &amp; Electronic Prescriptions Verification
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Dual verification sign-off and dispensing safety audit logs
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-2">
+                <div className="font-semibold text-slate-900">Active Prescriptions in Verification Queue</div>
+                <div className="divide-y divide-slate-200">
+                  <div className="py-2 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-slate-900">Rx-8891 · Esther Muthoni</div>
+                      <div className="text-slate-600 text-[11px]">Metformin 500mg BD + Amlodipine 5mg OD</div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                      Verified by Pharm. Faith
+                    </span>
+                  </div>
+                  <div className="py-2 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-slate-900">Rx-8894 · Juma Kimani</div>
+                      <div className="text-slate-600 text-[11px]">Amlodipine 10mg OD + Atorvastatin 20mg Nocte</div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                      Pending Pharmacist Sign-off
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 4. CARE SUB-SECTIONS (Refill Queue, Intervention Queue, Care Plans, Wellness) */}
+      {/* ========================================================================= */}
+      {isCareSubSection && (
+        activePharmacy?.subscription_plan === 'basic' ? (
+          <FeatureGatedCard
+            featureId="refill_management"
+            featureName="Refill Prediction Engine & Care Protocols"
+            requiredPlan="standard"
+            currentPlan="basic"
+            pharmacyId={activePharmacy.id}
+            onUpgradeSuccess={(newPlan) => {
+              activePharmacy.subscription_plan = newPlan;
+              onRefresh();
+            }}
+          />
+        ) : (
+        <div className="space-y-6">
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+            {[
+              { id: 'care:refills', label: 'Refill Queue' },
+              { id: 'care:interventions', label: 'Intervention Queue' },
+              { id: 'care:plans', label: 'Care Plans' },
+              { id: 'care:wellness', label: 'Wellness' },
+            ].map((sub) => {
+              const isActive = activeSection === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => onTabChange && onTabChange(sub.id)}
+                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {activeSection === 'care:refills' && 'Monthly Chronic Refill Queue (28 Due · 7 Overdue)'}
+                  {activeSection === 'care:interventions' && 'Clinical Interventions & Safety Queue (3 High Priority)'}
+                  {activeSection === 'care:plans' && 'Personalized Chronic Disease Care Plans'}
+                  {activeSection === 'care:wellness' && 'Patient Remote Wellness & Vitals Monitoring'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Automated renewal triggers, adherence notifications &amp; pharmacist oversight
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              {patients.length === 0 ? (
+                <div className="p-6 bg-slate-50 rounded-lg border border-slate-200 text-center text-slate-400">
+                  <p className="font-semibold text-slate-700">No overdue refills</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">All patient medication renewal dates are currently up to date.</p>
+                </div>
+              ) : (
+                patients.slice(0, 2).map((p) => (
+                  <div key={p.id} className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-slate-900">{p.name} ({p.patient_number || p.id})</div>
+                      <div className="text-slate-600 text-[11px]">
+                        {(p.chronic_conditions || []).join(", ") || "Maintenance Therapy"} · 30-day supply
+                      </div>
+                    </div>
+                    <button className="px-3 py-1.5 bg-emerald-600 text-white font-semibold rounded-md cursor-pointer hover:bg-emerald-700">
+                      Authorize Refill
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+        )
+      )}
+
+      {/* ========================================================================= */}
+      {/* 5. COVERAGE & CARE CIRCLE (SPONSORS, PAYERS, CAREGIVERS) */}
+      {/* ========================================================================= */}
+      {isSponsorsSection && (
+        <CareCircleCoverageManagement
+          patients={patients}
+          activePharmacy={activePharmacy}
+          onRefresh={onRefresh}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* 6. REPORTS SECTION */}
+      {/* ========================================================================= */}
+      {isReportsSection && (
+        <RoleReportsView
+          role="admin"
+          patients={patients}
+          pharmacy={activePharmacy}
+          onRefresh={onRefresh}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* 7. STAFF & ACCESS SECTION */}
+      {/* ========================================================================= */}
+      {isStaffSection && (
+        <div className="space-y-6">
+          <StaffWorkloadWidget />
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Staff Directory &amp; Login Credentials Management
+                </h3>
+                <p className="text-xs text-slate-500">
+                  User credentials, temporary passwords, MFA enforcement &amp; role-based access
+                </p>
+              </div>
+              <button
+                onClick={() => setShowCreateUserModal(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New User Credentials</span>
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                  <tr>
+                    <th className="px-4 py-3">Staff Member</th>
+                    <th className="px-4 py-3">Role &amp; Clearance</th>
+                    <th className="px-4 py-3">Username (Email)</th>
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Account Status</th>
+                    <th className="px-4 py-3 text-right">Credentials Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {users.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                            {u.name.charAt(0)}
+                          </div>
+                          <div>
+                            <div className="font-semibold text-slate-900">{u.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {u.employee_id || u.id}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-800 border border-slate-200">
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-slate-700">{u.email}</td>
+                      <td className="px-4 py-3 font-mono text-slate-600">{u.phone}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold capitalize ${
+                            u.status === 'active'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-800 border border-rose-200'
+                          }`}
+                        >
+                          {u.status === 'active' ? (
+                            <UserCheck className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <UserX className="w-3 h-3 text-rose-600" />
+                          )}
+                          {u.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => setSelectedUserForCredentials(u)}
+                            className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <Key className="w-3 h-3 text-slate-500" />
+                            <span>Credentials</span>
+                          </button>
+                          <button
+                            onClick={() => handleToggleUserStatus(u)}
+                            className={`text-[11px] font-medium underline ${
+                              u.status === 'active'
+                                ? 'text-rose-600 hover:text-rose-700'
+                                : 'text-emerald-600 hover:text-emerald-700'
+                            }`}
+                          >
+                            {u.status === 'active' ? 'Suspend' : 'Activate'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 7.5. DELIVERIES & COURIER DISPATCH OPERATIONS */}
+      {/* ========================================================================= */}
+      {isDeliverySection && (
+        <div className="space-y-6">
+          {deliverySuccessMsg && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-lg flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{deliverySuccessMsg}</span>
+            </div>
+          )}
+
+          {/* Top Control Bar: Header & Primary Action */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            <div>
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5 text-emerald-600" />
+                <h2 className="text-base font-bold text-slate-900">
+                  Medication Delivery &amp; Courier Logistics Oversight
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Real-time dispatch status, courier workload, contactless doorstep handover, and tamper-proof verification
+              </p>
+            </div>
+
+            <button
+              onClick={() => setShowScheduleDeliveryModal(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer self-start sm:self-auto shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Schedule New Delivery</span>
+            </button>
+          </div>
+
+          {/* 4 Summary Performance Metrics */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+              <div className="text-xs font-medium text-slate-500 flex items-center justify-between">
+                <span>Total Scheduled</span>
+                <Truck className="w-4 h-4 text-slate-400" />
+              </div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                {deliveryTasks.length}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Active delivery workload</div>
+            </div>
+
+            <div className="p-4 bg-white rounded-xl border border-amber-200 shadow-xs bg-amber-50/20">
+              <div className="text-xs font-medium text-amber-800 flex items-center justify-between">
+                <span>Pending Dispatch</span>
+                <Clock className="w-4 h-4 text-amber-600" />
+              </div>
+              <div className="text-2xl font-bold font-mono text-amber-700 mt-2">
+                {deliveryTasks.filter((t) => t.status === 'pending').length}
+              </div>
+              <div className="text-[11px] text-amber-600 mt-1">Awaiting rider checkout</div>
+            </div>
+
+            <div className="p-4 bg-white rounded-xl border border-blue-200 shadow-xs bg-blue-50/20">
+              <div className="text-xs font-medium text-blue-800 flex items-center justify-between">
+                <span>Out for Delivery</span>
+                <Truck className="w-4 h-4 text-blue-600" />
+              </div>
+              <div className="text-2xl font-bold font-mono text-blue-700 mt-2">
+                {deliveryTasks.filter((t) => t.status === 'out_for_delivery').length}
+              </div>
+              <div className="text-[11px] text-blue-600 mt-1">In transit on route</div>
+            </div>
+
+            <div className="p-4 bg-white rounded-xl border border-emerald-200 shadow-xs bg-emerald-50/20">
+              <div className="text-xs font-medium text-emerald-800 flex items-center justify-between">
+                <span>Completed Handover</span>
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              </div>
+              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
+                {deliveryTasks.filter((t) => t.status === 'delivered').length}
+              </div>
+              <div className="text-[11px] text-emerald-600 mt-1">Handed over to patient</div>
+            </div>
+          </div>
+
+          {/* Deliveries Table with Filter Tabs */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+              <div className="flex items-center gap-2">
+                {(['all', 'pending', 'out_for_delivery', 'delivered'] as const).map((filter) => {
+                  const count =
+                    filter === 'all'
+                      ? deliveryTasks.length
+                      : deliveryTasks.filter((t) => t.status === filter).length;
+                  const label =
+                    filter === 'all'
+                      ? 'All Deliveries'
+                      : filter === 'pending'
+                      ? 'Pending Dispatch'
+                      : filter === 'out_for_delivery'
+                      ? 'Out for Delivery'
+                      : 'Completed';
+                  return (
+                    <button
+                      key={filter}
+                      onClick={() => setDeliveryFilter(filter)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        deliveryFilter === filter
+                          ? 'bg-slate-900 text-white font-semibold'
+                          : 'text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="text-[11px] text-slate-500 font-mono">
+                Tamper-Evident Seal Tracking Active
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                  <tr>
+                    <th className="px-4 py-3">Task &amp; Recipient</th>
+                    <th className="px-4 py-3">Medication Summary</th>
+                    <th className="px-4 py-3">Delivery Address</th>
+                    <th className="px-4 py-3">Courier / Assistant</th>
+                    <th className="px-4 py-3">Window &amp; Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {deliveryTasks
+                    .filter((t) => deliveryFilter === 'all' || t.status === deliveryFilter)
+                    .map((task) => (
+                      <tr key={task.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{task.patient_name}</div>
+                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
+                            <span className="font-bold text-slate-700">{task.task_code}</span>
+                            <span>·</span>
+                            <span>{task.patient_number}</span>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-800">{task.medication_summary}</div>
+                          <div className="text-[10px] text-slate-500 mt-0.5">
+                            {task.supply_days}-day supply ({task.item_count} items)
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <div className="text-slate-800 line-clamp-1">{task.delivery_address}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">{task.contact_phone}</div>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{task.assigned_to_name}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">{task.assigned_to_id}</div>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <div className="flex flex-col gap-1">
+                            <span className="text-[11px] font-mono text-slate-600">
+                              {task.delivery_window || task.due_time}
+                            </span>
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase self-start ${
+                                task.status === 'delivered'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : task.status === 'out_for_delivery'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {task.status.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                        </td>
+
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {task.status === 'pending' && (
+                              <button
+                                onClick={() => handleUpdateDeliveryStatus(task.id, 'out_for_delivery')}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1"
+                              >
+                                <Truck className="w-3 h-3" />
+                                <span>Dispatch</span>
+                              </button>
+                            )}
+                            {task.status === 'out_for_delivery' && (
+                              <button
+                                onClick={() => handleUpdateDeliveryStatus(task.id, 'delivered')}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-700 transition-colors cursor-pointer flex items-center gap-1"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Confirm</span>
+                              </button>
+                            )}
+                            {task.status === 'delivered' && (
+                              <span className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Handover Verified
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 8. SECURITY & AUDIT LOG SECTION */}
+      {/* ========================================================================= */}
+      {isSecuritySection && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Facility Security Operations &amp; Audit Log
+              </h3>
+              <p className="text-xs text-slate-500">
+                Immutable audit trail of authentication, data access, and tenant isolation events
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-slate-200 text-slate-800">
+              {auditLogs.length} Events Logged
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                <tr>
+                  <th className="px-4 py-3">Timestamp</th>
+                  <th className="px-4 py-3">Event Type</th>
+                  <th className="px-4 py-3">User</th>
+                  <th className="px-4 py-3">IP Address</th>
+                  <th className="px-4 py-3">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono">
+                {auditLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
+                      {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-800 border border-slate-200">
+                        {log.event}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-800">{log.user_id}</td>
+                    <td className="px-4 py-3 text-slate-500">{log.ip_address}</td>
+                    <td className="px-4 py-3 font-sans text-slate-600 truncate max-w-xs">
+                      {log.details ? JSON.stringify(log.details) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 9. PHARMACY SUBSCRIPTION, USAGE & BILLING (Requirements A, B, G, H, 11, 12) */}
+      {/* ========================================================================= */}
+      {isSubscriptionSection && activePharmacy && (
+        <PharmacySubscriptionBillingPage
+          activePharmacy={activePharmacy}
+          initialSection={activeSection}
+          onRefreshParent={onRefresh}
+          onTabChange={onTabChange}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* 10. PHARMACY SETTINGS & CONFIGURATION */}
+      {/* ========================================================================= */}
+      {isSettingsSection && activePharmacy && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-emerald-600" />
+                  Facility Configuration &amp; Practice Settings
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Manage dispensary credentials, communication gateway parameters, and operational thresholds
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  alert('Facility configuration saved successfully.');
+                }}
+                className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs whitespace-nowrap"
+              >
+                Save Settings
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+              {/* Facility Identity */}
+              <div className="space-y-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-slate-600" />
+                  Facility Identification
+                </h4>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-slate-500 text-[11px] mb-1">Official Name</label>
+                    <input
+                      type="text"
+                      defaultValue={activePharmacy.name}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-500 text-[11px] mb-1">Pharmacy Code</label>
+                      <input
+                        type="text"
+                        readOnly
+                        defaultValue={activePharmacy.pharmacy_code}
+                        className="w-full px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-xs text-slate-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-500 text-[11px] mb-1">County / Region</label>
+                      <input
+                        type="text"
+                        defaultValue={activePharmacy.county || 'Nairobi County'}
+                        className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-slate-500 text-[11px] mb-1">PPB Regulatory Premise License No.</label>
+                    <input
+                      type="text"
+                      defaultValue="PPB/PREM/2026/08492"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                  <div className="pt-2">
+                    <button
+                      onClick={() => setShowLogoModal(true)}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Update Logo &amp; Brand Colors</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Connected Communication Gateways */}
+              <div className="space-y-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <PhoneCall className="w-4 h-4 text-emerald-600" />
+                  RP Digital Telecom &amp; Gateway Links
+                </h4>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-slate-500 text-[11px] mb-1">RP Digital DID Phone Number</label>
+                    <input
+                      type="text"
+                      readOnly
+                      defaultValue={activePharmacy.communications?.did_number || '+254 700 123 456'}
+                      className="w-full px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-xs text-slate-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-500 text-[11px] mb-1">Default Alphanumeric Sender ID</label>
+                    <input
+                      type="text"
+                      defaultValue={(activePharmacy.communications as any)?.sender_id || 'AFYACARE'}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-xs uppercase"
+                    />
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>RP Digital Gateway link verified • Delivery receipts enabled</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Dispensing & Reorder Rules */}
+              <div className="space-y-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <Pill className="w-4 h-4 text-slate-600" />
+                  Clinical &amp; Inventory Thresholds
+                </h4>
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-slate-500 text-[11px] mb-1">Auto-Refill Alert Lead Time</label>
+                      <select className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs" defaultValue="7">
+                        <option value="5">5 Days Before Runout</option>
+                        <option value="7">7 Days Before Runout</option>
+                        <option value="10">10 Days Before Runout</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-500 text-[11px] mb-1">Stock Expiry Alert Window</label>
+                      <select className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs" defaultValue="60">
+                        <option value="30">30 Days (1 Month)</option>
+                        <option value="60">60 Days (2 Months)</option>
+                        <option value="90">90 Days (Quarter)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-slate-500 text-[11px] mb-1">Doorstep Delivery Courier Partner</label>
+                    <input
+                      type="text"
+                      defaultValue="Fargo Courier / Boda Express Network"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Data Protection & Security Controls */}
+              <div className="space-y-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-slate-600" />
+                  Security &amp; Kenya Data Protection (ODPC)
+                </h4>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200">
+                    <div>
+                      <div className="font-semibold text-slate-800 text-[11px]">Enforce Two-Factor Authentication (MFA)</div>
+                      <div className="text-[10px] text-slate-500">Require SMS OTP for all clinical staff</div>
+                    </div>
+                    <input type="checkbox" defaultChecked className="w-4 h-4 text-emerald-600 rounded" />
+                  </div>
+                  <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200">
+                    <div>
+                      <div className="font-semibold text-slate-800 text-[11px]">Patient Data Minimization</div>
+                      <div className="text-[10px] text-slate-500">Mask phone &amp; address on delivery handovers</div>
+                    </div>
+                    <input type="checkbox" defaultChecked className="w-4 h-4 text-emerald-600 rounded" />
+                  </div>
+                  <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200">
+                    <div>
+                      <div className="font-semibold text-slate-800 text-[11px]">Break-Glass Clinical Override Audits</div>
+                      <div className="text-[10px] text-slate-500">Log electronic justification to immutable trail</div>
+                    </div>
+                    <input type="checkbox" defaultChecked className="w-4 h-4 text-emerald-600 rounded" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pharmacy Logo Upload Modal */}
+      <PharmacyLogoUploadModal
+        isOpen={showLogoModal}
+        onClose={() => setShowLogoModal(false)}
+        pharmacy={activePharmacy || null}
+        onLogoUpdated={(updated) => {
+          if (onPharmacyUpdated) onPharmacyUpdated(updated);
+          onRefresh();
+        }}
+      />
+
+      {/* Create User & Credentials Modal */}
+      <CreateUserModal
+        isOpen={showCreateUserModal}
+        onClose={() => setShowCreateUserModal(false)}
+        currentUserRole="admin"
+        currentPharmacyId={activePharmacy?.id || 'pharmacy-a'}
+        allPharmacies={allPharmacies}
+        onUserCreated={(newUser) => {
+          setUsers((prev) => [...prev, newUser]);
+          onRefresh();
+        }}
+      />
+
+      {/* View / Reset Credentials Slip Modal */}
+      <UserCredentialsSlipModal
+        isOpen={!!selectedUserForCredentials}
+        onClose={() => setSelectedUserForCredentials(null)}
+        user={selectedUserForCredentials}
+        pharmacy={activePharmacy || null}
+        onUserUpdated={(updatedUser) => {
+          setUsers(users.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+        }}
+      />
+
+      {/* Package Comparison & Commercial Plan Selector Modal */}
+      {showPackageComparisonModal && activePharmacy && (
+        <PackageComparisonModal
+          isOpen={true}
+          onClose={() => setShowPackageComparisonModal(false)}
+          currentPlan={(activePharmacy.subscription_plan as SubscriptionTier) || 'standard'}
+          pharmacyId={activePharmacy.id}
+          onPlanChanged={(newPlan) => {
+            activePharmacy.subscription_plan = newPlan;
+            setShowPackageComparisonModal(false);
+            onRefresh();
+          }}
+        />
+      )}
+
+      {/* Add / Edit Patient Modal (Scoped strictly to current pharmacy) */}
+      <PatientFormModal
+        isOpen={showPatientModal}
+        onClose={() => setShowPatientModal(false)}
+        mode={patientModalMode}
+        patient={selectedPatientForEdit}
+        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-a'}
+        pharmacyName={activePharmacy?.name || 'AfyaCare Chemist'}
+        currentUserRole={activeUser?.role || 'admin'}
+        currentUserName={activeUser?.name || 'Pharmacy Administrator'}
+        currentUserId={activeUser?.id}
+        onSaved={() => {
+          setShowPatientModal(false);
+          onRefresh();
+        }}
+      />
+
+      {/* Patient Care Assignment & Reassignment Modal */}
+      <PatientAssignmentModal
+        isOpen={showAssignModal}
+        onClose={() => setShowAssignModal(false)}
+        patient={selectedPatientForAssign}
+        currentUser={activeUser}
+        onAssigned={() => {
+          setShowAssignModal(false);
+          onRefresh();
+        }}
+      />
+
+      {/* Schedule New Courier Delivery Modal */}
+      {showScheduleDeliveryModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-emerald-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Schedule Courier Medication Dispatch
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowScheduleDeliveryModal(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleScheduleDelivery} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Target Patient</label>
+                <select
+                  value={newDeliveryForm.patient_id}
+                  onChange={(e) => {
+                    const sel = patients.find((p) => p.id === e.target.value);
+                    setNewDeliveryForm({
+                      ...newDeliveryForm,
+                      patient_id: e.target.value,
+                      delivery_address: sel?.address || newDeliveryForm.delivery_address,
+                      contact_phone: sel?.phone || newDeliveryForm.contact_phone,
+                    });
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  required
+                >
+                  <option value="">Select a registered patient...</option>
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.patient_number}) - {p.phone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Medication Package &amp; Items Summary
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Co-Diovan 160/12.5mg + Glucophage 500mg (30-day supply)"
+                  value={newDeliveryForm.medication_summary}
+                  onChange={(e) =>
+                    setNewDeliveryForm({ ...newDeliveryForm, medication_summary: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Delivery Address</label>
+                  <input
+                    type="text"
+                    placeholder="House / Estate / Street"
+                    value={newDeliveryForm.delivery_address}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_address: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Recipient Phone</label>
+                  <input
+                    type="text"
+                    placeholder="+254 712 345 678"
+                    value={newDeliveryForm.contact_phone}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, contact_phone: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Delivery Window</label>
+                  <select
+                    value={newDeliveryForm.delivery_window}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_window: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Morning (08:00 AM - 11:00 AM)">Morning (08:00 AM - 11:00 AM)</option>
+                    <option value="Midday (11:00 AM - 02:00 PM)">Midday (11:00 AM - 02:00 PM)</option>
+                    <option value="Afternoon (02:00 PM - 05:00 PM)">Afternoon (02:00 PM - 05:00 PM)</option>
+                    <option value="Evening (05:00 PM - 07:00 PM)">Evening (05:00 PM - 07:00 PM)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Assigned Courier</label>
+                  <select className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                    <option value="user-assistant-a">Kevin Mutua (Field Courier / Assistant)</option>
+                    <option value="courier-express">SpeedyLogistics Medical Courier</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Doorstep Notes &amp; Instructions
+                </label>
+                <input
+                  type="text"
+                  placeholder="Gate code, tamper-proof seal #, caregiver handover name..."
+                  value={newDeliveryForm.notes}
+                  onChange={(e) =>
+                    setNewDeliveryForm({ ...newDeliveryForm, notes: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowScheduleDeliveryModal(false)}
+                  className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-slate-900 text-white font-semibold rounded-lg hover:bg-slate-800 transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>Dispatch Delivery Task</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

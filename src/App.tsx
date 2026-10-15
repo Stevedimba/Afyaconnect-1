@@ -1,0 +1,490 @@
+import React, { useState, useEffect } from 'react';
+import { AppShell } from './components/layout/AppShell';
+import { IdorSecurityTester } from './components/security/IdorSecurityTester';
+import { GitHubConnectorModal } from './components/github/GitHubConnectorModal';
+import { SuperAdminDashboard } from './components/superadmin/SuperAdminDashboard';
+import { ClinicalPharmacistWorkspace } from './components/pharmacist/ClinicalPharmacistWorkspace';
+import { AssistantWorkspace } from './components/assistant/AssistantWorkspace';
+import { PatientPortal } from './components/patient/PatientPortal';
+import { AdminOperations } from './components/admin/AdminOperations';
+import { InventoryManagement } from './components/inventory/InventoryManagement';
+import { PharmacyPosView } from './components/pos/PharmacyPosView';
+import { CommunicationCenter } from './components/communications/CommunicationCenter';
+import { PharmacyLogoUploadModal } from './components/pharmacy/PharmacyLogoUploadModal';
+import { RoleAccessMatrixModal } from './components/security/RoleAccessMatrixModal';
+import { UserProfileModal } from './components/users/UserProfileModal';
+import { FirstLoginPasswordModal } from './components/auth/FirstLoginPasswordModal';
+import { LoginScreen } from './components/auth/LoginScreen';
+import { RoleReportsView } from './components/reports/RoleReportsView';
+import { Role, UserSession, PharmacyTenant, PatientRecord } from './types';
+import { api, getSession, setSession } from './services/api';
+import { INITIAL_USERS } from './server/mockData';
+
+export default function App() {
+  const initialSession = getSession();
+  const [environment, setEnvironment] = useState<'production' | 'demonstration'>('production');
+  const [currentRole, setCurrentRole] = useState<Role>(initialSession.role);
+  const [activeTab, setActiveTab] = useState<string>(
+    initialSession.role === 'superadmin' ? 'tenants' : 'dashboard'
+  );
+  const [pharmacies, setPharmacies] = useState<PharmacyTenant[]>([]);
+  const [activePharmacy, setActivePharmacy] = useState<PharmacyTenant | null>(null);
+  const [impersonatedTenant, setImpersonatedTenant] = useState<PharmacyTenant | null>(null);
+  const [patients, setPatients] = useState<PatientRecord[]>([]);
+  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState<boolean>(false);
+  const [isGitHubModalOpen, setIsGitHubModalOpen] = useState<boolean>(false);
+  const [showLogoModal, setShowLogoModal] = useState<boolean>(false);
+  const [isRbacModalOpen, setIsRbacModalOpen] = useState<boolean>(false);
+  const [isUserProfileModalOpen, setIsUserProfileModalOpen] = useState<boolean>(false);
+  const [isFirstLoginModalOpen, setIsFirstLoginModalOpen] = useState<boolean>(() => {
+    const s = getSession();
+    return Boolean(s?.must_change_password || (!s?.last_login && s?.temp_password));
+  });
+  const [isLoggedOut, setIsLoggedOut] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [notification, setNotification] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserSession>(initialSession);
+
+  const handleLogout = () => {
+    setIsLoggedOut(true);
+    setIsUserProfileModalOpen(false);
+    setNotification('You have successfully logged out of AfyaCare.');
+    setTimeout(() => setNotification(null), 3500);
+  };
+
+  const handleLogin = (user: UserSession) => {
+    setSession(user);
+    setCurrentUser(user);
+    setCurrentRole(user.role);
+    setIsLoggedOut(false);
+
+    // Prompt new users to update password on 1st login (all profiles)
+    if (user.must_change_password || !user.last_login) {
+      setIsFirstLoginModalOpen(true);
+    }
+
+    // If pharmacy user, switch to their pharmacy
+    if (user.role !== 'superadmin') {
+      const match = pharmacies.find((p) => p.id === user.pharmacy_id);
+      if (match) setActivePharmacy(match);
+      setImpersonatedTenant(null);
+    } else {
+      setImpersonatedTenant(null);
+    }
+
+    // Set default tab for role
+    if (user.role === 'superadmin') {
+      setActiveTab('tenants');
+    } else if (user.role === 'admin') {
+      setActiveTab('dashboard');
+    } else if (user.role === 'pharmacist' || user.role === 'pharmTech') {
+      setActiveTab('dashboard');
+    } else if (user.role === 'assistant') {
+      setActiveTab('deliveries');
+    } else if (user.role === 'patient') {
+      setActiveTab('my-health');
+    }
+
+    setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
+    setTimeout(() => setNotification(null), 3500);
+  };
+
+  const [dbError, setDbError] = useState<string | null>(null);
+
+  const handlePharmacyUpdated = (updatedPharmacy: PharmacyTenant) => {
+    setActivePharmacy(updatedPharmacy);
+    if (impersonatedTenant?.id === updatedPharmacy.id) {
+      setImpersonatedTenant(updatedPharmacy);
+    }
+    setPharmacies((prev) => {
+      const exists = prev.some((p) => p.id === updatedPharmacy.id);
+      if (exists) {
+        return prev.map((p) => (p.id === updatedPharmacy.id ? updatedPharmacy : p));
+      } else {
+        return [...prev, updatedPharmacy];
+      }
+    });
+    setNotification(`Updated pharmacy details for ${updatedPharmacy.name}`);
+    setTimeout(() => setNotification(null), 3500);
+  };
+
+  useEffect(() => {
+    loadInitialData();
+  }, []);
+
+  const loadInitialData = async () => {
+    setLoading(true);
+    setDbError(null);
+    try {
+      const [envData, phList] = await Promise.all([
+        api.getEnvironment().catch(() => null),
+        api.getPharmacies(),
+      ]);
+
+      if (envData) {
+        setEnvironment(envData.environment);
+      }
+
+      setPharmacies(phList);
+      if (phList.length > 0) {
+        setActivePharmacy(phList[0]);
+      } else {
+        setActivePharmacy(null);
+      }
+
+      // Load patients based on initial role
+      const s = getSession();
+      if (s.role !== 'superadmin' && s.role !== 'patient') {
+        const ptList = await api.getPatients().catch(() => []);
+        setPatients(ptList);
+      }
+    } catch (e: any) {
+      console.error('[AfyaConnect] Error loading initial pharmacy records:', e);
+      setDbError(e.message || 'Failed to connect to production database storage');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRoleChange = async (newRole: Role, userId: string, pharmacyId: string) => {
+    const user = INITIAL_USERS.find((u) => u.id === userId);
+    if (!user) return;
+
+    setSession(user);
+    setCurrentUser(user);
+    setCurrentRole(newRole);
+
+    // Prompt new users on 1st login across all profiles
+    if (user.must_change_password || !user.last_login) {
+      setIsFirstLoginModalOpen(true);
+    }
+
+    // Reset impersonation when changing roles
+    if (newRole !== 'superadmin') {
+      setImpersonatedTenant(null);
+    }
+
+    // Set sensible default tab for each role
+    if (newRole === 'superadmin') {
+      setActiveTab('tenants');
+    } else if (newRole === 'admin') {
+      setActiveTab('dashboard');
+    } else if (newRole === 'pharmacist' || newRole === 'pharmTech') {
+      setActiveTab('dashboard');
+    } else if (newRole === 'assistant') {
+      setActiveTab('deliveries');
+    } else if (newRole === 'patient') {
+      setActiveTab('my-health');
+    }
+
+    // Refresh patients with new session credentials
+    try {
+      if (newRole !== 'patient') {
+        const ptList = await api.getPatients();
+        setPatients(ptList);
+      }
+    } catch (e) {
+      console.warn('Patient fetch scoped by role:', e);
+    }
+
+    setNotification(`Switched persona to ${user.name} (${user.role.toUpperCase()})`);
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  const handlePharmacyChange = async (pharmacyId: string) => {
+    const match = pharmacies.find((p) => p.id === pharmacyId);
+    if (match) {
+      setActivePharmacy(match);
+      if (currentRole === 'superadmin') {
+        setImpersonatedTenant(match);
+      }
+      // Update session pharmacy if applicable
+      const s = getSession();
+      setSession({ ...s, pharmacy_id: pharmacyId });
+      try {
+        const ptList = await api.getPatients();
+        setPatients(ptList);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  };
+
+  const refreshData = async () => {
+    try {
+      const [phList, ptList] = await Promise.all([
+        api.getPharmacies(),
+        currentRole !== 'patient' ? api.getPatients() : Promise.resolve([]),
+      ]);
+      setPharmacies(phList);
+      if (currentRole !== 'patient') {
+        setPatients(ptList);
+      }
+    } catch (e) {
+      console.error('Refresh error:', e);
+    }
+  };
+
+  if (isLoggedOut) {
+    return (
+      <>
+        <LoginScreen onLogin={handleLogin} />
+        {notification && (
+          <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left">
+            {notification}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <AppShell
+      currentRole={currentRole}
+      currentUser={currentUser}
+      activePharmacy={activePharmacy}
+      allPharmacies={pharmacies}
+      environment={environment}
+      onRoleChange={handleRoleChange}
+      onPharmacyChange={handlePharmacyChange}
+      impersonatedTenant={impersonatedTenant}
+      onExitImpersonation={() => setImpersonatedTenant(null)}
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+      onOpenLogoModal={() => setShowLogoModal(true)}
+      onOpenUserProfileModal={() => setIsUserProfileModalOpen(true)}
+      onOpenFirstLoginModal={() => setIsFirstLoginModalOpen(true)}
+      onOpenRbacModal={() => setIsRbacModalOpen(true)}
+      onOpenGitHubModal={() => setIsGitHubModalOpen(true)}
+      onLogout={handleLogout}
+      onGlobalSearch={(query) => {
+        if (query.trim()) {
+          if (currentRole === 'pharmacist' || currentRole === 'pharmTech') {
+            setActiveTab('patients');
+          } else if (currentRole === 'admin') {
+            setActiveTab('patients:directory');
+          } else if (currentRole === 'assistant') {
+            setActiveTab('care:lookup');
+          } else if (currentRole === 'superadmin') {
+            setActiveTab('tenants');
+          }
+        }
+      }}
+    >
+      {/* Floating Toast Notification */}
+      {notification && (
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left">
+          {notification}
+        </div>
+      )}
+
+      {dbError && (
+        <div className="mx-4 my-3 p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between text-xs text-rose-800">
+          <div className="flex items-center gap-2">
+            <span className="font-bold">Database Persistence Diagnostic:</span>
+            <span>{dbError}</span>
+          </div>
+          <button
+            onClick={() => loadInitialData()}
+            className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg transition-colors cursor-pointer"
+          >
+            Retry Connection
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-24 text-slate-400 text-xs">
+          Connecting to AfyaCare Multi-Tenant Core...
+        </div>
+      ) : (
+        <>
+          {/* SUPERADMIN VIEWS */}
+          {currentRole === 'superadmin' && (
+            <SuperAdminDashboard
+              pharmacies={pharmacies}
+              onRefresh={refreshData}
+              activeTab={activeTab}
+              onPharmacyUpdated={handlePharmacyUpdated}
+              onTabChange={setActiveTab}
+              onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+              onOpenRbacModal={() => setIsRbacModalOpen(true)}
+              onImpersonateTenant={(ph) => {
+                setImpersonatedTenant(ph);
+                setActivePharmacy(ph);
+                setNotification(`Entered tenant support mode for ${ph.name}`);
+                setTimeout(() => setNotification(null), 3500);
+              }}
+            />
+          )}
+
+          {/* PHARMACY ADMINISTRATOR VIEWS */}
+          {currentRole === 'admin' && (
+            <>
+              {(activeTab === 'pos' || activeTab === 'pharmacy:pos') ? (
+                <PharmacyPosView
+                  currentUser={currentUser}
+                  activePharmacy={activePharmacy}
+                  patients={patients}
+                  onRefresh={refreshData}
+                  onSwitchToInventory={() => setActiveTab('pharmacy:inventory')}
+                />
+              ) : (activeTab === 'inventory' || activeTab === 'pharmacy:inventory' || activeTab === 'pharmacy:expiry') ? (
+                <InventoryManagement
+                  onRefresh={refreshData}
+                  onOpenPos={() => setActiveTab('pharmacy:pos')}
+                />
+              ) : activeTab.startsWith('communications') ? (
+                <CommunicationCenter
+                  patients={patients}
+                  activePharmacy={activePharmacy}
+                  onRefresh={refreshData}
+                />
+              ) : (
+                <AdminOperations
+                  patients={patients}
+                  onRefresh={refreshData}
+                  activeSection={activeTab}
+                  activePharmacy={activePharmacy}
+                  allPharmacies={pharmacies}
+                  onPharmacyUpdated={handlePharmacyUpdated}
+                  onTabChange={setActiveTab}
+                />
+              )}
+            </>
+          )}
+
+          {/* CLINICAL PHARMACIST & PHARMACY TECHNICIAN (MIRROR) VIEWS */}
+          {(currentRole === 'pharmacist' || currentRole === 'pharmTech') && (
+            <>
+              {(activeTab === 'pos' || activeTab === 'pharmacy:pos') && (
+                <PharmacyPosView
+                  currentUser={currentUser}
+                  activePharmacy={activePharmacy}
+                  patients={patients}
+                  onRefresh={refreshData}
+                  onSwitchToInventory={() => setActiveTab('inventory')}
+                />
+              )}
+              {(activeTab === 'dashboard' || activeTab === 'patients' || activeTab === 'prescriptions' || activeTab === 'renewals' || activeTab === 'care:plans' || activeTab === 'pharmacy:dispensing' || activeTab === 'reports') && (
+                <ClinicalPharmacistWorkspace
+                  patients={patients}
+                  onRefresh={refreshData}
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                />
+              )}
+              {activeTab === 'inventory' && (
+                <InventoryManagement
+                  onRefresh={refreshData}
+                  onOpenPos={() => setActiveTab('pos')}
+                />
+              )}
+              {activeTab === 'communications' && (
+                <CommunicationCenter
+                  patients={patients}
+                  activePharmacy={activePharmacy}
+                  onRefresh={refreshData}
+                />
+              )}
+            </>
+          )}
+
+          {/* PHARMACY ASSISTANT VIEWS */}
+          {currentRole === 'assistant' && (
+            <AssistantWorkspace
+              patients={patients}
+              onRefresh={refreshData}
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+              onViewPharmacistQueue={() => {
+                handleRoleChange('pharmacist', 'user-pharmacist-a', 'pharmacy-a');
+                setActiveTab('dashboard');
+              }}
+              onSwitchRole={(role) => {
+                const user = INITIAL_USERS.find((u) => u.role === role);
+                if (user) {
+                  handleRoleChange(role, user.id, user.pharmacy_id);
+                }
+              }}
+            />
+          )}
+
+          {/* PATIENT "MY HEALTH" PORTAL VIEWS */}
+          {currentRole === 'patient' && (
+            <PatientPortal
+              patientId="patient-001"
+              activeSection={activeTab}
+              onSectionChange={setActiveTab}
+            />
+          )}
+        </>
+      )}
+
+      {/* IDOR & Security Verification Suite Modal */}
+      <IdorSecurityTester
+        isOpen={isSecurityModalOpen}
+        onClose={() => setIsSecurityModalOpen(false)}
+      />
+
+      {/* GitHub Repository Connector Modal */}
+      <GitHubConnectorModal
+        isOpen={isGitHubModalOpen}
+        onClose={() => setIsGitHubModalOpen(false)}
+      />
+
+      {/* Global Pharmacy Logo Upload Modal */}
+      <PharmacyLogoUploadModal
+        isOpen={showLogoModal}
+        onClose={() => setShowLogoModal(false)}
+        pharmacy={activePharmacy}
+        onLogoUpdated={handlePharmacyUpdated}
+      />
+
+      {/* Role-Based Access Control (RBAC) Permissions Matrix Modal */}
+      <RoleAccessMatrixModal
+        isOpen={isRbacModalOpen}
+        onClose={() => setIsRbacModalOpen(false)}
+        currentRole={currentRole}
+      />
+
+      {/* User Profile & Password Change Modal */}
+      <UserProfileModal
+        isOpen={isUserProfileModalOpen}
+        onClose={() => setIsUserProfileModalOpen(false)}
+        currentUser={currentUser}
+        currentPharmacy={activePharmacy || undefined}
+        onOpenRbacMatrix={() => setIsRbacModalOpen(true)}
+        onPharmacyUpdated={(updatedPh) => {
+          setActivePharmacy(updatedPh);
+          setPharmacies((prev) => prev.map((p) => (p.id === updatedPh.id ? updatedPh : p)));
+        }}
+        onOpenSubscriptions={() => {
+          setIsUserProfileModalOpen(false);
+          if (currentUser.role === 'superadmin') {
+            setActiveTab('subscriptions');
+          } else {
+            setActiveTab('subscription');
+          }
+        }}
+        onLogout={handleLogout}
+        onTriggerFirstLoginPrompt={() => setIsFirstLoginModalOpen(true)}
+      />
+
+      {/* 1st Login Password Setup Prompt Modal (All Profiles) */}
+      <FirstLoginPasswordModal
+        isOpen={isFirstLoginModalOpen}
+        currentUser={currentUser}
+        onSuccess={(updatedUser) => {
+          setCurrentUser(updatedUser);
+          setSession(updatedUser);
+          setIsFirstLoginModalOpen(false);
+          setNotification(`Password secured for ${updatedUser.name} (${updatedUser.role.toUpperCase()})`);
+          setTimeout(() => setNotification(null), 3500);
+        }}
+        onClose={() => setIsFirstLoginModalOpen(false)}
+      />
+    </AppShell>
+  );
+}

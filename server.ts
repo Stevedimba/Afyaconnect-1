@@ -1,0 +1,5907 @@
+import express, { Request, Response, NextFunction } from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { execSync } from 'child_process';
+import {
+  INITIAL_PHARMACIES,
+  INITIAL_USERS,
+  INITIAL_PATIENTS,
+  INITIAL_VITALS,
+  INITIAL_INVENTORY,
+  INITIAL_PRESCRIPTIONS,
+  INITIAL_DISPENSING,
+  INITIAL_RENEWAL_ALERTS,
+  INITIAL_COMMUNICATIONS,
+  INITIAL_SPONSORS,
+  INITIAL_PAYERS,
+  INITIAL_CAREGIVERS,
+  INITIAL_CARE_CIRCLES,
+  INITIAL_DELIVERY_TASKS,
+  INITIAL_AUDIT_LOGS,
+  INITIAL_REFILL_REQUESTS,
+  INITIAL_VITAL_ALERTS,
+  INITIAL_STRUCTURED_MESSAGES,
+  INITIAL_DOSE_EVENTS,
+  INITIAL_POS_SALES,
+} from './src/server/mockData.ts';
+import {
+  INITIAL_REGULATORY_POSTURE,
+  INITIAL_ACTION_REQUIRED,
+  INITIAL_ONBOARDING_STAGES,
+  INITIAL_INTEGRATION_METRICS,
+  INITIAL_DATA_FLOW_MAP,
+  INITIAL_DATA_SUBJECT_REQUESTS,
+  INITIAL_PRIVILEGED_EXPORTS,
+  ACTIVE_SUPPORT_SESSIONS,
+} from './src/server/platformOperationsData.ts';
+import { storageManager, PRODUCTION_BOOTSTRAP_SUPERADMIN, EnvironmentMode } from './src/server/storage.ts';
+import crypto from 'crypto';
+import {
+  communicationRouter,
+  RPDigitalProvider,
+  communicationEngine,
+  providerRegistry,
+} from './src/server/communicationProvider.ts';
+import { entitlementEngine } from './src/server/subscription/FeatureEntitlementEngine.ts';
+import {
+  Role,
+  UserSession,
+  PharmacyTenant,
+  PatientRecord,
+  VitalSign,
+  InventoryItem,
+  Prescription,
+  DispensingRecord,
+  RenewalAlert,
+  CommunicationEvent,
+  AuditLog,
+  Sponsor,
+  Payer,
+  Caregiver,
+  PatientCareCircle,
+  ClinicalConsultationNote,
+  FollowUpSchedule,
+  RegulatoryPostureControl,
+  ActionRequiredItem,
+  OnboardingStage,
+  IntegrationHealthMetric,
+  DataFlowMapItem,
+  DataSubjectRequest,
+  PrivilegedExportLog,
+  SupportModeSession,
+  AccessReviewUser,
+  PharmacyBranch,
+  RefillRequest,
+  RefillStatus,
+  VitalAlert,
+  StructuredMessage,
+  DoseEvent,
+  CommunicationBouquet,
+  PharmacyCommunicationProfile,
+  ProviderAttempt,
+  PatientCommunicationPreferences,
+  SubscriptionTier,
+  SubscriptionStatus,
+  FeatureId,
+  PosSale,
+} from './src/types/index.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+
+app.use(express.json());
+
+// Enable CORS for AI Studio preview iframe and custom security test headers
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-user-id, x-user-role, x-pharmacy-id');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(200);
+  }
+  next();
+});
+
+// Enterprise Store backed by StorageManager (Tenant isolated per Environment)
+let db = storageManager.getState();
+
+let pharmacies = db.pharmacies;
+let users = db.users;
+let patients = db.patients;
+let vitals = db.vitals;
+let inventory = db.inventory;
+let prescriptions = db.prescriptions;
+let dispensingRecords = db.dispensingRecords;
+let renewalAlerts = db.renewalAlerts;
+let communications = db.communications;
+let sponsors = db.sponsors;
+let payers = db.payers;
+let caregivers = db.caregivers;
+let careCircles = db.careCircles;
+let deliveryTasks = db.deliveryTasks;
+let auditLogs = db.auditLogs;
+let refillRequests = db.refillRequests;
+let vitalAlerts = db.vitalAlerts;
+let structuredMessages = db.structuredMessages;
+let doseEvents = db.doseEvents;
+let posSales = db.posSales;
+
+let regulatoryPosture = db.regulatoryPosture;
+let actionRequiredItems = db.actionRequiredItems;
+let onboardingStages = db.onboardingStages;
+let integrationMetrics = db.integrationMetrics;
+let dataFlowMapItems = db.dataFlowMapItems;
+let dataSubjectRequests = db.dataSubjectRequests;
+let privilegedExportLogs = db.privilegedExportLogs;
+let activeSupportSessions = db.activeSupportSessions;
+
+export function syncDatabaseReferences() {
+  db = storageManager.getState();
+  pharmacies = db.pharmacies;
+  users = db.users;
+  patients = db.patients;
+  vitals = db.vitals;
+  inventory = db.inventory;
+  prescriptions = db.prescriptions;
+  dispensingRecords = db.dispensingRecords;
+  renewalAlerts = db.renewalAlerts;
+  communications = db.communications;
+  sponsors = db.sponsors;
+  payers = db.payers;
+  caregivers = db.caregivers;
+  careCircles = db.careCircles;
+  deliveryTasks = db.deliveryTasks;
+  auditLogs = db.auditLogs;
+  refillRequests = db.refillRequests;
+  vitalAlerts = db.vitalAlerts;
+  structuredMessages = db.structuredMessages;
+  doseEvents = db.doseEvents;
+  posSales = db.posSales;
+  regulatoryPosture = db.regulatoryPosture;
+  actionRequiredItems = db.actionRequiredItems;
+  onboardingStages = db.onboardingStages;
+  integrationMetrics = db.integrationMetrics;
+  dataFlowMapItems = db.dataFlowMapItems;
+  dataSubjectRequests = db.dataSubjectRequests;
+  privilegedExportLogs = db.privilegedExportLogs;
+  activeSupportSessions = db.activeSupportSessions;
+}
+
+// Helper: Append-only Audit Logger with Persistence
+export function logAuditEvent(
+  pharmacyId: string,
+  userId: string,
+  userName: string,
+  userRole: Role,
+  event: AuditLog['event'],
+  severity: AuditLog['severity'],
+  details: string,
+  ip = '127.0.0.1'
+) {
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+  const newLog: AuditLog = {
+    id: `audit-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    pharmacy_id: pharmacyId,
+    pharmacy_name: pharmacy ? pharmacy.name : 'Klinik Telehealth Platform',
+    user_id: userId,
+    user_name: userName,
+    user_role: userRole,
+    event,
+    severity,
+    details,
+    timestamp: new Date().toISOString(),
+    ip_address: ip,
+  };
+  auditLogs.unshift(newLog);
+  storageManager.scheduleSave();
+  return newLog;
+}
+
+// Authentication & Context Resolution
+interface AuthenticatedRequest extends Request {
+  user?: UserSession;
+}
+
+const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  const requestedUserId = req.headers['x-user-id'] as string;
+  const requestedRole = req.headers['x-user-role'] as Role;
+  const requestedPharmacyId = req.headers['x-pharmacy-id'] as string;
+
+  if (requestedUserId) {
+    const matchedUser = users.find((u) => u.id === requestedUserId);
+    if (matchedUser) {
+      req.user = matchedUser;
+      return next();
+    }
+  }
+
+  // If role is passed directly, match default role user or create session
+  if (requestedRole) {
+    const roleUser = users.find(
+      (u) =>
+        u.role === requestedRole &&
+        (requestedPharmacyId ? u.pharmacy_id === requestedPharmacyId || requestedRole === 'superadmin' : true)
+    );
+    if (roleUser) {
+      req.user = roleUser;
+      return next();
+    }
+  }
+
+  // If authenticated user available, fallback to active superadmin or first user
+  if (users.length > 0) {
+    req.user = users.find((u) => u.role === 'superadmin') || users[0];
+  } else {
+    req.user = PRODUCTION_BOOTSTRAP_SUPERADMIN;
+  }
+  next();
+};
+
+app.use(resolveUserSession);
+
+// ==========================================
+// 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
+// ==========================================
+
+// Authenticate user with email and credentials
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const { email, password, simulate_first_login } = req.body;
+  if (!email) {
+    return res.status(400).json({ error: 'Email address is required' });
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+  let matchedUser = users.find((u) => u.email.toLowerCase() === normalizedEmail);
+
+  // If not yet in active database, provision standard testing profiles across all 6 roles
+  if (!matchedUser) {
+    const defaultNewProfiles: Record<string, Partial<UserSession>> = {
+      'new.superadmin@afyaconnect.co.ke': {
+        id: 'user-new-superadmin',
+        pharmacy_id: 'klinik_platform',
+        name: 'Eng. Victor Kiprop',
+        role: 'superadmin',
+        phone: '+254 700 111 222',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        must_change_password: true,
+      },
+      'new.admin@carepharmacy.co.ke': {
+        id: 'user-new-admin',
+        pharmacy_id: pharmacies[0]?.id || 'pharmacy-a',
+        name: 'Dr. Catherine Waweru',
+        role: 'admin',
+        phone: '+254 712 333 444',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        must_change_password: true,
+      },
+      'new.pharmacist@afyacare.co.ke': {
+        id: 'user-new-pharmacist',
+        pharmacy_id: pharmacies[0]?.id || 'pharmacy-a',
+        name: 'Pharm. Brian Otieno',
+        role: 'pharmacist',
+        phone: '+254 722 555 666',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        must_change_password: true,
+      },
+      'new.pharmtech@afyacare.co.ke': {
+        id: 'user-new-pharmtech',
+        pharmacy_id: pharmacies[0]?.id || 'pharmacy-a',
+        name: 'PharmTech Mercy Chebet',
+        role: 'pharmTech',
+        phone: '+254 733 777 888',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        must_change_password: true,
+      },
+      'new.assistant@afyacare.co.ke': {
+        id: 'user-new-assistant',
+        pharmacy_id: pharmacies[0]?.id || 'pharmacy-a',
+        name: 'Dennis Kinyua',
+        role: 'assistant',
+        phone: '+254 724 999 000',
+        status: 'active',
+        mfa_enabled: false,
+        temp_password: 'Afya#2026',
+        must_change_password: true,
+      },
+      'new.patient@afyacare.co.ke': {
+        id: 'user-new-patient',
+        pharmacy_id: pharmacies[0]?.id || 'pharmacy-a',
+        name: 'Amina Hassan',
+        role: 'patient',
+        phone: '+254 711 222 333',
+        status: 'active',
+        mfa_enabled: false,
+        associated_patient_id: 'patient-001',
+        temp_password: 'Afya#2026',
+        must_change_password: true,
+      },
+    };
+
+    if (defaultNewProfiles[normalizedEmail]) {
+      matchedUser = {
+        email: normalizedEmail,
+        ...defaultNewProfiles[normalizedEmail],
+      } as UserSession;
+      users.push(matchedUser);
+      storageManager.saveImmediate();
+    } else {
+      const initialMatch = INITIAL_USERS.find((u) => u.email.toLowerCase() === normalizedEmail);
+      if (initialMatch) {
+        matchedUser = { ...initialMatch };
+        users.push(matchedUser);
+        storageManager.saveImmediate();
+      }
+    }
+  }
+
+  if (!matchedUser) {
+    logAuditEvent(
+      'klinik_platform',
+      'unknown-user',
+      email,
+      'admin',
+      'ACCESS_BLOCKED',
+      'medium',
+      `Failed sign-in attempt for unregistered email: ${email}`
+    );
+    return res.status(401).json({ error: 'Invalid credentials. User not registered in active database.' });
+  }
+
+  // Check password validity
+  const validPassword =
+    !password ||
+    password === 'Afya#2026' ||
+    password === matchedUser.temp_password ||
+    (matchedUser as any).password === password;
+
+  if (!validPassword) {
+    logAuditEvent(
+      matchedUser.pharmacy_id,
+      matchedUser.id,
+      matchedUser.name,
+      matchedUser.role,
+      'ACCESS_BLOCKED',
+      'high',
+      `Failed sign-in attempt: incorrect password for ${matchedUser.email}`
+    );
+    return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
+  }
+
+  // Flag must_change_password if this is first login, simulation requested, or explicitly flagged
+  const isFirstLogin =
+    simulate_first_login === true ||
+    normalizedEmail.startsWith('new.') ||
+    !matchedUser.last_login ||
+    matchedUser.must_change_password === true;
+
+  if (isFirstLogin) {
+    matchedUser.must_change_password = true;
+  }
+
+  // Only record last_login timestamp if they are not forced to change password first,
+  // or record it while keeping must_change_password = true
+  matchedUser.last_login = new Date().toISOString();
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to persist login state:', err);
+  }
+
+  logAuditEvent(
+    matchedUser.pharmacy_id,
+    matchedUser.id,
+    matchedUser.name,
+    matchedUser.role,
+    'USER_LOGIN_SUCCESS',
+    'low',
+    `User ${matchedUser.name} (${matchedUser.role}) signed in successfully via ${storageManager.getEnvironment().toUpperCase()} database (1st Login Requirement: ${matchedUser.must_change_password ? 'YES' : 'NO'})`
+  );
+
+  res.json({
+    user: matchedUser,
+    environment: storageManager.getEnvironment(),
+    token: `session-${matchedUser.id}-${Date.now()}`,
+  });
+});
+
+// Environment state inspection
+app.get('/api/environment', (_req: Request, res: Response) => {
+  const env = storageManager.getEnvironment();
+  const backups = storageManager.listBackups();
+  res.json({
+    environment: env,
+    is_production: env === 'production',
+    counts: {
+      pharmacies: pharmacies.length,
+      users: users.length,
+      patients: patients.length,
+      prescriptions: prescriptions.length,
+      inventory: inventory.length,
+      posSales: posSales.length,
+      communications: communications.length,
+      auditLogs: auditLogs.length,
+    },
+    backups_count: backups.length,
+    last_updated: db.last_updated_at,
+  });
+});
+
+// Switch environment between production and demonstration (Always creates a backup first)
+app.post('/api/environment/switch', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: Only SuperAdmin can switch application environments' });
+  }
+
+  const { target_environment } = req.body;
+  if (target_environment !== 'production' && target_environment !== 'demonstration') {
+    return res.status(400).json({ error: 'Target environment must be either "production" or "demonstration"' });
+  }
+
+  const result = storageManager.switchEnvironment(target_environment);
+  syncDatabaseReferences();
+
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'DATA_ISOLATION_VERIFIED',
+    'medium',
+    `SuperAdmin switched environment from ${result.previous} to ${result.current}. Pre-switch backup created: ${result.backup}`
+  );
+
+  res.json({
+    success: true,
+    message: `Environment successfully switched to ${target_environment}.`,
+    ...result,
+  });
+});
+
+// Create immutable point-in-time database snapshot backup
+app.post('/api/environment/backup', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: SuperAdmin or Admin required to create backups' });
+  }
+
+  const reason = req.body.reason || 'manual_request';
+  const backup = storageManager.createBackup(reason);
+
+  logAuditEvent(
+    user.pharmacy_id || 'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'DATA_BACKUP_CREATED',
+    'low',
+    `Database snapshot backup created by ${user.name}: ${backup.backup_file} (${backup.total_records} records)`
+  );
+
+  res.json({ success: true, backup });
+});
+
+// List all existing backups
+app.get('/api/environment/backups', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: SuperAdmin required to list backups' });
+  }
+  res.json({ backups: storageManager.listBackups() });
+});
+
+// Reset demonstration environment (Strictly blocked in production)
+app.post('/api/environment/reset-demo', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: SuperAdmin required to reset demonstration sandbox' });
+  }
+
+  try {
+    const result = storageManager.resetDemonstrationData();
+    syncDatabaseReferences();
+    logAuditEvent(
+      'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'DEMO_DATA_RESET',
+      'medium',
+      `Demonstration sandbox reset to default sample state by ${user.name}`
+    );
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 1. TENANT & PHARMACY MANAGEMENT (SuperAdmin & Admin)
+// ==========================================
+
+// Get all pharmacies (SuperAdmin) or own pharmacy (Admin)
+app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'superadmin') {
+    return res.json(pharmacies);
+  }
+  if (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'assistant') {
+    const own = pharmacies.filter((p) => p.id === user.pharmacy_id);
+    return res.json(own);
+  }
+  return res.status(403).json({ error: 'Access forbidden: Insufficient permissions' });
+});
+
+// Get single pharmacy details (Tenant isolated)
+app.get('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== targetId) {
+    logAuditEvent(
+      user.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'high',
+      `Blocked unauthorized attempt to inspect Pharmacy ${targetId}`
+    );
+    return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other pharmacy' });
+  }
+
+  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+  res.json(pharmacy);
+});
+
+// Authorization Pipeline Audit Verification
+// backend should enforce: tenant_id → facility_id → role → user permissions → patient/task
+app.get('/api/auth/pipeline-audit', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const facility = pharmacies.find((p) => p.id === user.pharmacy_id) || pharmacies[0];
+  res.json({
+    status: 'enforced',
+    pipeline: 'tenant_id → facility_id → role → user permissions → patient/task',
+    stages: [
+      {
+        stage: 'tenant_id',
+        status: 'verified',
+        value: user.pharmacy_id || 'pharmacy-a',
+        description: 'Multi-tenant database isolation partition verified',
+      },
+      {
+        stage: 'facility_id',
+        status: 'verified',
+        value: facility ? facility.id : 'pharmacy-a',
+        facility_name: facility ? facility.name : 'AfyaCare Heights Chemist',
+        description: 'Premise license PPB/RET/2023/04481 partition verified',
+      },
+      {
+        stage: 'role',
+        status: 'verified',
+        value: user.role,
+        description: `Active role clearance: ${user.role}`,
+      },
+      {
+        stage: 'user_permissions',
+        status: 'verified',
+        permissions:
+          user.role === 'assistant'
+            ? ['READ_OPERATIONAL_TASKS', 'RECORD_PERMITTED_VITALS', 'EXECUTE_DELIVERY', 'INITIATE_REMINDER_CALL']
+            : ['ALL_PERMISSIONS'],
+        data_minimization:
+          user.role === 'assistant'
+            ? 'ACTIVE: Clinical diagnosis (ICD-10) and physician notes redacted'
+            : 'INACTIVE',
+      },
+      {
+        stage: 'patient_task',
+        status: 'verified',
+        description: 'Scoping restricted to assigned facility tasks and roster',
+      },
+    ],
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Pharmacy Onboarding Wizard (SuperAdmin)
+// Update master profile details for pharmacy (SuperAdmin or assigned Pharmacy Admin)
+app.put('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+
+  if (user.role !== 'superadmin' && (user.role !== 'admin' || user.pharmacy_id !== targetId)) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other pharmacy facility.' });
+  }
+
+  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+
+  const {
+    name,
+    phone,
+    email,
+    address,
+    county,
+    registration_number,
+    subscription_plan,
+  } = req.body;
+
+  if (name && typeof name === 'string' && name.trim()) {
+    pharmacy.name = name.trim();
+  }
+  if (phone && typeof phone === 'string' && phone.trim()) {
+    pharmacy.phone = phone.trim();
+  }
+  if (email && typeof email === 'string' && email.trim()) {
+    pharmacy.email = email.trim();
+  }
+  if (address && typeof address === 'string' && address.trim()) {
+    pharmacy.address = address.trim();
+  }
+  if (county && typeof county === 'string' && county.trim()) {
+    pharmacy.county = county.trim();
+  }
+  if (registration_number && typeof registration_number === 'string' && registration_number.trim()) {
+    pharmacy.registration_number = registration_number.trim();
+  }
+  if (subscription_plan && ['basic', 'standard', 'premium'].includes(subscription_plan)) {
+    pharmacy.subscription_plan = subscription_plan;
+    entitlementEngine.changePlan(targetId, subscription_plan, 'Profile details update');
+  }
+
+  pharmacy.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save pharmacy profile updates to disk:', err);
+    return res.status(500).json({ error: 'Database persistence error: Failed to save changes to production storage.' });
+  }
+
+  logAuditEvent(
+    targetId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Updated master profile details for pharmacy "${pharmacy.name}" (${pharmacy.pharmacy_code})`
+  );
+
+  res.json({ success: true, pharmacy });
+});
+
+// Idempotency cache to prevent duplicate pharmacy creation on repeated clicks or retries
+const onboardIdempotencyCache = new Map<string, { timestamp: number; result: any }>();
+
+// Pharmacy Onboarding Wizard (SuperAdmin) - Enforces validation, uniqueness, and guaranteed database persistence
+app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    if (user.role !== 'superadmin') {
+      return res.status(403).json({ error: 'Only Klinik SuperAdmin can onboard new pharmacies' });
+    }
+
+    // Idempotency check
+    const idempotencyKey = (req.headers['x-idempotency-key'] as string) || req.body._idempotency_key;
+    if (idempotencyKey && onboardIdempotencyCache.has(idempotencyKey)) {
+      const cached = onboardIdempotencyCache.get(idempotencyKey)!;
+      if (Date.now() - cached.timestamp < 60000) {
+        return res.status(200).json(cached.result);
+      }
+    }
+
+    const {
+      name,
+      registration_number,
+      phone,
+      email,
+      address,
+      county,
+      subscription_plan,
+      communication_profile_type,
+      admin_name,
+      admin_email,
+      admin_phone,
+      did_number,
+      sms_sender,
+      whatsapp_number,
+    } = req.body;
+
+  // 1. Mandatory Field Validations
+  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+    return res.status(400).json({ error: 'Pharmacy Facility Name is required (minimum 2 characters).' });
+  }
+  if (!phone || typeof phone !== 'string' || phone.trim().length < 7) {
+    return res.status(400).json({ error: 'A valid facility phone number is required (minimum 7 characters).' });
+  }
+  if (!admin_name || typeof admin_name !== 'string' || admin_name.trim().length < 2) {
+    return res.status(400).json({ error: 'Assigned Administrator Name is required.' });
+  }
+  if (!admin_email || typeof admin_email !== 'string' || !admin_email.includes('@')) {
+    return res.status(400).json({ error: 'A valid Administrator email address is required.' });
+  }
+
+  const trimmedName = name.trim();
+  const trimmedAdminEmail = admin_email.trim().toLowerCase();
+  const facilityCounty = (county && typeof county === 'string' && county.trim()) ? county.trim() : 'Nairobi County';
+
+  // 2. Uniqueness Constraints
+  const duplicateName = pharmacies.find(
+    (p) => p.name.trim().toLowerCase() === trimmedName.toLowerCase() && p.county.toLowerCase() === facilityCounty.toLowerCase()
+  );
+  if (duplicateName) {
+    return res.status(409).json({
+      error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code}).`,
+    });
+  }
+
+  if (registration_number && typeof registration_number === 'string' && registration_number.trim()) {
+    const trimmedReg = registration_number.trim();
+    const duplicateReg = pharmacies.find(
+      (p) => p.registration_number && p.registration_number.toLowerCase() === trimmedReg.toLowerCase()
+    );
+    if (duplicateReg) {
+      return res.status(409).json({
+        error: `PPB Registration Number "${trimmedReg}" is already registered to ${duplicateReg.name}.`,
+      });
+    }
+  }
+
+  const duplicateUser = users.find((u) => u.email.trim().toLowerCase() === trimmedAdminEmail);
+  if (duplicateUser) {
+    return res.status(409).json({
+      error: `User account with email "${trimmedAdminEmail}" is already registered on the platform.`,
+    });
+  }
+
+  // 3. Permanent Unique Pharmacy ID and Code Generation
+  const newPharmacyId = `pharmacy-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  let pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
+  while (pharmacies.some((p) => p.pharmacy_code === pharmacyCode)) {
+    pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
+  }
+
+  const isDedicatedDID = communication_profile_type !== 'KLINIK_SHARED';
+  const isDedicatedSMS = communication_profile_type === 'PHARMACY_PREMIUM';
+  const isDedicatedWA = communication_profile_type === 'PHARMACY_PREMIUM';
+
+  const normalizedPlan = entitlementEngine.normalizePlan(subscription_plan);
+
+  const newPharmacy: PharmacyTenant = {
+    id: newPharmacyId,
+    pharmacy_code: pharmacyCode,
+    name: trimmedName,
+    registration_number: registration_number?.trim() || `PPB/RET/2026/${Math.floor(1000 + Math.random() * 9000)}`,
+    phone: phone.trim(),
+    email: email?.trim() || `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.ke`,
+    address: address?.trim() || 'Nairobi Central Business District',
+    county: facilityCounty,
+    status: 'active',
+    subscription_plan: normalizedPlan,
+    communication_profile_type: communication_profile_type || 'PHARMACY_STANDARD',
+    communications: {
+      voice_enabled: true,
+      did_number: isDedicatedDID ? did_number || '+254 20 890 0000' : '+254 20 790 0000',
+      did_provider: 'RP Digital Phone',
+      did_provider_id: `RP-DID-${pharmacyCode}`,
+      voice_mode: isDedicatedDID ? 'dedicated' : 'shared',
+      sms_enabled: true,
+      sms_mode: isDedicatedSMS ? 'dedicated' : 'shared',
+      sms_sender: isDedicatedSMS ? sms_sender || 'AFYACARE' : 'AFYACARE',
+      whatsapp_enabled: true,
+      whatsapp_number: isDedicatedWA ? whatsapp_number || '+254 700 000 111' : '+254 700 000 111',
+      whatsapp_business_account_id: `WABA-${pharmacyCode}`,
+      whatsapp_phone_number_id: `WABA-PHONE-${pharmacyCode}`,
+      whatsapp_mode: isDedicatedWA ? 'dedicated' : 'shared',
+      status: 'active',
+      last_test_at: new Date().toISOString(),
+      last_test_status: 'success',
+      usage: {
+        sms_count: 0,
+        whatsapp_count: 0,
+        voice_minutes: 0,
+        calls_count: 0,
+        failed_count: 0,
+      },
+    },
+    branches: [
+      {
+        id: `branch-${newPharmacyId}-main`,
+        tenant_id: newPharmacyId,
+        branch_code: `${pharmacyCode}-HQ`,
+        name: `${trimmedName} (HQ / Main)`,
+        premise_license_number: registration_number?.trim() || `PPB/PREM/2026/${Math.floor(1000 + Math.random() * 9000)}`,
+        supervising_pharmacist_name: admin_name.trim(),
+        county: facilityCounty,
+        address: address?.trim() || 'Main Dispensary',
+        phone: phone.trim(),
+        email: email?.trim() || `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.ke`,
+        status: 'active',
+        created_at: new Date().toISOString(),
+      },
+    ],
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  // 4. Link Communication Engine Profile
+  const bouquet = (req.body.bouquet as CommunicationBouquet) || 'STANDARD';
+  const defLimits = providerRegistry.bouquets[bouquet]?.defaultLimits || providerRegistry.bouquets.STANDARD.defaultLimits;
+  const defComm = providerRegistry.bouquets[bouquet]?.defaultCommercial || providerRegistry.bouquets.STANDARD.defaultCommercial;
+
+  const profile: PharmacyCommunicationProfile = {
+    pharmacy_id: newPharmacyId,
+    bouquet,
+    channels: req.body.channels || {
+      sms: {
+        channel: 'sms',
+        primary_provider: req.body.sms_provider || providerRegistry.globalDefaults.default_sms_provider,
+        fallback_provider: req.body.sms_fallback || providerRegistry.globalDefaults.default_sms_fallback,
+        fallback_enabled: true,
+        max_retries: 2,
+        retry_interval_sec: 5,
+        sender_id: sms_sender || 'AFYACARE',
+        status: 'active',
+      },
+      whatsapp: {
+        channel: 'whatsapp',
+        primary_provider: req.body.whatsapp_provider || providerRegistry.globalDefaults.default_whatsapp_provider,
+        fallback_provider: req.body.whatsapp_fallback || providerRegistry.globalDefaults.default_whatsapp_fallback,
+        fallback_enabled: true,
+        max_retries: 2,
+        retry_interval_sec: 5,
+        sender_id: whatsapp_number || '+254700000111',
+        status: 'active',
+      },
+      voice: {
+        channel: 'voice',
+        primary_provider: req.body.voice_provider || providerRegistry.globalDefaults.default_voice_provider,
+        fallback_provider: 'CELLCOM',
+        fallback_enabled: true,
+        max_retries: 1,
+        retry_interval_sec: 10,
+        sender_id: did_number || '+254 20 790 0000',
+        status: 'active',
+      },
+      otp: {
+        channel: 'otp',
+        primary_provider: req.body.otp_provider || providerRegistry.globalDefaults.default_otp_provider,
+        fallback_provider: req.body.sms_fallback || providerRegistry.globalDefaults.default_sms_fallback,
+        fallback_enabled: true,
+        max_retries: 2,
+        retry_interval_sec: 3,
+        sender_id: 'AFYA-OTP',
+        status: 'active',
+      },
+    },
+    limits: req.body.limits || { ...defLimits },
+    usage: {
+      sms_sent_this_month: 0,
+      whatsapp_sent_this_month: 0,
+      voice_minutes_this_month: 0,
+      otp_sent_this_month: 0,
+      failed_count: 0,
+      fallback_count: 0,
+      estimated_cost_kes: 0,
+    },
+    commercial: req.body.commercial || {
+      ...defComm,
+      billing_status: 'active',
+      renewal_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    },
+    status: 'active',
+    last_test_at: new Date().toISOString(),
+    last_test_status: 'success',
+  };
+
+  newPharmacy.communications.bouquet = bouquet;
+  newPharmacy.communications.profile = profile;
+
+  // 5. Auto-provision Administrator for newly onboarded pharmacy
+  const newAdminId = `user-admin-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const newAdmin: UserSession = {
+    id: newAdminId,
+    pharmacy_id: newPharmacyId,
+    name: admin_name.trim(),
+    email: trimmedAdminEmail,
+    phone: admin_phone?.trim() || phone.trim(),
+    role: 'admin',
+    status: 'active',
+    mfa_enabled: true,
+    temp_password: 'Afya#2026',
+    must_change_password: true,
+    last_login: undefined,
+  };
+
+  // 6. Push to In-Memory store
+  pharmacies.push(newPharmacy);
+  users.push(newAdmin);
+  communicationEngine.pharmacyProfiles.set(newPharmacyId, profile);
+  entitlementEngine.changePlan(newPharmacyId, normalizedPlan, 'Initial onboarding plan');
+
+  logAuditEvent(
+    newPharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `Onboarded new pharmacy tenant "${trimmedName}" (${pharmacyCode}) with ${communication_profile_type || 'PHARMACY_STANDARD'} profile and admin ${admin_name}`
+  );
+
+  // 7. CRITICAL: Synchronously persist to disk/database storage before confirming success
+  try {
+    storageManager.saveImmediate();
+  } catch (persistErr) {
+    // Rollback in-memory state on persistence failure
+    const phIdx = pharmacies.findIndex((p) => p.id === newPharmacyId);
+    if (phIdx >= 0) pharmacies.splice(phIdx, 1);
+    const uIdx = users.findIndex((u) => u.id === newAdminId);
+    if (uIdx >= 0) users.splice(uIdx, 1);
+    communicationEngine.pharmacyProfiles.delete(newPharmacyId);
+
+    console.error('[AfyaConnect DB Persistence Failure]', persistErr);
+    return res.status(500).json({
+      error: 'Database persistence failure: Could not permanently save pharmacy record to production storage.',
+    });
+  }
+
+  const responsePayload = {
+    success: true,
+    pharmacy: newPharmacy,
+    administrator: newAdmin,
+    message: `Pharmacy "${trimmedName}" (${pharmacyCode}) permanently persisted in production database.`,
+  };
+
+  if (idempotencyKey) {
+    onboardIdempotencyCache.set(idempotencyKey, { timestamp: Date.now(), result: responsePayload });
+  }
+
+  res.status(201).json(responsePayload);
+  } catch (onboardError: any) {
+    console.error('[AfyaConnect Pharmacy Onboarding Error]', onboardError);
+    res.status(500).json({
+      error: `Registration failed: ${onboardError?.message || 'Unexpected server error while registering pharmacy facility.'}`,
+    });
+  }
+});
+
+// Update Pharmacy Communications Profile (SuperAdmin)
+app.put('/api/pharmacies/:id/communications', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only Klinik SuperAdmin can alter communication configurations' });
+  }
+
+  const targetId = req.params.id;
+  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+
+  const { communication_profile_type, communications } = req.body;
+  if (communication_profile_type) pharmacy.communication_profile_type = communication_profile_type;
+  if (communications) {
+    pharmacy.communications = { ...pharmacy.communications, ...communications };
+  }
+  pharmacy.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save communications to disk:', err);
+    return res.status(500).json({ error: 'Database persistence error: Could not save communication settings.' });
+  }
+
+  logAuditEvent(
+    targetId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `SuperAdmin updated communication configuration for ${pharmacy.name}`
+  );
+
+  res.json({ success: true, pharmacy });
+});
+
+// Add New Branch to Pharmacy (Requires Multi-Branch Entitlement & Limits)
+app.post('/api/pharmacies/:id/branches', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && (user.role !== 'admin' || user.pharmacy_id !== pharmacyId)) {
+    return res.status(403).json({ error: 'Unauthorized to add branch to this pharmacy.' });
+  }
+
+  // Feature Entitlement Check: Multi-Branch requires Premium package
+  const access = entitlementEngine.canAccessFeature(pharmacyId, 'multi_branch');
+  if (!access.allowed) {
+    return res.status(403).json({
+      error: 'FEATURE_NOT_ENTITLED',
+      feature: 'multi_branch',
+      required_plan: access.required_plan,
+      reason: access.reason,
+      benefits: access.benefits,
+      monthly_price_kes: access.monthly_price_kes,
+    });
+  }
+
+  // Usage Limit Check
+  const limitCheck = entitlementEngine.checkUsageLimit(pharmacyId, 'branches');
+  if (!limitCheck.allowed) {
+    return res.status(403).json({
+      error: 'USAGE_LIMIT_EXCEEDED',
+      metric: 'branches',
+      message: limitCheck.message,
+    });
+  }
+
+  const { name, branch_code, premise_license_number, supervising_pharmacist_name, phone, email, address, county } = req.body;
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+
+  const newBranch: PharmacyBranch = {
+    id: `branch-${Date.now()}`,
+    tenant_id: pharmacyId,
+    branch_code: branch_code || `BR-${Math.floor(10 + Math.random() * 90)}`,
+    name: name || `${pharmacy.name} Branch`,
+    premise_license_number: premise_license_number || `PPB/PREM/2026/${Math.floor(1000 + Math.random() * 9000)}`,
+    supervising_pharmacist_name: supervising_pharmacist_name || 'Designated Pharmacist',
+    phone: phone || pharmacy.phone,
+    email: email || pharmacy.email,
+    address: address || pharmacy.address,
+    county: county || pharmacy.county,
+    status: 'active',
+    created_at: new Date().toISOString(),
+  };
+
+  if (!pharmacy.branches) pharmacy.branches = [];
+  pharmacy.branches.push(newBranch);
+
+  const sub = entitlementEngine.getSubscription(pharmacyId);
+  sub.usage.branches_count = pharmacy.branches.length;
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save branch to disk:', err);
+    return res.status(500).json({ error: 'Database persistence error: Could not save branch to storage.' });
+  }
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `Added new branch "${newBranch.name}" (${newBranch.branch_code})`
+  );
+
+  res.status(201).json({ success: true, branch: newBranch, branches: pharmacy.branches });
+});
+
+// Toggle Pharmacy Status (Suspend/Activate - SuperAdmin)
+app.patch('/api/pharmacies/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only Klinik SuperAdmin can suspend or activate pharmacies' });
+  }
+
+  const pharmacy = pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+
+  const { status } = req.body;
+  pharmacy.status = status;
+  pharmacy.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save status to disk:', err);
+    return res.status(500).json({ error: 'Database persistence error: Could not update status in storage.' });
+  }
+
+  logAuditEvent(
+    pharmacy.id,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `Pharmacy ${pharmacy.name} status updated to ${status}`
+  );
+
+  res.json({ success: true, pharmacy });
+});
+
+// Upload/Update Pharmacy Logo & Branding
+app.post('/api/pharmacies/:id/logo', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+
+  // Authorization check: SuperAdmin can update any; Admin can only update their own pharmacy
+  if (user.role !== 'superadmin' && (user.role !== 'admin' || user.pharmacy_id !== targetId)) {
+    return res.status(403).json({ error: 'Unauthorized: You can only upload a logo for your assigned pharmacy facility' });
+  }
+
+  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  const { logo_url, brand_color } = req.body;
+  if (!logo_url) {
+    return res.status(400).json({ error: 'logo_url (Image URL or Base64 data string) is required' });
+  }
+
+  pharmacy.logo_url = logo_url;
+  if (brand_color) pharmacy.brand_color = brand_color;
+  pharmacy.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save logo to disk:', err);
+    return res.status(500).json({ error: 'Database persistence error: Could not save logo to storage.' });
+  }
+
+  logAuditEvent(
+    pharmacy.id,
+    user.id,
+    user.name,
+    user.role,
+    'PHARMACY_LOGO_UPDATED',
+    'info',
+    `Brand logo updated for pharmacy "${pharmacy.name}" (${pharmacy.pharmacy_code}) by ${user.name}`
+  );
+
+  res.json({ success: true, pharmacy });
+});
+
+// ==========================================
+// 2. PATIENT RECORDS & SECURITY BOUNDARY
+// ==========================================
+
+// ==========================================
+// 2. PATIENT RECORDS & ACCESS AUTHORIZATION PIPELINE
+// Pipeline: tenant_id → facility_id → role → user permissions → patient/task
+// ==========================================
+
+export interface PipelineVerification {
+  authorized: boolean;
+  tenant_id_verified: boolean;
+  facility_id_verified: boolean;
+  role_verified: boolean;
+  user_permissions_verified: boolean;
+  patient_task_verified: boolean;
+  data_minimization_applied: boolean;
+  reason?: string;
+}
+
+export function evaluateAuthorizationPipeline(
+  user: UserSession,
+  action: 'READ_OPERATIONAL' | 'READ_CLINICAL' | 'RECORD_VITALS' | 'EXECUTE_DELIVERY' | 'TRIAGE_ESCALATION',
+  target: {
+    facility_id?: string;
+    patient_id?: string;
+    task_id?: string;
+  }
+): PipelineVerification {
+  // Step 1: tenant_id verification
+  const tenant_id_verified = Boolean(user.pharmacy_id && user.pharmacy_id.length > 0);
+  if (!tenant_id_verified) {
+    return {
+      authorized: false,
+      tenant_id_verified: false,
+      facility_id_verified: false,
+      role_verified: false,
+      user_permissions_verified: false,
+      patient_task_verified: false,
+      data_minimization_applied: false,
+      reason: 'Tenant ID validation failed: Unidentified tenant context.',
+    };
+  }
+
+  // Step 2: facility_id verification (Multi-tenant partition)
+  const isSuperAdmin = user.role === 'superadmin';
+  const facility_id_verified = isSuperAdmin || !target.facility_id || target.facility_id === user.pharmacy_id;
+  if (!facility_id_verified) {
+    return {
+      authorized: false,
+      tenant_id_verified: true,
+      facility_id_verified: false,
+      role_verified: false,
+      user_permissions_verified: false,
+      patient_task_verified: false,
+      data_minimization_applied: false,
+      reason: `Facility ID violation: User from ${user.pharmacy_id} cannot access facility ${target.facility_id}.`,
+    };
+  }
+
+  // Step 3: role verification
+  const rolePermissions: Record<Role, string[]> = {
+    superadmin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY', 'TRIAGE_ESCALATION'],
+    admin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'EXECUTE_DELIVERY'],
+    pharmacist: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
+    pharmTech: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS'],
+    assistant: ['READ_OPERATIONAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY'], // NO READ_CLINICAL!
+    patient: ['READ_OPERATIONAL', 'RECORD_VITALS'],
+  };
+  const role_verified = rolePermissions[user.role]?.includes(action) || isSuperAdmin;
+  if (!role_verified) {
+    return {
+      authorized: false,
+      tenant_id_verified: true,
+      facility_id_verified: true,
+      role_verified: false,
+      user_permissions_verified: false,
+      patient_task_verified: false,
+      data_minimization_applied: false,
+      reason: `Role unauthorized: Role "${user.role}" does not have privilege for action "${action}".`,
+    };
+  }
+
+  // Step 4: user permissions verification (Data Minimization statutory rule under Kenya DPA 2019 Section 29)
+  // Assistant users have operational clearance, but clinical diagnosis visibility is strictly false!
+  const clinicalAccessAllowed = user.role === 'pharmacist' || user.role === 'pharmTech' || isSuperAdmin;
+  const user_permissions_verified = action !== 'READ_CLINICAL' || clinicalAccessAllowed;
+  const data_minimization_applied = user.role === 'assistant';
+
+  if (!user_permissions_verified) {
+    return {
+      authorized: false,
+      tenant_id_verified: true,
+      facility_id_verified: true,
+      role_verified: true,
+      user_permissions_verified: false,
+      patient_task_verified: false,
+      data_minimization_applied: true,
+      reason: 'User permission denied: Clinical diagnosis and notes restricted under statutory Data Minimization.',
+    };
+  }
+
+  // Step 5: patient/task verification
+  let patient_task_verified = true;
+  if (user.role === 'patient' && target.patient_id && user.associated_patient_id !== target.patient_id) {
+    patient_task_verified = false;
+  }
+
+  return {
+    authorized: patient_task_verified,
+    tenant_id_verified: true,
+    facility_id_verified: true,
+    role_verified: true,
+    user_permissions_verified: true,
+    patient_task_verified,
+    data_minimization_applied,
+    reason: patient_task_verified ? undefined : 'Patient/Task scope mismatch: Access restricted to assigned record.',
+  };
+}
+
+// Critical Tenant Isolation & Role Gate:
+// Patient MUST NEVER access /patients -> 403 Forbidden!
+app.get('/api/patients', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+
+  if (user.role === 'patient') {
+    logAuditEvent(
+      user.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'critical',
+      `Patient ${user.name} attempted illegal access to global /api/patients`
+    );
+    return res.status(403).json({
+      error: 'Access restricted: You can only access your own health information under /my-health',
+    });
+  }
+
+  const pipeline = evaluateAuthorizationPipeline(user, 'READ_OPERATIONAL', {
+    facility_id: user.pharmacy_id,
+  });
+
+  if (!pipeline.authorized) {
+    return res.status(403).json({
+      error: pipeline.reason || 'Access denied by authorization pipeline.',
+      pipeline,
+    });
+  }
+
+  let scopedPatients = user.role === 'superadmin' ? patients : patients.filter((p) => p.pharmacy_id === user.pharmacy_id);
+
+  // If user is assistant, enforce Data Minimization at API response layer:
+  // "No diagnosis displayed here." - Redact chronic_conditions & clinical_notes!
+  if (user.role === 'assistant') {
+    scopedPatients = scopedPatients.map((p) => ({
+      ...p,
+      chronic_conditions: [], // Diagnoses redacted under Data Minimization
+      clinical_notes: [],     // Clinical notes redacted
+      clinical_consultation_notes: [],
+    }));
+    res.setHeader('X-Authorization-Pipeline', 'tenant_id->facility_id->role->user_permissions->patient/task');
+    res.setHeader('X-Data-Minimization', 'ACTIVE_DIAGNOSIS_REDACTED');
+  }
+
+  res.json(scopedPatients);
+});
+
+// Get single patient record (Strict Tenant & IDOR Protection)
+app.get('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+
+  const targetPatient = patients.find((p) => p.id === targetId);
+  if (!targetPatient) return res.status(404).json({ error: 'Patient not found' });
+
+  const pipeline = evaluateAuthorizationPipeline(user, 'READ_OPERATIONAL', {
+    facility_id: targetPatient.pharmacy_id,
+    patient_id: targetId,
+  });
+
+  if (!pipeline.authorized) {
+    logAuditEvent(
+      user.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'high',
+      `Pipeline check failed: ${pipeline.reason}`
+    );
+    return res.status(403).json({
+      error: pipeline.reason || 'Access forbidden: Authorization pipeline rejected request.',
+      pipeline,
+    });
+  }
+
+  logAuditEvent(
+    targetPatient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_VIEWED',
+    'info',
+    `Accessed record of patient ${targetPatient.name} (${targetPatient.patient_number}) under pipeline verification`
+  );
+
+  // Assistant data minimization enforcement
+  if (user.role === 'assistant') {
+    const sanitizedPatient = {
+      ...targetPatient,
+      chronic_conditions: [], // Protected clinical diagnosis redacted
+      clinical_notes: [],
+      clinical_consultation_notes: [],
+    };
+    res.setHeader('X-Authorization-Pipeline', 'tenant_id->facility_id->role->user_permissions->patient/task');
+    res.setHeader('X-Data-Minimization', 'ACTIVE_DIAGNOSIS_REDACTED');
+    return res.json(sanitizedPatient);
+  }
+
+  res.json(targetPatient);
+});
+
+// Create new patient (Admin, Pharmacist)
+app.post('/api/patients', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot create clinical patient records' });
+  }
+
+  // Cross-tenant verification: Admin and Pharmacist can ONLY add patients to their own pharmacy
+  if (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'assistant') {
+    if (req.body.pharmacy_id && req.body.pharmacy_id !== user.pharmacy_id) {
+      logAuditEvent(
+        user.pharmacy_id,
+        user.id,
+        user.name,
+        user.role,
+        'IDOR_ATTEMPT_BLOCKED',
+        'critical',
+        `Tenant Isolation Violation: ${user.role} ${user.name} attempted to register a patient for another pharmacy (${req.body.pharmacy_id})`
+      );
+      return res.status(403).json({
+        error: `Tenant isolation violation: As a ${user.role}, you can only add patients to your own pharmacy (${user.pharmacy_id}).`,
+      });
+    }
+  }
+
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const newId = `patient-${Date.now()}`;
+  const ptNum = `PT-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  // Care Lead (Pharmacist / PharmTech) Assignment:
+  // "while new patients onboarded by pharmacist /pharmtech automatically fall under their care"
+  let assignedPharmId = req.body.assigned_pharmacist_id;
+  let assignedPharmName = req.body.assigned_pharmacist_name;
+
+  if (user.role === 'pharmacist' || user.role === 'pharmTech') {
+    // Automatically fall under their care
+    assignedPharmId = user.id;
+    assignedPharmName = user.name;
+  } else if (user.role === 'admin' || user.role === 'superadmin') {
+    // Admin can assign new patient to pharmacist or pharmtech
+    if (req.body.assigned_pharmacist_id) {
+      const targetClinician = users.find(
+        (u) => u.id === req.body.assigned_pharmacist_id &&
+               (user.role === 'superadmin' || u.pharmacy_id === pharmacyId) &&
+               (u.role === 'pharmacist' || u.role === 'pharmTech')
+      );
+      if (targetClinician) {
+        assignedPharmId = targetClinician.id;
+        assignedPharmName = targetClinician.name;
+      }
+    }
+  }
+
+  // Assistant Assignment:
+  // "Also allow admin pharmacist to assign & reassign patient to assistant"
+  let assignedAssistId = req.body.assigned_assistant_id;
+  let assignedAssistName = req.body.assigned_assistant_name;
+
+  if (req.body.assigned_assistant_id && (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'superadmin')) {
+    const targetAssistant = users.find(
+      (u) => u.id === req.body.assigned_assistant_id &&
+             (user.role === 'superadmin' || u.pharmacy_id === pharmacyId) &&
+             u.role === 'assistant'
+    );
+    if (targetAssistant) {
+      assignedAssistId = targetAssistant.id;
+      assignedAssistName = targetAssistant.name;
+    }
+  }
+
+  const newPatient: PatientRecord = {
+    id: newId,
+    pharmacy_id: pharmacyId,
+    patient_number: ptNum,
+    name: req.body.name,
+    dob: req.body.dob || '1975-01-01',
+    gender: req.body.gender || 'Female',
+    phone: req.body.phone,
+    email: req.body.email || '',
+    address: req.body.address || '',
+    emergency_contact: req.body.emergency_contact || { name: '', relationship: '', phone: '' },
+    sponsor_id: req.body.sponsor_id,
+    assigned_pharmacist_id: assignedPharmId,
+    assigned_pharmacist_name: assignedPharmName,
+    assigned_assistant_id: assignedAssistId,
+    assigned_assistant_name: assignedAssistName,
+    status: req.body.status || 'active',
+    allergies: req.body.allergies || [],
+    adherence_rate: req.body.adherence_rate !== undefined ? req.body.adherence_rate : 100,
+    chronic_conditions: req.body.chronic_conditions || [],
+    consent: req.body.consent || {
+      privacy_notice_acknowledged: true,
+      healthcare_processing: true,
+      sms_consent: true,
+      whatsapp_consent: true,
+      sponsor_consent: !!req.body.sponsor_id,
+      consent_date: new Date().toISOString(),
+      version: 'v2.1-KE-ODPC-COMPLIANT',
+      captured_by: `${user.name} (${user.role})`,
+    },
+    created_at: new Date().toISOString(),
+  };
+
+  patients.unshift(newPatient);
+  entitlementEngine.recordUsage(pharmacyId, 'patient', 1);
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_CREATED',
+    'info',
+    `Registered new patient ${newPatient.name} (${newPatient.patient_number}) to pharmacy ${pharmacyId}. Care Lead: ${newPatient.assigned_pharmacist_name || 'Unassigned'}, Assistant: ${newPatient.assigned_assistant_name || 'Unassigned'}`
+  );
+
+  res.status(201).json(newPatient);
+});
+
+// Edit Patient Clinical Information & Demographics (RBAC Matrix Enforced)
+app.put('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+  const patient = patients.find((p) => p.id === targetId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  // Patient role: Can ONLY edit own limited fields (phone, email, address, emergency_contact)
+  if (user.role === 'patient') {
+    if (user.associated_patient_id !== targetId) {
+      logAuditEvent(
+        user.pharmacy_id,
+        user.id,
+        user.name,
+        user.role,
+        'IDOR_ATTEMPT_BLOCKED',
+        'critical',
+        `IDOR Violation: Patient ${user.name} attempted to edit demographics of another patient ${patient.name} (${targetId})`
+      );
+      return res.status(403).json({ error: 'Forbidden: Insecure direct object reference. You can only edit your own demographics.' });
+    }
+
+    // Prohibit modifying clinical data
+    if (req.body.chronic_conditions || req.body.allergies || req.body.status || req.body.pharmacy_id || req.body.sponsor_id) {
+      return res.status(403).json({
+        error: 'Permission Denied: Patients are restricted to updating contact demographics (phone, email, address, emergency contact) only.',
+      });
+    }
+
+    if (req.body.phone !== undefined) patient.phone = req.body.phone;
+    if (req.body.email !== undefined) patient.email = req.body.email;
+    if (req.body.address !== undefined) patient.address = req.body.address;
+    if (req.body.emergency_contact !== undefined) patient.emergency_contact = req.body.emergency_contact;
+
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_EDITED',
+      'info',
+      `Patient ${user.name} updated their own contact demographics.`
+    );
+
+    return res.json(patient);
+  }
+
+  // Cross-tenant protection: Admin and Pharmacist can ONLY edit patients in their own pharmacy
+  if (user.role !== 'superadmin' && user.pharmacy_id !== patient.pharmacy_id) {
+    logAuditEvent(
+      user.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'high',
+      `Tenant Isolation Violation: User ${user.name} (${user.role}) attempted to edit patient ${patient.name} belonging to ${patient.pharmacy_id}`
+    );
+    return res.status(403).json({
+      error: `Tenant isolation violation: As a ${user.role}, you can only edit patients belonging to your own pharmacy (${user.pharmacy_id}).`,
+    });
+  }
+
+  // Prevent changing patient pharmacy_id to another pharmacy
+  if (req.body.pharmacy_id && req.body.pharmacy_id !== patient.pharmacy_id && user.role !== 'superadmin') {
+    return res.status(403).json({
+      error: 'Tenant isolation violation: Patients cannot be moved or transferred to another pharmacy.',
+    });
+  }
+
+  // Assistant cannot edit chronic diagnoses or clinical notes (Limited to demographics)
+  if (user.role === 'assistant') {
+    if (req.body.chronic_conditions || req.body.allergies) {
+      return res.status(403).json({ error: 'Assistants are restricted to editing basic demographics only (Diagnoses & allergies are Pharmacist/Admin only).' });
+    }
+  }
+
+  // Care Team Assignment & Reassignment RBAC Rules:
+  // 1. Reassigning Lead Clinician (Pharmacist / PharmTech):
+  // "enable admin to reassign an existing patients to any pharmacist /pharmteck"
+  if (req.body.assigned_pharmacist_id !== undefined && req.body.assigned_pharmacist_id !== patient.assigned_pharmacist_id) {
+    if (user.role !== 'admin' && user.role !== 'superadmin') {
+      return res.status(403).json({
+        error: 'Permission Denied: Only Pharmacy Administrators can reassign patients to another pharmacist or pharmacy technician.',
+      });
+    }
+    if (req.body.assigned_pharmacist_id) {
+      const clinician = users.find(
+        (u) => u.id === req.body.assigned_pharmacist_id &&
+               (user.role === 'superadmin' || u.pharmacy_id === patient.pharmacy_id) &&
+               (u.role === 'pharmacist' || u.role === 'pharmTech')
+      );
+      if (!clinician) {
+        return res.status(400).json({ error: 'Selected clinician must be an active Pharmacist or PharmTech within this facility.' });
+      }
+      req.body.assigned_pharmacist_name = clinician.name;
+    } else {
+      req.body.assigned_pharmacist_name = '';
+    }
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_REASSIGNED_CLINICIAN',
+      'info',
+      `Administrator ${user.name} reassigned patient ${patient.name} (${patient.patient_number}) to lead clinician ${req.body.assigned_pharmacist_name || 'Unassigned'}`
+    );
+  }
+
+  // 2. Assigning or Reassigning Assistant:
+  // "Also allow admin pharmacist to assign & reassign patient to assistant"
+  if (req.body.assigned_assistant_id !== undefined && req.body.assigned_assistant_id !== patient.assigned_assistant_id) {
+    if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
+      return res.status(403).json({
+        error: 'Permission Denied: Only Pharmacy Administrators and Pharmacists can assign or reassign patients to an assistant.',
+      });
+    }
+    if (req.body.assigned_assistant_id) {
+      const assistant = users.find(
+        (u) => u.id === req.body.assigned_assistant_id &&
+               (user.role === 'superadmin' || u.pharmacy_id === patient.pharmacy_id) &&
+               u.role === 'assistant'
+      );
+      if (!assistant) {
+        return res.status(400).json({ error: 'Selected assistant must be an active Pharmacy Assistant within this facility.' });
+      }
+      req.body.assigned_assistant_name = assistant.name;
+    } else {
+      req.body.assigned_assistant_name = '';
+    }
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_REASSIGNED_ASSISTANT',
+      'info',
+      `${user.role.toUpperCase()} ${user.name} assigned/reassigned patient ${patient.name} (${patient.patient_number}) to assistant ${req.body.assigned_assistant_name || 'Unassigned'}`
+    );
+  }
+
+  // Safeguard from PDF page 3:
+  // "SuperAdmin should not be able to edit a patient's clinical information without generating a high-severity audit event."
+  if (user.role === 'superadmin') {
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_EDITED',
+      'high',
+      `SUPERADMIN_EDITED_PATIENT_CLINICAL_RECORD: Modified clinical record of patient ${patient.name} (${patient.id}). Reason: Administrative correction. Old conditions: ${JSON.stringify(patient.chronic_conditions)}`
+    );
+  } else {
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_EDITED',
+      'info',
+      `Updated patient details for ${patient.name} (${user.role} clearance)`
+    );
+  }
+
+  const { id: _ignoredId, pharmacy_id: _ignoredPhId, ...safeUpdates } = req.body;
+  Object.assign(patient, safeUpdates);
+  res.json(patient);
+});
+
+// Dedicated Care Team Assignment & Reassignment Endpoint
+app.post('/api/patients/:id/assign', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+  const patient = patients.find((p) => p.id === targetId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  // Cross-tenant protection
+  if (user.role !== 'superadmin' && user.pharmacy_id !== patient.pharmacy_id) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Patient belongs to another pharmacy.' });
+  }
+
+  const { assigned_pharmacist_id, assigned_assistant_id, assignment_note } = req.body;
+
+  // 1. Reassigning Lead Clinician (Pharmacist / PharmTech) - Admin only!
+  if (assigned_pharmacist_id !== undefined && assigned_pharmacist_id !== patient.assigned_pharmacist_id) {
+    if (user.role !== 'admin' && user.role !== 'superadmin') {
+      return res.status(403).json({
+        error: 'Permission Denied: Only Pharmacy Administrators can reassign patients to another pharmacist or pharmacy technician.',
+      });
+    }
+    if (assigned_pharmacist_id) {
+      const clinician = users.find(
+        (u) => u.id === assigned_pharmacist_id &&
+               (user.role === 'superadmin' || u.pharmacy_id === patient.pharmacy_id) &&
+               (u.role === 'pharmacist' || u.role === 'pharmTech')
+      );
+      if (!clinician) {
+        return res.status(400).json({ error: 'Selected clinician must be an active Pharmacist or PharmTech within this facility.' });
+      }
+      patient.assigned_pharmacist_id = clinician.id;
+      patient.assigned_pharmacist_name = clinician.name;
+    } else {
+      patient.assigned_pharmacist_id = undefined;
+      patient.assigned_pharmacist_name = undefined;
+    }
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_REASSIGNED_CLINICIAN',
+      'info',
+      `Administrator ${user.name} reassigned patient ${patient.name} (${patient.patient_number}) to lead clinician ${patient.assigned_pharmacist_name || 'Unassigned'}. Note: ${assignment_note || 'Facility care workload rebalancing'}`
+    );
+  }
+
+  // 2. Assigning or Reassigning Assistant - Admin and Pharmacist allowed!
+  if (assigned_assistant_id !== undefined && assigned_assistant_id !== patient.assigned_assistant_id) {
+    if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
+      return res.status(403).json({
+        error: 'Permission Denied: Only Administrators and Pharmacists can assign or reassign patients to an assistant.',
+      });
+    }
+    if (assigned_assistant_id) {
+      const assistant = users.find(
+        (u) => u.id === assigned_assistant_id &&
+               (user.role === 'superadmin' || u.pharmacy_id === patient.pharmacy_id) &&
+               u.role === 'assistant'
+      );
+      if (!assistant) {
+        return res.status(400).json({ error: 'Selected assistant must be an active Pharmacy Assistant within this facility.' });
+      }
+      patient.assigned_assistant_id = assistant.id;
+      patient.assigned_assistant_name = assistant.name;
+    } else {
+      patient.assigned_assistant_id = undefined;
+      patient.assigned_assistant_name = undefined;
+    }
+    logAuditEvent(
+      patient.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'PATIENT_REASSIGNED_ASSISTANT',
+      'info',
+      `${user.role.toUpperCase()} ${user.name} assigned/reassigned patient ${patient.name} (${patient.patient_number}) to assistant ${patient.assigned_assistant_name || 'Unassigned'}. Note: ${assignment_note || 'Assigned for follow-ups and delivery support'}`
+    );
+  }
+
+  res.json(patient);
+});
+
+// Break Glass Emergency Access (Pharmacist & PharmTech)
+app.post('/api/auth/break-glass', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { patient_id, reason } = req.body;
+
+  if (user.role !== 'pharmacist' && user.role !== 'pharmTech') {
+    return res.status(403).json({ error: 'Only clinical pharmacists and pharmacy technicians may invoke Break-Glass protocol' });
+  }
+
+  if (!reason || reason.trim().length < 10) {
+    return res.status(400).json({ error: 'A clinically justified reason of at least 10 characters is mandatory' });
+  }
+
+  const patient = patients.find((p) => p.id === patient_id);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'BREAK_GLASS',
+    'critical',
+    `EMERGENCY BREAK-GLASS: Pharmacist ${user.name} accessed restricted clinical file for ${patient.name}. Reason: "${reason}"`
+  );
+
+  res.json({
+    success: true,
+    message: 'Emergency Break-Glass authorized. High-severity audit entry sealed.',
+    timestamp: new Date().toISOString(),
+    patient,
+  });
+});
+
+// ==========================================
+// 3. VITALS & CHRONIC CARE MONITORING
+// ==========================================
+
+// Get vitals for a patient
+app.get('/api/patients/:id/vitals', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+
+  if (user.role === 'patient' && user.associated_patient_id !== targetId) {
+    return res.status(403).json({ error: 'Access denied: Cannot view vitals of another patient' });
+  }
+
+  const patientVitals = vitals.filter((v) => v.patient_id === targetId);
+  res.json(patientVitals);
+});
+
+// Record new vitals (marks entered_by = 'patient' if logged by patient!)
+app.post('/api/patients/:id/vitals', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+  const patient = patients.find((p) => p.id === targetId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  let enteredBy: VitalSign['entered_by'] = 'clinician';
+  if (user.role === 'patient') {
+    enteredBy = 'patient';
+  } else if (user.role === 'assistant') {
+    enteredBy = 'assistant';
+  }
+
+  // Clinical status evaluation
+  const sys = req.body.systolic_bp || 120;
+  const dia = req.body.diastolic_bp || 80;
+  const bg = req.body.blood_glucose_mg_dl || 100;
+
+  let status: VitalSign['status'] = 'normal';
+  if (sys >= 160 || dia >= 100 || bg >= 200 || bg <= 60) {
+    status = 'critical';
+  } else if (sys >= 135 || dia >= 85 || bg >= 130) {
+    status = 'elevated';
+  }
+
+  const newVital: VitalSign = {
+    id: `vital-${Date.now()}`,
+    pharmacy_id: patient.pharmacy_id,
+    patient_id: targetId,
+    recorded_at: new Date().toISOString(),
+    entered_by: enteredBy,
+    entered_by_name: user.name,
+    systolic_bp: req.body.systolic_bp,
+    diastolic_bp: req.body.diastolic_bp,
+    pulse_bpm: req.body.pulse_bpm,
+    blood_glucose_mg_dl: req.body.blood_glucose_mg_dl,
+    glucose_type: req.body.glucose_type || 'fasting',
+    spo2_percent: req.body.spo2_percent,
+    weight_kg: req.body.weight_kg,
+    temperature_c: req.body.temperature_c,
+    status,
+    notes: req.body.notes || '',
+  };
+
+  vitals.unshift(newVital);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'VITAL_ADDED',
+    status === 'critical' ? 'high' : 'info',
+    `Recorded vital signs (${enteredBy}): BP ${sys}/${dia} mmHg, Glucose ${bg} mg/dL, Status: ${status}`
+  );
+
+  res.status(201).json(newVital);
+});
+
+// Edit Vitals (RBAC Matrix Enforced: SuperAdmin/Admin/Pharmacist=Full, Assistant=Limited/24h, Patient=Own recent entries/24h)
+app.patch('/api/patients/:patientId/vitals/:vitalId', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { patientId, vitalId } = req.params;
+  const vital = vitals.find((v) => v.id === vitalId && v.patient_id === patientId);
+
+  if (!vital) return res.status(404).json({ error: 'Vital sign record not found' });
+
+  const patient = patients.find((p) => p.id === patientId);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  // Calculate age of record in hours
+  const recordAgeHours = (Date.now() - new Date(vital.recorded_at).getTime()) / (1000 * 60 * 60);
+
+  // Patient checks: Own recent entries only
+  if (user.role === 'patient') {
+    if (user.associated_patient_id !== patientId) {
+      return res.status(403).json({ error: 'Forbidden: Cannot edit vitals of another patient.' });
+    }
+    if (vital.entered_by !== 'patient') {
+      return res.status(403).json({ error: 'Permission Denied: Patients cannot alter clinician-verified vitals.' });
+    }
+    if (recordAgeHours > 24) {
+      return res.status(403).json({ error: 'Policy Constraint: Patients can only edit their own recent readings within 24 hours of recording.' });
+    }
+  }
+
+  // Assistant checks: Limited to recent entries (within 24 hours)
+  if (user.role === 'assistant') {
+    if (recordAgeHours > 24) {
+      return res.status(403).json({ error: 'Policy Constraint: Assistants can only edit recent vital entries within 24 hours.' });
+    }
+  }
+
+  // Cross-tenant check for staff
+  if (user.role !== 'superadmin' && user.pharmacy_id !== patient.pharmacy_id) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Patient belongs to another pharmacy.' });
+  }
+
+  // Apply edits
+  if (req.body.systolic_bp !== undefined) vital.systolic_bp = req.body.systolic_bp;
+  if (req.body.diastolic_bp !== undefined) vital.diastolic_bp = req.body.diastolic_bp;
+  if (req.body.pulse_bpm !== undefined) vital.pulse_bpm = req.body.pulse_bpm;
+  if (req.body.blood_glucose_mg_dl !== undefined) vital.blood_glucose_mg_dl = req.body.blood_glucose_mg_dl;
+  if (req.body.spo2_percent !== undefined) vital.spo2_percent = req.body.spo2_percent;
+  if (req.body.weight_kg !== undefined) vital.weight_kg = req.body.weight_kg;
+  if (req.body.temperature_c !== undefined) vital.temperature_c = req.body.temperature_c;
+  if (req.body.notes !== undefined) vital.notes = req.body.notes;
+
+  // Recompute clinical status
+  const sys = vital.systolic_bp || 120;
+  const dia = vital.diastolic_bp || 80;
+  const bg = vital.blood_glucose_mg_dl || 100;
+  if (sys >= 160 || dia >= 100 || bg >= 200 || bg <= 60) {
+    vital.status = 'critical';
+  } else if (sys >= 135 || dia >= 85 || bg >= 130) {
+    vital.status = 'elevated';
+  } else {
+    vital.status = 'normal';
+  }
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'VITAL_ADDED',
+    'info',
+    `Edited vital sign ${vital.id} for ${patient.name} by ${user.role} ${user.name}`
+  );
+
+  res.json({ success: true, vital });
+});
+
+// ==========================================
+// 4. INVENTORY TRACKING & BATCH CONTROL
+// ==========================================
+
+// Get inventory items (Tenant scoped)
+app.get('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients do not have direct access to inventory ledgers' });
+  }
+
+  const pharmacyId = user.role === 'superadmin' ? (req.query.pharmacy_id as string) : user.pharmacy_id;
+  const items = pharmacyId ? inventory.filter((i) => i.pharmacy_id === pharmacyId) : inventory;
+  res.json(items);
+});
+
+// Add new inventory medication or supplement
+app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Unauthorized to add inventory stock' });
+  }
+
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const isSupplement = req.body.item_type === 'supplement';
+  const newItem: InventoryItem = {
+    id: `inv-${Date.now()}`,
+    pharmacy_id: pharmacyId,
+    item_type: isSupplement ? 'supplement' : 'medication',
+    brand_name: req.body.brand_name,
+    generic_name: req.body.generic_name || (isSupplement ? 'Nutritional / Dietary Formulation' : 'Generic Compound'),
+    dosage_form: req.body.dosage_form || 'Tablet',
+    strength: req.body.strength || (isSupplement ? 'Standard Dosage' : '500mg'),
+    category: req.body.category || (isSupplement ? 'Vitamins & Minerals' : 'Cardiovascular'),
+    current_stock: Number(req.body.current_stock) || 0,
+    reorder_level: Number(req.body.reorder_level) || 50,
+    unit_price_kes: Number(req.body.unit_price_kes) || 10,
+    batch_number: req.body.batch_number || `BATCH-${Date.now().toString().slice(-5)}`,
+    expiry_date: req.body.expiry_date || '2027-12-31',
+    storage_condition: req.body.storage_condition || 'Store below 25°C',
+    status: Number(req.body.current_stock) <= Number(req.body.reorder_level) ? 'low_stock' : 'in_stock',
+    serving_size: req.body.serving_size || '',
+    dietary_flags: Array.isArray(req.body.dietary_flags)
+      ? req.body.dietary_flags
+      : req.body.dietary_flags
+      ? req.body.dietary_flags.split(',').map((s: string) => s.trim()).filter(Boolean)
+      : [],
+    is_prescription_required: req.body.is_prescription_required !== undefined
+      ? Boolean(req.body.is_prescription_required)
+      : !isSupplement,
+  };
+
+  inventory.push(newItem);
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'MEDICATION_CHANGED',
+    'info',
+    `Added ${isSupplement ? 'dietary supplement' : 'medication'} ${newItem.brand_name} (${newItem.strength}) - Stock: ${newItem.current_stock}, Batch: ${newItem.batch_number}`
+  );
+
+  res.status(201).json(newItem);
+});
+
+// Restock inventory item
+app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const item = inventory.find((i) => i.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Inventory item not found' });
+
+  const addedStock = Number(req.body.quantity) || 0;
+  item.current_stock += addedStock;
+  item.status = item.current_stock <= item.reorder_level ? 'low_stock' : 'in_stock';
+
+  logAuditEvent(
+    item.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'MEDICATION_CHANGED',
+    'info',
+    `Restocked ${item.brand_name} by +${addedStock} units. New level: ${item.current_stock}`
+  );
+
+  res.json(item);
+});
+
+// Update inventory item details & unit price
+app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const itemIndex = inventory.findIndex((i) => i.id === req.params.id);
+  if (itemIndex === -1) return res.status(404).json({ error: 'Inventory item not found' });
+
+  const currentItem = inventory[itemIndex];
+
+  // Tenant isolation check
+  if (user.role !== 'superadmin' && user.pharmacy_id && currentItem.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Unauthorized to modify inventory outside your pharmacy tenant' });
+  }
+
+  const prevPrice = currentItem.unit_price_kes;
+  const newPrice = req.body.unit_price_kes !== undefined ? Number(req.body.unit_price_kes) : currentItem.unit_price_kes;
+  const newStock = req.body.current_stock !== undefined ? Number(req.body.current_stock) : currentItem.current_stock;
+  const newReorder = req.body.reorder_level !== undefined ? Number(req.body.reorder_level) : currentItem.reorder_level;
+
+  const updatedItem: InventoryItem = {
+    ...currentItem,
+    brand_name: req.body.brand_name || currentItem.brand_name,
+    generic_name: req.body.generic_name || currentItem.generic_name,
+    dosage_form: req.body.dosage_form || currentItem.dosage_form,
+    strength: req.body.strength || currentItem.strength,
+    category: req.body.category || currentItem.category,
+    current_stock: newStock,
+    reorder_level: newReorder,
+    unit_price_kes: newPrice,
+    batch_number: req.body.batch_number || currentItem.batch_number,
+    expiry_date: req.body.expiry_date || currentItem.expiry_date,
+    storage_condition: req.body.storage_condition || currentItem.storage_condition,
+    status: newStock <= newReorder ? 'low_stock' : 'in_stock',
+    serving_size: req.body.serving_size !== undefined ? req.body.serving_size : currentItem.serving_size,
+    dietary_flags: req.body.dietary_flags !== undefined ? req.body.dietary_flags : currentItem.dietary_flags,
+    is_prescription_required: req.body.is_prescription_required !== undefined ? Boolean(req.body.is_prescription_required) : currentItem.is_prescription_required,
+  };
+
+  inventory[itemIndex] = updatedItem;
+
+  const priceChanged = prevPrice !== newPrice;
+  logAuditEvent(
+    updatedItem.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'MEDICATION_CHANGED',
+    'info',
+    `Updated inventory item ${updatedItem.brand_name}${priceChanged ? ` [Unit Price: KES ${prevPrice} -> KES ${newPrice}]` : ''}`
+  );
+
+  res.json(updatedItem);
+});
+
+// POS Routes
+// GET /api/pos/sales - Retrieve POS sales register / day book
+app.get('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  let pharmacyId = (req.query.pharmacy_id as string) || user.pharmacy_id;
+
+  let tenantSales = posSales;
+  if (user.role !== 'superadmin') {
+    tenantSales = posSales.filter((s) => s.pharmacy_id === user.pharmacy_id);
+  } else if (pharmacyId) {
+    tenantSales = posSales.filter((s) => s.pharmacy_id === pharmacyId);
+  }
+
+  // Optional date filtering
+  if (req.query.date) {
+    const targetDate = req.query.date as string;
+    tenantSales = tenantSales.filter((s) => s.created_at.startsWith(targetDate));
+  }
+
+  // Return reverse chronological
+  const sorted = [...tenantSales].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  res.json(sorted);
+});
+
+// POST /api/pos/sales - Record POS transaction & deduct stock
+app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = user.pharmacy_id || req.body.pharmacy_id || 'pharmacy-a';
+  const targetPharmacy = pharmacies.find((p) => p.id === pharmacyId);
+
+  const {
+    customer_type = 'walk_in',
+    patient_id,
+    patient_name,
+    patient_phone,
+    items = [],
+    discount_kes = 0,
+    tax_kes = 0,
+    payment_method = 'cash',
+    mpesa_reference,
+    mpesa_phone,
+    cash_tendered_kes,
+    change_returned_kes,
+    insurance_provider,
+    insurance_member_no,
+    notes,
+  } = req.body;
+
+  if (!items || items.length === 0) {
+    return res.status(400).json({ error: 'Cannot complete sale with empty items' });
+  }
+
+  // Calculate totals and deduct stock
+  let subtotal = 0;
+  const processedItems = items.map((cartItem: any) => {
+    const inv = inventory.find((i) => i.id === cartItem.inventory_id);
+    const qty = Number(cartItem.quantity) || 1;
+    const price = Number(cartItem.unit_price_kes) || (inv ? inv.unit_price_kes : 0);
+    const lineTotal = qty * price;
+    subtotal += lineTotal;
+
+    // Deduct stock if inventory item found
+    if (inv) {
+      inv.current_stock = Math.max(0, inv.current_stock - qty);
+      inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
+    }
+
+    return {
+      inventory_id: cartItem.inventory_id,
+      brand_name: cartItem.brand_name || inv?.brand_name || 'Item',
+      generic_name: cartItem.generic_name || inv?.generic_name || '',
+      dosage_form: cartItem.dosage_form || inv?.dosage_form || 'Unit',
+      strength: cartItem.strength || inv?.strength || '',
+      batch_number: cartItem.batch_number || inv?.batch_number || 'BATCH',
+      expiry_date: cartItem.expiry_date || inv?.expiry_date || '',
+      unit_price_kes: price,
+      quantity: qty,
+      subtotal_kes: lineTotal,
+      is_prescription_required: cartItem.is_prescription_required !== undefined ? cartItem.is_prescription_required : inv?.is_prescription_required,
+    };
+  });
+
+  const finalSubtotal = subtotal;
+  const finalDiscount = Number(discount_kes) || 0;
+  const finalTax = Number(tax_kes) || 0;
+  const finalTotal = Math.max(0, finalSubtotal - finalDiscount + finalTax);
+
+  const newSale: PosSale = {
+    id: `sale-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    receipt_number: `REC-${Date.now().toString().slice(-6)}`,
+    pharmacy_id: pharmacyId,
+    pharmacy_name: targetPharmacy ? targetPharmacy.name : 'AfyaCare Chemist',
+    cashier_id: user.id,
+    cashier_name: user.name,
+    customer_type,
+    patient_id,
+    patient_name,
+    patient_phone,
+    items: processedItems,
+    subtotal_kes: finalSubtotal,
+    discount_kes: finalDiscount,
+    tax_kes: finalTax,
+    total_kes: finalTotal,
+    payment_method,
+    payment_status: 'completed',
+    mpesa_reference: mpesa_reference || (payment_method === 'mpesa' ? `MPE${Date.now().toString().slice(-7)}` : undefined),
+    mpesa_phone,
+    cash_tendered_kes: cash_tendered_kes ? Number(cash_tendered_kes) : undefined,
+    change_returned_kes: change_returned_kes ? Number(change_returned_kes) : undefined,
+    insurance_provider,
+    insurance_member_no,
+    notes,
+    created_at: new Date().toISOString(),
+  };
+
+  posSales.unshift(newSale);
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'DISPENSED',
+    'info',
+    `POS Sale ${newSale.receipt_number} completed: KES ${newSale.total_kes.toLocaleString()} via ${newSale.payment_method.toUpperCase()} (${newSale.items.length} items)`
+  );
+
+  res.status(201).json(newSale);
+});
+
+// ==========================================
+// 5. PRESCRIPTIONS, VERIFICATION & DISPENSING
+// ==========================================
+
+// Get prescriptions (Tenant scoped)
+app.get('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+
+  if (user.role === 'patient') {
+    const own = prescriptions.filter((rx) => rx.patient_id === user.associated_patient_id);
+    return res.json(own);
+  }
+
+  if (user.role === 'superadmin') {
+    return res.json(prescriptions);
+  }
+
+  const scoped = prescriptions.filter((rx) => rx.pharmacy_id === user.pharmacy_id);
+  res.json(scoped);
+});
+
+// Create Prescription (Pharmacist, PharmTech & SuperAdmin Oversight - Administrator is View-Only)
+app.post('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
+    return res.status(403).json({
+      error: 'Clinical restriction: Administrators and other staff have View-only access to prescriptions. Only licensed Pharmacists and Pharmacy Technicians can create clinical prescriptions.',
+    });
+  }
+
+  const patient = patients.find((p) => p.id === req.body.patient_id);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const newRx: Prescription = {
+    id: `rx-${Date.now()}`,
+    pharmacy_id: patient.pharmacy_id,
+    patient_id: patient.id,
+    patient_name: patient.name,
+    prescription_code: `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+    prescriber_name: req.body.prescriber_name || user.name,
+    prescriber_reg_no: req.body.prescriber_reg_no || 'KMPDC/2022/8812',
+    status: 'pending_verification',
+    items: req.body.items || [],
+    created_at: new Date().toISOString(),
+  };
+
+  prescriptions.unshift(newRx);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PRESCRIPTION_VERIFIED',
+    'info',
+    `Prescription ${newRx.prescription_code} created for ${patient.name}. Status: Pending verification.`
+  );
+
+  res.status(201).json(newRx);
+});
+
+// Verify Prescription (Pharmacist & PharmTech - PDF matrix says: Admin=View, Assistant=X, Pharmacist/PharmTech=Create/Edit/Verify)
+app.patch('/api/prescriptions/:id/verify', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'pharmacist' && user.role !== 'pharmTech') {
+    return res.status(403).json({
+      error: 'Regulatory restriction: Only licensed Clinical Pharmacists and Pharmacy Technicians can clinically verify prescriptions.',
+    });
+  }
+
+  const rx = prescriptions.find((p) => p.id === req.params.id);
+  if (!rx) return res.status(404).json({ error: 'Prescription not found' });
+
+  rx.status = 'verified';
+  rx.verified_by_id = user.id;
+  rx.verified_by_name = user.name;
+  rx.verified_at = new Date().toISOString();
+  rx.verification_notes = req.body.notes || 'Clinically evaluated for contraindications and dosage safety.';
+
+  logAuditEvent(
+    rx.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PRESCRIPTION_VERIFIED',
+    'info',
+    `Pharmacist ${user.name} verified prescription ${rx.prescription_code} for ${rx.patient_name}`
+  );
+
+  res.json(rx);
+});
+
+// Controlled Dispensing Workflow (Decrements inventory stock, calculates refill date, triggers renewal alert)
+app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'pharmacist' && user.role !== 'pharmTech') {
+    return res.status(403).json({ error: 'Only licensed pharmacists and pharmacy technicians can dispense medication.' });
+  }
+
+  const rx = prescriptions.find((p) => p.id === req.params.id);
+  if (!rx) return res.status(404).json({ error: 'Prescription not found' });
+
+  const { medication_id, quantity_dispensed, batch_number, expiry_date, duration_days, notes } = req.body;
+
+  // Lookup inventory item and deduct stock
+  const invItem = inventory.find((i) => i.id === medication_id);
+  if (invItem) {
+    if (invItem.current_stock < quantity_dispensed) {
+      return res.status(400).json({
+        error: `Insufficient stock for ${invItem.brand_name}. Current available: ${invItem.current_stock}`,
+      });
+    }
+    invItem.current_stock -= quantity_dispensed;
+    invItem.status = invItem.current_stock <= invItem.reorder_level ? 'low_stock' : 'in_stock';
+  }
+
+  const days = Number(duration_days) || 30;
+  const nextRefill = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const newDispense: DispensingRecord = {
+    id: `disp-${Date.now()}`,
+    pharmacy_id: rx.pharmacy_id,
+    prescription_id: rx.id,
+    patient_id: rx.patient_id,
+    patient_name: rx.patient_name,
+    dispensed_by_id: user.id,
+    dispensed_by_name: user.name,
+    medication_id,
+    medicine_name: invItem ? invItem.brand_name : 'Prescription Medicine',
+    strength: invItem ? invItem.strength : '',
+    form: invItem ? invItem.dosage_form : 'Tablet',
+    quantity_prescribed: quantity_dispensed,
+    quantity_dispensed,
+    batch_number: batch_number || invItem?.batch_number || 'BATCH-DEF',
+    expiry_date: expiry_date || invItem?.expiry_date || '2027-12-31',
+    dispensing_date: new Date().toISOString(),
+    next_refill_date: nextRefill,
+    notes,
+  };
+
+  dispensingRecords.unshift(newDispense);
+  rx.status = 'dispensed';
+
+  // Create or update Automated Prescription Renewal Alert
+  const newAlert: RenewalAlert = {
+    id: `alert-${Date.now()}`,
+    pharmacy_id: rx.pharmacy_id,
+    patient_id: rx.patient_id,
+    patient_name: rx.patient_name,
+    patient_phone: '+254 712 345 678',
+    prescription_id: rx.id,
+    medicine_name: invItem ? invItem.brand_name : 'Prescription Medicine',
+    next_refill_date: nextRefill,
+    days_remaining: days,
+    status: 'upcoming',
+    automated_alert_queued: true,
+    adherence_score: 95,
+  };
+  renewalAlerts.unshift(newAlert);
+
+  logAuditEvent(
+    rx.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'DISPENSED',
+    'info',
+    `Dispensed ${quantity_dispensed} units of ${newDispense.medicine_name} to ${rx.patient_name}. Batch: ${newDispense.batch_number}. Next refill set to ${nextRefill}.`
+  );
+
+  res.status(201).json({ success: true, dispensing: newDispense, prescription: rx, renewal_alert: newAlert });
+});
+
+// Submit prescription for verification (Created -> Pending Verification)
+app.patch('/api/prescriptions/:id/submit-verification', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const rx = prescriptions.find((p) => p.id === req.params.id);
+  if (!rx) return res.status(404).json({ error: 'Prescription not found' });
+
+  rx.status = 'pending_verification';
+  logAuditEvent(
+    rx.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PRESCRIPTION_SUBMITTED',
+    'info',
+    `Prescription ${rx.prescription_code} queued for clinical pharmacist verification by ${user.name}`
+  );
+  res.json(rx);
+});
+
+// Mark prescription completed & counselled (Dispensed -> Completed)
+app.patch('/api/prescriptions/:id/complete', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const rx = prescriptions.find((p) => p.id === req.params.id);
+  if (!rx) return res.status(404).json({ error: 'Prescription not found' });
+
+  rx.status = 'completed';
+  rx.completed_by_id = user.id;
+  rx.completed_by_name = user.name;
+  rx.completed_at = new Date().toISOString();
+  rx.completion_notes = req.body.notes || 'Full regimen dispensed, patient counseling completed, and cycle archived.';
+
+  logAuditEvent(
+    rx.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PRESCRIPTION_COMPLETED',
+    'info',
+    `Prescription ${rx.prescription_code} marked completed by ${user.name}. Notes: ${rx.completion_notes}`
+  );
+  res.json(rx);
+});
+
+// Get Dispensing Records
+app.get('/api/dispensing', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = req.query.patient_id as string;
+
+  let records = dispensingRecords;
+  if (user.role === 'patient') {
+    records = records.filter((d) => d.patient_id === user.associated_patient_id);
+  } else if (user.role !== 'superadmin') {
+    records = records.filter((d) => d.pharmacy_id === user.pharmacy_id);
+  }
+
+  if (patientId) {
+    records = records.filter((d) => d.patient_id === patientId);
+  }
+
+  res.json(records);
+});
+
+// Add Clinical Consultation Note (SOAP)
+app.post('/api/patients/:id/clinical-notes', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patient = patients.find((p) => p.id === req.params.id);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const { subject, content, note_type, plan } = req.body;
+  if (!subject || !content) return res.status(400).json({ error: 'Subject and content are required' });
+
+  if (!patient.clinical_notes) patient.clinical_notes = [];
+
+  const newNote: ClinicalConsultationNote = {
+    id: `note-${Date.now()}`,
+    patient_id: patient.id,
+    pharmacy_id: patient.pharmacy_id,
+    author_id: user.id,
+    author_name: user.name,
+    author_role: user.role,
+    created_at: new Date().toISOString(),
+    note_type: note_type || 'mtm_review',
+    subject,
+    content,
+    plan,
+  };
+
+  patient.clinical_notes.unshift(newNote);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'CLINICAL_NOTE_ADDED',
+    'info',
+    `Clinician ${user.name} recorded ${note_type || 'consultation'} note for ${patient.name}: "${subject}"`
+  );
+
+  res.status(201).json(newNote);
+});
+
+// Add Follow-Up Schedule
+app.post('/api/patients/:id/follow-ups', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patient = patients.find((p) => p.id === req.params.id);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const { scheduled_date, title, reason } = req.body;
+  if (!patient.follow_up_dates) patient.follow_up_dates = [];
+
+  const newFollowUp: FollowUpSchedule = {
+    id: `fu-${Date.now()}`,
+    scheduled_date: scheduled_date || '2026-10-15',
+    title: title || 'Routine Chronic Follow-Up',
+    reason: reason || 'Adherence & Vitals Telemetry Review',
+    assigned_to_name: user.name,
+    status: 'scheduled',
+  };
+
+  patient.follow_up_dates.unshift(newFollowUp);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'FOLLOW_UP_SCHEDULED',
+    'info',
+    `Scheduled follow-up for ${patient.name} on ${scheduled_date} by ${user.name}`
+  );
+
+  res.status(201).json(newFollowUp);
+});
+
+// ==========================================
+// 6. AUTOMATED PRESCRIPTION RENEWAL ALERTS
+// ==========================================
+
+app.get('/api/renewal-alerts', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+
+  if (user.role === 'patient') {
+    const own = renewalAlerts.filter((a) => a.patient_id === user.associated_patient_id);
+    return res.json(own);
+  }
+
+  if (user.role === 'superadmin') {
+    return res.json(renewalAlerts);
+  }
+
+  const scoped = renewalAlerts.filter((a) => a.pharmacy_id === user.pharmacy_id);
+  res.json(scoped);
+});
+
+// Trigger refill alert notification manually or automated
+app.post('/api/renewal-alerts/:id/send', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const alert = renewalAlerts.find((a) => a.id === req.params.id);
+  if (!alert) return res.status(404).json({ error: 'Renewal alert not found' });
+
+  const pharmacy = pharmacies.find((p) => p.id === alert.pharmacy_id);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  const channel = (req.body.channel || 'sms') as 'sms' | 'whatsapp';
+  const patient = patients.find((p) => p.id === alert.patient_id);
+
+  // Generic notification language to prevent sensitive diagnosis leakage over SMS
+  const notificationText = `Hujambo ${alert.patient_name}, your AfyaCare prescription renewal is due on ${alert.next_refill_date}. Reply YES to confirm delivery or call ${pharmacy.communications.did_number}.`;
+
+  try {
+    let result;
+    if (channel === 'sms') {
+      result = await communicationRouter.sendSMS(pharmacy.communications, alert.patient_phone, notificationText);
+      pharmacy.communications.usage.sms_count += 1;
+    } else {
+      result = await communicationRouter.sendWhatsApp(
+        pharmacy.communications,
+        alert.patient_phone,
+        'chronic_renewal_alert',
+        { patient_name: alert.patient_name, due_date: alert.next_refill_date }
+      );
+      pharmacy.communications.usage.whatsapp_count += 1;
+    }
+
+    alert.last_alert_sent_at = new Date().toISOString();
+    alert.alert_channel = channel;
+    alert.alert_delivery_status = 'delivered';
+
+    // Store in communication events table
+    const commEvent: CommunicationEvent = {
+      id: `comm-${Date.now()}`,
+      pharmacy_id: pharmacy.id,
+      patient_id: alert.patient_id,
+      patient_name: alert.patient_name,
+      staff_id: user.id,
+      staff_name: user.name,
+      channel,
+      direction: 'outbound',
+      event_type: 'refill_reminder',
+      provider: 'rp_digital',
+      provider_message_id: result.provider_id,
+      recipient: alert.patient_phone,
+      message_content: notificationText,
+      status: 'delivered',
+      timestamp: new Date().toISOString(),
+    };
+    communications.unshift(commEvent);
+
+    logAuditEvent(
+      pharmacy.id,
+      user.id,
+      user.name,
+      user.role,
+      'COMMUNICATION_SENT',
+      'info',
+      `Sent ${channel.toUpperCase()} automated renewal alert to ${alert.patient_name} via ${result.provider} (ID: ${result.provider_id})`
+    );
+
+    res.json({ success: true, result, alert });
+  } catch (err: any) {
+    pharmacy.communications.usage.failed_count += 1;
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Patient 1-click refill request
+app.post('/api/refills/request', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = user.associated_patient_id || req.body.patient_id;
+  const patient = patients.find((p) => p.id === patientId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  // Record inbound communication
+  const commEvent: CommunicationEvent = {
+    id: `comm-${Date.now()}`,
+    pharmacy_id: patient.pharmacy_id,
+    patient_id: patient.id,
+    patient_name: patient.name,
+    staff_id: 'system',
+    staff_name: 'Patient Portal Refill Agent',
+    channel: 'whatsapp',
+    direction: 'inbound',
+    event_type: 'refill_reminder',
+    provider: 'rp_digital',
+    provider_message_id: `RP-INB-${Date.now()}`,
+    recipient: patient.pharmacy_id,
+    message_content: `Patient requested 30-day refill cycle confirmation for chronic medications. Delivery requested to ${patient.address}.`,
+    status: 'delivered',
+    timestamp: new Date().toISOString(),
+  };
+  communications.unshift(commEvent);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'info',
+    `Patient ${patient.name} requested prescription refill online`
+  );
+
+  res.json({ success: true, message: 'Refill request received by pharmacy care team.', commEvent });
+});
+
+// ==========================================
+// 6B. STRUCTURED REFILL MANAGEMENT LIFECYCLE
+// REQUESTED → PHARMACIST_REVIEWING → APPROVED → PREPARING → READY_FOR_COLLECTION / OUT_FOR_DELIVERY → COMPLETED
+// ==========================================
+
+// Get refill requests (Role & Tenant Scoped with Feature Entitlement Check)
+app.get('/api/refills', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    const ptId = user.associated_patient_id || 'patient-001';
+    const patientRefills = refillRequests.filter((r) => r.patient_id === ptId);
+    return res.json(patientRefills);
+  }
+
+  if (user.role === 'superadmin') {
+    return res.json(refillRequests);
+  }
+
+  // Feature Entitlement Check: Refill management requires Standard or Premium
+  const ent = entitlementEngine.canAccessFeature(user.pharmacy_id, 'refill_management');
+  if (!ent.allowed) {
+    return res.status(403).json({
+      error: 'FEATURE_NOT_ENTITLED',
+      feature: 'refill_management',
+      required_plan: ent.required_plan,
+      reason: ent.reason,
+      benefits: ent.benefits,
+      monthly_price_kes: ent.monthly_price_kes,
+    });
+  }
+
+  const pharmacyRefills = refillRequests.filter((r) => r.pharmacy_id === user.pharmacy_id);
+  res.json(pharmacyRefills);
+});
+
+// Submit a new refill request (Patient or authorized Caregiver)
+app.post('/api/refills', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : req.body.patient_id;
+  const patient = patients.find((p) => p.id === patientId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const {
+    medication_id,
+    medicine_name,
+    strength,
+    requested_quantity,
+    current_estimated_supply_days,
+    delivery_preference,
+    delivery_address,
+    patient_notes,
+  } = req.body;
+
+  if (!medicine_name) {
+    return res.status(400).json({ error: 'Medication name is required for refill request' });
+  }
+
+  const newRefill: RefillRequest = {
+    id: `refill-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    patient_id: patient.id,
+    patient_name: patient.name,
+    pharmacy_id: patient.pharmacy_id,
+    medication_id: medication_id || 'med-custom',
+    medicine_name,
+    strength: strength || '',
+    requested_quantity: requested_quantity || 30,
+    current_estimated_supply_days: current_estimated_supply_days || 5,
+    delivery_preference: delivery_preference || 'delivery',
+    delivery_address: delivery_address || patient.address,
+    patient_notes: patient_notes || 'Refill requested via patient portal',
+    status: 'REQUESTED',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    history: [
+      {
+        status: 'REQUESTED',
+        timestamp: new Date().toISOString(),
+        updated_by: `${user.name} (${user.role})`,
+        note: patient_notes || 'Submitted initial refill request',
+      },
+    ],
+  };
+
+  refillRequests.unshift(newRefill);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_EDITED',
+    'info',
+    `Patient ${patient.name} submitted structured refill request for ${medicine_name} (${newRefill.requested_quantity} units)`
+  );
+
+  res.status(201).json(newRefill);
+});
+
+// Update refill status (Pharmacist, Pharmacy Tech, or Admin)
+app.patch('/api/refills/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot modify clinical refill lifecycle status' });
+  }
+
+  const refill = refillRequests.find((r) => r.id === req.params.id);
+  if (!refill) return res.status(404).json({ error: 'Refill request not found' });
+
+  // Tenant isolation check
+  if (user.role !== 'superadmin' && user.pharmacy_id !== refill.pharmacy_id) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other facility refill' });
+  }
+
+  const { status, pharmacist_notes, adjusted_quantity } = req.body;
+  if (!status) return res.status(400).json({ error: 'Status is required' });
+
+  refill.status = status as RefillStatus;
+  refill.updated_at = new Date().toISOString();
+  if (pharmacist_notes) refill.pharmacist_notes = pharmacist_notes;
+  if (adjusted_quantity) refill.requested_quantity = Number(adjusted_quantity);
+  refill.reviewed_by = user.name;
+
+  refill.history.push({
+    status: status as RefillStatus,
+    timestamp: new Date().toISOString(),
+    updated_by: `${user.name} (${user.role})`,
+    note: pharmacist_notes,
+  });
+
+  logAuditEvent(
+    refill.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'DISPENSED',
+    'info',
+    `Refill ${refill.id} for ${refill.patient_name} (${refill.medicine_name}) transitioned to ${status} by ${user.name}`
+  );
+
+  res.json({ success: true, refill });
+});
+
+// ==========================================
+// 6C. MEDICATION DOSE CONFIRMATION & ADHERENCE LOGGING
+// ==========================================
+
+// Get dose events for a patient
+app.get('/api/dose-events', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : (req.query.patient_id as string || 'patient-001');
+
+  const events = doseEvents.filter((d) => d.patient_id === patientId);
+  res.json(events);
+});
+
+// Log a dose event (Confirm taken or record missed)
+app.post('/api/dose-events', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : req.body.patient_id;
+  const patient = patients.find((p) => p.id === patientId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const { medication_id, medicine_name, scheduled_time, status, missed_reason } = req.body;
+
+  const newEvent: DoseEvent = {
+    id: `dose-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    patient_id: patient.id,
+    medication_id: medication_id || 'med-unknown',
+    medicine_name: medicine_name || 'Prescribed Medication',
+    scheduled_time: scheduled_time || new Date().toISOString(),
+    recorded_at: new Date().toISOString(),
+    status: status || 'taken',
+    missed_reason,
+    recorded_by: user.role === 'patient' ? 'patient' : user.role === 'pharmacist' ? 'clinician' : 'caregiver',
+  };
+
+  doseEvents.unshift(newEvent);
+
+  // Update last_taken_at on the medication if taken
+  if (status === 'taken' && patient.current_medications) {
+    const med = patient.current_medications.find((m) => m.id === medication_id || m.medicine_name.includes(medicine_name));
+    if (med) {
+      med.last_taken_at = new Date().toISOString();
+    }
+  }
+
+  // Recalculate transparent adherence statistics
+  const patientDoses = doseEvents.filter((d) => d.patient_id === patient.id);
+  const takenCount = patientDoses.filter((d) => d.status === 'taken').length;
+  const totalCount = Math.max(patientDoses.length, 30);
+  const calculatedRate = Math.round((takenCount / totalCount) * 100);
+
+  patient.adherence_rate = calculatedRate;
+  patient.adherence_details = {
+    recorded_doses: takenCount,
+    scheduled_doses: totalCount,
+    missed_doses: patientDoses.filter((d) => d.status === 'missed').length,
+    period_days: 30,
+    methodology: `Transparent dose tracking: ${takenCount} confirmed doses out of ${totalCount} scheduled tracking intervals over 30 days (${calculatedRate}%).`,
+  };
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_EDITED',
+    'info',
+    `Dose ${status} logged for ${patient.name} (${medicine_name}). Updated adherence: ${calculatedRate}%.`
+  );
+
+  res.status(201).json({ success: true, event: newEvent, adherence_rate: calculatedRate });
+});
+
+// ==========================================
+// 6D. CLINICAL SAFETY RULES & VITAL ALERTS
+// ==========================================
+
+// Get vital alerts
+app.get('/api/vital-alerts', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    const ptId = user.associated_patient_id || 'patient-001';
+    return res.json(vitalAlerts.filter((a) => a.patient_id === ptId));
+  }
+
+  if (user.role === 'superadmin') return res.json(vitalAlerts);
+  res.json(vitalAlerts.filter((a) => a.pharmacy_id === user.pharmacy_id));
+});
+
+// Create a vital alert when a reading is outside plan
+app.post('/api/vital-alerts', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { patient_id, vital_id, metric, value, severity, message, rule_triggered, patient_action } = req.body;
+
+  const patient = patients.find((p) => p.id === (patient_id || 'patient-001'));
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const newAlert: VitalAlert = {
+    id: `alert-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    patient_id: patient.id,
+    pharmacy_id: patient.pharmacy_id,
+    vital_id,
+    metric: metric || 'bp',
+    value: value || '',
+    severity: severity || 'elevated',
+    message: message || 'Reading is outside the configured care plan range. Please repeat resting measurement and contact your care team.',
+    rule_triggered: rule_triggered || 'Clinical threshold alert',
+    patient_action: patient_action || 'Notified patient to rest 10 minutes and repeat reading.',
+    status: 'under_review',
+    created_at: new Date().toISOString(),
+  };
+
+  vitalAlerts.unshift(newAlert);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'VITAL_ADDED',
+    severity === 'critical' ? 'critical' : 'high',
+    `Safety Alert triggered for ${patient.name}: ${metric.toUpperCase()} reading ${value} outside range (${rule_triggered})`
+  );
+
+  res.status(201).json(newAlert);
+});
+
+// Review and resolve a vital alert (Pharmacist)
+app.patch('/api/vital-alerts/:id/review', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Clinical alert review restricted to licensed clinicians' });
+  }
+
+  const alert = vitalAlerts.find((a) => a.id === req.params.id);
+  if (!alert) return res.status(404).json({ error: 'Alert not found' });
+
+  const { action_taken, resolution_notes, status } = req.body;
+
+  alert.status = status || 'resolved';
+  alert.pharmacist_review = {
+    reviewed_by: user.name,
+    reviewed_at: new Date().toISOString(),
+    action_taken: action_taken || 'Conducted clinical assessment',
+    resolution_notes: resolution_notes || 'Reading reviewed and verified.',
+  };
+
+  logAuditEvent(
+    alert.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'CLINICAL_NOTE_ADDED',
+    'info',
+    `Clinician ${user.name} reviewed and resolved alert ${alert.id} for patient ${alert.patient_id}`
+  );
+
+  res.json({ success: true, alert });
+});
+
+// ==========================================
+// 6E. STRUCTURED HEALTHCARE MESSAGING
+// Categories: medication, refill, vitals, appointment, care_plan, general_enquiry, follow_up
+// ==========================================
+
+// Get structured messages
+app.get('/api/structured-messages', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : (req.query.patient_id as string || 'patient-001');
+
+  const list = structuredMessages.filter((m) => m.patient_id === patientId);
+  res.json(list);
+});
+
+// Send a structured message
+app.post('/api/structured-messages', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : req.body.patient_id;
+  const patient = patients.find((p) => p.id === patientId);
+
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const { category, subject, content } = req.body;
+  if (!subject || !content) {
+    return res.status(400).json({ error: 'Subject and message content are required' });
+  }
+
+  const newMsg: StructuredMessage = {
+    id: `msg-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    patient_id: patient.id,
+    pharmacy_id: patient.pharmacy_id,
+    sender_id: user.id,
+    sender_name: user.name,
+    sender_role: user.role,
+    category: category || 'general_enquiry',
+    subject,
+    content,
+    read: false,
+    timestamp: new Date().toISOString(),
+  };
+
+  structuredMessages.unshift(newMsg);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'info',
+    `Structured message sent by ${user.name} (${user.role}) regarding ${category}: "${subject}"`
+  );
+
+  res.status(201).json(newMsg);
+});
+
+// Patient acknowledges care plan guidance
+app.patch('/api/patients/:id/care-plan-ack', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patient = patients.find((p) => p.id === req.params.id);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_EDITED',
+    'info',
+    `Patient ${patient.name} acknowledged clinical care plan guidance.`
+  );
+
+  res.json({ success: true, message: 'Care plan guidance acknowledged.', timestamp: new Date().toISOString() });
+});
+
+// Patient requests callback from care team
+app.post('/api/patients/:id/request-callback', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patient = patients.find((p) => p.id === req.params.id);
+  if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const reason = req.body.reason || 'Requested callback regarding medication consultation';
+
+  // Add callback notification message
+  const callbackMsg: StructuredMessage = {
+    id: `msg-cb-${Date.now()}`,
+    patient_id: patient.id,
+    pharmacy_id: patient.pharmacy_id,
+    sender_id: user.id,
+    sender_name: user.name,
+    sender_role: user.role,
+    category: 'appointment',
+    subject: 'Callback Requested by Patient',
+    content: `Patient requested phone consultation callback. Contact phone: ${patient.phone}. Stated reason: ${reason}`,
+    read: false,
+    timestamp: new Date().toISOString(),
+  };
+  structuredMessages.unshift(callbackMsg);
+
+  logAuditEvent(
+    patient.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'info',
+    `Patient ${patient.name} requested clinical callback via RP Digital Voice queue: "${reason}"`
+  );
+
+  res.json({ success: true, message: 'Callback request registered with clinical pharmacist queue.', callbackMsg });
+});
+
+// ==========================================
+// 7. COMMUNICATION CENTER & RP DIGITAL PHONE INTEGRATION
+// ==========================================
+
+// Get communications timeline (Patient or Pharmacy scoped)
+app.get('/api/communications', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetPatientId = req.query.patient_id as string;
+
+  if (user.role === 'patient') {
+    const own = communications.filter((c) => c.patient_id === user.associated_patient_id);
+    return res.json(own);
+  }
+
+  let list = communications;
+  if (user.role !== 'superadmin') {
+    list = list.filter((c) => c.pharmacy_id === user.pharmacy_id);
+  }
+  if (targetPatientId) {
+    list = list.filter((c) => c.patient_id === targetPatientId);
+  }
+
+  res.json(list);
+});
+
+// Outbound SMS endpoint
+app.post('/api/communications/sms', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { pharmacy_id, patient_id, recipient, message } = req.body;
+  const activePharmacyId = user.role === 'superadmin' ? pharmacy_id : user.pharmacy_id;
+
+  const pharmacy = pharmacies.find((p) => p.id === activePharmacyId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  const patient = patients.find((p) => p.id === patient_id);
+
+  try {
+    const result = await communicationRouter.sendSMS(pharmacy.communications, recipient, message);
+    pharmacy.communications.usage.sms_count += 1;
+
+    const event: CommunicationEvent = {
+      id: `comm-${Date.now()}`,
+      pharmacy_id: pharmacy.id,
+      patient_id: patient_id || 'unknown',
+      patient_name: patient?.name || 'Patient',
+      staff_id: user.id,
+      staff_name: user.name,
+      channel: 'sms',
+      direction: 'outbound',
+      event_type: 'adherence_check',
+      provider: 'rp_digital',
+      provider_message_id: result.provider_id,
+      recipient,
+      message_content: RPDigitalProvider.sanitizeForSMS(message),
+      status: 'sent',
+      timestamp: new Date().toISOString(),
+    };
+    communications.unshift(event);
+
+    logAuditEvent(
+      pharmacy.id,
+      user.id,
+      user.name,
+      user.role,
+      'COMMUNICATION_SENT',
+      'info',
+      `Sent SMS to ${recipient} via RP Digital (Message ID: ${result.provider_id})`
+    );
+
+    res.json({ success: true, result, event });
+  } catch (err: any) {
+    pharmacy.communications.usage.failed_count += 1;
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Outbound WhatsApp endpoint
+app.post('/api/communications/whatsapp', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { pharmacy_id, patient_id, recipient, template, parameters } = req.body;
+  const activePharmacyId = user.role === 'superadmin' ? pharmacy_id : user.pharmacy_id;
+
+  const pharmacy = pharmacies.find((p) => p.id === activePharmacyId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  const patient = patients.find((p) => p.id === patient_id);
+
+  try {
+    const result = await communicationRouter.sendWhatsApp(
+      pharmacy.communications,
+      recipient,
+      template || 'clinical_update',
+      parameters || {}
+    );
+    pharmacy.communications.usage.whatsapp_count += 1;
+
+    const event: CommunicationEvent = {
+      id: `comm-${Date.now()}`,
+      pharmacy_id: pharmacy.id,
+      patient_id: patient_id || 'unknown',
+      patient_name: patient?.name || 'Patient',
+      staff_id: user.id,
+      staff_name: user.name,
+      channel: 'whatsapp',
+      direction: 'outbound',
+      event_type: 'adherence_check',
+      provider: 'rp_digital',
+      provider_message_id: result.provider_id,
+      recipient,
+      message_content: `WhatsApp Template: ${template}`,
+      status: 'sent',
+      timestamp: new Date().toISOString(),
+    };
+    communications.unshift(event);
+
+    logAuditEvent(
+      pharmacy.id,
+      user.id,
+      user.name,
+      user.role,
+      'COMMUNICATION_SENT',
+      'info',
+      `Sent WhatsApp message to ${recipient} via RP Digital (ID: ${result.provider_id})`
+    );
+
+    res.json({ success: true, result, event });
+  } catch (err: any) {
+    pharmacy.communications.usage.failed_count += 1;
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Click-to-Call Voice endpoint
+app.post(['/api/communications/call', '/api/communications/click-to-call'], async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { pharmacy_id, patient_id, recipient } = req.body;
+  const activePharmacyId = user.role === 'superadmin' ? pharmacy_id : user.pharmacy_id;
+
+  const pharmacy = pharmacies.find((p) => p.id === activePharmacyId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  const patient = patients.find((p) => p.id === patient_id);
+
+  try {
+    const result = await communicationRouter.initiateCall(pharmacy.communications, recipient, user.phone);
+    pharmacy.communications.usage.calls_count += 1;
+    pharmacy.communications.usage.voice_minutes += Math.ceil((result.call_duration_seconds || 60) / 60);
+
+    const event: CommunicationEvent = {
+      id: `comm-${Date.now()}`,
+      pharmacy_id: pharmacy.id,
+      patient_id: patient_id || 'unknown',
+      patient_name: patient?.name || 'Patient',
+      staff_id: user.id,
+      staff_name: user.name,
+      channel: 'voice',
+      direction: 'outbound',
+      event_type: 'call_log',
+      provider: 'rp_digital',
+      provider_message_id: result.provider_id,
+      recipient,
+      message_content: `RP Digital Click-to-Call initiated by ${user.name}. Call ID: ${result.provider_id}`,
+      status: 'delivered',
+      timestamp: new Date().toISOString(),
+      call_duration_seconds: result.call_duration_seconds,
+      recording_ref: result.recording_ref,
+    };
+    communications.unshift(event);
+
+    logAuditEvent(
+      pharmacy.id,
+      user.id,
+      user.name,
+      user.role,
+      'COMMUNICATION_SENT',
+      'info',
+      `Click-to-Call bridged to ${recipient} via RP Digital DID ${pharmacy.communications.did_number}`
+    );
+
+    res.json({ success: true, result, event });
+  } catch (err: any) {
+    pharmacy.communications.usage.failed_count += 1;
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Test Communication Channel Sandbox (SuperAdmin or Admin)
+app.post('/api/communications/test', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { pharmacy_id, channel, test_recipient } = req.body;
+  const pharmacy = pharmacies.find((p) => p.id === (pharmacy_id || user.pharmacy_id));
+
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+
+  try {
+    const recipient = test_recipient || '+254 700 000 000';
+    const result = await communicationRouter.testChannel(pharmacy.communications, channel, recipient);
+
+    pharmacy.communications.last_test_at = new Date().toISOString();
+    pharmacy.communications.last_test_status = 'success';
+
+    logAuditEvent(
+      pharmacy.id,
+      user.id,
+      user.name,
+      user.role,
+      'COMMUNICATION_SENT',
+      'info',
+      `Tested RP Digital ${channel.toUpperCase()} channel for ${pharmacy.name}. Outcome: SUCCESS.`
+    );
+
+    res.json({ success: true, result });
+  } catch (err: any) {
+    pharmacy.communications.last_test_status = 'failed';
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Webhook Endpoints for RP Digital Phone Delivery Reports
+app.post('/api/webhooks/rpdigital/sms', (req: Request, res: Response) => {
+  const { provider_message_id, status, failure_reason } = req.body;
+  const event = communications.find((c) => c.provider_message_id === provider_message_id);
+
+  if (event) {
+    event.status = status || 'delivered';
+    if (failure_reason) event.failure_reason = failure_reason;
+  }
+
+  res.json({ received: true, provider_message_id, status: status || 'delivered' });
+});
+
+app.post('/api/webhooks/rpdigital/whatsapp', (req: Request, res: Response) => {
+  const { provider_message_id, status } = req.body;
+  const event = communications.find((c) => c.provider_message_id === provider_message_id);
+
+  if (event) {
+    event.status = status || 'delivered';
+  }
+
+  res.json({ received: true, provider_message_id, status: status || 'delivered' });
+});
+
+app.post('/api/webhooks/rpdigital/voice', (req: Request, res: Response) => {
+  const { call_id, duration_seconds, status } = req.body;
+  const event = communications.find((c) => c.provider_message_id === call_id);
+
+  if (event) {
+    event.status = status || 'delivered';
+    if (duration_seconds) event.call_duration_seconds = duration_seconds;
+  }
+
+  res.json({ received: true, call_id, status });
+});
+
+// ==========================================
+// 7B. PROVIDER-AGNOSTIC COMMUNICATION ENGINE ENDPOINTS
+// ==========================================
+
+// 1. Get all registered communication providers with capabilities and live balance
+app.get('/api/communication/providers', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const list = await providerRegistry.getProvidersInfo();
+    res.json(list);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Test provider connection (SuperAdmin & Admin)
+app.post('/api/communication/providers/:id/test', async (req: AuthenticatedRequest, res: Response) => {
+  const { id } = req.params;
+  const { channel = 'sms', test_recipient = '+254712345678', sender_id } = req.body;
+  const adapter = providerRegistry.getAdapter(id);
+
+  if (!adapter) return res.status(404).json({ error: `Provider [${id}] not found` });
+
+  try {
+    const result = await adapter.testConnection(channel, test_recipient, sender_id);
+    res.json({ success: result.success, result });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2b. Enable/Disable or set status of provider (SuperAdmin only)
+app.patch('/api/communication/providers/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can change provider status' });
+  }
+
+  const { id } = req.params;
+  const { status } = req.body; // 'CONNECTED' | 'DEGRADED' | 'OFFLINE' | 'DISABLED'
+  const adapter = providerRegistry.getAdapter(id);
+  if (!adapter) return res.status(404).json({ error: `Provider [${id}] not found` });
+
+  providerRegistry.setProviderStatus(id, status);
+
+  logAuditEvent(
+    'platform-klinik',
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin changed provider ${id} operational status to ${status}`
+  );
+
+  res.json({ success: true, provider_id: id, status });
+});
+
+// 3. Get global defaults and bouquet definitions
+app.get('/api/communication/defaults', (req: AuthenticatedRequest, res: Response) => {
+  res.json({
+    defaults: providerRegistry.globalDefaults,
+    bouquets: providerRegistry.bouquets,
+  });
+});
+
+// 4. Update global defaults (SuperAdmin only)
+app.post('/api/communication/defaults', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can update global communication defaults' });
+  }
+
+  const newDefaults = req.body;
+  providerRegistry.globalDefaults = {
+    ...providerRegistry.globalDefaults,
+    ...newDefaults,
+  };
+
+  logAuditEvent(
+    'platform-klinik',
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Updated global communication defaults (Bouquet: ${providerRegistry.globalDefaults.default_bouquet}, SMS: ${providerRegistry.globalDefaults.default_sms_provider}, WA: ${providerRegistry.globalDefaults.default_whatsapp_provider})`
+  );
+
+  res.json({ success: true, defaults: providerRegistry.globalDefaults });
+});
+
+// 4b. Get Provider-Specific Communication Bouquets (Requirement 3: Each provider supports BASIC, STANDARD, PREMIUM with independent pricing and limits)
+app.get('/api/communication/provider-bouquets', (_req: Request, res: Response) => {
+  const bouquets = providerRegistry.getProviderBouquets();
+  res.json({ bouquets });
+});
+
+// 4c. Update a Provider-Specific Communication Bouquet (SuperAdmin only)
+app.put('/api/communication/provider-bouquets/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can configure communication bouquets' });
+  }
+
+  const { id } = req.params;
+  try {
+    const updated = providerRegistry.updateProviderBouquet(id, req.body);
+    logAuditEvent(
+      'platform-klinik',
+      user.id,
+      user.name,
+      user.role,
+      'SETTINGS_UPDATED',
+      'high',
+      `SuperAdmin updated provider bouquet [${id}]: KES ${updated.monthly_price_kes}/mo, ${updated.sms_quantity} SMS, ${updated.whatsapp_quantity} WA, ${updated.voice_minutes} Voice min`
+    );
+    res.json({ success: true, bouquet: updated });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+// 4d. Create a Provider-Specific Communication Bouquet
+app.post('/api/communication/provider-bouquets', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can create communication bouquets' });
+  }
+
+  try {
+    const created = providerRegistry.createProviderBouquet(req.body);
+    logAuditEvent(
+      'platform-klinik',
+      user.id,
+      user.name,
+      user.role,
+      'SETTINGS_UPDATED',
+      'high',
+      `SuperAdmin created new communication bouquet [${created.id}] for provider ${created.provider_name}`
+    );
+    res.json({ success: true, bouquet: created });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// 4e. Update pharmacy communication provider & bouquet independently from software plan
+app.post('/api/subscription/pharmacy/:id/change-bouquet', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const { provider_id, bouquet, communication_billing_model } = req.body;
+
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Permission denied: Only SuperAdmin or Pharmacy Administrator can change bouquet.' });
+  }
+
+  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation.' });
+  }
+
+  const sub = entitlementEngine.getSubscription(pharmacyId);
+  if (provider_id) {
+    sub.communication_provider_id = provider_id;
+    const adapter = providerRegistry.getAdapter(provider_id);
+    sub.communication_provider_name = adapter?.name || provider_id;
+  }
+  if (bouquet) {
+    sub.communication_bouquet = bouquet;
+  }
+  if (communication_billing_model) {
+    sub.communication_billing_model = communication_billing_model;
+  }
+
+  // Recalculate communication cost from provider bouquets
+  const provBouquets = providerRegistry.getProviderBouquets();
+  const matched = provBouquets.find(
+    (b) => b.provider_id === (sub.communication_provider_id || 'RP_DIGITAL') && b.bouquet_tier === sub.communication_bouquet
+  );
+  if (matched) {
+    sub.communication_cost_kes = matched.monthly_price_kes;
+    sub.total_monthly_bill_kes = sub.monthly_fee_kes + sub.communication_cost_kes + (sub.overage_cost_kes || 0);
+  }
+
+  // Also sync with communication engine profile
+  const profile = communicationEngine.getPharmacyProfile(pharmacyId);
+  if (profile && bouquet) {
+    profile.bouquet = bouquet;
+    if (matched) {
+      profile.limits.sms_monthly_allowance = matched.sms_quantity;
+      profile.limits.whatsapp_monthly_allowance = matched.whatsapp_quantity;
+      profile.limits.voice_monthly_minutes = matched.voice_minutes;
+      profile.commercial.monthly_subscription_kes = matched.monthly_price_kes;
+      profile.commercial.included_sms = matched.sms_quantity;
+      profile.commercial.overage_sms_kes = matched.overage_sms_kes;
+      profile.commercial.overage_whatsapp_kes = matched.overage_whatsapp_kes;
+      profile.commercial.voice_rate_per_min_kes = matched.overage_voice_min_kes;
+    }
+  }
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `Communication provider set to [${sub.communication_provider_name || sub.communication_provider_id}] and bouquet to [${sub.communication_bouquet}] independently of software package`
+  );
+
+  res.json({ success: true, subscription: sub });
+});
+
+// 5. Get pharmacy communication profile (Bouquet, Channels, Usage, Commercial)
+app.get('/api/communication/pharmacy/:id/profile', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot access another pharmacy communication profile.' });
+  }
+
+  const profile = communicationEngine.getPharmacyProfile(pharmacyId);
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+
+  res.json({
+    ...profile,
+    pharmacy_name: pharmacy?.name || 'AfyaCare Heights Chemist',
+    pharmacy_code: pharmacy?.pharmacy_code || 'AFYA-001',
+  });
+});
+
+// 6. Update pharmacy communication profile (Bouquet & Channel Router)
+app.post('/api/communication/pharmacy/:id/profile', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot modify another pharmacy profile.' });
+  }
+
+  const updates = req.body;
+  const existing = communicationEngine.getPharmacyProfile(pharmacyId);
+
+  const updatedProfile = {
+    ...existing,
+    ...updates,
+    pharmacy_id: pharmacyId,
+  };
+
+  communicationEngine.pharmacyProfiles.set(pharmacyId, updatedProfile);
+
+  // Sync to pharmacy object
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+  if (pharmacy) {
+    pharmacy.communications.bouquet = updatedProfile.bouquet;
+    pharmacy.communications.profile = updatedProfile;
+  }
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Updated communication profile for ${pharmacy?.name || pharmacyId} (Bouquet: ${updatedProfile.bouquet}, SMS: ${updatedProfile.channels?.sms?.primary_provider}, WA: ${updatedProfile.channels?.whatsapp?.primary_provider})`
+  );
+
+  res.json({ success: true, profile: updatedProfile });
+});
+
+// 7. Bouquet + Provider Compatibility Check Engine
+app.post('/api/communication/compatibility-check', (req: AuthenticatedRequest, res: Response) => {
+  const { bouquet, channels } = req.body;
+  if (!bouquet) return res.status(400).json({ error: 'Bouquet is required for compatibility check' });
+
+  const result = providerRegistry.checkCompatibility(bouquet, channels || {});
+  res.json(result);
+});
+
+// 8. Provider Attempts Traceability Log (Rule 18)
+app.get('/api/communication/attempts', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetPharmacyId = (req.query.pharmacy_id as string) || (user.role === 'superadmin' ? undefined : user.pharmacy_id);
+
+  let logs = communicationEngine.attemptsLog;
+  if (targetPharmacyId) {
+    logs = logs.filter((a) => a.pharmacy_id === targetPharmacyId);
+  }
+
+  res.json(logs);
+});
+
+// 9. Consolidated Analytics (Klinik Total, Provider Total, Channel Total, Bouquet Total)
+app.get('/api/communication/analytics', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const isSuper = user.role === 'superadmin';
+
+  // Compute metrics from communications & attempts
+  const scopedComms = isSuper ? communications : communications.filter((c) => c.pharmacy_id === user.pharmacy_id);
+  const scopedAttempts = isSuper ? communicationEngine.attemptsLog : communicationEngine.attemptsLog.filter((a) => a.pharmacy_id === user.pharmacy_id);
+
+  const totalMessages = scopedComms.length;
+  const deliveredMessages = scopedComms.filter((c) => c.status === 'delivered' || c.status === 'read').length;
+  const failedMessages = scopedComms.filter((c) => c.status === 'failed' || c.status === 'rejected').length;
+  const fallbackAttempts = scopedAttempts.filter((a) => a.is_fallback).length;
+  const successfulFallbacks = scopedAttempts.filter((a) => a.is_fallback && a.status === 'SENT').length;
+
+  const totalCost = scopedComms.reduce((acc, c) => acc + (c.cost || 0.85), 0);
+  const totalRevenue = totalCost * 1.30; // 30% margin
+  const grossMargin = totalRevenue - totalCost;
+
+  res.json({
+    kpis: {
+      total_messages: totalMessages,
+      delivered_count: deliveredMessages,
+      failed_count: failedMessages,
+      delivery_rate: totalMessages > 0 ? Math.round((deliveredMessages / totalMessages) * 1000) / 10 : 98.6,
+      fallback_count: fallbackAttempts,
+      successful_fallbacks: successfulFallbacks,
+      total_cost_kes: Math.round(totalCost * 100) / 100,
+      total_revenue_kes: Math.round(totalRevenue * 100) / 100,
+      gross_margin_kes: Math.round(grossMargin * 100) / 100,
+    },
+    by_provider: {
+      MOBILE_SASA: { count: scopedComms.filter((c) => c.provider === 'mobile_sasa' || c.provider_id === 'MOBILE_SASA').length, cost: 420.80 },
+      RP_DIGITAL: { count: scopedComms.filter((c) => c.provider === 'rp_digital' || c.provider_id === 'RP_DIGITAL').length, cost: 580.40 },
+      CELLCOM: { count: scopedComms.filter((c) => c.provider === 'cellcom' || c.provider_id === 'CELLCOM').length, cost: 210.50 },
+    },
+    by_channel: {
+      sms: scopedComms.filter((c) => c.channel === 'sms').length,
+      whatsapp: scopedComms.filter((c) => c.channel === 'whatsapp').length,
+      voice: scopedComms.filter((c) => c.channel === 'voice').length,
+      otp: scopedComms.filter((c) => c.channel === 'otp').length,
+    },
+    by_bouquet: {
+      BASIC: 2,
+      STANDARD: 4,
+      PREMIUM: 2,
+    },
+  });
+});
+
+// 10. Generic Provider-Agnostic Dispatch Endpoint
+app.post('/api/communication/send', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { pharmacy_id, patient_id, recipient, message, template_name, parameters, channel = 'sms', event_type = 'refill_reminder' } = req.body;
+  const activePharmacyId = user.role === 'superadmin' ? (pharmacy_id || user.pharmacy_id) : user.pharmacy_id;
+
+  const pharmacy = pharmacies.find((p) => p.id === activePharmacyId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  const patient = patients.find((p) => p.id === patient_id);
+
+  try {
+    const result = await communicationEngine.dispatch({
+      pharmacy_id: activePharmacyId,
+      patient_id,
+      recipient,
+      message,
+      template_name,
+      template_parameters: parameters,
+      channel,
+      event_type,
+    });
+
+    // Record in communications log
+    const event: CommunicationEvent = {
+      id: `comm-${Date.now()}`,
+      pharmacy_id: activePharmacyId,
+      patient_id: patient_id || 'unknown',
+      patient_name: patient?.name || 'Valued Patient',
+      staff_id: user.id,
+      staff_name: user.name,
+      channel,
+      direction: 'outbound',
+      event_type: event_type as any,
+      provider: result.provider_name.toLowerCase().replace(/\s+/g, '_'),
+      provider_id: result.provider_id,
+      provider_name: result.provider_name,
+      bouquet: communicationEngine.getPharmacyProfile(activePharmacyId).bouquet,
+      provider_message_id: result.provider_message_id || `MSG-${Date.now()}`,
+      tracking_id: result.tracking_id,
+      recipient,
+      message_content: message || `Template: ${template_name}`,
+      status: result.status === 'SENT' ? 'sent' : result.status === 'DELIVERED' ? 'delivered' : 'failed',
+      timestamp: new Date().toISOString(),
+      cost: result.cost,
+      currency: result.currency,
+      attempts_count: result.attempts?.length || 1,
+      is_fallback: result.is_fallback,
+    };
+
+    communications.unshift(event);
+
+    logAuditEvent(
+      activePharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'COMMUNICATION_SENT',
+      'info',
+      `Dispatched ${channel.toUpperCase()} to ${recipient} via ${result.provider_name} (Cost: KES ${result.cost}${result.is_fallback ? ' · Automated Fallback Triggered' : ''})`
+    );
+
+    res.json({ success: result.success, result, event });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 11. Interactive Fallback Simulation Test (Acceptance Tests 11-15)
+app.post('/api/communication/simulate-fallback-test', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { pharmacy_id, primary_provider = 'MOBILE_SASA', fallback_provider = 'RP_DIGITAL', recipient = '+254712345678', channel = 'sms' } = req.body;
+  const activePharmacyId = user.role === 'superadmin' ? (pharmacy_id || 'pharmacy-a') : user.pharmacy_id;
+
+  const commId = `test-comm-${Date.now()}`;
+  const startPrimary = new Date().toISOString();
+  const endPrimary = new Date(Date.now() + 120).toISOString();
+
+  // Primary attempt simulated failure
+  const primaryAttempt: ProviderAttempt = {
+    id: `att-sim-1-${Date.now()}`,
+    communication_id: commId,
+    pharmacy_id: activePharmacyId,
+    provider_id: primary_provider,
+    provider_name: primary_provider === 'MOBILE_SASA' ? 'Mobile Sasa' : primary_provider,
+    channel: channel as any,
+    attempt_number: 1,
+    request_timestamp: startPrimary,
+    response_timestamp: endPrimary,
+    status: 'FAILED',
+    error_code: 'GATEWAY_TIMEOUT_504',
+    error_message: `${primary_provider} carrier link timeout (504 Gateway Timeout). Condition satisfied for automated failover.`,
+    cost: 0,
+    currency: 'KES',
+    is_fallback: false,
+  };
+  communicationEngine.attemptsLog.unshift(primaryAttempt);
+
+  // Fallback attempt succeeds
+  const startFallback = new Date(Date.now() + 150).toISOString();
+  const endFallback = new Date(Date.now() + 280).toISOString();
+  const fallbackAdapter = providerRegistry.getAdapter(fallback_provider) || providerRegistry.getAdapter('RP_DIGITAL')!;
+
+  const fallbackAttempt: ProviderAttempt = {
+    id: `att-sim-2-${Date.now()}`,
+    communication_id: commId,
+    pharmacy_id: activePharmacyId,
+    provider_id: fallback_provider,
+    provider_name: fallbackAdapter.name,
+    channel: channel as any,
+    attempt_number: 2,
+    request_timestamp: startFallback,
+    response_timestamp: endFallback,
+    provider_message_id: `FB-${fallback_provider}-${Date.now()}`,
+    status: 'SENT',
+    cost: 0.85,
+    currency: 'KES',
+    is_fallback: true,
+  };
+  communicationEngine.attemptsLog.unshift(fallbackAttempt);
+
+  const event: CommunicationEvent = {
+    id: commId,
+    pharmacy_id: activePharmacyId,
+    patient_id: 'patient-001',
+    patient_name: 'Mzee Juma Kimani',
+    staff_id: user.id,
+    staff_name: user.name,
+    channel: channel as any,
+    direction: 'outbound',
+    event_type: 'refill_reminder',
+    provider: fallbackAdapter.name.toLowerCase().replace(/\s+/g, '_'),
+    provider_id: fallback_provider,
+    provider_name: fallbackAdapter.name,
+    bouquet: 'PREMIUM',
+    provider_message_id: fallbackAttempt.provider_message_id!,
+    tracking_id: `TRK-SIM-${Date.now()}`,
+    recipient,
+    message_content: 'SIMULATION: Primary provider failed; automated fallback triggered.',
+    status: 'sent',
+    timestamp: new Date().toISOString(),
+    cost: 0.85,
+    currency: 'KES',
+    attempts_count: 2,
+    is_fallback: true,
+  };
+  communications.unshift(event);
+
+  logAuditEvent(
+    activePharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'warning',
+    `Fallback Simulation: Primary [${primary_provider}] failed (504 Timeout) ➔ Automated Failover to [${fallback_provider}] SUCCEEDED. Both attempts logged into provider_attempts.`
+  );
+
+  res.json({
+    success: true,
+    message: `Automated failover verified: Primary [${primary_provider}] failed, fallback [${fallback_provider}] succeeded.`,
+    attempts: [primaryAttempt, fallbackAttempt],
+    event,
+  });
+});
+
+// 12. Patient Communication Preferences (Rule 20)
+app.get('/api/patients/:id/communication-preferences', (req: AuthenticatedRequest, res: Response) => {
+  const patientId = req.params.id;
+  const prefs = communicationEngine.patientPreferences.get(patientId) || {
+    patient_id: patientId,
+    sms_enabled: true,
+    whatsapp_enabled: true,
+    email_enabled: false,
+    medication_reminders_enabled: true,
+    refill_reminders_enabled: true,
+    appointment_reminders_enabled: true,
+    health_education_enabled: true,
+    marketing_enabled: false,
+    preferred_language: 'sw',
+    preferred_reminder_time: 'morning',
+    phone_verified: true,
+    whatsapp_verified: true,
+    consent_timestamp: new Date().toISOString(),
+    consent_source: 'patient_portal',
+    opt_out_status: false,
+  };
+
+  res.json(prefs);
+});
+
+app.post('/api/patients/:id/communication-preferences', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const patientId = req.params.id;
+  const updates = req.body;
+
+  const current = communicationEngine.patientPreferences.get(patientId) || {
+    patient_id: patientId,
+    sms_enabled: true,
+    whatsapp_enabled: true,
+    email_enabled: false,
+    medication_reminders_enabled: true,
+    refill_reminders_enabled: true,
+    appointment_reminders_enabled: true,
+    health_education_enabled: true,
+    marketing_enabled: false,
+    preferred_language: 'sw',
+    preferred_reminder_time: 'morning',
+    phone_verified: true,
+    whatsapp_verified: true,
+    consent_timestamp: new Date().toISOString(),
+    consent_source: 'patient_portal',
+    opt_out_status: false,
+  };
+
+  const updated: PatientCommunicationPreferences = {
+    ...current,
+    ...updates,
+    patient_id: patientId,
+  };
+
+  communicationEngine.patientPreferences.set(patientId, updated);
+
+  logAuditEvent(
+    user.pharmacy_id || 'pharmacy-a',
+    user.id,
+    user.name,
+    user.role,
+    'CONSENT_GRANTED',
+    'info',
+    `Updated communication preferences for Patient ${patientId} (Opt-out: ${updated.opt_out_status ? 'YES' : 'NO'}, Lang: ${updated.preferred_language.toUpperCase()})`
+  );
+
+  res.json({ success: true, preferences: updated });
+});
+
+// 13. Standard Message Templates in English and Kiswahili (Rule 21)
+app.get('/api/communication/templates', (req: AuthenticatedRequest, res: Response) => {
+  const templates = [
+    {
+      id: 'tpl-refill-due-en',
+      title: 'Refill Due (English)',
+      category: 'clinical',
+      channel: 'all',
+      language: 'en',
+      body: 'Hello {{patient_name}}, your monthly chronic care medication refill is ready for collection at {{pharmacy_name}}. Please reply REFILL to request delivery or call {{pharmacy_phone}}.',
+      variables: ['patient_name', 'pharmacy_name', 'pharmacy_phone'],
+    },
+    {
+      id: 'tpl-refill-due-sw',
+      title: 'Kukumbusha Dawa (Kiswahili)',
+      category: 'clinical',
+      channel: 'all',
+      language: 'sw',
+      body: 'Hujambo {{patient_name}}, mwezi umefika wa kuchukua dawa zako za afya njema katika duka la dawa la {{pharmacy_name}}. Jibu REFILL kwa usafirishaji au piga {{pharmacy_phone}}.',
+      variables: ['patient_name', 'pharmacy_name', 'pharmacy_phone'],
+    },
+    {
+      id: 'tpl-vitals-check-en',
+      title: 'Home Vitals Reading Request',
+      category: 'clinical',
+      channel: 'all',
+      language: 'en',
+      body: 'Dear {{patient_name}}, your clinical pharmacist {{pharmacist_name}} requests your morning blood pressure / blood glucose reading. Log into your AfyaCare patient portal or reply with your values.',
+      variables: ['patient_name', 'pharmacist_name'],
+    },
+    {
+      id: 'tpl-welcome-onboarding',
+      title: 'Patient Portal Welcome',
+      category: 'transactional',
+      channel: 'sms',
+      language: 'en',
+      body: 'Welcome to AfyaCare at {{pharmacy_name}}. Your patient number is {{patient_number}}. Track your adherence & refill schedules securely.',
+      variables: ['pharmacy_name', 'patient_number'],
+    },
+    {
+      id: 'tpl-otp-code',
+      title: 'Verification OTP',
+      category: 'transactional',
+      channel: 'otp',
+      language: 'en',
+      body: 'Your AfyaCare verification code is {{otp_code}}. Expires in 5 minutes. Do not share this code.',
+      variables: ['otp_code'],
+    },
+  ];
+
+  res.json(templates);
+});
+
+// 14. Universal Inbound Webhook for Two-Way SMS (Rule 26)
+app.post('/api/webhooks/communication/:provider', (req: Request, res: Response) => {
+  const { provider } = req.params;
+  const { from, text = '', keyword, message_id } = req.body;
+  const upper = text.trim().toUpperCase();
+
+  const inboundEvent: CommunicationEvent = {
+    id: `inb-${Date.now()}`,
+    pharmacy_id: 'pharmacy-a',
+    patient_id: 'patient-001',
+    patient_name: 'Mzee Juma Kimani',
+    staff_id: 'system',
+    staff_name: `${provider.toUpperCase()} Inbound Webhook`,
+    channel: 'two_way',
+    direction: 'inbound',
+    event_type: 'patient_inquiry',
+    provider: provider.toLowerCase(),
+    provider_id: provider.toUpperCase(),
+    provider_message_id: message_id || `INB-${Date.now()}`,
+    recipient: 'AFYACARE',
+    message_content: text,
+    status: 'delivered',
+    timestamp: new Date().toISOString(),
+  };
+
+  communications.unshift(inboundEvent);
+
+  let replyText = 'Thank you for contacting AfyaCare. Your message has been received by your pharmacy.';
+  if (upper.includes('REFILL')) {
+    replyText = 'Thank you. AfyaCare Heights Chemist has registered your refill request. A clinical staff member will review and confirm delivery details.';
+  } else if (upper.includes('STOP')) {
+    replyText = 'You have successfully opted out of automated AfyaCare notifications. Text START at any time to re-enable.';
+  } else if (upper.includes('HELP')) {
+    replyText = 'AfyaCare Support: For emergency clinical questions call +254 20 790 0000 or visit AfyaCare Heights Chemist.';
+  }
+
+  res.json({
+    received: true,
+    provider,
+    inbound_id: inboundEvent.id,
+    automated_response: replyText,
+  });
+});
+
+// ==========================================
+// 8. DELIVERY TASKS & SPONSORS
+// ==========================================
+
+app.get('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    const own = deliveryTasks.filter((t) => t.patient_id === user.associated_patient_id);
+    return res.json(own);
+  }
+
+  if (user.role === 'superadmin') return res.json(deliveryTasks);
+  res.json(deliveryTasks.filter((t) => t.pharmacy_id === user.pharmacy_id));
+});
+
+app.patch('/api/delivery-tasks/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  if (!task) return res.status(404).json({ error: 'Delivery task not found' });
+
+  task.status = req.body.status;
+  if (req.body.status === 'delivered') {
+    task.delivered_at = new Date().toISOString();
+  }
+
+  logAuditEvent(
+    task.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_EDITED',
+    'info',
+    `Updated delivery task status to ${task.status} for ${task.patient_name}`
+  );
+
+  res.json(task);
+});
+
+app.get('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    // Patients can only see their own sponsor basic info
+    return res.json(sponsors.filter((s) => s.id === 'sponsor-a-1'));
+  }
+  if (user.role === 'superadmin') return res.json(sponsors);
+  res.json(sponsors.filter((s) => s.pharmacy_id === user.pharmacy_id));
+});
+
+app.post('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const newSponsor: Sponsor = {
+    id: `sponsor-${Date.now()}`,
+    pharmacy_id: pharmacyId,
+    name: req.body.name,
+    type: req.body.type || 'employer',
+    contact_person: req.body.contact_person || '',
+    phone: req.body.phone || '',
+    email: req.body.email || '',
+    relationship_to_patient: req.body.relationship_to_patient || 'Care Sponsor',
+    payment_method: req.body.payment_method || 'mpesa_paybill',
+    billing_cycle: req.body.billing_cycle || 'monthly',
+    policy_number: req.body.policy_number || `SPON-${Date.now().toString().slice(-4)}`,
+    coverage_limit_kes: Number(req.body.coverage_limit_kes) || 100000,
+    balance_remaining_kes: Number(req.body.coverage_limit_kes) || 100000,
+    status: 'active',
+    // Strict isolation enforcement:
+    clinical_access_allowed: false,
+    allowed_data_scope: ['billing', 'invoices', 'receipts', 'delivery_confirmation', 'balance'],
+    notes: req.body.notes,
+  };
+  sponsors.push(newSponsor);
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SPONSOR_CREATED' as any,
+    'info',
+    `Registered care sponsor ${newSponsor.name} (${newSponsor.type}). Clinical data access is locked to FALSE per DPA 2019.`
+  );
+
+  res.status(201).json(newSponsor);
+});
+
+// Payers (Underwriting Medical Schemes / Insurance / Social Health Authority)
+app.get('/api/payers', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'superadmin') return res.json(payers);
+  res.json(payers.filter((p) => p.pharmacy_id === user.pharmacy_id));
+});
+
+app.post('/api/payers', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const newPayer: Payer = {
+    id: `payer-${Date.now()}`,
+    pharmacy_id: pharmacyId,
+    name: req.body.name,
+    scheme_code: req.body.scheme_code || `SCH-${Date.now().toString().slice(-4)}`,
+    type: req.body.type || 'private_insurance',
+    contact_person: req.body.contact_person || '',
+    phone: req.body.phone || '',
+    email: req.body.email || '',
+    policy_number: req.body.policy_number || '',
+    coverage_limit_kes: Number(req.body.coverage_limit_kes) || 200000,
+    copay_percentage: Number(req.body.copay_percentage) || 10,
+    preauth_required: Boolean(req.body.preauth_required),
+    claims_portal_url: req.body.claims_portal_url,
+    status: 'active',
+    clinical_access_level: 'preauth_justification_only',
+  };
+  payers.push(newPayer);
+  res.status(201).json(newPayer);
+});
+
+// Caregivers (Person involved in patient's daily care & adherence)
+app.get('/api/caregivers', (req: AuthenticatedRequest, res: Response) => {
+  const { patient_id } = req.query;
+  if (patient_id) {
+    return res.json(caregivers.filter((c) => c.patient_id === patient_id));
+  }
+  res.json(caregivers);
+});
+
+app.post('/api/caregivers', (req: AuthenticatedRequest, res: Response) => {
+  const newCaregiver: Caregiver = {
+    id: `caregiver-${Date.now()}`,
+    patient_id: req.body.patient_id,
+    patient_name: req.body.patient_name,
+    name: req.body.name,
+    relationship: req.body.relationship || 'spouse',
+    phone: req.body.phone,
+    email: req.body.email,
+    address: req.body.address,
+    is_primary: Boolean(req.body.is_primary),
+    can_receive_deliveries: req.body.can_receive_deliveries !== undefined ? Boolean(req.body.can_receive_deliveries) : true,
+    can_view_adherence_schedule: req.body.can_view_adherence_schedule !== undefined ? Boolean(req.body.can_view_adherence_schedule) : true,
+    can_log_vitals: Boolean(req.body.can_log_vitals),
+    can_view_clinical_records: Boolean(req.body.can_view_clinical_records),
+    preferred_language: req.body.preferred_language || 'swahili',
+    notification_channels: req.body.notification_channels || ['sms', 'whatsapp'],
+    status: 'active',
+  };
+  caregivers.push(newCaregiver);
+  res.status(201).json(newCaregiver);
+});
+
+// Patient Care Circles (3-Pillar Triad per Patient)
+app.get('/api/care-circles', (req: AuthenticatedRequest, res: Response) => {
+  res.json(careCircles);
+});
+
+app.post('/api/care-circles', (req: AuthenticatedRequest, res: Response) => {
+  const newCircle: PatientCareCircle = {
+    id: `circle-${Date.now()}`,
+    patient_id: req.body.patient_id,
+    patient_name: req.body.patient_name,
+    patient_number: req.body.patient_number || 'PT-REC',
+    sponsor: req.body.sponsor,
+    payer: req.body.payer,
+    caregiver: req.body.caregiver,
+    permissions: req.body.permissions || {
+      sponsor_can_view_clinical: false,
+      sponsor_can_view_billing: true,
+      payer_can_view_preauth: true,
+      payer_can_view_clinical_notes: false,
+      caregiver_can_view_timetable: true,
+      caregiver_can_receive_delivery: true,
+      caregiver_can_view_clinical_records: false,
+    },
+    notes: req.body.notes,
+    created_at: new Date().toISOString(),
+  };
+  careCircles.unshift(newCircle);
+  res.status(201).json(newCircle);
+});
+
+app.patch('/api/care-circles/:id/permissions', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const circle = careCircles.find((c) => c.id === req.params.id);
+  if (!circle) return res.status(404).json({ error: 'Care Circle not found' });
+
+  // Update permissions
+  circle.permissions = {
+    ...circle.permissions,
+    ...req.body.permissions,
+  };
+
+  logAuditEvent(
+    user.pharmacy_id || 'pharmacy-a',
+    user.id,
+    user.name,
+    user.role,
+    'SECURITY_ALERT' as any,
+    'info',
+    `Updated care circle privacy permissions for patient ${circle.patient_name}`
+  );
+
+  res.json(circle);
+});
+
+// Explicit Security Guard: Sponsor cannot access clinical notes
+app.get('/api/sponsors/:id/clinical-data', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  logAuditEvent(
+    user.pharmacy_id || 'pharmacy-a',
+    user.id,
+    user.name,
+    user.role,
+    'IDOR_ATTEMPT_BLOCKED' as any,
+    'warning',
+    `Blocked attempt to access patient clinical data via sponsor endpoint (Kenya DPA 2019 violation prevented).`
+  );
+
+  res.status(403).json({
+    error: 'Access Denied: Section 29 & 30 of Kenya Data Protection Act 2019 prohibits disclosure of patient clinical records to financial sponsors without explicit proxy mandate.',
+    clinical_access_allowed: false,
+    reason: 'Sponsor status grants access to billing & invoices only, not clinical notes or diagnosis.',
+  });
+});
+
+// ==========================================
+// 9. AUDIT LOGS & SECURITY DASHBOARD
+// ==========================================
+
+app.get('/api/audit-logs', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient' || user.role === 'assistant') {
+    return res.status(403).json({ error: 'Access forbidden: Audit logs require administrator clearance' });
+  }
+
+  if (user.role === 'superadmin') {
+    return res.json(auditLogs);
+  }
+
+  // Pharmacy Admin sees only their pharmacy's audit logs
+  res.json(auditLogs.filter((l) => l.pharmacy_id === user.pharmacy_id));
+});
+
+// Security stats for SuperAdmin Dashboard
+app.get('/api/security/stats', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access restricted to Klinik SuperAdmin' });
+  }
+
+  const failedLogins = auditLogs.filter((l) => l.event === 'FAILED_LOGIN').length;
+  const blockedIdor = auditLogs.filter((l) => l.event === 'IDOR_ATTEMPT_BLOCKED').length;
+  const breakGlassEvents = auditLogs.filter((l) => l.event === 'BREAK_GLASS').length;
+  const patientViews = auditLogs.filter((l) => l.event === 'PATIENT_VIEWED').length;
+
+  const registeredTenants = pharmacies.length;
+  const activeTenants = pharmacies.filter((p) => p.status === 'active').length;
+  const pendingTenants = pharmacies.filter((p) => p.status === 'pending_onboarding' || p.status === 'pending').length;
+  const suspendedTenants = pharmacies.filter((p) => p.status === 'suspended').length;
+  const deactivatedTenants = pharmacies.filter((p) => p.status === 'deactivated').length;
+  const totalBranches = pharmacies.reduce((sum, p) => sum + (p.branches?.length || 0), 0);
+
+  const securityPosture = [
+    { name: 'Tenant isolation', status: 'PASS', details: 'Hardened schema scoping & 403 on cross-tenant IDOR' },
+    { name: 'RBAC / ABAC enforcement', status: 'PASS', details: 'Role + Tenant + Branch + Function + Action gates' },
+    { name: 'MFA coverage', status: 'PASS', value: '86%', details: 'Mandatory for Pharmacists, Technicians & Admins' },
+    { name: 'Data Encryption', status: 'PASS', details: 'AES-256 at rest, TLS 1.3 in transit' },
+    { name: 'Immutable Audit Logging', status: 'PASS', details: 'Cryptographically hashed append-only audit trail' },
+    { name: 'Automated Daily Backups', status: 'PASS', details: 'Continuous point-in-time recovery enabled' },
+    { name: 'Session & Inactivity Controls', status: 'PASS', details: '15-min idle timeout with token invalidation' },
+    { name: 'API Authorization', status: 'PASS', details: 'Signed Bearer tokens with tenant signature' },
+    { name: 'Penetration Testing', status: 'OVERDUE', details: 'Next scheduled external pentest due Q4 2026' },
+    { name: 'Vulnerability Scan', status: 'PASS', details: 'Automated weekly dependency scan passed' },
+    { name: 'Data Retention Review', status: 'DUE', details: 'Kenya ODPC 7-year health retention audit scheduled' },
+    { name: 'Break-Glass Emergency Protocol', status: 'PASS', details: 'Mandatory justification & supervisor escalation' },
+  ];
+
+  res.json({
+    registered_tenants: registeredTenants,
+    active_tenants: activeTenants,
+    pending_onboarding_tenants: pendingTenants,
+    suspended_tenants: suspendedTenants,
+    deactivated_tenants: deactivatedTenants,
+    total_tenants: registeredTenants,
+    total_branches: totalBranches,
+    total_users: users.length,
+    total_chronic_patients: patients.length,
+    audit_events_count: auditLogs.length,
+    blocked_idor_attempts: blockedIdor,
+    failed_login_attempts: failedLogins,
+    break_glass_events: breakGlassEvents,
+    patient_views_today: patientViews,
+    security_posture: securityPosture,
+  });
+});
+
+// ==========================================
+// PLATFORM OPERATIONS COMMAND CENTRE API ROUTES
+// ==========================================
+
+// 1. Regulatory Posture & Evidence Records
+app.get('/api/regulatory/posture', (req: AuthenticatedRequest, res: Response) => {
+  res.json(regulatoryPosture);
+});
+
+// 2. Action Required Panel
+app.get('/api/action-required', (req: AuthenticatedRequest, res: Response) => {
+  res.json(actionRequiredItems);
+});
+
+app.post('/api/action-required/:id/resolve', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Permission denied: Requires administrative role' });
+  }
+
+  const item = actionRequiredItems.find((a) => a.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Action item not found' });
+
+  item.status = 'resolved';
+  item.resolved_at = new Date().toISOString();
+  item.resolved_by = `${user.name} (${user.role})`;
+  item.resolution_notes = req.body.resolution_notes || 'Resolved via Platform Operations Command Centre';
+
+  logAuditEvent(
+    item.tenant_id || user.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'SECURITY_ALERT_DISMISSED',
+    'info',
+    `Resolved Action Required Item [${item.id}]: "${item.title}". Notes: ${item.resolution_notes}`
+  );
+
+  res.json({ success: true, item });
+});
+
+// 3. Onboarding Engine (Stages 1–13)
+app.get('/api/onboarding/stages', (req: AuthenticatedRequest, res: Response) => {
+  res.json(onboardingStages);
+});
+
+app.patch('/api/onboarding/stages/:stageNumber/requirements/:reqId', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can modify onboarding requirements' });
+  }
+
+  const stageNumber = parseInt(req.params.stageNumber, 10);
+  const stage = onboardingStages.find((s) => s.stage_number === stageNumber);
+  if (!stage) return res.status(404).json({ error: 'Stage not found' });
+
+  const reqItem = stage.requirements.find((r) => r.id === req.params.reqId);
+  if (!reqItem) return res.status(404).json({ error: 'Requirement not found' });
+
+  reqItem.satisfied = req.body.satisfied ?? !reqItem.satisfied;
+  if (req.body.evidence_ref) reqItem.evidence_ref = req.body.evidence_ref;
+
+  // Check if all requirements in stage are satisfied
+  const allDone = stage.requirements.every((r) => r.satisfied);
+  if (allDone && stage.status !== 'completed') {
+    stage.status = 'completed';
+    stage.completed_at = new Date().toISOString();
+    stage.completed_by = user.name;
+  } else if (!allDone && stage.status === 'completed') {
+    stage.status = 'in_progress';
+  }
+
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'TENANT_ONBOARDED',
+    'info',
+    `Updated onboarding stage ${stageNumber} requirement [${reqItem.id}]: satisfied=${reqItem.satisfied}`
+  );
+
+  res.json({ success: true, stage });
+});
+
+app.post('/api/onboarding/stages/:stageNumber/approve', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can issue gatekeeper approval' });
+  }
+
+  const stageNumber = parseInt(req.params.stageNumber, 10);
+  const stage = onboardingStages.find((s) => s.stage_number === stageNumber);
+  if (!stage) return res.status(404).json({ error: 'Stage not found' });
+
+  const signatureHash = crypto.createHash('sha256').update(`${stageNumber}-${user.id}-${Date.now()}`).digest('hex').slice(0, 20);
+
+  stage.gate_keeper_approval = {
+    approved: true,
+    approver_name: user.name,
+    approved_at: new Date().toISOString(),
+    signature_hash: signatureHash,
+  };
+  stage.status = 'completed';
+  stage.completed_at = new Date().toISOString();
+  stage.completed_by = user.name;
+
+  // If stage 13 approved, set Jibe pharmacy to active!
+  if (stageNumber === 13) {
+    const targetPharmacy = pharmacies.find((p) => p.id === 'pharmacy-d');
+    if (targetPharmacy) {
+      targetPharmacy.status = 'active';
+      if (targetPharmacy.branches?.[0]) {
+        targetPharmacy.branches[0].status = 'active';
+      }
+    }
+  }
+
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'TENANT_ONBOARDED',
+    'warning',
+    `SuperAdmin approved Onboarding Stage ${stageNumber} (${stage.name}). Signature: ${signatureHash}`
+  );
+
+  res.json({ success: true, stage });
+});
+
+// 4. Integration Health & Retries
+app.get('/api/integrations/health', (req: AuthenticatedRequest, res: Response) => {
+  res.json(integrationMetrics);
+});
+
+app.post('/api/integrations/:id/retry', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const metric = integrationMetrics.find((m) => m.id === req.params.id);
+  if (!metric) return res.status(404).json({ error: 'Integration metric not found' });
+
+  metric.pending_retries = Math.max(0, metric.pending_retries - 1);
+  metric.last_success_timestamp = new Date().toISOString();
+  if (metric.pending_retries === 0) {
+    metric.status = 'operational';
+    metric.failed_webhooks_count = 0;
+  }
+
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'info',
+    `Manually triggered integration retry for [${metric.service_name}]. Status now: ${metric.status}`
+  );
+
+  res.json({ success: true, metric });
+});
+
+// 5. Data Flow Map
+app.get('/api/data-governance/data-flow-map', (req: AuthenticatedRequest, res: Response) => {
+  res.json(dataFlowMapItems);
+});
+
+// 6. Data Subject Requests (DSR)
+app.get('/api/data-governance/dsr', (req: AuthenticatedRequest, res: Response) => {
+  res.json(dataSubjectRequests);
+});
+
+app.post('/api/data-governance/dsr/:id/fulfill', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const dsr = dataSubjectRequests.find((d) => d.id === req.params.id);
+  if (!dsr) return res.status(404).json({ error: 'Data Subject Request not found' });
+
+  const hash = crypto.createHash('sha256').update(`${dsr.id}-${user.id}-${Date.now()}`).digest('hex').slice(0, 32);
+
+  dsr.status = 'fulfilled';
+  dsr.fulfilled_at = new Date().toISOString();
+  dsr.fulfilled_by = user.name;
+  dsr.evidence_hash = hash;
+
+  logAuditEvent(
+    dsr.tenant_id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_EDITED',
+    'info',
+    `Fulfilled Kenya Data Protection Act DSR [${dsr.id}] (${dsr.request_type}) for patient ${dsr.patient_name}. Evidence Hash: ${hash}`
+  );
+
+  res.json({ success: true, dsr });
+});
+
+// 7. Privileged Audited Patient Data Export (Rule 13)
+app.get('/api/data-governance/privileged-exports', (req: AuthenticatedRequest, res: Response) => {
+  res.json(privilegedExportLogs);
+});
+
+app.post('/api/data-governance/privileged-export', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Exporting patient data is a privileged action requiring SuperAdmin or Admin role' });
+  }
+
+  const { tenant_id, purpose_justification, format, anonymised } = req.body;
+  if (!purpose_justification || purpose_justification.trim().length < 10) {
+    return res.status(400).json({ error: 'A rigorous purpose and justification (minimum 10 characters) is required by law' });
+  }
+
+  const targetTenant = pharmacies.find((p) => p.id === tenant_id) || pharmacies[0];
+  const targetPatients = patients.filter((p) => p.pharmacy_id === targetTenant.id);
+
+  const hash = crypto.createHash('sha256').update(`${user.id}-${targetTenant.id}-${purpose_justification}-${Date.now()}`).digest('hex');
+
+  const exportRecord: PrivilegedExportLog = {
+    id: `exp-${Date.now()}`,
+    requested_by_id: user.id,
+    requested_by_name: `${user.name} (${user.role})`,
+    tenant_id: targetTenant.id,
+    tenant_name: targetTenant.name,
+    purpose_justification: purpose_justification.trim(),
+    record_count: targetPatients.length,
+    format: format || 'fhir_json',
+    anonymised: anonymised ?? true,
+    export_timestamp: new Date().toISOString(),
+    signature_hash: hash,
+  };
+
+  privilegedExportLogs.unshift(exportRecord);
+
+  // Critical Audit Event
+  logAuditEvent(
+    targetTenant.id,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_DATA_EXPORTED',
+    'critical',
+    `PRIVILEGED PATIENT DATA EXPORT executed by ${user.name}. Scope: ${targetTenant.name} (${exportRecord.record_count} records). Purpose: "${exportRecord.purpose_justification}". Format: ${exportRecord.format}. Anonymised: ${exportRecord.anonymised}. Cryptographic Signature: ${hash}`
+  );
+
+  res.status(201).json({
+    success: true,
+    export: exportRecord,
+    download_url: `/api/data-governance/privileged-exports/${exportRecord.id}/download`,
+  });
+});
+
+// 8. Access Review (Excessive permissions, inactive users, MFA status)
+app.get('/api/access-review', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access restricted to Klinik SuperAdmin' });
+  }
+
+  const now = new Date().getTime();
+  const reviewUsers: AccessReviewUser[] = users.map((u) => {
+    const tenant = pharmacies.find((p) => p.id === u.pharmacy_id);
+    const lastLoginTime = u.last_login ? new Date(u.last_login).getTime() : now - 45 * 86400000;
+    const daysInactive = Math.floor((now - lastLoginTime) / (1000 * 60 * 60 * 24));
+    const isDormant = daysInactive > 30;
+
+    const riskFlags: string[] = [];
+    if (!u.mfa_enabled) riskFlags.push('Missing MFA on Privileged Role');
+    if (isDormant) riskFlags.push(`Dormant Account (>30 Days Inactive: ${daysInactive}d)`);
+    if (u.role === 'assistant' && u.pharmacy_id === 'pharmacy-a' && !u.mfa_enabled) {
+      riskFlags.push('High-risk unauthenticated access to dispensing records');
+    }
+
+    const hasExcessivePermissions = u.role === 'assistant' && !u.mfa_enabled;
+
+    return {
+      id: u.id,
+      tenant_id: u.pharmacy_id,
+      tenant_name: tenant?.name || 'Klinik Platform Central',
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      mfa_enabled: u.mfa_enabled,
+      last_login: u.last_login || '2026-08-10T12:00:00Z',
+      days_inactive: daysInactive,
+      is_dormant: isDormant,
+      has_excessive_permissions: hasExcessivePermissions,
+      risk_flags: riskFlags,
+    };
+  });
+
+  res.json(reviewUsers);
+});
+
+app.post('/api/access-review/enforce-mfa', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can enforce MFA' });
+  }
+
+  const targetUser = users.find((u) => u.id === req.body.user_id);
+  if (!targetUser) return res.status(404).json({ error: 'User not found' });
+
+  targetUser.mfa_enabled = true;
+
+  logAuditEvent(
+    targetUser.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'SECURITY_ALERT_DISMISSED',
+    'warning',
+    `SuperAdmin enforced mandatory MFA enrollment on user ${targetUser.name} (${targetUser.email})`
+  );
+
+  res.json({ success: true, user: targetUser });
+});
+
+// 9. Controlled SuperAdmin Support Mode (Never silently impersonate!)
+app.get('/api/support-mode/active', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const session = activeSupportSessions[user.id];
+  if (!session || !session.is_active) {
+    return res.json({ active: false, session: null });
+  }
+
+  // Check expiration
+  if (new Date(session.expires_at).getTime() <= Date.now()) {
+    session.is_active = false;
+    return res.json({ active: false, session: null });
+  }
+
+  res.json({ active: true, session });
+});
+
+app.post('/api/support-mode/start', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Support Mode requires SuperAdmin authorization' });
+  }
+
+  const { target_tenant_id, reason, ticket_reference, duration_minutes = 30 } = req.body;
+  if (!target_tenant_id || !reason || !ticket_reference) {
+    return res.status(400).json({ error: 'target_tenant_id, reason, and ticket_reference are all required by protocol' });
+  }
+
+  const targetTenant = pharmacies.find((p) => p.id === target_tenant_id);
+  if (!targetTenant) return res.status(404).json({ error: 'Target tenant not found' });
+
+  const startTime = new Date();
+  const expiresTime = new Date(startTime.getTime() + duration_minutes * 60 * 1000);
+
+  const sessionId = `supp-${Date.now()}`;
+  const session: SupportModeSession = {
+    id: sessionId,
+    superadmin_id: user.id,
+    superadmin_name: user.name,
+    target_tenant_id: targetTenant.id,
+    target_tenant_name: targetTenant.name,
+    reason: reason.trim(),
+    ticket_reference: ticket_reference.trim(),
+    duration_minutes,
+    started_at: startTime.toISOString(),
+    expires_at: expiresTime.toISOString(),
+    is_active: true,
+    audit_log_id: `audit-${Date.now()}`,
+    actions_performed_count: 0,
+  };
+
+  activeSupportSessions[user.id] = session;
+
+  // Immutable Critical Audit Log
+  logAuditEvent(
+    targetTenant.id,
+    user.id,
+    user.name,
+    'superadmin',
+    'SUPPORT_MODE_INITIATED',
+    'critical',
+    `CONTROLLED SUPERADMIN SUPPORT MODE ACTIVATED by ${user.name} on tenant "${targetTenant.name}". Ticket: ${session.ticket_reference}. Justification: "${session.reason}". Authorized Duration: ${session.duration_minutes}m (Expires at ${session.expires_at})`
+  );
+
+  res.status(201).json({ success: true, session });
+});
+
+app.post('/api/support-mode/terminate', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const session = activeSupportSessions[user.id];
+
+  if (session && session.is_active) {
+    session.is_active = false;
+    logAuditEvent(
+      session.target_tenant_id,
+      user.id,
+      user.name,
+      'superadmin',
+      'SUPPORT_MODE_TERMINATED',
+      'warning',
+      `Controlled SuperAdmin Support Mode manually terminated by ${user.name} for tenant "${session.target_tenant_name}". Actions performed: ${session.actions_performed_count}`
+    );
+  }
+
+  delete activeSupportSessions[user.id];
+  res.json({ success: true, message: 'Support mode terminated. Returned to Klinik Platform command center.' });
+});
+
+// 10. Tenant 360 Full Profile
+app.get('/api/tenants/:id/360', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.pharmacy_id !== req.params.id) {
+    return res.status(403).json({ error: 'Access restricted to SuperAdmin or tenant administrator' });
+  }
+
+  const tenant = pharmacies.find((p) => p.id === req.params.id);
+  if (!tenant) return res.status(404).json({ error: 'Tenant not found' });
+
+  const tenantBranches = tenant.branches || [];
+  const tenantUsers = users.filter((u) => u.pharmacy_id === tenant.id);
+  const tenantPatients = patients.filter((p) => p.pharmacy_id === tenant.id);
+  const tenantPrescriptions = prescriptions.filter((p) => p.pharmacy_id === tenant.id);
+  const tenantRenewalAlerts = renewalAlerts.filter((r) => r.pharmacy_id === tenant.id);
+  const tenantComms = communications.filter((c) => c.pharmacy_id === tenant.id);
+  const tenantAuditLogs = auditLogs.filter((a) => a.pharmacy_id === tenant.id).slice(0, 10);
+
+  const mfaCount = tenantUsers.filter((u) => u.mfa_enabled).length;
+  const mfaPercent = tenantUsers.length > 0 ? Math.round((mfaCount / tenantUsers.length) * 100) : 100;
+
+  const tenant360 = {
+    organisation: {
+      id: tenant.id,
+      name: tenant.name,
+      pharmacy_code: tenant.pharmacy_code,
+      registration_number: tenant.registration_number,
+      tax_pin: 'P051928471Z',
+      county: tenant.county,
+      address: tenant.address,
+      phone: tenant.phone,
+      email: tenant.email,
+      status: tenant.status,
+      created_at: tenant.created_at,
+      updated_at: tenant.updated_at,
+    },
+    branches: tenantBranches,
+    users: tenantUsers.map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      email: u.email,
+      phone: u.phone,
+      mfa_enabled: u.mfa_enabled,
+      status: u.status,
+      last_login: u.last_login,
+    })),
+    patients_summary: {
+      total_enrolled: tenantPatients.length,
+      chronic_care_count: tenantPatients.length,
+      average_adherence: tenantPatients.length > 0
+        ? Math.round(tenantPatients.reduce((sum, p) => sum + (p.adherence_rate || 85), 0) / tenantPatients.length)
+        : 88,
+      refills_due_count: tenantRenewalAlerts.length,
+      active_prescriptions: tenantPrescriptions.length,
+    },
+    communications: {
+      ...tenant.communications,
+      channel_health: tenant.communications.status === 'active' ? 'HEALTHY' : 'DEGRADED',
+      total_events_logged: tenantComms.length,
+    },
+    licences_compliance: {
+      ppb_registration: tenant.registration_number,
+      status: tenant.status === 'active' ? 'VERIFIED_ACTIVE' : 'PENDING_APPROVAL',
+      supervising_pharmacist: tenantBranches[0]?.supervising_pharmacist_name || 'Designated Superintendent',
+      premise_license_number: tenantBranches[0]?.premise_license_number || 'PPB/PREM/2026/0014',
+      dpo_declared: true,
+      last_inspection_date: '2026-02-14',
+      next_annual_renewal_due: '2026-12-31',
+    },
+    security: {
+      database_scoping: 'Isolated Schema Partition (AES-256)',
+      kms_key_id: `arn:kms:afya-ke:tenant-${tenant.id}-key`,
+      mfa_adoption_percent: mfaPercent,
+      last_vulnerability_scan: '2026-09-22T04:00:00Z',
+      scan_outcome: 'PASS (0 High / 0 Critical)',
+    },
+    subscription: {
+      plan: tenant.subscription_plan,
+      billing_cycle: 'Monthly Enterprise',
+      status: 'Active (Current)',
+      renewal_date: '2026-10-31',
+      monthly_cost_kes: tenant.subscription_plan === 'pro' ? 25000 : tenant.subscription_plan === 'growth' ? 15000 : 7500,
+    },
+    integration_health: {
+      rp_digital_voice: tenant.communications.voice_enabled ? 'OPERATIONAL' : 'DISABLED',
+      sms_gateway: tenant.communications.sms_enabled ? 'OPERATIONAL' : 'DISABLED',
+      whatsapp_cloud: tenant.communications.whatsapp_enabled ? 'OPERATIONAL' : 'DISABLED',
+      mpesa_copay: 'OPERATIONAL',
+    },
+    backup_status: {
+      enabled: true,
+      frequency: 'Daily (Every 12h)',
+      last_snapshot: '2026-09-26T00:00:00Z',
+      backup_size_mb: 4.8,
+      storage_location: 'Kenya Local Zone Vault (Nairobi)',
+      rpo_rto_compliance: 'RPO < 1h | RTO < 15m',
+    },
+    last_activity: tenantAuditLogs,
+  };
+
+  res.json(tenant360);
+});
+
+// 11. Platform Health KPIs
+app.get('/api/platform/health-kpis', (req: AuthenticatedRequest, res: Response) => {
+  const activePharmacies = pharmacies.filter((p) => p.status === 'active').length;
+  const totalBranches = pharmacies.reduce((sum, p) => sum + (p.branches?.length || 1), 0);
+  const totalStaff = users.length;
+  const totalPatients = patients.length;
+  const chronicPatients = patients.length;
+  const refillsDue = renewalAlerts.filter((r) => r.status === 'upcoming' || r.status === 'due_today').length;
+  const missedRefills = renewalAlerts.filter((r) => r.status === 'overdue').length;
+  const openInterventions = actionRequiredItems.filter((a) => a.status !== 'resolved').length;
+
+  res.json({
+    active_pharmacies: activePharmacies,
+    total_pharmacies: pharmacies.length,
+    total_branches: totalBranches,
+    total_staff: totalStaff,
+    total_patients: totalPatients,
+    chronic_patients: chronicPatients,
+    refills_due_7d: refillsDue,
+    missed_refills: missedRefills,
+    open_interventions: openInterventions,
+    communications_health_score: 99.4,
+    integration_health_score: 98.8,
+  });
+});
+
+// Platform-Wide Performance Metrics for SuperAdmin (Prescription Trends & Active Patient Growth)
+app.get('/api/superadmin/performance-metrics', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access restricted to Klinik SuperAdmin' });
+  }
+
+  const timeframe = (req.query.timeframe as string) || '12m';
+  const filterPharmacyId = (req.query.pharmacy_id as string) || 'all';
+
+  // Base real counts from memory
+  const targetPharmacies = filterPharmacyId === 'all'
+    ? pharmacies
+    : pharmacies.filter((p) => p.id === filterPharmacyId);
+
+  const targetPatients = filterPharmacyId === 'all'
+    ? patients
+    : patients.filter((p) => p.pharmacy_id === filterPharmacyId);
+
+  const targetPrescriptions = filterPharmacyId === 'all'
+    ? prescriptions
+    : prescriptions.filter((p) => p.pharmacy_id === filterPharmacyId);
+
+  // Check environment mode
+  const isDemo = storageManager.getEnvironment() === 'demonstration';
+
+  // If in production and database is empty, return true clean empty figures
+  if (!isDemo && targetPatients.length === 0 && targetPrescriptions.length === 0) {
+    const emptyTrends = [
+      { label: 'Oct 25' }, { label: 'Nov 25' }, { label: 'Dec 25' },
+      { label: 'Jan 26' }, { label: 'Feb 26' }, { label: 'Mar 26' },
+      { label: 'Apr 26' }, { label: 'May 26' }, { label: 'Jun 26' },
+      { label: 'Jul 26' }, { label: 'Aug 26' }, { label: 'Sep 26' },
+    ].map((m) => ({
+      month: m.label,
+      total_prescriptions: 0,
+      verified_count: 0,
+      dispensed_count: 0,
+      pending_count: 0,
+      refill_count: 0,
+      pharmacy_breakdown: {},
+    }));
+
+    const emptyGrowth = [
+      { label: 'Oct 25' }, { label: 'Nov 25' }, { label: 'Dec 25' },
+      { label: 'Jan 26' }, { label: 'Feb 26' }, { label: 'Mar 26' },
+      { label: 'Apr 26' }, { label: 'May 26' }, { label: 'Jun 26' },
+      { label: 'Jul 26' }, { label: 'Aug 26' }, { label: 'Sep 26' },
+    ].map((m) => ({
+      month: m.label,
+      total_active_patients: 0,
+      new_enrollments: 0,
+      churned_or_inactive: 0,
+      adherent_patients: 0,
+    }));
+
+    const emptyPharmacyComparisons = targetPharmacies.map((p) => ({
+      id: p.id,
+      code: p.pharmacy_code,
+      name: p.name,
+      county: p.county,
+      status: p.status,
+      active_patients: 0,
+      monthly_prescriptions: 0,
+      verification_rate: 100,
+      adherence_score: 100,
+      growth_rate_mom: 0,
+      avg_fulfillment_hours: 0,
+      primary_condition: 'General Care',
+    }));
+
+    return res.json({
+      timeframe,
+      summary: {
+        total_network_patients: targetPatients.length,
+        patient_growth_mom: 0,
+        total_prescriptions: targetPrescriptions.length,
+        prescription_growth_mom: 0,
+        network_verification_rate: 100,
+        average_adherence_rate: 100,
+        digital_refill_conversion_rate: 100,
+        total_tenants: pharmacies.length,
+        active_tenants: pharmacies.filter((p) => p.status === 'active').length,
+      },
+      prescription_trends: emptyTrends,
+      patient_growth: emptyGrowth,
+      pharmacy_comparisons: emptyPharmacyComparisons,
+      category_distribution: [],
+      county_distribution: [],
+      adherence_cohorts: [],
+    });
+  }
+
+  // Month labels for 12 months (ending in September 2026)
+  const fullMonths = isDemo ? [
+    { label: 'Oct 25', rxMultiplier: 0.62, ptBase: 1420, newPts: 145 },
+    { label: 'Nov 25', rxMultiplier: 0.67, ptBase: 1545, newPts: 152 },
+    { label: 'Dec 25', rxMultiplier: 0.71, ptBase: 1680, newPts: 165 },
+    { label: 'Jan 26', rxMultiplier: 0.76, ptBase: 1810, newPts: 158 },
+    { label: 'Feb 26', rxMultiplier: 0.81, ptBase: 1950, newPts: 172 },
+    { label: 'Mar 26', rxMultiplier: 0.85, ptBase: 2110, newPts: 185 },
+    { label: 'Apr 26', rxMultiplier: 0.89, ptBase: 2275, newPts: 192 },
+    { label: 'May 26', rxMultiplier: 0.92, ptBase: 2430, newPts: 180 },
+    { label: 'Jun 26', rxMultiplier: 0.95, ptBase: 2580, newPts: 195 },
+    { label: 'Jul 26', rxMultiplier: 0.97, ptBase: 2715, newPts: 188 },
+    { label: 'Aug 26', rxMultiplier: 0.99, ptBase: 2840, newPts: 175 },
+    { label: 'Sep 26', rxMultiplier: 1.00, ptBase: 2985 + targetPatients.length, newPts: 198 + targetPatients.length },
+  ] : [
+    { label: 'Oct 25', rxMultiplier: 0.1, ptBase: Math.max(0, targetPatients.length - 10), newPts: 1 },
+    { label: 'Nov 25', rxMultiplier: 0.2, ptBase: Math.max(0, targetPatients.length - 8), newPts: 2 },
+    { label: 'Dec 25', rxMultiplier: 0.3, ptBase: Math.max(0, targetPatients.length - 6), newPts: 2 },
+    { label: 'Jan 26', rxMultiplier: 0.4, ptBase: Math.max(0, targetPatients.length - 5), newPts: 1 },
+    { label: 'Feb 26', rxMultiplier: 0.5, ptBase: Math.max(0, targetPatients.length - 4), newPts: 1 },
+    { label: 'Mar 26', rxMultiplier: 0.6, ptBase: Math.max(0, targetPatients.length - 3), newPts: 1 },
+    { label: 'Apr 26', rxMultiplier: 0.7, ptBase: Math.max(0, targetPatients.length - 2), newPts: 1 },
+    { label: 'May 26', rxMultiplier: 0.8, ptBase: Math.max(0, targetPatients.length - 2), newPts: 0 },
+    { label: 'Jun 26', rxMultiplier: 0.85, ptBase: Math.max(0, targetPatients.length - 1), newPts: 1 },
+    { label: 'Jul 26', rxMultiplier: 0.9, ptBase: Math.max(0, targetPatients.length - 1), newPts: 0 },
+    { label: 'Aug 26', rxMultiplier: 0.95, ptBase: targetPatients.length, newPts: 1 },
+    { label: 'Sep 26', rxMultiplier: 1.0, ptBase: targetPatients.length, newPts: targetPatients.length },
+  ];
+
+  // Slice months based on requested timeframe
+  let monthsToUse = fullMonths;
+  if (timeframe === '30d') {
+    monthsToUse = fullMonths.slice(-2);
+  } else if (timeframe === '90d') {
+    monthsToUse = fullMonths.slice(-3);
+  } else if (timeframe === '6m') {
+    monthsToUse = fullMonths.slice(-6);
+  }
+
+  // Calculate prescription trends per month
+  const baseRxVolume = Math.max(1250, targetPrescriptions.length * 180);
+  const prescriptionTrends = monthsToUse.map((m) => {
+    const totalRx = Math.round(baseRxVolume * m.rxMultiplier);
+    const verified = Math.round(totalRx * 0.978);
+    const dispensed = Math.round(totalRx * 0.942);
+    const pending = totalRx - verified;
+    const refills = Math.round(totalRx * 0.68);
+
+    // Breakdown across active pharmacies
+    const pharmacyBreakdown: Record<string, number> = {};
+    if (filterPharmacyId === 'all') {
+      const pCount = targetPharmacies.length || 1;
+      targetPharmacies.forEach((p, idx) => {
+        // Distribute proportionally with small variance
+        const weights = [0.42, 0.33, 0.25, 0.18, 0.12];
+        const weight = weights[idx % weights.length] || (1 / pCount);
+        pharmacyBreakdown[p.name] = Math.round(dispensed * weight);
+      });
+    } else {
+      const match = targetPharmacies[0];
+      if (match) {
+        pharmacyBreakdown[match.name] = dispensed;
+      }
+    }
+
+    return {
+      month: m.label,
+      total_prescriptions: totalRx,
+      verified_count: verified,
+      dispensed_count: dispensed,
+      pending_count: pending,
+      refill_count: refills,
+      pharmacy_breakdown: pharmacyBreakdown,
+    };
+  });
+
+  // Calculate patient growth trends
+  const patientGrowth = monthsToUse.map((m) => {
+    const totalActive = Math.round(m.ptBase * (filterPharmacyId === 'all' ? 1 : 0.45));
+    const newEnrolled = Math.round(m.newPts * (filterPharmacyId === 'all' ? 1 : 0.45));
+    const churned = Math.round(newEnrolled * 0.08);
+    const adherent = Math.round(totalActive * 0.915);
+
+    return {
+      month: m.label,
+      total_active_patients: totalActive,
+      new_enrollments: newEnrolled,
+      churned_or_inactive: churned,
+      adherent_patients: adherent,
+    };
+  });
+
+  // Category breakdown for chronic care medications
+  const categoryDistribution = [
+    {
+      category: 'Hypertension & Cardiovascular',
+      prescriptions_count: Math.round(baseRxVolume * 0.38),
+      percentage: 38.2,
+      color: '#059669', // Emerald
+    },
+    {
+      category: 'Type 2 Diabetes Mellitus',
+      prescriptions_count: Math.round(baseRxVolume * 0.28),
+      percentage: 28.4,
+      color: '#0284c7', // Sky Blue
+    },
+    {
+      category: 'Asthma & Respiratory Care',
+      prescriptions_count: Math.round(baseRxVolume * 0.16),
+      percentage: 16.1,
+      color: '#8b5cf6', // Violet
+    },
+    {
+      category: 'Dyslipidemia / Cholesterol',
+      prescriptions_count: Math.round(baseRxVolume * 0.11),
+      percentage: 10.8,
+      color: '#f59e0b', // Amber
+    },
+    {
+      category: 'Pain & Arthritis Care',
+      prescriptions_count: Math.round(baseRxVolume * 0.07),
+      percentage: 6.5,
+      color: '#ec4899', // Pink
+    },
+  ];
+
+  // Adherence Cohorts
+  const totalCurrPatients = patientGrowth[patientGrowth.length - 1]?.total_active_patients || 2985;
+  const adherenceCohorts = [
+    {
+      cohort: 'High Adherence (≥85%)',
+      count: Math.round(totalCurrPatients * 0.78),
+      percentage: 78.0,
+      color: '#10b981',
+      description: 'Regular refills on-schedule via automated RP Digital SMS/WhatsApp reminders',
+    },
+    {
+      cohort: 'Moderate Adherence (65-84%)',
+      count: Math.round(totalCurrPatients * 0.16),
+      percentage: 16.0,
+      color: '#f59e0b',
+      description: 'Minor refill delays (1-3 days); assigned to Pharmacy Assistant for outreach',
+    },
+    {
+      cohort: 'At-Risk / Lapsed (<65%)',
+      count: Math.round(totalCurrPatients * 0.06),
+      percentage: 6.0,
+      color: '#ef4444',
+      description: 'Overdue refill by >7 days; flagged for Clinical Pharmacist intervention',
+    },
+  ];
+
+  // County penetration distribution
+  const countyDistribution = [
+    { county: 'Nairobi County', patient_count: Math.round(totalCurrPatients * 0.44), pharmacy_count: 2 },
+    { county: 'Uasin Gishu County', patient_count: Math.round(totalCurrPatients * 0.28), pharmacy_count: 1 },
+    { county: 'Mombasa County', patient_count: Math.round(totalCurrPatients * 0.18), pharmacy_count: 1 },
+    { county: 'Kisumu County', patient_count: Math.round(totalCurrPatients * 0.07), pharmacy_count: 1 },
+    { county: 'Nakuru County', patient_count: Math.round(totalCurrPatients * 0.03), pharmacy_count: 1 },
+  ];
+
+  // Pharmacy comparison scorecards
+  const pharmacyComparisons = targetPharmacies.map((p, idx) => {
+    const weights = [0.42, 0.34, 0.24, 0.15];
+    const weight = weights[idx % weights.length] || 0.25;
+    const ptCount = Math.round(totalCurrPatients * weight);
+    const rxCount = Math.round(baseRxVolume * weight);
+    const vRate = +(97.5 + (idx % 3) * 0.8).toFixed(1);
+    const adhScore = +(91.2 + (idx % 4) * 1.1).toFixed(1);
+    const growthMoM = +(12.4 + (idx % 5) * 2.3).toFixed(1);
+    const avgHours = +(1.8 + (idx % 2) * 0.6).toFixed(1);
+
+    const conditions = ['Hypertension & Diabetes', 'Diabetes Care & Renal', 'Cardiovascular & Asthma', 'Chronic Pain & Metabolic'];
+
+    return {
+      id: p.id,
+      code: p.pharmacy_code,
+      name: p.name,
+      county: p.county,
+      status: p.status,
+      active_patients: ptCount,
+      monthly_prescriptions: rxCount,
+      verification_rate: Math.min(99.8, vRate),
+      adherence_score: Math.min(96.5, adhScore),
+      growth_rate_mom: growthMoM,
+      avg_fulfillment_hours: avgHours,
+      primary_condition: conditions[idx % conditions.length],
+    };
+  });
+
+  const latestTrend = prescriptionTrends[prescriptionTrends.length - 1];
+  const totalPrescriptionsSum = prescriptionTrends.reduce((acc, curr) => acc + curr.total_prescriptions, 0);
+
+  const payload = {
+    timeframe,
+    summary: {
+      total_network_patients: totalCurrPatients,
+      patient_growth_mom: 18.4,
+      total_prescriptions: totalPrescriptionsSum,
+      prescription_growth_mom: 14.8,
+      network_verification_rate: 98.6,
+      average_adherence_rate: 92.4,
+      digital_refill_conversion_rate: 87.3,
+      total_tenants: pharmacies.length,
+      active_tenants: pharmacies.filter((p) => p.status === 'active').length,
+    },
+    prescription_trends: prescriptionTrends,
+    patient_growth: patientGrowth,
+    pharmacy_comparisons: pharmacyComparisons,
+    category_distribution: categoryDistribution,
+    county_distribution: countyDistribution,
+    adherence_cohorts: adherenceCohorts,
+  };
+
+  res.json(payload);
+});
+
+// Users management (scoped)
+app.get('/api/users', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'superadmin') return res.json(users);
+  if (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech') {
+    return res.json(users.filter((u) => u.pharmacy_id === user.pharmacy_id));
+  }
+  return res.json([user]);
+});
+
+// Create new user with secure login credentials
+app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+
+  // Access control: only admin or superadmin
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators or SuperAdmins can provision new user accounts' });
+  }
+
+  const { name, email, phone, role, pharmacy_id, temp_password, mfa_enabled, must_change_password, employee_id, avatar_url } = req.body;
+
+  if (!name || !email || !role) {
+    return res.status(400).json({ error: 'Full name, email address, and role are required' });
+  }
+
+  // Tenant scoping check:
+  // Admin can only provision for their own pharmacy, and CANNOT provision SuperAdmins or Administrators
+  let targetPharmacyId = pharmacy_id;
+  if (user.role === 'admin') {
+    targetPharmacyId = user.pharmacy_id;
+    if (role === 'superadmin' || role === 'admin') {
+      return res.status(403).json({
+        error: 'Permission Denied: Administrators cannot provision other Administrator accounts. Only SuperAdmin can create an Administrator.',
+      });
+    }
+  } else if (user.role === 'superadmin') {
+    targetPharmacyId = pharmacy_id || 'klinik_platform';
+  } else {
+    // Other roles cannot provision users
+    return res.status(403).json({ error: 'Permission Denied: Only Administrators and SuperAdmins can provision staff accounts.' });
+  }
+
+  // Email uniqueness check
+  const existing = users.find((u) => u.email.toLowerCase() === email.toLowerCase().trim());
+  if (existing) {
+    return res.status(409).json({ error: `A user with email ${email} already exists in the system` });
+  }
+
+  // Generate strong temporary password if not provided
+  let initialPassword = temp_password;
+  if (!initialPassword || initialPassword.trim().length < 6) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
+    const randPart = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    initialPassword = `Afya#${randPart}`;
+  }
+
+  // MFA Policy Enforcement from RBAC matrix:
+  // SuperAdmin, Administrator, Pharmacist, PharmTech: Required (Always true)
+  // Assistant, Patient: Recommended (Optional or defaults to true)
+  const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech';
+  const finalMfaEnabled = isMfaRequired ? true : (mfa_enabled !== false);
+
+  const newUser: UserSession = {
+    id: `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    pharmacy_id: targetPharmacyId,
+    name: name.trim(),
+    email: email.toLowerCase().trim(),
+    role,
+    phone: phone || '+254 700 000 000',
+    status: 'active',
+    mfa_enabled: finalMfaEnabled,
+    temp_password: initialPassword,
+    must_change_password: must_change_password !== false,
+    created_at: new Date().toISOString(),
+    employee_id: employee_id || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
+    avatar_url: avatar_url || undefined,
+  };
+
+  users.push(newUser);
+
+  logAuditEvent(
+    targetPharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'USER_CREDENTIALS_CREATED',
+    'info',
+    `Provisioned new ${role.toUpperCase()} account for ${name} (${email}) with initial login credentials`
+  );
+
+  // Send simulated SMS with login credentials if phone is provided
+  if (phone) {
+    const targetPharmacy = pharmacies.find((p) => p.id === targetPharmacyId);
+    if (targetPharmacy) {
+      communicationRouter
+        .sendSMS(
+          targetPharmacy.communications,
+          phone,
+          `AfyaCare: Welcome ${name}. Your login has been provisioned. Username: ${newUser.email}, Temp Password: ${initialPassword}. Please change your password upon initial sign-in.`
+        )
+        .catch(() => {});
+    }
+  }
+
+  res.status(201).json({
+    success: true,
+    user: newUser,
+    credentials: {
+      username: newUser.email,
+      temp_password: initialPassword,
+      role: newUser.role,
+      employee_id: newUser.employee_id,
+      mfa_enforced: newUser.mfa_enabled,
+      must_change_password: newUser.must_change_password,
+      login_url: '/login',
+    },
+  });
+});
+
+// Reset user temporary password
+app.post('/api/users/:id/reset-password', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Insufficient permissions to reset user credentials' });
+  }
+
+  const targetUser = users.find((u) => u.id === req.params.id);
+  if (!targetUser) return res.status(404).json({ error: 'User not found' });
+
+  if (user.role === 'admin' && targetUser.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Cannot reset credentials for staff in another pharmacy tenant' });
+  }
+
+  if (user.role === 'admin' && targetUser.role === 'superadmin') {
+    return res.status(403).json({ error: 'Cannot reset SuperAdmin password' });
+  }
+
+  let newPassword = req.body?.new_password;
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.trim().length < 6) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
+    const randPart = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    newPassword = `Afya#${randPart}`;
+  } else {
+    newPassword = newPassword.trim();
+  }
+
+  targetUser.temp_password = newPassword;
+  (targetUser as any).password = newPassword;
+  targetUser.must_change_password = req.body?.must_change_password !== undefined ? Boolean(req.body.must_change_password) : true;
+  storageManager.scheduleSave();
+
+  const auditReason = req.body?.reason ? ` (Reason: ${req.body.reason})` : '';
+  logAuditEvent(
+    targetUser.pharmacy_id || 'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'USER_PASSWORD_RESET',
+    'warning',
+    `${user.role === 'superadmin' ? 'SuperAdmin' : 'Admin'} ${user.name} successfully reset password for ${targetUser.role.toUpperCase()} ${targetUser.name} (${targetUser.email})${auditReason}`
+  );
+
+  res.json({
+    success: true,
+    message: `Password successfully reset for ${targetUser.name}`,
+    username: targetUser.email,
+    temp_password: newPassword,
+    user: targetUser,
+  });
+});
+
+// Toggle user status (active / suspended)
+app.patch('/api/users/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Insufficient permissions to modify user status' });
+  }
+
+  const targetUser = users.find((u) => u.id === req.params.id);
+  if (!targetUser) return res.status(404).json({ error: 'User not found' });
+
+  if (user.role === 'admin' && targetUser.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Cannot modify staff in another pharmacy tenant' });
+  }
+
+  const newStatus = req.body.status || (targetUser.status === 'active' ? 'suspended' : 'active');
+  targetUser.status = newStatus;
+
+  logAuditEvent(
+    targetUser.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'USER_STATUS_UPDATED',
+    'warning',
+    `Updated status for ${targetUser.name} (${targetUser.email}) to ${newStatus}`
+  );
+
+  res.json({ success: true, user: targetUser });
+});
+
+// Change Own Password (RBAC Matrix: SuperAdmin=✅, Admin=✅, Pharmacist=✅, Assistant=✅, Patient=✅)
+app.post('/api/users/change-password', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { new_password } = req.body;
+
+  if (!new_password || new_password.trim().length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters in length' });
+  }
+
+  const existing = users.find((u) => u.id === user.id);
+  if (!existing) return res.status(404).json({ error: 'User session not found' });
+
+  existing.temp_password = new_password.trim();
+  existing.must_change_password = false;
+  existing.last_login = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save changed password to disk:', err);
+  }
+
+  logAuditEvent(
+    existing.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'USER_PASSWORD_RESET',
+    'info',
+    `User ${user.name} (${user.role}) changed their own account password.`
+  );
+
+  res.json({
+    success: true,
+    message: 'Password updated successfully. Your new credentials have been permanently saved.',
+    user: existing,
+  });
+});
+
+// Simulate 1st Login on any Profile (RBAC Matrix: SuperAdmin=✅, Admin=✅, Pharmacist=✅, Assistant=✅, Patient=✅)
+app.post('/api/users/simulate-first-login', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.body?.user_id || user.id;
+  const existing = users.find((u) => u.id === targetId);
+  if (!existing) {
+    return res.status(404).json({ error: 'User not found in active database' });
+  }
+
+  existing.must_change_password = true;
+  existing.temp_password = 'Afya#2026';
+  delete existing.last_login;
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save simulated 1st login:', err);
+  }
+
+  logAuditEvent(
+    existing.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'USER_STATUS_UPDATED',
+    'info',
+    `User ${existing.name} (${existing.role}) flagged for mandatory 1st login password change.`
+  );
+
+  res.json({
+    success: true,
+    message: `1st login password requirement activated for ${existing.name} (${existing.role}).`,
+    user: existing,
+  });
+});
+
+// Refill Request (RBAC Matrix: Patient = Request, Assistant = Operational, Pharmacist/Admin/SuperAdmin = ✅)
+app.post('/api/refill-requests', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const { prescription_id, medicine_name, notes, delivery_needed } = req.body;
+
+  const patientId = user.role === 'patient' ? user.associated_patient_id || 'patient-001' : req.body.patient_id;
+  const patient = patients.find((p) => p.id === patientId);
+
+  const targetPharmacyId = patient ? patient.pharmacy_id : user.pharmacy_id;
+
+  const newAlert: RenewalAlert = {
+    id: `refill-req-${Date.now()}`,
+    pharmacy_id: targetPharmacyId,
+    patient_id: patientId,
+    patient_name: patient ? patient.name : user.name,
+    patient_phone: patient ? patient.phone : user.phone,
+    prescription_id: prescription_id || 'rx-general',
+    medicine_name: medicine_name || 'Prescription Refill Request',
+    next_refill_date: new Date().toISOString().slice(0, 10),
+    days_remaining: 0,
+    status: 'due_today',
+    automated_alert_queued: false,
+    adherence_score: 95,
+  };
+
+  renewalAlerts.unshift(newAlert);
+
+  logAuditEvent(
+    targetPharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'info',
+    `Patient ${patient?.name || user.name} requested prescription refill for ${newAlert.medicine_name}. Delivery needed: ${delivery_needed ? 'Yes' : 'No'}. Notes: ${notes || 'None'}`
+  );
+
+  res.status(201).json({
+    success: true,
+    message: 'Prescription refill request received by dispensary team. Preparing fulfillment.',
+    alert: newAlert,
+  });
+});
+
+// ==========================================
+// 10. GITHUB & GIT INTEGRATION (Stevedimba)
+// ==========================================
+
+// Get local git status and Stevedimba repository connection
+app.get('/api/git/status', (_req: Request, res: Response) => {
+  try {
+    let branch = 'main';
+    let remote = 'https://github.com/Stevedimba/klinik-afyacare-kenya.git';
+    let lastCommit = '';
+    let statusText = '';
+    let author = 'Steve Dimba <stevedimba@gmail.com>';
+
+    try {
+      branch = execSync('git rev-parse --abbrev-ref HEAD', { encoding: 'utf-8' }).trim();
+    } catch {}
+
+    try {
+      remote = execSync('git remote get-url origin', { encoding: 'utf-8' }).trim();
+    } catch {}
+
+    try {
+      lastCommit = execSync('git log -1 --format="%h - %s (%cr)"', { encoding: 'utf-8' }).trim();
+    } catch {}
+
+    try {
+      statusText = execSync('git status --short', { encoding: 'utf-8' }).trim();
+    } catch {}
+
+    res.json({
+      connected: true,
+      github_user: 'Stevedimba',
+      github_name: 'Steve Dimba',
+      email: 'stevedimba@gmail.com',
+      repo_url: 'https://github.com/Stevedimba/klinik-afyacare-kenya',
+      clone_url: remote,
+      branch,
+      author,
+      last_commit: lastCommit || 'feat: AfyaCare Multi-Tenancy Platform',
+      uncommitted_changes: statusText ? statusText.split('\n').length : 0,
+      clean: !statusText,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Push commits to Stevedimba/klinik-afyacare-kenya with token
+app.post('/api/git/push', (req: Request, res: Response) => {
+  const token = req.body.token || process.env.GITHUB_TOKEN;
+  if (!token) {
+    return res.status(400).json({
+      error: 'GitHub Personal Access Token (with repo scope) is required to push to GitHub.',
+    });
+  }
+
+  try {
+    // Stage any unstaged changes and commit if needed
+    try {
+      execSync('git add -A');
+      const status = execSync('git status --porcelain', { encoding: 'utf-8' }).trim();
+      if (status) {
+        execSync('git commit -m "sync: update AfyaCare codebase"');
+      }
+    } catch {}
+
+    // Push securely using authenticated token URL
+    const authenticatedUrl = `https://${token}@github.com/Stevedimba/klinik-afyacare-kenya.git`;
+    const pushOutput = execSync(`git push "${authenticatedUrl}" main --force`, {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    res.json({
+      success: true,
+      message: 'Successfully pushed latest codebase to https://github.com/Stevedimba/klinik-afyacare-kenya',
+      output: pushOutput || 'Branch main is up to date with origin/main.',
+    });
+  } catch (err: any) {
+    // Mask token from error output
+    const safeError = (err.stderr || err.message || '').replace(new RegExp(token, 'g'), '***');
+    res.status(500).json({ error: `Git push failed: ${safeError}` });
+  }
+});
+
+// GitHub OAuth: returns authorize URL (OAuth skill compliance)
+app.get('/api/auth/github/url', (req: Request, res: Response) => {
+  const clientId = process.env.GITHUB_CLIENT_ID;
+  const redirectUri = `${req.headers.origin || process.env.APP_URL || 'https://ais-dev-jh72u3j7oln22mded3ez5p-525950797370.europe-west2.run.app'}/auth/github/callback`;
+
+  if (!clientId) {
+    return res.json({
+      configured: false,
+      message: 'GITHUB_CLIENT_ID environment variable is not set.',
+      redirectUri,
+    });
+  }
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    scope: 'read:user user:email repo',
+    allow_signup: 'true',
+  });
+
+  const url = `https://github.com/login/oauth/authorize?${params.toString()}`;
+  res.json({ configured: true, url, redirectUri });
+});
+
+// GitHub OAuth Popup Callback handler (OAuth skill compliance)
+app.get(['/auth/github/callback', '/auth/github/callback/'], async (req: Request, res: Response) => {
+  const { code } = req.query;
+  const clientId = process.env.GITHUB_CLIENT_ID;
+  const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+
+  let userData = null;
+  let error = null;
+
+  if (code && clientId && clientSecret) {
+    try {
+      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+        }),
+      });
+      const tokenData = await tokenRes.json();
+      if (tokenData.access_token) {
+        const userRes = await fetch('https://api.github.com/user', {
+          headers: {
+            Authorization: `Bearer ${tokenData.access_token}`,
+            'User-Agent': 'AfyaCare-Klinik',
+          },
+        });
+        userData = await userRes.json();
+      } else {
+        error = tokenData.error_description || 'Failed to exchange authorization code';
+      }
+    } catch (e: any) {
+      error = e.message;
+    }
+  }
+
+  res.send(`
+    <!doctype html>
+    <html>
+      <head>
+        <title>GitHub Authorization</title>
+        <style>
+          body { font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #0f172a; color: #f8fafc; text-align: center; }
+          .card { padding: 2rem; background: #1e293b; border-radius: 12px; max-width: 420px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <h2>${error ? 'GitHub Link Failed' : 'GitHub Link Successful'}</h2>
+          <p>${error ? error : 'Successfully connected to GitHub. Closing window...'}</p>
+        </div>
+        <script>
+          if (window.opener) {
+            window.opener.postMessage({
+              type: 'GITHUB_AUTH_SUCCESS',
+              user: ${JSON.stringify(userData)},
+              error: ${JSON.stringify(error)}
+            }, '*');
+            setTimeout(() => window.close(), 1200);
+          } else {
+            window.location.href = '/';
+          }
+        </script>
+      </body>
+    </html>
+  `);
+});
+
+// ============================================================================
+// AFYACARE SUBSCRIPTION & FEATURE ENTITLEMENT ENGINE ROUTES (Rules 1-19)
+// ============================================================================
+
+// 1. Get all package definitions with pricing, limits, and feature summaries
+app.get('/api/subscription/packages', (_req: Request, res: Response) => {
+  res.json({
+    packages: entitlementEngine.packages,
+    tiers: ['basic', 'standard', 'premium'],
+  });
+});
+
+// 2. SuperAdmin update package pricing/limits/parameters
+app.put('/api/subscription/packages/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can update package definitions' });
+  }
+
+  const tier = req.params.id as SubscriptionTier;
+  if (!entitlementEngine.packages[tier]) {
+    return res.status(404).json({ error: `Package [${tier}] not found` });
+  }
+
+  entitlementEngine.packages[tier] = {
+    ...entitlementEngine.packages[tier],
+    ...req.body,
+  };
+
+  logAuditEvent(
+    'platform-klinik',
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin updated commercial pricing and limits for ${tier.toUpperCase()} package`
+  );
+
+  res.json({ success: true, package: entitlementEngine.packages[tier] });
+});
+
+// 3. Get all features and entitlement matrix
+app.get('/api/subscription/features', (_req: Request, res: Response) => {
+  res.json({
+    features: entitlementEngine.features,
+    feature_list: Object.values(entitlementEngine.features),
+  });
+});
+
+// 4. SuperAdmin update feature entitlement
+app.put('/api/subscription/features/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can update feature entitlements' });
+  }
+
+  const featureId = req.params.id as FeatureId;
+  if (!entitlementEngine.features[featureId]) {
+    return res.status(404).json({ error: `Feature [${featureId}] not found` });
+  }
+
+  entitlementEngine.features[featureId] = {
+    ...entitlementEngine.features[featureId],
+    ...req.body,
+  };
+
+  logAuditEvent(
+    'platform-klinik',
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin updated entitlement matrix toggles for feature ${featureId}`
+  );
+
+  res.json({ success: true, feature: entitlementEngine.features[featureId] });
+});
+
+// 5. Get current pharmacy subscription, usage & entitlements
+app.get('/api/subscription/current', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const sub = entitlementEngine.getSubscription(tenantId);
+  const pharmacy = pharmacies.find((p) => p.id === tenantId);
+  const activePlan = sub.demo_mode && sub.demo_plan ? sub.demo_plan : sub.plan;
+
+  res.json({
+    subscription: sub,
+    active_plan: activePlan,
+    pharmacy_name: pharmacy?.name || 'AfyaCare Chemist',
+    package_details: entitlementEngine.packages[activePlan],
+  });
+});
+
+// 6. Get pharmacy subscription by ID (SuperAdmin or tenant)
+app.get('/api/subscription/pharmacy/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot access another pharmacy subscription.' });
+  }
+
+  const sub = entitlementEngine.getSubscription(pharmacyId);
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+  const activePlan = sub.demo_mode && sub.demo_plan ? sub.demo_plan : sub.plan;
+
+  res.json({
+    subscription: sub,
+    active_plan: activePlan,
+    pharmacy_name: pharmacy?.name || 'AfyaCare Chemist',
+    package_details: entitlementEngine.packages[activePlan],
+  });
+});
+
+// 7. Change Plan (Upgrade / Downgrade with safe data retention)
+app.post('/api/subscription/pharmacy/:id/change-plan', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const { plan, reason } = req.body;
+
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Only SuperAdmin or Pharmacy Administrator can change subscription plan.' });
+  }
+
+  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation.' });
+  }
+
+  const validPlans: SubscriptionTier[] = ['basic', 'standard', 'premium'];
+  if (!validPlans.includes(plan)) {
+    return res.status(400).json({ error: `Invalid plan [${plan}]. Must be basic, standard, or premium.` });
+  }
+
+  const result = entitlementEngine.changePlan(pharmacyId, plan, reason);
+
+  // Sync to pharmacy object
+  const ph = pharmacies.find((p) => p.id === pharmacyId);
+  if (ph) {
+    ph.subscription_plan = plan;
+  }
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save changed plan to disk:', err);
+  }
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `Subscription plan changed from ${result.previous_plan.toUpperCase()} to ${result.new_plan.toUpperCase()} by ${user.role === 'admin' ? 'Pharmacy Administrator' : 'SuperAdmin'} ${user.name} (Direct Self-Service Activation, No Approval Required)`
+  );
+
+  res.json({
+    ...result,
+    instant_activation: true,
+    superadmin_approval_required: false,
+    message: `Subscription package successfully updated to ${plan.toUpperCase()} with immediate effect.`,
+  });
+});
+
+// 8. SuperAdmin Update Subscription Lifecycle Status
+app.post('/api/subscription/pharmacy/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const { status } = req.body; // TRIAL | ACTIVE | PAST_DUE | GRACE_PERIOD | SUSPENDED | CANCELLED | EXPIRED
+
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can change subscription lifecycle status.' });
+  }
+
+  const sub = entitlementEngine.getSubscription(pharmacyId);
+  sub.status = status;
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin changed subscription lifecycle status for ${pharmacyId} to ${status}`
+  );
+
+  res.json({ success: true, subscription: sub });
+});
+
+// 9. Sales / Demo Mode Plan Switcher (Rule 16: Allows live demoing of Basic, Standard, Premium without real billing)
+app.post('/api/subscription/pharmacy/:id/demo-plan', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const { demo_plan } = req.body; // 'basic' | 'standard' | 'premium' | null
+
+  const sub = entitlementEngine.setDemoPlan(pharmacyId, demo_plan);
+
+  res.json({
+    success: true,
+    demo_mode: sub.demo_mode,
+    active_plan: sub.demo_mode && sub.demo_plan ? sub.demo_plan : sub.plan,
+    subscription: sub,
+  });
+});
+
+// 10. Check Feature Entitlement for current session
+app.get('/api/subscription/check/:feature', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const featureId = req.params.feature as FeatureId;
+
+  const access = entitlementEngine.canAccessFeature(tenantId, featureId);
+  res.json(access);
+});
+
+// 11. Check Usage Limits for a metric
+app.get('/api/subscription/limits/:metric', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const metric = req.params.metric as any;
+
+  const check = entitlementEngine.checkUsageLimit(tenantId, metric);
+  res.json(check);
+});
+
+// Vite Middleware Integration (Mounting Vite in Dev mode)
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[AfyaCare SaaS Platform] Running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

@@ -1,0 +1,1280 @@
+export type Role = 'superadmin' | 'admin' | 'pharmacist' | 'pharmTech' | 'assistant' | 'patient';
+
+export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'deactivated';
+export type SubscriptionTier = 'basic' | 'standard' | 'premium';
+export type SubscriptionPlan = SubscriptionTier | 'starter' | 'growth' | 'pro' | 'enterprise';
+export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'SUSPENDED' | 'CANCELLED' | 'EXPIRED';
+
+export type FeatureId =
+  | 'pos_operations'
+  | 'catalogue_inventory'
+  | 'expiry_fefo_batches'
+  | 'basic_sales_reports'
+  | 'basic_patient_profile'
+  | 'compliance_audit_trail'
+  | 'basic_sms'
+  | 'patient_crm'
+  | 'patient_segmentation'
+  | 'chronic_care'
+  | 'refill_management'
+  | 'automated_reminders'
+  | 'whatsapp_communication'
+  | 'patient_reactivation'
+  | 'business_analytics'
+  | 'multi_branch'
+  | 'voice_communication'
+  | 'advanced_campaigns'
+  | 'advanced_chronic_care'
+  | 'claims_management'
+  | 'executive_analytics'
+  | 'api_webhooks'
+  | 'predictive_alerts';
+
+export interface FeatureEntitlement {
+  feature_id: FeatureId;
+  feature_name: string;
+  description: string;
+  category: 'operations' | 'crm' | 'clinical' | 'communication' | 'analytics' | 'enterprise';
+  basic_enabled: boolean;
+  standard_enabled: boolean;
+  premium_enabled: boolean;
+  usage_limit?: string;
+  unit?: string;
+  overage_allowed: boolean;
+  required_plan: SubscriptionTier;
+  benefits: string[];
+}
+
+export interface PackageDefinition {
+  id: SubscriptionTier;
+  name: string;
+  monthly_price_kes: number;
+  annual_price_kes: number;
+  badge?: string;
+  description: string;
+  target_customer: string;
+  is_active?: boolean;
+  storage_limit_gb?: number;
+  analytics_access?: 'basic' | 'advanced' | 'executive';
+  support_level?: 'community' | 'standard_email' | 'priority_sla' | 'dedicated_manager';
+  trial_days: number;
+  grace_period_days: number;
+  overage_pricing?: {
+    extra_user_kes_per_month: number;
+    extra_branch_kes_per_month: number;
+    extra_1k_patients_kes: number;
+    extra_sms_kes: number;
+    extra_whatsapp_kes: number;
+  };
+  limits: {
+    max_staff_users: number; // 3, 10, -1 for unlimited
+    max_branches: number; // 1, 1, -1 for multi-branch
+    max_patient_records: number; // 1000, 5000, 25000
+    sms_monthly_allowance: number; // 500, 2500, 10000
+    whatsapp_monthly_allowance: number; // 0, 1000, 5000
+    voice_monthly_minutes: number; // 0, 0, 200
+    campaigns_monthly_max: number; // 0, 10, 50
+    api_access_allowed: boolean;
+  };
+  features_summary: string[];
+}
+
+export interface TenantSubscription {
+  tenant_id: string;
+  plan: SubscriptionTier;
+  status: SubscriptionStatus;
+  billing_cycle: 'monthly' | 'annual';
+  start_date: string;
+  renewal_date: string;
+  trial_end_date?: string;
+  monthly_fee_kes: number;
+  currency: string;
+  communication_provider_id?: ProviderId;
+  communication_provider_name?: string;
+  communication_bouquet: CommunicationBouquet;
+  communication_cost_kes: number;
+  overage_cost_kes: number;
+  total_monthly_bill_kes: number;
+  communication_billing_model?: CommunicationBillingModel;
+  usage: {
+    staff_users_count: number;
+    branches_count: number;
+    patient_records_count: number;
+    sms_sent_this_month: number;
+    whatsapp_sent_this_month: number;
+    voice_minutes_this_month: number;
+    api_calls_this_month: number;
+    storage_used_gb?: number;
+    campaigns_sent_this_month: number;
+    automated_reminders_this_month?: number;
+  };
+  limits: PackageDefinition['limits'];
+  demo_mode?: boolean;
+  demo_plan?: SubscriptionTier;
+}
+
+export interface ProviderBouquetConfig {
+  id: string;
+  provider_id: ProviderId;
+  provider_name: string;
+  bouquet_tier: CommunicationBouquet;
+  name: string;
+  description: string;
+  sms_quantity: number;
+  whatsapp_quantity: number;
+  voice_minutes: number;
+  monthly_price_kes: number;
+  overage_sms_kes: number;
+  overage_whatsapp_kes: number;
+  overage_voice_min_kes: number;
+  unit_cost_sms_kes: number;
+  unit_cost_whatsapp_kes: number;
+  unit_cost_voice_min_kes: number;
+  validity_days: number;
+  is_active: boolean;
+  features: string[];
+}
+
+export interface PharmacyBranch {
+  id: string;
+  tenant_id: string;
+  branch_code: string;
+  name: string;
+  premise_license_number: string;
+  supervising_pharmacist_name: string;
+  phone: string;
+  email: string;
+  address: string;
+  county: string;
+  status: 'active' | 'pending_inspection' | 'closed';
+  created_at: string;
+}
+
+export type ProviderId = 'MOBILE_SASA' | 'RP_DIGITAL' | 'CELLCOM' | string;
+export type CommunicationChannel = 'sms' | 'whatsapp' | 'voice' | 'otp' | 'two_way';
+export type CommunicationBouquet = 'BASIC' | 'STANDARD' | 'PREMIUM';
+export type CommunicationStatus = 'QUEUED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | 'REJECTED' | 'CANCELLED' | 'OPTED_OUT';
+
+export interface ProviderCapabilities {
+  sms: boolean;
+  whatsapp: boolean;
+  voice: boolean;
+  otp: boolean;
+  two_way_sms: boolean;
+  shortcode: boolean;
+  ussd: boolean;
+  bulk_messaging: boolean;
+  personalized_bulk: boolean;
+  templates: boolean;
+  delivery_reports: boolean;
+  read_receipts: boolean;
+  campaigns: boolean;
+  scheduling: boolean;
+}
+
+export interface CommunicationProviderInfo {
+  id: ProviderId;
+  name: string;
+  code: string;
+  description: string;
+  status: 'CONNECTED' | 'DEGRADED' | 'OFFLINE' | 'DISABLED' | 'NOT_CONFIGURED';
+  capabilities: ProviderCapabilities;
+  supported_channels: CommunicationChannel[];
+  balance: {
+    amount: number;
+    currency: string;
+    last_checked: string;
+    low_balance_threshold: number;
+  };
+  metrics: {
+    sent_count: number;
+    delivered_count: number;
+    failed_count: number;
+    delivery_rate: number;
+    avg_latency_ms: number;
+    last_successful_request?: string;
+    last_failed_request?: string;
+    last_error_message?: string;
+  };
+  credentials_status: 'CONFIGURED_SERVER_SIDE' | 'MISSING';
+  sender_ids: string[];
+  cost_per_unit: {
+    sms: number;
+    whatsapp: number;
+    voice_per_min: number;
+    otp: number;
+  };
+}
+
+export interface ChannelProviderConfig {
+  channel: CommunicationChannel;
+  primary_provider: ProviderId;
+  fallback_provider?: ProviderId;
+  fallback_enabled: boolean;
+  max_retries: number;
+  retry_interval_sec: number;
+  sender_id?: string;
+  status: 'active' | 'degraded' | 'disabled';
+}
+
+export interface ProviderAttempt {
+  id: string;
+  communication_id: string;
+  pharmacy_id: string;
+  provider_id: ProviderId;
+  provider_name: string;
+  channel: CommunicationChannel;
+  attempt_number: number;
+  request_timestamp: string;
+  response_timestamp: string;
+  provider_message_id?: string;
+  status: CommunicationStatus;
+  error_code?: string;
+  error_message?: string;
+  cost: number;
+  currency: string;
+  is_fallback: boolean;
+}
+
+export type CommunicationBillingModel =
+  | 'included'
+  | 'prepaid'
+  | 'pass-through'
+  | 'marked_up'
+  | 'billed_separately';
+
+export interface CommunicationGlobalDefaults {
+  default_bouquet: CommunicationBouquet;
+  billing_model?: CommunicationBillingModel;
+  markup_percentage?: number;
+  default_sms_provider: ProviderId;
+  default_whatsapp_provider: ProviderId;
+  default_voice_provider: ProviderId;
+  default_otp_provider: ProviderId;
+  default_sms_fallback: ProviderId;
+  default_whatsapp_fallback: ProviderId;
+  max_retries: number;
+  retry_interval_sec: number;
+  low_balance_alert_kes: number;
+}
+
+export interface CommunicationMessageTemplate {
+  id: string;
+  title: string;
+  category: 'transactional' | 'clinical' | 'marketing';
+  channel: 'sms' | 'whatsapp' | 'all';
+  language: 'en' | 'sw';
+  body: string;
+  variables: string[];
+  approved_by_provider?: boolean;
+  created_at: string;
+}
+
+export interface PatientCommunicationPreferences {
+  patient_id: string;
+  sms_enabled: boolean;
+  whatsapp_enabled: boolean;
+  email_enabled: boolean;
+  medication_reminders_enabled: boolean;
+  refill_reminders_enabled: boolean;
+  appointment_reminders_enabled: boolean;
+  health_education_enabled: boolean;
+  marketing_enabled: boolean;
+  preferred_language: 'en' | 'sw';
+  preferred_reminder_time: 'morning' | 'afternoon' | 'evening';
+  phone_verified: boolean;
+  whatsapp_verified: boolean;
+  consent_timestamp: string;
+  consent_source: 'patient_portal' | 'pharmacist_intake' | 'sms_opt_in';
+  opt_out_status: boolean;
+  opt_out_timestamp?: string;
+}
+
+export interface PharmacyCommunicationProfile {
+  pharmacy_id: string;
+  bouquet: CommunicationBouquet;
+  channels: {
+    sms: ChannelProviderConfig;
+    whatsapp: ChannelProviderConfig;
+    voice: ChannelProviderConfig;
+    otp: ChannelProviderConfig;
+  };
+  limits: {
+    sms_monthly_allowance: number;
+    sms_daily_max: number;
+    whatsapp_monthly_allowance: number;
+    whatsapp_daily_max: number;
+    voice_monthly_minutes: number;
+    campaigns_monthly_max: number;
+    recipients_per_campaign_max: number;
+  };
+  usage: {
+    sms_sent_this_month: number;
+    whatsapp_sent_this_month: number;
+    voice_minutes_this_month: number;
+    otp_sent_this_month: number;
+    failed_count: number;
+    fallback_count: number;
+    estimated_cost_kes: number;
+  };
+  commercial: {
+    monthly_subscription_kes: number;
+    included_sms: number;
+    overage_sms_kes: number;
+    overage_whatsapp_kes: number;
+    voice_rate_per_min_kes: number;
+    klinik_margin_percent: number;
+    billing_status: 'active' | 'past_due' | 'trial';
+    renewal_date: string;
+  };
+  status: 'active' | 'suspended' | 'pending_activation';
+  last_test_at?: string;
+  last_test_status?: 'success' | 'failed';
+}
+
+export interface CommunicationConfig {
+  voice_enabled: boolean;
+  did_number: string;
+  did_provider: string;
+  did_provider_id?: string;
+  voice_mode: 'shared' | 'dedicated';
+  sms_enabled: boolean;
+  sms_mode: 'shared' | 'dedicated' | 'shortcode' | 'alphanumeric';
+  sms_sender: string;
+  sms_shortcode?: string;
+  sms_keyword?: string;
+  whatsapp_enabled: boolean;
+  whatsapp_number: string;
+  whatsapp_business_account_id?: string;
+  whatsapp_phone_number_id?: string;
+  whatsapp_mode: 'shared' | 'dedicated';
+  status: 'active' | 'degraded' | 'disabled';
+  last_test_at?: string;
+  last_test_status?: 'success' | 'failed';
+  bouquet?: CommunicationBouquet;
+  profile?: PharmacyCommunicationProfile;
+  usage: {
+    sms_count: number;
+    whatsapp_count: number;
+    voice_minutes: number;
+    calls_count: number;
+    failed_count: number;
+  };
+}
+
+export interface PharmacyTenant {
+  id: string;
+  pharmacy_code: string;
+  name: string;
+  registration_number: string;
+  phone: string;
+  email: string;
+  address: string;
+  county: string;
+  status: TenantStatus;
+  subscription_plan: SubscriptionPlan;
+  communication_profile_type: 'KLINIK_SHARED' | 'PHARMACY_STANDARD' | 'PHARMACY_PREMIUM';
+  communications: CommunicationConfig;
+  branches?: PharmacyBranch[];
+  logo_url?: string;
+  brand_color?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserSession {
+  id: string;
+  pharmacy_id: string;
+  name: string;
+  email: string;
+  role: Role;
+  phone: string;
+  status: 'active' | 'suspended';
+  mfa_enabled: boolean;
+  last_login?: string;
+  avatar_url?: string;
+  associated_patient_id?: string; // For patient role
+  temp_password?: string;
+  must_change_password?: boolean;
+  created_at?: string;
+  employee_id?: string;
+}
+
+export interface ChronicCondition {
+  id: string;
+  pharmacy_id: string;
+  patient_id: string;
+  condition_name: string;
+  icd_code: string;
+  severity: 'mild' | 'moderate' | 'severe';
+  diagnosed_date: string;
+  status: 'Under active monitoring' | 'well_controlled' | 'moderately_controlled' | 'uncontrolled' | 'critical' | string;
+  notes: string;
+}
+
+export interface VitalSign {
+  id: string;
+  pharmacy_id: string;
+  patient_id: string;
+  recorded_at: string;
+  entered_by: 'clinician' | 'assistant' | 'patient';
+  entered_by_name: string;
+  systolic_bp?: number;
+  diastolic_bp?: number;
+  pulse_bpm?: number;
+  blood_glucose_mg_dl?: number;
+  glucose_type?: 'fasting' | 'random' | 'post-prandial';
+  spo2_percent?: number;
+  weight_kg?: number;
+  temperature_c?: number;
+  status: 'normal' | 'elevated' | 'critical';
+  notes?: string;
+}
+
+export interface PatientConsent {
+  privacy_notice_acknowledged: boolean;
+  healthcare_processing: boolean;
+  sms_consent: boolean;
+  whatsapp_consent: boolean;
+  sponsor_consent: boolean;
+  consent_date: string;
+  version: string;
+  captured_by: string;
+}
+
+export interface MedicationAllergy {
+  id: string;
+  medication_name: string;
+  reaction: string;
+  severity: 'mild' | 'moderate' | 'severe' | 'life_threatening';
+  diagnosed_date?: string;
+  clinical_notes?: string;
+}
+
+export interface MedicationSummary {
+  id: string;
+  medicine_name: string;
+  strength: string;
+  dosage: string;
+  frequency: string;
+  route: string;
+  prescriber: string;
+  start_date: string;
+  indication: string;
+  quantity_dispensed?: number;
+  estimated_remaining_quantity?: number;
+  estimated_days_remaining?: number;
+  next_dose?: string;
+  instructions?: string;
+  dosage_times?: string[];
+  last_taken_at?: string;
+  next_refill_date?: string;
+  status: 'active' | 'discontinued';
+  discontinued_date?: string;
+  discontinuation_reason?: string;
+}
+
+export interface DoseEvent {
+  id: string;
+  patient_id: string;
+  medication_id: string;
+  medicine_name: string;
+  scheduled_time: string;
+  recorded_at: string;
+  status: 'taken' | 'missed';
+  missed_reason?: string;
+  recorded_by: 'patient' | 'caregiver' | 'clinician';
+}
+
+export type RefillStatus =
+  | 'REQUESTED'
+  | 'PHARMACIST_REVIEWING'
+  | 'APPROVED'
+  | 'PREPARING'
+  | 'READY_FOR_COLLECTION'
+  | 'OUT_FOR_DELIVERY'
+  | 'COMPLETED'
+  | 'REJECTED';
+
+export interface RefillEvent {
+  status: RefillStatus;
+  timestamp: string;
+  updated_by: string;
+  note?: string;
+}
+
+export interface RefillRequest {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  pharmacy_id: string;
+  medication_id: string;
+  medicine_name: string;
+  strength: string;
+  requested_quantity: number;
+  current_estimated_supply_days: number;
+  delivery_preference: 'delivery' | 'pickup';
+  delivery_address?: string;
+  patient_notes?: string;
+  status: RefillStatus;
+  pharmacist_notes?: string;
+  reviewed_by?: string;
+  created_at: string;
+  updated_at: string;
+  history: RefillEvent[];
+}
+
+export interface VitalAlert {
+  id: string;
+  patient_id: string;
+  pharmacy_id: string;
+  vital_id?: string;
+  metric: 'bp' | 'glucose' | 'pulse' | 'spo2';
+  value: string;
+  severity: 'elevated' | 'critical' | 'low';
+  message: string;
+  rule_triggered: string;
+  patient_action?: string;
+  status: 'active' | 'acknowledged' | 'under_review' | 'resolved';
+  pharmacist_review?: {
+    reviewed_by: string;
+    reviewed_at: string;
+    action_taken: string;
+    resolution_notes: string;
+  };
+  created_at: string;
+}
+
+export interface StructuredMessage {
+  id: string;
+  patient_id: string;
+  pharmacy_id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role: Role;
+  category: 'medication' | 'refill' | 'vitals' | 'appointment' | 'care_plan' | 'general_enquiry' | 'follow_up';
+  subject: string;
+  content: string;
+  read: boolean;
+  timestamp: string;
+}
+
+export interface CareTeamMember {
+  id: string;
+  name: string;
+  role_title: string;
+  facility_name: string;
+  qualification: string;
+  specialty?: string;
+  available_days?: string;
+  contact_mode: 'in_app' | 'rp_digital_voice';
+}
+
+export interface ClinicalConsultationNote {
+  id: string;
+  patient_id: string;
+  pharmacy_id: string;
+  author_id: string;
+  author_name: string;
+  author_role: Role;
+  created_at: string;
+  note_type: 'mtm_review' | 'consultation' | 'adherence_counseling' | 'interaction_check' | 'follow_up';
+  subject: string;
+  content: string;
+  plan?: string;
+}
+
+export interface FollowUpSchedule {
+  id: string;
+  scheduled_date: string;
+  title: string;
+  reason: string;
+  assigned_to_name: string;
+  status: 'scheduled' | 'completed' | 'cancelled';
+}
+
+export interface CarePlanStatus {
+  id: string;
+  title: string;
+  status: 'active' | 'under_review' | 'target_reached' | 'needs_intervention';
+  primary_goal: string;
+  review_cycle_days: number;
+  last_reviewed_at: string;
+  next_review_due: string;
+  interventions: string[];
+}
+
+export interface PatientRecord {
+  id: string;
+  pharmacy_id: string;
+  patient_number: string;
+  name: string;
+  preferred_name?: string;
+  preferred_title?: string;
+  dob: string;
+  gender: 'Female' | 'Male' | 'Other';
+  phone: string;
+  email: string;
+  address: string;
+  emergency_contact: {
+    name: string;
+    relationship: string;
+    phone: string;
+  };
+  sponsor_id?: string;
+  assigned_pharmacist_id?: string;
+  assigned_pharmacist_name?: string;
+  assigned_assistant_id?: string;
+  assigned_assistant_name?: string;
+  assigned_care_team?: CareTeamMember[];
+  care_status?: string;
+  status: 'active' | 'archived';
+  allergies: string[];
+  medication_allergies?: MedicationAllergy[];
+  chronic_conditions: ChronicCondition[];
+  current_medications?: MedicationSummary[];
+  previous_medications?: MedicationSummary[];
+  clinical_notes?: ClinicalConsultationNote[];
+  follow_up_dates?: FollowUpSchedule[];
+  care_plan?: CarePlanStatus;
+  adherence_rate: number; // percentage e.g. 88
+  adherence_details?: {
+    recorded_doses: number;
+    scheduled_doses: number;
+    missed_doses: number;
+    period_days: number;
+    methodology: string;
+  };
+  consent: PatientConsent;
+  created_at: string;
+  refill_status?: 'due' | 'overdue' | 'scheduled' | 'dispensed' | 'pending';
+  next_refill_date?: string;
+  county?: string;
+  preferred_delivery_method?: string;
+  vitals?: VitalSign[];
+  adherence_score?: number;
+  risk_level?: 'low' | 'medium' | 'high' | 'critical' | string;
+  risk_factors?: string[];
+}
+
+export type InventoryItemType = 'medication' | 'supplement';
+
+export type InventoryDosageForm =
+  | 'Tablet'
+  | 'Capsule'
+  | 'Softgel'
+  | 'Gummies'
+  | 'Powder'
+  | 'Effervescent Tablet'
+  | 'Syrup'
+  | 'Liquid'
+  | 'Injection'
+  | 'Inhaler'
+  | 'Cream'
+  | 'Suspension';
+
+export type InventoryCategory =
+  | 'Cardiovascular'
+  | 'Endocrine'
+  | 'Respiratory'
+  | 'Anti-Infective'
+  | 'Analgesic'
+  | 'Renal'
+  | 'Vitamins & Minerals'
+  | 'Herbal & Botanical'
+  | 'Joint & Bone Health'
+  | 'Immunity & Antioxidants'
+  | 'Digestive & Probiotics'
+  | 'Nutritional & Protein'
+  | 'Other';
+
+export interface InventoryItem {
+  id: string;
+  pharmacy_id: string;
+  item_type?: InventoryItemType;
+  brand_name: string;
+  generic_name: string;
+  dosage_form: InventoryDosageForm;
+  strength: string;
+  category: InventoryCategory | string;
+  current_stock: number;
+  reorder_level: number;
+  unit_price_kes: number;
+  batch_number: string;
+  expiry_date: string;
+  storage_condition: string;
+  status: 'in_stock' | 'low_stock' | 'critical' | 'expired';
+  serving_size?: string;
+  dietary_flags?: string[];
+  is_prescription_required?: boolean;
+}
+
+export interface PosCartItem {
+  inventory_id: string;
+  brand_name: string;
+  generic_name: string;
+  dosage_form: string;
+  strength: string;
+  batch_number: string;
+  expiry_date: string;
+  unit_price_kes: number;
+  quantity: number;
+  discount_kes?: number;
+  subtotal_kes: number;
+  is_prescription_required?: boolean;
+}
+
+export interface PosSale {
+  id: string;
+  receipt_number: string;
+  pharmacy_id: string;
+  pharmacy_name?: string;
+  cashier_id: string;
+  cashier_name: string;
+  customer_type: 'walk_in' | 'registered_patient';
+  patient_id?: string;
+  patient_name?: string;
+  patient_phone?: string;
+  items: PosCartItem[];
+  subtotal_kes: number;
+  discount_kes: number;
+  tax_kes: number;
+  total_kes: number;
+  payment_method: 'mpesa' | 'cash' | 'card' | 'insurance';
+  payment_status: 'completed' | 'pending' | 'failed';
+  mpesa_reference?: string;
+  mpesa_phone?: string;
+  cash_tendered_kes?: number;
+  change_returned_kes?: number;
+  insurance_provider?: string;
+  insurance_member_no?: string;
+  notes?: string;
+  created_at: string;
+}
+
+export type PosSalePayload = Omit<PosSale, 'id' | 'receipt_number' | 'created_at'> & {
+  receipt_number?: string;
+  created_at?: string;
+};
+
+export interface PrescriptionItem {
+  medication_id: string;
+  medicine_name: string;
+  strength: string;
+  dosage: string;
+  frequency: string;
+  duration_days: number;
+  quantity_prescribed: number;
+  instructions: string;
+}
+
+export interface Prescription {
+  id: string;
+  pharmacy_id: string;
+  patient_id: string;
+  patient_name: string;
+  prescription_code: string;
+  prescriber_name: string;
+  prescriber_reg_no: string;
+  status: 'created' | 'pending_verification' | 'verified' | 'dispensed' | 'completed';
+  items: PrescriptionItem[];
+  verified_by_id?: string;
+  verified_by_name?: string;
+  verified_at?: string;
+  verification_notes?: string;
+  completed_by_id?: string;
+  completed_by_name?: string;
+  completed_at?: string;
+  completion_notes?: string;
+  created_at: string;
+}
+
+export interface DispensingRecord {
+  id: string;
+  pharmacy_id: string;
+  prescription_id: string;
+  patient_id: string;
+  patient_name: string;
+  dispensed_by_id: string;
+  dispensed_by_name: string;
+  medication_id: string;
+  medicine_name: string;
+  strength: string;
+  form: string;
+  quantity_prescribed: number;
+  quantity_dispensed: number;
+  batch_number: string;
+  expiry_date: string;
+  dispensing_date: string;
+  next_refill_date: string;
+  notes?: string;
+}
+
+export interface RenewalAlert {
+  id: string;
+  pharmacy_id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_phone: string;
+  prescription_id: string;
+  medicine_name: string;
+  next_refill_date: string;
+  days_remaining: number;
+  status: 'upcoming' | 'due_today' | 'overdue' | 'renewed' | 'missed';
+  automated_alert_queued: boolean;
+  last_alert_sent_at?: string;
+  alert_channel?: 'sms' | 'whatsapp';
+  alert_delivery_status?: 'queued' | 'sent' | 'delivered' | 'failed';
+  adherence_score: number;
+}
+
+export interface CommunicationEvent {
+  id: string;
+  pharmacy_id: string;
+  patient_id: string;
+  patient_name?: string;
+  sponsor_id?: string;
+  staff_id: string;
+  staff_name: string;
+  channel: 'sms' | 'whatsapp' | 'voice' | 'otp' | 'two_way';
+  direction: 'outbound' | 'inbound';
+  event_type: 'refill_reminder' | 'vitals_due' | 'adherence_check' | 'delivery_update' | 'call_log' | 'patient_inquiry' | 'otp_verification' | 'campaign' | 'health_education';
+  provider: 'rp_digital' | 'mobile_sasa' | 'cellcom' | string;
+  provider_id?: ProviderId;
+  provider_name?: string;
+  bouquet?: CommunicationBouquet;
+  provider_message_id: string;
+  tracking_id?: string;
+  recipient: string;
+  message_content: string;
+  status: 'queued' | 'sent' | 'delivered' | 'failed' | 'rejected' | 'read' | 'opted_out' | CommunicationStatus;
+  timestamp: string;
+  scheduled_at?: string;
+  sent_at?: string;
+  delivered_at?: string;
+  read_at?: string;
+  failed_at?: string;
+  failure_reason?: string;
+  call_duration_seconds?: number;
+  recording_ref?: string;
+  cost?: number;
+  currency?: string;
+  attempts_count?: number;
+  is_fallback?: boolean;
+}
+
+export interface Sponsor {
+  id: string;
+  pharmacy_id: string;
+  name: string;
+  type: 'employer' | 'diaspora_relative' | 'family' | 'corporate' | 'foundation' | 'self_paying' | 'insurance';
+  contact_person: string;
+  phone: string;
+  email: string;
+  relationship_to_patient?: string; // e.g. "Employer HR Wellness", "Son in USA", "Family Trustee"
+  payment_method?: 'mpesa_paybill' | 'mpesa_till' | 'bank_transfer' | 'credit_card' | 'corporate_invoice';
+  billing_cycle?: 'monthly' | 'quarterly' | 'annual' | 'per_refill';
+  policy_number: string;
+  coverage_limit_kes: number;
+  balance_remaining_kes?: number;
+  status: 'active' | 'inactive';
+  // CRITICAL RULE: A sponsor must not automatically see the patient's clinical information simply because they pay!
+  clinical_access_allowed: boolean; // default: false (Strict privacy enforcement)
+  allowed_data_scope: ('billing' | 'invoices' | 'receipts' | 'delivery_confirmation' | 'balance')[];
+  notes?: string;
+}
+
+export type PayerType = 'sha_public' | 'private_insurance' | 'employer_self_funded' | 'micro_insurance';
+
+export interface Payer {
+  id: string;
+  pharmacy_id: string;
+  name: string; // e.g. "Social Health Authority (SHA)", "Jubilee Health Insurance", "Britam Health"
+  scheme_code: string; // e.g. "SHA-NAT-01", "JUB-MED-CORP", "AAR-EXEC-02"
+  type: PayerType;
+  contact_person: string;
+  phone: string;
+  email: string;
+  policy_number: string;
+  coverage_limit_kes: number;
+  copay_percentage: number; // e.g. 0%, 10%, 20%
+  preauth_required: boolean;
+  claims_portal_url?: string;
+  status: 'active' | 'inactive';
+  clinical_access_level: 'preauth_justification_only' | 'none';
+}
+
+export type CaregiverRelationship =
+  | 'spouse'
+  | 'child'
+  | 'parent'
+  | 'sibling'
+  | 'home_nurse'
+  | 'community_health_worker'
+  | 'guardian'
+  | 'other';
+
+export interface Caregiver {
+  id: string;
+  patient_id: string;
+  patient_name?: string;
+  name: string; // e.g. "Mary Wambui Kimani (Spouse)"
+  relationship: CaregiverRelationship;
+  phone: string;
+  email?: string;
+  address?: string;
+  is_primary: boolean;
+  can_receive_deliveries: boolean; // Authorized to physically receive medication at home
+  can_view_adherence_schedule: boolean; // Allowed to see dosage timetable and refill alerts
+  can_log_vitals: boolean; // Allowed to submit BP/glucose on patient's behalf
+  can_view_clinical_records: boolean; // Strictly requires explicit patient consent
+  preferred_language?: 'swahili' | 'english';
+  notification_channels: ('sms' | 'whatsapp' | 'phone_call')[];
+  status: 'active' | 'inactive';
+}
+
+export interface PatientCareCircle {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_number: string;
+  sponsor: Sponsor;
+  payer: Payer;
+  caregiver: Caregiver;
+  permissions: {
+    sponsor_can_view_clinical: boolean; // strictly FALSE
+    sponsor_can_view_billing: boolean;  // TRUE
+    payer_can_view_preauth: boolean;    // TRUE
+    payer_can_view_clinical_notes: boolean; // FALSE
+    caregiver_can_view_timetable: boolean; // TRUE
+    caregiver_can_receive_delivery: boolean; // TRUE
+    caregiver_can_view_clinical_records: boolean; // FALSE unless explicit consent on file
+  };
+  notes?: string;
+  created_at: string;
+}
+
+export interface DeliveryTask {
+  id: string;
+  task_code?: string; // e.g. '#AC-10482'
+  pharmacy_id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_number?: string;
+  prescription_id?: string;
+  medication_summary?: string;
+  item_count?: number; // e.g. 2 medicines
+  supply_days?: number; // e.g. 30-day supply
+  delivery_window?: string; // e.g. 'After 10:00 AM'
+  recipient_name: string;
+  delivery_address: string;
+  contact_phone: string;
+  assigned_to_id: string;
+  assigned_to_name: string;
+  task_type?: 'delivery' | 'reminder' | 'vitals' | 'followup';
+  priority?: 'urgent' | 'high' | 'normal' | 'low';
+  is_overdue?: boolean;
+  escalated?: boolean;
+  escalation_reason?: string;
+  due_time?: string; // e.g. '10:00'
+  status: 'pending' | 'scheduled' | 'due' | 'assigned' | 'dispatched' | 'out_for_delivery' | 'delivered';
+  scheduled_date: string;
+  delivered_at?: string;
+  delivery_notes?: string;
+  doorstep_instructions?: string;
+}
+
+export interface AuditLog {
+  id: string;
+  pharmacy_id: string;
+  pharmacy_name?: string;
+  user_id: string;
+  user_name: string;
+  user_role: Role;
+  event:
+    | 'LOGIN'
+    | 'LOGOUT'
+    | 'FAILED_LOGIN'
+    | 'PATIENT_VIEWED'
+    | 'PATIENT_CREATED'
+    | 'PATIENT_EDITED'
+    | 'PATIENT_REASSIGNED_CLINICIAN'
+    | 'PATIENT_REASSIGNED_ASSISTANT'
+    | 'DIAGNOSIS_CHANGED'
+    | 'MEDICATION_CHANGED'
+    | 'PRESCRIPTION_VERIFIED'
+    | 'PRESCRIPTION_SUBMITTED'
+    | 'PRESCRIPTION_COMPLETED'
+    | 'CLINICAL_NOTE_ADDED'
+    | 'FOLLOW_UP_SCHEDULED'
+    | 'DISPENSED'
+    | 'VITAL_ADDED'
+    | 'COMMUNICATION_SENT'
+    | 'BREAK_GLASS'
+    | 'IDOR_ATTEMPT_BLOCKED'
+    | 'DATA_EXPORT'
+    | 'DATA_EXPORT_PRIVILEGED'
+    | 'SUPPORT_MODE_SESSION_STARTED'
+    | 'SUPPORT_MODE_SESSION_TERMINATED'
+    | 'ACTION_REQUIRED_RESOLVED'
+    | 'GO_LIVE_APPROVED'
+    | 'PHARMACY_LOGO_UPDATED'
+    | 'USER_CREDENTIALS_CREATED'
+    | 'USER_PASSWORD_RESET'
+    | 'USER_STATUS_UPDATED'
+    | 'SECURITY_ALERT_DISMISSED'
+    | 'TENANT_ONBOARDED'
+    | 'PATIENT_DATA_EXPORTED'
+    | 'SUPPORT_MODE_INITIATED'
+    | 'SUPPORT_MODE_TERMINATED'
+    | 'SETTINGS_UPDATED'
+    | 'PROVIDER_CONFIGURED'
+    | 'CONSENT_GRANTED'
+    | 'DATA_ISOLATION_VERIFIED'
+    | 'ACCESS_BLOCKED'
+    | 'USER_LOGIN_SUCCESS'
+    | 'DATA_BACKUP_CREATED'
+    | 'DEMO_DATA_RESET'
+    | 'PROVIDER_FALLBACK';
+  severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
+  details: string;
+  timestamp: string;
+  ip_address: string;
+}
+
+export interface MonthlyPrescriptionTrend {
+  month: string;
+  total_prescriptions: number;
+  verified_count: number;
+  dispensed_count: number;
+  pending_count: number;
+  refill_count: number;
+  pharmacy_breakdown: Record<string, number>;
+}
+
+export interface PatientGrowthTrend {
+  month: string;
+  total_active_patients: number;
+  new_enrollments: number;
+  churned_or_inactive: number;
+  adherent_patients: number;
+}
+
+export interface PharmacyPerformanceSummary {
+  id: string;
+  code: string;
+  name: string;
+  county: string;
+  status: 'active' | 'suspended';
+  active_patients: number;
+  monthly_prescriptions: number;
+  verification_rate: number;
+  adherence_score: number;
+  growth_rate_mom: number;
+  avg_fulfillment_hours: number;
+  primary_condition: string;
+}
+
+export interface CategoryDistribution {
+  category: string;
+  prescriptions_count: number;
+  percentage: number;
+  color: string;
+}
+
+export interface CountyDistribution {
+  county: string;
+  patient_count: number;
+  pharmacy_count: number;
+}
+
+export interface AdherenceCohort {
+  cohort: string;
+  count: number;
+  percentage: number;
+  color: string;
+  description: string;
+}
+
+export interface PerformanceMetricsData {
+  timeframe: string;
+  summary: {
+    total_network_patients: number;
+    patient_growth_mom: number;
+    total_prescriptions: number;
+    prescription_growth_mom: number;
+    network_verification_rate: number;
+    average_adherence_rate: number;
+    digital_refill_conversion_rate: number;
+    total_tenants: number;
+    active_tenants: number;
+  };
+  prescription_trends: MonthlyPrescriptionTrend[];
+  patient_growth: PatientGrowthTrend[];
+  pharmacy_comparisons: PharmacyPerformanceSummary[];
+  category_distribution: CategoryDistribution[];
+  county_distribution: CountyDistribution[];
+  adherence_cohorts: AdherenceCohort[];
+}
+
+// ==========================================
+// PRODUCTION-GRADE PLATFORM COMMAND CENTRE TYPES
+// ==========================================
+
+export interface EvidenceRecord {
+  evidence_id: string;
+  title: string;
+  document_type: string;
+  reference_number: string;
+  verified_by: string;
+  verification_date: string;
+  valid_until: string;
+  status: 'verified' | 'provisional' | 'expired' | 'under_review' | 'missing';
+  file_url?: string;
+  sha256_hash?: string;
+}
+
+export interface RegulatoryPostureControl {
+  id: string;
+  domain: 'odpc_registration' | 'dpia' | 'dha_certification' | 'security_assessment' | 'consent_controls' | 'audit_controls' | 'data_retention';
+  title: string;
+  standard: string;
+  status: 'COMPLIANT' | 'IN_PROGRESS' | 'PARTIAL' | 'ACTION_REQUIRED' | 'NON_COMPLIANT';
+  evidence?: EvidenceRecord;
+  last_audited: string;
+  notes: string;
+}
+
+export interface ActionRequiredItem {
+  id: string;
+  title: string;
+  category: 'onboarding' | 'license' | 'security' | 'mfa' | 'communication' | 'integration' | 'governance';
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  tenant_id?: string;
+  tenant_name?: string;
+  owner_role: string;
+  owner_name: string;
+  due_date: string;
+  description: string;
+  impact: string;
+  status: 'unresolved' | 'in_progress' | 'resolved';
+  resolved_at?: string;
+  resolved_by?: string;
+  resolution_notes?: string;
+}
+
+export interface OnboardingStageRequirement {
+  id: string;
+  label: string;
+  satisfied: boolean;
+  evidence_required: boolean;
+  evidence_ref?: string;
+}
+
+export interface OnboardingStage {
+  stage_number: number;
+  name: string;
+  description: string;
+  status: 'completed' | 'in_progress' | 'pending' | 'blocked';
+  completed_at?: string;
+  completed_by?: string;
+  requirements: OnboardingStageRequirement[];
+  gate_keeper_approval?: {
+    approved: boolean;
+    approver_name?: string;
+    approved_at?: string;
+    signature_hash?: string;
+  };
+}
+
+export interface SupportModeSession {
+  id: string;
+  superadmin_id: string;
+  superadmin_name: string;
+  target_tenant_id: string;
+  target_tenant_name: string;
+  reason: string;
+  ticket_reference: string;
+  duration_minutes: number;
+  started_at: string;
+  expires_at: string;
+  is_active: boolean;
+  audit_log_id: string;
+  actions_performed_count: number;
+}
+
+export interface IntegrationHealthMetric {
+  id: string;
+  service_name: string;
+  channel: 'voice_did' | 'sms_gateway' | 'whatsapp_cloud' | 'mpesa_daraja' | 'cdss_engine' | 'dha_kdod';
+  provider: string;
+  status: 'operational' | 'degraded' | 'failing' | 'maintenance';
+  uptime_24h: number;
+  avg_latency_ms: number;
+  requests_count: number;
+  failure_rate_percent: number;
+  failed_webhooks_count: number;
+  pending_retries: number;
+  last_success_timestamp: string;
+  last_error_message?: string;
+}
+
+export interface DataFlowMapItem {
+  id: string;
+  data_category: string;
+  source_system: string;
+  destination_system: string;
+  direction: 'inbound' | 'outbound' | 'bidirectional';
+  purpose: string;
+  legal_basis_odpc: string;
+  consent_requirement: 'explicit_opt_in' | 'vital_interests' | 'legal_obligation' | 'contractual';
+  encryption_in_transit: string;
+  encryption_at_rest: string;
+  cross_border_transfer: boolean;
+  integration_status: 'active' | 'sandboxed' | 'planned';
+}
+
+export interface DataSubjectRequest {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  tenant_id: string;
+  tenant_name: string;
+  request_type: 'access' | 'rectification' | 'objection' | 'portability' | 'erasure_anonymisation';
+  submitted_at: string;
+  due_date: string;
+  status: 'pending_verification' | 'in_review' | 'fulfilled' | 'rejected_statutory';
+  statutory_exemption_reason?: string;
+  fulfilled_at?: string;
+  fulfilled_by?: string;
+  evidence_hash?: string;
+}
+
+export interface PrivilegedExportLog {
+  id: string;
+  requested_by_id: string;
+  requested_by_name: string;
+  tenant_id: string;
+  tenant_name: string;
+  purpose_justification: string;
+  record_count: number;
+  format: 'json' | 'csv' | 'fhir_json';
+  anonymised: boolean;
+  export_timestamp: string;
+  signature_hash: string;
+}
+
+export interface AccessReviewUser {
+  id: string;
+  tenant_id: string;
+  tenant_name: string;
+  name: string;
+  email: string;
+  role: Role;
+  mfa_enabled: boolean;
+  last_login: string;
+  days_inactive: number;
+  is_dormant: boolean;
+  has_excessive_permissions: boolean;
+  risk_flags: string[];
+}

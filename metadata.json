@@ -1,0 +1,8 @@
+{
+  "name": "Remix AfyaConnect -  Wellness  \u0026 Chronic Care Platform",
+  "description": "Enterprise multi-tenant pharmacy \u0026 wellness management system with inventory tracking, patient records, automated renewal alerts, chronic care management, and RP Digital communication center.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

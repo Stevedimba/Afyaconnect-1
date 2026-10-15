@@ -1,0 +1,278 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Sparkles,
+  CheckCircle2,
+  Lock,
+  ArrowRight,
+  ShieldCheck,
+  Zap,
+  Building2,
+  HeartPulse,
+  Radio,
+  BarChart3,
+  Mail,
+  Send,
+  Phone,
+} from 'lucide-react';
+import { FeatureId, SubscriptionTier } from '../../types';
+import { api } from '../../services/api';
+
+interface UpgradePromptModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  featureId?: FeatureId;
+  featureName?: string;
+  requiredPlan?: SubscriptionTier;
+  benefits?: string[];
+  currentPlan?: SubscriptionTier;
+  pharmacyId?: string;
+  onUpgradeSuccess?: (newPlan: SubscriptionTier) => void;
+  onOpenComparison?: () => void;
+}
+
+export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
+  isOpen,
+  onClose,
+  featureId,
+  featureName = 'Advanced Chronic Care & Refill Management',
+  requiredPlan = 'standard',
+  benefits = [
+    'Automated refill predictions & 7-day pre-alerts',
+    'WhatsApp Cloud & interactive SMS reminders',
+    'Chronic-disease registry (Hypertension, Diabetes, Asthma)',
+    'Patient retention and refill conversion analytics',
+  ],
+  currentPlan = 'basic',
+  pharmacyId = 'pharmacy-a',
+  onUpgradeSuccess,
+  onOpenComparison,
+}) => {
+  const [upgrading, setUpgrading] = useState(false);
+  const [showContactAdminForm, setShowContactAdminForm] = useState(false);
+  const [adminNote, setAdminNote] = useState(
+    `Please upgrade our subscription from ${currentPlan.toUpperCase()} to ${requiredPlan.toUpperCase()} to enable ${featureName}.`
+  );
+  const [requestSent, setRequestSent] = useState(false);
+
+  if (!isOpen) return null;
+
+  const targetPlan = requiredPlan || 'standard';
+  const priceKes = targetPlan === 'standard' ? 3500 : 7500;
+  const currentPriceKes = currentPlan === 'basic' ? 1500 : currentPlan === 'standard' ? 3500 : 7500;
+
+  const getHeadline = () => {
+    if (featureId === 'refill_management' || featureName.toLowerCase().includes('refill')) {
+      return 'Automated chronic-patient refill reminders are available on Standard and Premium.';
+    }
+    if (targetPlan === 'standard') {
+      return 'This feature is available on AfyaCare Standard.';
+    }
+    return 'This feature is available on AfyaCare Premium.';
+  };
+
+  const handleInstantUpgrade = async () => {
+    try {
+      setUpgrading(true);
+      await api.changePharmacyPlan(
+        pharmacyId,
+        targetPlan,
+        `In-app upgrade requested to unlock ${featureName}`
+      );
+      if (onUpgradeSuccess) onUpgradeSuccess(targetPlan);
+      onClose();
+    } catch (e: any) {
+      alert(`Upgrade failed: ${e.message}`);
+    } finally {
+      setUpgrading(false);
+    }
+  };
+
+  const handleSendAdminRequest = (e: React.FormEvent) => {
+    e.preventDefault();
+    setRequestSent(true);
+    setTimeout(() => {
+      setRequestSent(false);
+      setShowContactAdminForm(false);
+    }, 2000);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden text-slate-800">
+        {/* Banner with gradient */}
+        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 p-6 text-white relative">
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800/60 transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex items-center gap-2 mb-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              Upgrade Prompt
+            </span>
+            <span className="text-[11px] text-slate-300">
+              Current Package: <strong className="text-white uppercase font-mono">{currentPlan}</strong>
+            </span>
+          </div>
+
+          {/* User Request: Instead of "Access denied", show "This feature is available on AfyaCare Standard." */}
+          <h2 className="text-lg sm:text-xl font-black tracking-tight text-white flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />
+            <span>{getHeadline()}</span>
+          </h2>
+          <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+            Elevate your pharmacy subscription to unlock <strong className="text-white">{featureName}</strong> and enhance patient retention.
+          </p>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 space-y-5 text-xs">
+          {/* Current Package vs Required Package Badges */}
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-0.5">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                Current Package
+              </div>
+              <div className="font-bold text-slate-800 capitalize text-sm">
+                AfyaCare {currentPlan}
+              </div>
+              <div className="text-[11px] font-mono text-slate-500">
+                KES {currentPriceKes.toLocaleString()}/mo
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-emerald-300 bg-emerald-50/70 space-y-0.5 ring-1 ring-emerald-400/30">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700">
+                Required Package
+              </div>
+              <div className="font-bold text-emerald-950 capitalize text-sm flex items-center justify-between">
+                <span>AfyaCare {targetPlan}</span>
+                {targetPlan === 'standard' && (
+                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-600 text-white font-bold">
+                    POPULAR
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] font-mono font-bold text-emerald-800">
+                KES {priceKes.toLocaleString()}/mo
+              </div>
+            </div>
+          </div>
+
+          {/* Key Benefits List (Display: Feature benefits) */}
+          <div className="space-y-2.5">
+            <span className="font-bold text-slate-900 block text-xs">
+              Feature benefits unlocked on AfyaCare {targetPlan.toUpperCase()}:
+            </span>
+            <div className="space-y-2">
+              {benefits.map((benefit, i) => (
+                <div key={i} className="flex items-start gap-2 text-slate-700">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{benefit}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Contact Administrator Drawer/Form */}
+          {showContactAdminForm ? (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                  <Mail className="w-4 h-4 text-emerald-600" />
+                  Contact Administrator for Upgrade
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowContactAdminForm(false)}
+                  className="text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {requestSent ? (
+                <div className="p-2.5 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-900 font-medium text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Upgrade request submitted to pharmacy administrator!</span>
+                </div>
+              ) : (
+                <form onSubmit={handleSendAdminRequest} className="space-y-2.5">
+                  <textarea
+                    rows={2}
+                    value={adminNote}
+                    onChange={(e) => setAdminNote(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                    required
+                  />
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-slate-500">
+                      Facility Admin: <strong>admin@afyacare.co.ke</strong>
+                    </span>
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Send Request</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          ) : null}
+
+          {/* Actions: Upgrade button & Contact Administrator */}
+          <div className="space-y-2 pt-1">
+            {/* Upgrade Button (Requirement: Upgrade button) */}
+            <button
+              onClick={handleInstantUpgrade}
+              disabled={upgrading}
+              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 min-h-[44px]"
+            >
+              <Zap className="w-4 h-4" />
+              <span>
+                {upgrading
+                  ? 'Activating Upgrade...'
+                  : `Instant Upgrade to ${targetPlan.toUpperCase()} (KES ${priceKes.toLocaleString()}/mo) · No Approval Needed`}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              {/* Contact Administrator Button (Requirement: Contact administrator) */}
+              <button
+                type="button"
+                onClick={() => setShowContactAdminForm(!showContactAdminForm)}
+                className="py-2.5 px-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs min-h-[42px]"
+              >
+                <Mail className="w-3.5 h-3.5 text-slate-500" />
+                <span>Contact Administrator</span>
+              </button>
+
+              {onOpenComparison && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenComparison();
+                  }}
+                  className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer min-h-[42px]"
+                >
+                  Compare All 3 Plans
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="text-[10px] text-center text-slate-400">
+            Complies with Kenya Pharmacy &amp; Poisons Board operational standards · Zero downtime upgrade
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

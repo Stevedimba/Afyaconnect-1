@@ -1,0 +1,477 @@
+import React, { useState } from 'react';
+import {
+  UserPlus,
+  Key,
+  Shield,
+  Copy,
+  Check,
+  Send,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Building2,
+  Mail,
+  Phone,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  X,
+  Lock,
+} from 'lucide-react';
+import { Role, UserSession, PharmacyTenant } from '../../types';
+import { api } from '../../services/api';
+
+interface CreateUserModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  currentUserRole: Role;
+  currentPharmacyId: string;
+  allPharmacies: PharmacyTenant[];
+  onUserCreated: (user: UserSession) => void;
+}
+
+export const CreateUserModal: React.FC<CreateUserModalProps> = ({
+  isOpen,
+  onClose,
+  currentUserRole,
+  currentPharmacyId,
+  allPharmacies,
+  onUserCreated,
+}) => {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('+254 7');
+  const [role, setRole] = useState<Role>('pharmacist');
+  const [selectedPharmacyId, setSelectedPharmacyId] = useState(currentPharmacyId);
+  const [employeeId, setEmployeeId] = useState(`EMP-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [tempPassword, setTempPassword] = useState('');
+  const [mustChangePassword, setMustChangePassword] = useState(true);
+  const [mfaEnabled, setMfaEnabled] = useState(true);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    username: string;
+    temp_password: string;
+    role: Role;
+    name: string;
+    pharmacyName: string;
+  } | null>(null);
+
+  const [copied, setCopied] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [smsSent, setSmsSent] = useState(false);
+
+  // Generate random password
+  const generateRandomPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
+    const rand = Array.from({ length: 7 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    setTempPassword(`Afya#${rand}`);
+  };
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setName('');
+      setEmail('');
+      setPhone('+254 7');
+      setRole(currentUserRole === 'admin' ? 'pharmacist' : 'pharmacist');
+      setSelectedPharmacyId(currentPharmacyId);
+      setEmployeeId(`EMP-${Math.floor(1000 + Math.random() * 9000)}`);
+      generateRandomPassword();
+      setError(null);
+      setCreatedCredentials(null);
+      setCopied(false);
+      setShowPassword(false);
+      setSmsSent(false);
+    }
+  }, [isOpen, currentPharmacyId, currentUserRole]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !email.trim()) {
+      setError('Please provide full name and valid email address.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+
+    try {
+      const res = await api.createUser({
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        role,
+        pharmacy_id: selectedPharmacyId,
+        temp_password: tempPassword,
+        must_change_password: mustChangePassword,
+        mfa_enabled: mfaEnabled,
+        employee_id: employeeId,
+      });
+
+      const targetPh = allPharmacies.find((p) => p.id === selectedPharmacyId);
+      setCreatedCredentials({
+        username: res.credentials.username,
+        temp_password: res.credentials.temp_password,
+        role: res.credentials.role,
+        name: res.user.name,
+        pharmacyName: targetPh ? targetPh.name : 'AfyaCare Platform',
+      });
+
+      onUserCreated(res.user);
+    } catch (err: any) {
+      setError(err.message || 'Failed to create user credentials');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const copyCredentials = () => {
+    if (!createdCredentials) return;
+    const text = `AfyaCare Healthcare Portal Credentials\nFacility: ${createdCredentials.pharmacyName}\nName: ${createdCredentials.name} (${createdCredentials.role.toUpperCase()})\nUsername: ${createdCredentials.username}\nTemporary Password: ${createdCredentials.temp_password}\nLogin URL: ${window.location.origin}\nNote: Mandatory password reset on first login.`;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const sendCredentialsSMS = () => {
+    setSmsSent(true);
+    setTimeout(() => setSmsSent(false), 3000);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50/50 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="p-2 bg-slate-900 text-white rounded-lg shrink-0">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900 truncate">
+                {createdCredentials ? 'Login Credentials Issued' : 'Provision User Credentials'}
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                {createdCredentials
+                  ? 'Account active with temporary password'
+                  : 'Assign role, generate temporary password & grant access'}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        {createdCredentials ? (
+          /* Credentials Success Card */
+          <div className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 flex-1">
+            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs space-y-2">
+              <div className="flex items-center gap-2 text-emerald-900 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Account Created & Credentials Provisioned Successfully</span>
+              </div>
+              <p className="text-emerald-800">
+                A welcome SMS notification has been dispatched. Share these credentials with the user for their initial sign-in.
+              </p>
+            </div>
+
+            {/* Credential Slip */}
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-900 text-slate-100 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-slate-400 text-[11px]">
+                <span>AFYACARE STAFF CREDENTIAL SLIP</span>
+                <span className="text-emerald-400 font-semibold uppercase tracking-wider">
+                  {createdCredentials.role}
+                </span>
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <div>
+                  <span className="text-slate-400 text-[10px] block font-sans">Full Name</span>
+                  <span className="text-slate-100 font-semibold">{createdCredentials.name}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 text-[10px] block font-sans">Username / Login Email</span>
+                  <span className="text-emerald-300 font-bold selection:bg-emerald-800">{createdCredentials.username}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 text-[10px] block font-sans">Temporary Initial Password</span>
+                  <div className="flex items-center justify-between bg-black/40 px-3 py-1.5 rounded border border-slate-800 mt-1">
+                    <span className="text-amber-300 font-bold">
+                      {showPassword ? createdCredentials.temp_password : '••••••••••••'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="text-slate-400 hover:text-white p-1"
+                    >
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <span className="text-slate-400 text-[10px] block font-sans">Assigned Facility</span>
+                  <span className="text-slate-300">{createdCredentials.pharmacyName}</span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 text-[10px] text-slate-400 font-sans">
+                * Kenya ODPC Data Protection: User must change password upon first sign-in and configure MFA.
+              </div>
+            </div>
+
+            {/* Credential Action Buttons */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={copyCredentials}
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-slate-600" />}
+                <span>{copied ? 'Copied to Clipboard' : 'Copy Credentials'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={sendCredentialsSMS}
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <Send className="w-4 h-4 text-slate-600" />
+                <span>{smsSent ? 'SMS Sent!' : 'Resend SMS Invite'}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* User Creation Form */
+          <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+            {error && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Full Name & Email */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">
+                  Full Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Dr. Allan Omwamba"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">
+                  Email (Username) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  placeholder="allan@afyacare.co.ke"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                  required
+                />
+              </div>
+            </div>
+
+            {/* Phone & Employee ID */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Mobile Phone (SMS Delivery)</label>
+                <input
+                  type="text"
+                  placeholder="+254 711 000 000"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Staff / Employee ID</label>
+                <input
+                  type="text"
+                  value={employeeId}
+                  onChange={(e) => setEmployeeId(e.target.value)}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Role & Pharmacy Assignment */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Role & Clearance</label>
+                <select
+                  value={role}
+                  onChange={(e) => {
+                    const newRole = e.target.value as Role;
+                    setRole(newRole);
+                    if (newRole === 'superadmin' || newRole === 'admin' || newRole === 'pharmacist' || newRole === 'pharmTech') {
+                      setMfaEnabled(true);
+                    }
+                  }}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none bg-white"
+                >
+                  <option value="pharmacist">Clinical Pharmacist (Full Rx & Dispensing)</option>
+                  <option value="pharmTech">Pharmacy Technician (Mirrors Pharmacist - Full Rx & Dispensing)</option>
+                  <option value="assistant">Pharmacy Assistant (Deliveries & Stock)</option>
+                  {currentUserRole === 'superadmin' && (
+                    <>
+                      <option value="admin">Pharmacy Administrator</option>
+                      <option value="superadmin">Klinik SuperAdmin (Platform Oversight)</option>
+                    </>
+                  )}
+                  <option value="patient">Patient Portal User</option>
+                </select>
+                {currentUserRole === 'admin' && (
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    * Policy: Administrator accounts can only be provisioned by SuperAdmin.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-medium mb-1">Assigned Pharmacy Facility</label>
+                <select
+                  value={selectedPharmacyId}
+                  onChange={(e) => setSelectedPharmacyId(e.target.value)}
+                  disabled={currentUserRole !== 'superadmin'}
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none bg-white disabled:bg-slate-100"
+                >
+                  {allPharmacies.map((ph) => (
+                    <option key={ph.id} value={ph.id}>
+                      {ph.name} ({ph.pharmacy_code})
+                    </option>
+                  ))}
+                  {currentUserRole === 'superadmin' && (
+                    <option value="klinik_platform">Klinik Telehealth Platform (HQ)</option>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Generated Temporary Password */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-slate-700 font-medium flex items-center gap-1.5">
+                  <Key className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Initial Temporary Password</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={generateRandomPassword}
+                  className="text-[11px] text-emerald-700 hover:text-emerald-800 font-medium flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" /> Regenerate
+                </button>
+              </div>
+              <input
+                type="text"
+                value={tempPassword}
+                onChange={(e) => setTempPassword(e.target.value)}
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-md font-mono text-xs bg-white text-slate-900"
+                required
+              />
+              <p className="text-[10px] text-slate-500">
+                A random 10-character strong temporary password generated according to healthcare IT security policy.
+              </p>
+            </div>
+
+            {/* Security Checkboxes */}
+            <div className="space-y-2 pt-1">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mustChangePassword}
+                  onChange={(e) => setMustChangePassword(e.target.checked)}
+                  className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                />
+                <span className="text-slate-700">
+                  Enforce password change upon first login (Kenya ODPC Guideline)
+                </span>
+              </label>
+
+              <label className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={mfaEnabled}
+                    disabled={role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech'}
+                    onChange={(e) => setMfaEnabled(e.target.checked)}
+                    className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                  />
+                  <span className="text-slate-700">
+                    Multi-Factor Authentication (MFA / 2FA)
+                  </span>
+                </div>
+                {(role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech') ? (
+                  <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                    Required
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    Recommended
+                  </span>
+                )}
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-1.5 text-slate-600 hover:text-slate-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Provisioning Account...
+                  </>
+                ) : (
+                  <>
+                    <Key className="w-3.5 h-3.5" />
+                    Issue Login Credentials
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Footer for Success View */}
+        {createdCredentials && (
+          <div className="flex items-center justify-end px-6 py-4 border-t border-slate-200 bg-slate-50">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+            >
+              Done & Close
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

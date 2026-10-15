@@ -1,0 +1,362 @@
+import React, { useState } from 'react';
+import {
+  X,
+  CheckCircle2,
+  Minus,
+  Sparkles,
+  Zap,
+  ArrowRight,
+  ShieldCheck,
+  Building2,
+} from 'lucide-react';
+import { SubscriptionTier } from '../../types';
+import { api } from '../../services/api';
+
+interface PackageComparisonModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  currentPlan?: SubscriptionTier;
+  pharmacyId?: string;
+  onPlanChanged?: (newPlan: SubscriptionTier) => void;
+}
+
+export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
+  isOpen,
+  onClose,
+  currentPlan = 'standard',
+  pharmacyId = 'pharmacy-a',
+  onPlanChanged,
+}) => {
+  const [updating, setUpdating] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleSelectPlan = async (plan: SubscriptionTier) => {
+    if (plan === currentPlan) {
+      alert(`Your pharmacy is already on the AfyaCare ${plan.toUpperCase()} package.`);
+      return;
+    }
+
+    const isDowngrade = (currentPlan === 'premium' && plan !== 'premium') || (currentPlan === 'standard' && plan === 'basic');
+    const message = isDowngrade
+      ? `Confirm downgrade to AfyaCare ${plan.toUpperCase()}?\nAll historical patient and clinical records remain safely preserved in read-only mode.\n\n(Direct Self-Service Activation: No SuperAdmin approval required)`
+      : `Upgrade pharmacy to AfyaCare ${plan.toUpperCase()} with immediate effect?\n\n(Direct Self-Service Activation: No SuperAdmin approval required)`;
+
+    if (!confirm(message)) return;
+
+    try {
+      setUpdating(plan);
+      await api.changePharmacyPlan(pharmacyId, plan, `Direct self-service plan change to ${plan} by Pharmacy Admin`);
+      alert(`Package updated successfully to AfyaCare ${plan.toUpperCase()} with immediate effect! No SuperAdmin approval was required.`);
+      if (onPlanChanged) onPlanChanged(plan);
+      onClose();
+    } catch (e: any) {
+      alert(`Plan change error: ${e.message}`);
+    } finally {
+      setUpdating(null);
+    }
+  };
+
+  const rows: {
+    category: string;
+    features: {
+      name: string;
+      basic: string | boolean;
+      standard: string | boolean;
+      premium: string | boolean;
+      hint?: string;
+    }[];
+  }[] = [
+    {
+      category: 'Commercial Plan & Scope',
+      features: [
+        { name: 'Monthly Fee', basic: 'KES 1,500', standard: 'KES 3,500', premium: 'KES 7,500' },
+        { name: 'Annual Rate (2 Mos Free)', basic: 'KES 15,000 / yr', standard: 'KES 35,000 / yr', premium: 'KES 75,000 / yr' },
+        { name: 'Staff User Seats', basic: '3 Users', standard: '10 Users', premium: 'Unlimited (Fair Use)' },
+        { name: 'Pharmacy Branches', basic: '1 Branch', standard: '1 Branch', premium: 'Multiple Branches (10+)' },
+        { name: 'Patient Record Capacity', basic: '1,000 Patients', standard: '5,000 Patients', premium: '25,000+ Patients' },
+      ],
+    },
+    {
+      category: 'Core Pharmacy Operations',
+      features: [
+        { name: 'Point of Sale (POS) & Receipting', basic: true, standard: true, premium: true },
+        { name: 'Inventory & Stock Management', basic: true, standard: true, premium: true },
+        { name: 'FEFO Batch & Expiry Tracking', basic: true, standard: true, premium: true },
+        { name: 'Suppliers & Purchase Orders', basic: true, standard: true, premium: true },
+        { name: 'Compliance Audit Trail', basic: true, standard: true, premium: true },
+      ],
+    },
+    {
+      category: 'Patient CRM & Care Continuity',
+      features: [
+        { name: 'Patient CRM & Tags', basic: 'Basic Only', standard: true, premium: true },
+        { name: 'Patient Cohort Segmentation', basic: false, standard: true, premium: true },
+        { name: 'Interaction Timeline & Clinical Notes', basic: false, standard: true, premium: true },
+        { name: 'Patient Reactivation Engine', basic: false, standard: true, premium: true },
+      ],
+    },
+    {
+      category: 'Chronic Care & Refill Management',
+      features: [
+        { name: 'Chronic-Disease Registry', basic: false, standard: true, premium: true },
+        { name: 'Automated Refill Prediction Queue', basic: false, standard: true, premium: true },
+        { name: 'Missed-Refill & Therapy Due Alerts', basic: false, standard: true, premium: true },
+        { name: 'Medication Adherence Scoring', basic: false, standard: true, premium: true },
+        { name: 'Risk Stratification & Clinical Escalation', basic: false, standard: false, premium: true },
+      ],
+    },
+    {
+      category: 'Omni-Channel Patient Communication',
+      features: [
+        { name: 'SMS Transactional Messaging', basic: '500 included', standard: '2,500 included', premium: '10,000 included' },
+        { name: 'WhatsApp Cloud Messaging', basic: false, standard: '1,000 included', premium: '5,000 included' },
+        { name: 'Voice Calls & Automated IVR', basic: false, standard: 'Add-on', premium: '200 Min included' },
+        { name: 'Scheduled Reminders (D-7, D-3, D0)', basic: false, standard: true, premium: true },
+        { name: 'Provider Failover & Health Routing', basic: false, standard: true, premium: true },
+      ],
+    },
+    {
+      category: 'Analytics, Multi-Branch & Integrations',
+      features: [
+        { name: 'Business & Retention Analytics', basic: 'Basic Sales', standard: true, premium: true },
+        { name: 'Executive Dashboard & LTV', basic: false, standard: false, premium: true },
+        { name: 'Multi-Branch Central Operations', basic: false, standard: false, premium: true },
+        { name: 'Cross-Branch Stock Visibility', basic: false, standard: false, premium: true },
+        { name: 'SHA / Insurance Claims Reconciliation', basic: false, standard: false, premium: true },
+        { name: 'Developer REST APIs & Webhooks', basic: false, standard: false, premium: true },
+        { name: 'Dedicated Onboarding & 24/7 SLA', basic: 'Standard Support', standard: 'Priority Email', premium: '24/7 Dedicated Pharmacist Support' },
+      ],
+    },
+  ];
+
+  const renderBadge = (val: string | boolean) => {
+    if (val === true) {
+      return (
+        <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span>Included</span>
+        </span>
+      );
+    }
+    if (val === false) {
+      return (
+        <span className="inline-flex items-center gap-1 text-slate-400 text-[11px]">
+          <Minus className="w-3.5 h-3.5 text-slate-300" />
+          <span>Not Available</span>
+        </span>
+      );
+    }
+    return (
+      <span className="font-semibold text-slate-800 text-[11px] font-mono">
+        {val}
+      </span>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[96vh] sm:max-h-[92vh] flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150 my-auto">
+        {/* Header */}
+        <div className="p-4 sm:p-6 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between shrink-0">
+          <div className="min-w-0 pr-2">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
+                Official Commercial Matrix
+              </span>
+              <span className="text-xs text-slate-400">
+                Current Package: <strong className="text-white uppercase font-mono">{currentPlan}</strong>
+              </span>
+            </div>
+            <h2 className="text-base sm:text-lg font-bold tracking-tight truncate">AfyaCare Commercial Packages &amp; Feature Entitlements</h2>
+            <p className="text-xs text-slate-300 mt-0.5 hidden sm:block">
+              One shared platform architecture. Select the package that matches your pharmacy scale.
+            </p>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-2 sm:p-2.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Self-service direct approval banner */}
+        <div className="px-4 sm:px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 shrink-0">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              <strong>Direct Self-Service Activation:</strong> Pharmacy Admins can switch packages directly with immediate effect. <strong>No SuperAdmin approval required</strong>.
+            </span>
+          </div>
+          <span className="self-start sm:self-auto text-[10px] font-mono font-bold uppercase bg-emerald-200/80 px-2 py-0.5 rounded text-emerald-900 shrink-0">
+            Immediate Effect
+          </span>
+        </div>
+
+        {/* Pricing Cards Row */}
+        <div className="p-3.5 sm:p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 shrink-0 overflow-y-auto max-h-[35vh] sm:max-h-none">
+          {/* BASIC CARD */}
+          <div className={`p-4 rounded-xl border-2 flex flex-col justify-between transition-all ${
+            currentPlan === 'basic' ? 'border-slate-900 bg-white shadow-sm' : 'border-slate-200 bg-white'
+          }`}>
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 text-sm">BASIC</span>
+                {currentPlan === 'basic' && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-900 text-white font-bold">
+                    CURRENT PLAN
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-500 text-[11px] mt-1">Digital pharmacy operations, inventory, FEFO & POS.</p>
+              <div className="mt-3 text-lg font-bold font-mono text-slate-900">
+                KES 1,500 <span className="text-xs text-slate-400 font-sans font-normal">/ month</span>
+              </div>
+              <div className="text-[10px] text-slate-500">3 Staff · 1 Branch · 1,000 Patients</div>
+            </div>
+
+            <button
+              onClick={() => handleSelectPlan('basic')}
+              disabled={currentPlan === 'basic' || updating !== null}
+              className={`mt-4 w-full py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                currentPlan === 'basic'
+                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                  : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {currentPlan === 'basic' ? 'Active Plan' : 'Select Basic (KES 1,500)'}
+            </button>
+          </div>
+
+          {/* STANDARD CARD (RECOMMENDED / MOST POPULAR) */}
+          <div className={`p-4 rounded-xl border-2 flex flex-col justify-between relative transition-all ${
+            currentPlan === 'standard' ? 'border-emerald-600 bg-emerald-50/40 shadow-md ring-2 ring-emerald-500/20' : 'border-emerald-500 bg-white shadow-xs'
+          }`}>
+            <div className="absolute -top-2.5 right-4 bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-2xs">
+              ★ Most Popular
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 text-sm">STANDARD</span>
+                {currentPlan === 'standard' && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-700 text-white font-bold">
+                    CURRENT PLAN
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-500 text-[11px] mt-1">Patient CRM, chronic-care registry, refills & WhatsApp reminders.</p>
+              <div className="mt-3 text-lg font-bold font-mono text-emerald-800">
+                KES 3,500 <span className="text-xs text-slate-400 font-sans font-normal">/ month</span>
+              </div>
+              <div className="text-[10px] text-slate-500">10 Staff · 1 Branch · 5,000 Patients</div>
+            </div>
+
+            <button
+              onClick={() => handleSelectPlan('standard')}
+              disabled={currentPlan === 'standard' || updating !== null}
+              className={`mt-4 w-full py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-xs disabled:opacity-50 ${
+                currentPlan === 'standard'
+                  ? 'bg-emerald-100 text-emerald-800 cursor-not-allowed'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+            >
+              {currentPlan === 'standard' ? 'Active Plan' : 'Select Standard (KES 3,500)'}
+            </button>
+          </div>
+
+          {/* PREMIUM CARD */}
+          <div className={`p-4 rounded-xl border-2 flex flex-col justify-between transition-all ${
+            currentPlan === 'premium' ? 'border-purple-600 bg-purple-50/40 shadow-md ring-2 ring-purple-500/20' : 'border-slate-200 bg-white'
+          }`}>
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900 text-sm">PREMIUM</span>
+                {currentPlan === 'premium' && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-700 text-white font-bold">
+                    CURRENT PLAN
+                  </span>
+                )}
+              </div>
+              <p className="text-slate-500 text-[11px] mt-1">Multi-branch chain, automated voice calls, claims & executive analytics.</p>
+              <div className="mt-3 text-lg font-bold font-mono text-purple-900">
+                KES 7,500 <span className="text-xs text-slate-400 font-sans font-normal">/ month</span>
+              </div>
+              <div className="text-[10px] text-slate-500">Unlimited Staff · Multi-Branch · 25,000+ Patients</div>
+            </div>
+
+            <button
+              onClick={() => handleSelectPlan('premium')}
+              disabled={currentPlan === 'premium' || updating !== null}
+              className={`mt-4 w-full py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
+                currentPlan === 'premium'
+                  ? 'bg-purple-100 text-purple-800 cursor-not-allowed'
+                  : 'bg-slate-900 hover:bg-slate-800 text-white'
+              }`}
+            >
+              {currentPlan === 'premium' ? 'Active Plan' : 'Select Premium (KES 7,500)'}
+            </button>
+          </div>
+        </div>
+
+        {/* Feature Comparison Table */}
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 text-xs">
+          <div className="border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+            <table className="w-full min-w-[620px] text-left">
+              <thead className="bg-slate-900 text-white text-[10px] uppercase font-mono tracking-wider sticky top-0 z-10">
+                <tr>
+                  <th className="p-3 w-2/5">Feature / Capability</th>
+                  <th className="p-3 w-1/5 text-center">BASIC (KES 1,500)</th>
+                  <th className="p-3 w-1/5 text-center bg-emerald-950/80 border-x border-emerald-800">
+                    STANDARD (KES 3,500)
+                  </th>
+                  <th className="p-3 w-1/5 text-center">PREMIUM (KES 7,500)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-sans">
+                {rows.map((section, sIdx) => (
+                  <React.Fragment key={sIdx}>
+                    <tr className="bg-slate-100/90 text-slate-900 font-bold text-[11px]">
+                      <td colSpan={4} className="p-2.5 pl-3 uppercase tracking-wider font-mono">
+                        {section.category}
+                      </td>
+                    </tr>
+                    {section.features.map((f, fIdx) => (
+                      <tr key={fIdx} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="p-3 font-medium text-slate-900">
+                          {f.name}
+                          {f.hint && <span className="block text-[10px] text-slate-400 font-normal">{f.hint}</span>}
+                        </td>
+                        <td className="p-3 text-center">{renderBadge(f.basic)}</td>
+                        <td className="p-3 text-center bg-emerald-50/30 border-x border-emerald-100">
+                          {renderBadge(f.standard)}
+                        </td>
+                        <td className="p-3 text-center">{renderBadge(f.premium)}</td>
+                      </tr>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 shrink-0">
+          <div className="text-[11px] text-center sm:text-left">
+            Data Retention Policy: Downgrading plans permanently preserves all historical patient, clinical and prescription records.
+          </div>
+          <button
+            onClick={onClose}
+            className="w-full sm:w-auto px-4 py-2 font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer min-h-[40px]"
+          >
+            Close Comparison
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

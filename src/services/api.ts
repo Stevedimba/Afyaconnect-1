@@ -1,0 +1,1493 @@
+import {
+  Role,
+  UserSession,
+  PharmacyTenant,
+  PatientRecord,
+  VitalSign,
+  InventoryItem,
+  Prescription,
+  DispensingRecord,
+  RenewalAlert,
+  CommunicationEvent,
+  Sponsor,
+  Payer,
+  Caregiver,
+  PatientCareCircle,
+  DeliveryTask,
+  AuditLog,
+  PerformanceMetricsData,
+  RegulatoryPostureControl,
+  ActionRequiredItem,
+  OnboardingStage,
+  IntegrationHealthMetric,
+  DataFlowMapItem,
+  DataSubjectRequest,
+  PrivilegedExportLog,
+  SupportModeSession,
+  AccessReviewUser,
+  CommunicationProviderInfo,
+  CommunicationGlobalDefaults,
+  CommunicationBouquet,
+  CommunicationMessageTemplate,
+  PatientCommunicationPreferences,
+  PharmacyCommunicationProfile,
+  ProviderAttempt,
+  ProviderId,
+  CommunicationChannel,
+  SubscriptionTier,
+  SubscriptionStatus,
+  FeatureId,
+  FeatureEntitlement,
+  PackageDefinition,
+  TenantSubscription,
+  PharmacyBranch,
+  ProviderBouquetConfig,
+  PosSale,
+  PosSalePayload,
+} from '../types';
+
+const DEFAULT_SESSION: UserSession = {
+  id: 'user-superadmin-prod',
+  pharmacy_id: 'klinik_platform',
+  name: 'Platform SuperAdmin',
+  email: 'superadmin@afyaconnect.co.ke',
+  role: 'superadmin',
+  phone: '+254 700 000 000',
+  status: 'active',
+  mfa_enabled: true,
+  avatar_url: '/src/assets/images/afyacare_brand_mark_1790238513603.jpg',
+  employee_id: 'AFYA-HQ-001',
+};
+
+const getStoredSession = (): UserSession => {
+  if (typeof window === 'undefined') return DEFAULT_SESSION;
+  try {
+    const raw = sessionStorage.getItem('afyaconnect_session') || localStorage.getItem('afyaconnect_session');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.id && parsed.role) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('[AfyaConnect Auth] Could not restore stored session:', e);
+  }
+  return DEFAULT_SESSION;
+};
+
+let currentSession: UserSession = getStoredSession();
+
+export const getSession = (): UserSession => currentSession;
+
+export const setSession = (user: UserSession) => {
+  currentSession = user;
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem('afyaconnect_session', JSON.stringify(user));
+      localStorage.setItem('afyaconnect_session', JSON.stringify(user));
+    } catch (e) {
+      console.warn('[AfyaConnect Auth] Could not persist session to browser storage:', e);
+    }
+  }
+};
+
+export const clearSession = () => {
+  currentSession = DEFAULT_SESSION;
+  if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.removeItem('afyaconnect_session');
+      localStorage.removeItem('afyaconnect_session');
+    } catch (e) {
+      console.warn('[AfyaConnect Auth] Could not clear stored session:', e);
+    }
+  }
+};
+
+const getHeaders = (overrideHeaders?: Record<string, string>) => ({
+  'Content-Type': 'application/json',
+  'x-user-id': currentSession.id,
+  'x-user-role': currentSession.role,
+  'x-pharmacy-id': currentSession.pharmacy_id,
+  ...overrideHeaders,
+});
+
+export const api = {
+  // Pharmacies
+  async getPharmacies(): Promise<PharmacyTenant[]> {
+    const res = await fetch('/api/pharmacies', { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPharmacy(id: string): Promise<PharmacyTenant> {
+    const res = await fetch(`/api/pharmacies/${id}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updatePharmacy(id: string, updates: Partial<PharmacyTenant>): Promise<PharmacyTenant> {
+    const res = await fetch(`/api/pharmacies/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.pharmacy;
+  },
+
+  async onboardPharmacy(payload: any): Promise<{ pharmacy: PharmacyTenant; administrator: UserSession; message?: string }> {
+    const res = await fetch('/api/pharmacies/onboard', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updatePharmacyCommunications(id: string, payload: any): Promise<PharmacyTenant> {
+    const res = await fetch(`/api/pharmacies/${id}/communications`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.pharmacy;
+  },
+
+  async setPharmacyStatus(id: string, status: 'active' | 'suspended'): Promise<PharmacyTenant> {
+    const res = await fetch(`/api/pharmacies/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.pharmacy;
+  },
+
+  async updatePharmacyLogo(id: string, logo_url: string, brand_color?: string): Promise<PharmacyTenant> {
+    const res = await fetch(`/api/pharmacies/${id}/logo`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ logo_url, brand_color }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.pharmacy;
+  },
+
+  // Patients
+  async getPatients(customHeaders?: Record<string, string>): Promise<PatientRecord[]> {
+    const res = await fetch('/api/patients', { headers: getHeaders(customHeaders) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPatient(id: string, customHeaders?: Record<string, string>): Promise<PatientRecord> {
+    const res = await fetch(`/api/patients/${id}`, { headers: getHeaders(customHeaders) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async createPatient(payload: Partial<PatientRecord>): Promise<PatientRecord> {
+    const res = await fetch('/api/patients', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updatePatient(id: string, payload: Partial<PatientRecord>): Promise<PatientRecord> {
+    const res = await fetch(`/api/patients/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async assignPatientCareTeam(
+    patientId: string,
+    assignment: {
+      assigned_pharmacist_id?: string;
+      assigned_assistant_id?: string;
+      assignment_note?: string;
+    }
+  ): Promise<PatientRecord> {
+    const res = await fetch(`/api/patients/${patientId}/assign`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(assignment),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async breakGlassAccess(patient_id: string, reason: string): Promise<{ patient: PatientRecord; message: string }> {
+    const res = await fetch('/api/auth/break-glass', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ patient_id, reason }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Vitals
+  async getPatientVitals(patientId: string): Promise<VitalSign[]> {
+    const res = await fetch(`/api/patients/${patientId}/vitals`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async addVital(patientId: string, vital: Partial<VitalSign>): Promise<VitalSign> {
+    const res = await fetch(`/api/patients/${patientId}/vitals`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(vital),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async editVital(patientId: string, vitalId: string, vital: Partial<VitalSign>): Promise<VitalSign> {
+    const res = await fetch(`/api/patients/${patientId}/vitals/${vitalId}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(vital),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.vital;
+  },
+
+  async updatePatientDemographics(patientId: string, demographics: Partial<PatientRecord>): Promise<PatientRecord> {
+    const res = await fetch(`/api/patients/${patientId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(demographics),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Inventory
+  async getInventory(pharmacyId?: string): Promise<InventoryItem[]> {
+    const url = pharmacyId ? `/api/inventory?pharmacy_id=${pharmacyId}` : '/api/inventory';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async addInventoryItem(payload: Partial<InventoryItem>): Promise<InventoryItem> {
+    const res = await fetch('/api/inventory', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async restockInventory(id: string, quantity: number): Promise<InventoryItem> {
+    const res = await fetch(`/api/inventory/${id}/stock`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ quantity }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateInventoryItem(id: string, payload: Partial<InventoryItem>): Promise<InventoryItem> {
+    const res = await fetch(`/api/inventory/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Point of Sale (POS)
+  async getPosSales(params?: { pharmacy_id?: string; date?: string }): Promise<PosSale[]> {
+    const query = new URLSearchParams();
+    if (params?.pharmacy_id) query.set('pharmacy_id', params.pharmacy_id);
+    if (params?.date) query.set('date', params.date);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`/api/pos/sales${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createPosSale(payload: PosSalePayload): Promise<PosSale> {
+    const res = await fetch('/api/pos/sales', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Prescriptions & Dispensing
+  async getPrescriptions(): Promise<Prescription[]> {
+    const res = await fetch('/api/prescriptions', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createPrescription(payload: any): Promise<Prescription> {
+    const res = await fetch('/api/prescriptions', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async verifyPrescription(id: string, notes: string): Promise<Prescription> {
+    const res = await fetch(`/api/prescriptions/${id}/verify`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ notes }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async submitPrescriptionForVerification(id: string): Promise<Prescription> {
+    const res = await fetch(`/api/prescriptions/${id}/submit-verification`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async completePrescription(id: string, notes?: string): Promise<Prescription> {
+    const res = await fetch(`/api/prescriptions/${id}/complete`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ notes }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async dispensePrescription(id: string, payload: any): Promise<any> {
+    const res = await fetch(`/api/prescriptions/${id}/dispense`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getDispensingRecords(patientId?: string): Promise<DispensingRecord[]> {
+    const url = patientId ? `/api/dispensing?patient_id=${patientId}` : '/api/dispensing';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async addClinicalNote(patientId: string, note: any): Promise<any> {
+    const res = await fetch(`/api/patients/${patientId}/clinical-notes`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(note),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async addFollowUp(patientId: string, followUp: any): Promise<any> {
+    const res = await fetch(`/api/patients/${patientId}/follow-ups`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(followUp),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async sendPatientMessage(payload: { patient_id: string; channel: string; template_id?: string; message?: string }): Promise<any> {
+    const res = await fetch('/api/communications/sms', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        patient_id: payload.patient_id,
+        recipient: '+254 712 345 678',
+        message: payload.message || 'AfyaCare: Your prescription refill is scheduled. Please confirm pickup.',
+      }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Refills & Renewal Alerts
+  async getRenewalAlerts(): Promise<RenewalAlert[]> {
+    const res = await fetch('/api/renewal-alerts', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async triggerRenewalAlert(alertId: string, channel: 'sms' | 'whatsapp'): Promise<any> {
+    const res = await fetch(`/api/renewal-alerts/${alertId}/send`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ channel }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async requestRefill(
+    param:
+      | string
+      | {
+          prescription_id?: string;
+          medicine_name?: string;
+          notes?: string;
+          delivery_needed?: boolean;
+          patient_id?: string;
+        }
+  ): Promise<{ success: boolean; message: string; alert?: RenewalAlert }> {
+    const body = typeof param === 'string' ? { patient_id: param } : param;
+    const res = await fetch('/api/refill-requests', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Communications & RP Digital Phone
+  async getCommunications(patientId?: string): Promise<CommunicationEvent[]> {
+    const url = patientId ? `/api/communications?patient_id=${patientId}` : '/api/communications';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async sendSMS(payload: { pharmacy_id?: string; patient_id?: string; recipient: string; message: string }): Promise<any> {
+    const res = await fetch('/api/communications/sms', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async sendWhatsApp(payload: {
+    pharmacy_id?: string;
+    patient_id?: string;
+    recipient: string;
+    template: string;
+    parameters?: Record<string, string>;
+  }): Promise<any> {
+    const res = await fetch('/api/communications/whatsapp', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async initiateClickToCall(payload: { pharmacy_id?: string; patient_id?: string; recipient: string }): Promise<any> {
+    const res = await fetch('/api/communications/click-to-call', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async testCommunicationChannel(payload: {
+    pharmacy_id?: string;
+    channel: 'voice' | 'sms' | 'whatsapp';
+    test_recipient?: string;
+  }): Promise<any> {
+    const res = await fetch('/api/communications/test', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Delivery & Sponsors
+  async getDeliveryTasks(): Promise<DeliveryTask[]> {
+    const res = await fetch('/api/delivery-tasks', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateDeliveryStatus(id: string, status: DeliveryTask['status']): Promise<DeliveryTask> {
+    const res = await fetch(`/api/delivery-tasks/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getSponsors(): Promise<Sponsor[]> {
+    const res = await fetch('/api/sponsors', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createSponsor(payload: Partial<Sponsor>): Promise<Sponsor> {
+    const res = await fetch('/api/sponsors', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Payers (Underwriting Medical Schemes / Insurance / Public SHA)
+  async getPayers(): Promise<Payer[]> {
+    const res = await fetch('/api/payers', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createPayer(payload: Partial<Payer>): Promise<Payer> {
+    const res = await fetch('/api/payers', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Caregivers (Daily Care, Medication Pickups & Adherence Support)
+  async getCaregivers(patientId?: string): Promise<Caregiver[]> {
+    const url = patientId ? `/api/caregivers?patient_id=${patientId}` : '/api/caregivers';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createCaregiver(payload: Partial<Caregiver>): Promise<Caregiver> {
+    const res = await fetch('/api/caregivers', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Patient Care Circles (3-Pillar Triad per Patient)
+  async getCareCircles(): Promise<PatientCareCircle[]> {
+    const res = await fetch('/api/care-circles', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createCareCircle(payload: Partial<PatientCareCircle>): Promise<PatientCareCircle> {
+    const res = await fetch('/api/care-circles', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateCareCirclePermissions(circleId: string, permissions: PatientCareCircle['permissions']): Promise<PatientCareCircle> {
+    const res = await fetch(`/api/care-circles/${circleId}/permissions`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ permissions }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Security & Audit Logs
+  async getAuditLogs(): Promise<AuditLog[]> {
+    const res = await fetch('/api/audit-logs', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getSecurityStats(): Promise<any> {
+    const res = await fetch('/api/security/stats', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getUsers(): Promise<UserSession[]> {
+    const res = await fetch('/api/users', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createUser(payload: {
+    name: string;
+    email: string;
+    role: Role;
+    phone?: string;
+    pharmacy_id?: string;
+    temp_password?: string;
+    mfa_enabled?: boolean;
+    must_change_password?: boolean;
+    employee_id?: string;
+  }): Promise<{
+    user: UserSession;
+    credentials: {
+      username: string;
+      temp_password: string;
+      role: Role;
+      employee_id?: string;
+      mfa_enforced: boolean;
+      must_change_password: boolean;
+      login_url: string;
+    };
+  }> {
+    const res = await fetch('/api/users', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async resetUserPassword(
+    userId: string,
+    newPassword?: string,
+    mustChangePassword?: boolean,
+    reason?: string
+  ): Promise<{ username: string; temp_password: string; message?: string }> {
+    const res = await fetch(`/api/users/${userId}/reset-password`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        new_password: newPassword,
+        must_change_password: mustChangePassword,
+        reason,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async setUserStatus(userId: string, status?: 'active' | 'suspended'): Promise<UserSession> {
+    const res = await fetch(`/api/users/${userId}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.user;
+  },
+
+  async changePassword(new_password: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch('/api/users/change-password', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ new_password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPerformanceMetrics(timeframe = '12m', pharmacyId = 'all'): Promise<PerformanceMetricsData> {
+    const params = new URLSearchParams({ timeframe, pharmacy_id: pharmacyId });
+    const res = await fetch(`/api/superadmin/performance-metrics?${params.toString()}`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // 1. Regulatory Posture & Evidence Records
+  async getRegulatoryPosture(): Promise<RegulatoryPostureControl[]> {
+    const res = await fetch('/api/regulatory/posture', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 2. Action Required Panel
+  async getActionRequired(): Promise<ActionRequiredItem[]> {
+    const res = await fetch('/api/action-required', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async resolveActionItem(id: string, resolution_notes?: string): Promise<{ success: boolean; item: ActionRequiredItem }> {
+    const res = await fetch(`/api/action-required/${id}/resolve`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ resolution_notes }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 3. Onboarding Engine (Stages 1–13)
+  async getOnboardingStages(): Promise<OnboardingStage[]> {
+    const res = await fetch('/api/onboarding/stages', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async toggleOnboardingRequirement(
+    stageNumber: number,
+    reqId: string,
+    satisfied?: boolean,
+    evidence_ref?: string
+  ): Promise<{ success: boolean; stage: OnboardingStage }> {
+    const res = await fetch(`/api/onboarding/stages/${stageNumber}/requirements/${reqId}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ satisfied, evidence_ref }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async approveOnboardingStage(stageNumber: number): Promise<{ success: boolean; stage: OnboardingStage }> {
+    const res = await fetch(`/api/onboarding/stages/${stageNumber}/approve`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 4. Integration Health
+  async getIntegrationHealth(): Promise<IntegrationHealthMetric[]> {
+    const res = await fetch('/api/integrations/health', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async retryIntegration(id: string): Promise<{ success: boolean; metric: IntegrationHealthMetric }> {
+    const res = await fetch(`/api/integrations/${id}/retry`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 5. Data Flow Map
+  async getDataFlowMap(): Promise<DataFlowMapItem[]> {
+    const res = await fetch('/api/data-governance/data-flow-map', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 6. Data Subject Requests (DSR)
+  async getDataSubjectRequests(): Promise<DataSubjectRequest[]> {
+    const res = await fetch('/api/data-governance/dsr', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async fulfillDataSubjectRequest(id: string): Promise<{ success: boolean; dsr: DataSubjectRequest }> {
+    const res = await fetch(`/api/data-governance/dsr/${id}/fulfill`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 7. Privileged Audited Patient Data Export (Rule 13)
+  async getPrivilegedExports(): Promise<PrivilegedExportLog[]> {
+    const res = await fetch('/api/data-governance/privileged-exports', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async executePrivilegedExport(payload: {
+    tenant_id: string;
+    purpose_justification: string;
+    format: 'json' | 'csv' | 'fhir_json';
+    anonymised: boolean;
+  }): Promise<{ success: boolean; export: PrivilegedExportLog; download_url: string }> {
+    const res = await fetch('/api/data-governance/privileged-export', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // 8. Access Review
+  async getAccessReview(): Promise<AccessReviewUser[]> {
+    const res = await fetch('/api/access-review', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async enforceUserMFA(userId: string): Promise<{ success: boolean; user: UserSession }> {
+    const res = await fetch('/api/access-review/enforce-mfa', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ user_id: userId }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 9. Support Mode (Controlled SuperAdmin Session)
+  async getActiveSupportMode(): Promise<{ active: boolean; session: SupportModeSession | null }> {
+    const res = await fetch('/api/support-mode/active', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async startSupportMode(payload: {
+    target_tenant_id: string;
+    reason: string;
+    ticket_reference: string;
+    duration_minutes: number;
+  }): Promise<{ success: boolean; session: SupportModeSession }> {
+    const res = await fetch('/api/support-mode/start', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async terminateSupportMode(): Promise<{ success: boolean; message: string }> {
+    const res = await fetch('/api/support-mode/terminate', {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 10. Tenant 360 Full Profile
+  async getTenant360(tenantId: string): Promise<any> {
+    const res = await fetch(`/api/tenants/${tenantId}/360`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 11. Platform Health KPIs
+  async getPlatformHealthKPIs(): Promise<{
+    active_pharmacies: number;
+    total_pharmacies: number;
+    total_branches: number;
+    total_staff: number;
+    total_patients: number;
+    chronic_patients: number;
+    refills_due_7d: number;
+    missed_refills: number;
+    open_interventions: number;
+    communications_health_score: number;
+    integration_health_score: number;
+  }> {
+    const res = await fetch('/api/platform/health-kpis', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 12. Structured Refills Lifecycle
+  async getRefills(): Promise<any[]> {
+    const res = await fetch('/api/refills', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async submitRefillRequest(payload: any): Promise<any> {
+    const res = await fetch('/api/refills', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateRefillStatus(id: string, payload: { status: string; pharmacist_notes?: string; adjusted_quantity?: number }): Promise<any> {
+    const res = await fetch(`/api/refills/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 13. Medication Dose Confirmation & Adherence Tracking
+  async getDoseEvents(patientId?: string): Promise<any[]> {
+    const url = patientId ? `/api/dose-events?patient_id=${patientId}` : '/api/dose-events';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async logDoseEvent(payload: { medication_id: string; medicine_name: string; scheduled_time?: string; status: 'taken' | 'missed'; missed_reason?: string }): Promise<any> {
+    const res = await fetch('/api/dose-events', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 14. Clinical Safety Rules & Vital Alerts
+  async getVitalAlerts(patientId?: string): Promise<any[]> {
+    const res = await fetch('/api/vital-alerts', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createVitalAlert(payload: any): Promise<any> {
+    const res = await fetch('/api/vital-alerts', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async reviewVitalAlert(id: string, payload: { action_taken: string; resolution_notes: string; status?: string }): Promise<any> {
+    const res = await fetch(`/api/vital-alerts/${id}/review`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 15. Structured Healthcare Messaging
+  async getStructuredMessages(patientId?: string): Promise<any[]> {
+    const url = patientId ? `/api/structured-messages?patient_id=${patientId}` : '/api/structured-messages';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async sendStructuredMessage(payload: { category: string; subject: string; content: string; patient_id?: string }): Promise<any> {
+    const res = await fetch('/api/structured-messages', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 16. Care Plan Acknowledgment & Callback Request
+  async acknowledgeCarePlan(patientId: string): Promise<any> {
+    const res = await fetch(`/api/patients/${patientId}/care-plan-ack`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async requestCallback(patientId: string, reason?: string): Promise<any> {
+    const res = await fetch(`/api/patients/${patientId}/request-callback`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 17. Provider-Agnostic Communication & Notification Engine APIs
+  async getCommunicationProviders(): Promise<CommunicationProviderInfo[]> {
+    const res = await fetch('/api/communication/providers', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async testCommunicationProvider(
+    id: ProviderId,
+    payload: { channel: CommunicationChannel; test_recipient: string; sender_id?: string }
+  ): Promise<any> {
+    const res = await fetch(`/api/communication/providers/${id}/test`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async setCommunicationProviderStatus(
+    id: ProviderId,
+    status: 'CONNECTED' | 'DEGRADED' | 'OFFLINE' | 'DISABLED'
+  ): Promise<any> {
+    const res = await fetch(`/api/communication/providers/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getCommunicationDefaults(): Promise<{ defaults: CommunicationGlobalDefaults; bouquets: Record<CommunicationBouquet, any> }> {
+    const res = await fetch('/api/communication/defaults', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateCommunicationDefaults(payload: Partial<CommunicationGlobalDefaults>): Promise<any> {
+    const res = await fetch('/api/communication/defaults', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getPharmacyCommunicationProfile(pharmacyId: string): Promise<PharmacyCommunicationProfile & { pharmacy_name?: string; pharmacy_code?: string }> {
+    const res = await fetch(`/api/communication/pharmacy/${pharmacyId}/profile`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updatePharmacyCommunicationProfile(pharmacyId: string, profile: Partial<PharmacyCommunicationProfile>): Promise<any> {
+    const res = await fetch(`/api/communication/pharmacy/${pharmacyId}/profile`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(profile),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async checkCommunicationCompatibility(
+    bouquet: CommunicationBouquet,
+    channels: { sms_provider?: ProviderId; whatsapp_provider?: ProviderId; voice_provider?: ProviderId; otp_provider?: ProviderId }
+  ): Promise<{ compatible: boolean; status: string; message: string; missingCapabilities: string[]; recommendedAction?: string }> {
+    const res = await fetch('/api/communication/compatibility-check', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ bouquet, channels }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getCommunicationAttempts(pharmacyId?: string): Promise<ProviderAttempt[]> {
+    const url = pharmacyId ? `/api/communication/attempts?pharmacy_id=${pharmacyId}` : '/api/communication/attempts';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getCommunicationAnalytics(pharmacyId?: string): Promise<any> {
+    const url = pharmacyId ? `/api/communication/analytics?pharmacy_id=${pharmacyId}` : '/api/communication/analytics';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async sendCommunicationEngine(payload: {
+    pharmacy_id?: string;
+    patient_id?: string;
+    recipient: string;
+    message?: string;
+    template_name?: string;
+    template_parameters?: Record<string, string>;
+    channel: CommunicationChannel;
+    event_type?: string;
+  }): Promise<any> {
+    const res = await fetch('/api/communication/send', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async simulateCommunicationFallback(payload: { pharmacy_id?: string; channel?: CommunicationChannel }): Promise<any> {
+    const res = await fetch('/api/communication/simulate-fallback-test', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getPatientCommunicationPreferences(patientId: string): Promise<PatientCommunicationPreferences> {
+    const res = await fetch(`/api/patients/${patientId}/communication-preferences`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updatePatientCommunicationPreferences(
+    patientId: string,
+    payload: Partial<PatientCommunicationPreferences>
+  ): Promise<any> {
+    const res = await fetch(`/api/patients/${patientId}/communication-preferences`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getCommunicationTemplates(): Promise<CommunicationMessageTemplate[]> {
+    const res = await fetch('/api/communication/templates', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // 18. Commercial Packages & Feature Entitlement System (Rules 1-19)
+  async getSubscriptionPackages(): Promise<{ packages: Record<SubscriptionTier, PackageDefinition>; tiers: SubscriptionTier[] }> {
+    const res = await fetch('/api/subscription/packages', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateSubscriptionPackage(tier: SubscriptionTier, payload: Partial<PackageDefinition>): Promise<any> {
+    const res = await fetch(`/api/subscription/packages/${tier}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createSubscriptionPackage(payload: PackageDefinition): Promise<any> {
+    const res = await fetch('/api/subscription/packages', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getProviderBouquets(): Promise<{ bouquets: ProviderBouquetConfig[] }> {
+    const res = await fetch('/api/communication/provider-bouquets', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateProviderBouquet(id: string, payload: Partial<ProviderBouquetConfig>): Promise<{ success: boolean; bouquet: ProviderBouquetConfig }> {
+    const res = await fetch(`/api/communication/provider-bouquets/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createProviderBouquet(payload: ProviderBouquetConfig): Promise<{ success: boolean; bouquet: ProviderBouquetConfig }> {
+    const res = await fetch('/api/communication/provider-bouquets', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async changePharmacyBouquet(pharmacyId: string, providerId: string, bouquet: CommunicationBouquet, billingModel?: string): Promise<any> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/change-bouquet`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ provider_id: providerId, bouquet, communication_billing_model: billingModel }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getSubscriptionFeatures(): Promise<{ features: Record<FeatureId, FeatureEntitlement>; feature_list: FeatureEntitlement[] }> {
+    const res = await fetch('/api/subscription/features', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateSubscriptionFeature(featureId: FeatureId, payload: Partial<FeatureEntitlement>): Promise<any> {
+    const res = await fetch(`/api/subscription/features/${featureId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getCurrentSubscription(): Promise<{
+    subscription: TenantSubscription;
+    active_plan: SubscriptionTier;
+    pharmacy_name: string;
+    package_details: PackageDefinition;
+  }> {
+    const res = await fetch('/api/subscription/current', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getPharmacySubscription(pharmacyId: string): Promise<{
+    subscription: TenantSubscription;
+    active_plan: SubscriptionTier;
+    pharmacy_name: string;
+    package_details: PackageDefinition;
+  }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async changePharmacyPlan(pharmacyId: string, plan: SubscriptionTier, reason?: string): Promise<any> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/change-plan`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ plan, reason }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateSubscriptionStatus(pharmacyId: string, status: SubscriptionStatus): Promise<any> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/status`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async setDemoModePlan(pharmacyId: string, demo_plan: SubscriptionTier | null): Promise<any> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/demo-plan`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ demo_plan }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async checkFeatureEntitlement(feature: FeatureId): Promise<{
+    allowed: boolean;
+    reason?: string;
+    current_plan: SubscriptionTier;
+    required_plan: SubscriptionTier;
+    feature_name: string;
+    benefits: string[];
+    monthly_price_kes: number;
+  }> {
+    const res = await fetch(`/api/subscription/check/${feature}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async checkFeatureAccess(feature: FeatureId) {
+    return this.checkFeatureEntitlement(feature);
+  },
+
+  async updateFeatureEntitlement(featureId: FeatureId, payload: Partial<FeatureEntitlement>) {
+    return this.updateSubscriptionFeature(featureId, payload);
+  },
+
+  async setSubscriptionStatus(pharmacyId: string, status: SubscriptionStatus) {
+    return this.updateSubscriptionStatus(pharmacyId, status);
+  },
+
+  async checkUsageLimit(metric: string): Promise<{
+    allowed: boolean;
+    current: number;
+    limit: number;
+    remaining: number;
+    usage_pct: number;
+    status: string;
+    message: string;
+  }> {
+    const res = await fetch(`/api/subscription/limits/${metric}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async addPharmacyBranch(pharmacyId: string, payload: Partial<PharmacyBranch>): Promise<any> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/branches`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Environment & Production Data Isolation
+  async getEnvironment(): Promise<{
+    environment: 'production' | 'demonstration';
+    is_production: boolean;
+    counts: {
+      pharmacies: number;
+      users: number;
+      patients: number;
+      prescriptions: number;
+      inventory: number;
+      posSales: number;
+      communications: number;
+      auditLogs: number;
+    };
+    backups_count: number;
+    last_updated: string;
+  }> {
+    const res = await fetch('/api/environment', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async switchEnvironment(target_environment: 'production' | 'demonstration'): Promise<any> {
+    const res = await fetch('/api/environment/switch', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ target_environment }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createBackup(reason?: string): Promise<{ success: boolean; backup: any }> {
+    const res = await fetch('/api/environment/backup', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getBackups(): Promise<{ backups: Array<{ file: string; created_at: string; size_bytes: number }> }> {
+    const res = await fetch('/api/environment/backups', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async resetDemoData(): Promise<{ success: boolean; message: string }> {
+    const res = await fetch('/api/environment/reset-demo', {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean }): Promise<{ user: UserSession; environment: string; token: string }> {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    setSession(data.user);
+    return data;
+  },
+
+  async simulateFirstLogin(userId?: string): Promise<{ success: boolean; message: string; user: UserSession }> {
+    const res = await fetch('/api/users/simulate-first-login', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ user_id: userId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    if (data.user) {
+      setSession(data.user);
+    }
+    return data;
+  },
+};
