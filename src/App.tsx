@@ -115,7 +115,7 @@ export default function App() {
     setTimeout(() => setNotification(null), 3500);
   };
 
-  const handleLogin = (user: UserSession) => {
+  const handleLogin = async (user: UserSession) => {
     setSession(user);
     setCurrentUser(user);
     setCurrentRole(user.role);
@@ -130,26 +130,31 @@ export default function App() {
     }
 
     // Refresh scoped data for this user
-    api.getPharmacies().then((phList) => {
+    try {
+      const phList = await api.getPharmacies();
       setPharmacies(phList);
       if (user.role !== 'superadmin') {
-        const match = phList.find((p) => p.id === user.pharmacy_id);
+        const match = phList.find((p) => p.id === user.pharmacy_id) || phList[0] || null;
         if (match) setActivePharmacy(match);
+      } else {
+        if (phList.length > 0) {
+          setActivePharmacy((prev) => prev || phList[0]);
+        }
       }
-    }).catch(console.error);
+    } catch (err) {
+      console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
+    }
 
     if (user.role !== 'superadmin' && user.role !== 'patient') {
-      api.getPatients().then(setPatients).catch(console.error);
+      try {
+        const ptList = await api.getPatients();
+        setPatients(ptList);
+      } catch (err) {
+        console.error('[AfyaConnect] Error fetching patients on login:', err);
+      }
     }
 
-    // If pharmacy user, switch to their pharmacy
-    if (user.role !== 'superadmin') {
-      const match = pharmacies.find((p) => p.id === user.pharmacy_id);
-      if (match) setActivePharmacy(match);
-      setImpersonatedTenant(null);
-    } else {
-      setImpersonatedTenant(null);
-    }
+    setImpersonatedTenant(null);
 
     // Set default tab for role
     if (user.role === 'superadmin') {

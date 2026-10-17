@@ -141,7 +141,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
   useEffect(() => {
     loadAdminData();
-  }, []);
+  }, [activePharmacy?.id]);
 
   const loadAdminData = async () => {
     try {
@@ -184,7 +184,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     const newTask: DeliveryTask = {
       id: `del-${Date.now()}`,
       task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
-      pharmacy_id: activePharmacy?.id || 'pharmacy-a',
+      pharmacy_id: activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876',
       patient_id: targetPt?.id || 'patient-001',
       patient_name: targetPt?.name || 'Patient Handover',
       patient_number: targetPt?.patient_number || 'AFYA-PT-1008',
@@ -1662,7 +1662,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         isOpen={showCreateUserModal}
         onClose={() => setShowCreateUserModal(false)}
         currentUserRole="admin"
-        currentPharmacyId={activePharmacy?.id || 'pharmacy-a'}
+        currentPharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876'}
         allPharmacies={allPharmacies}
         onUserCreated={(newUser) => {
           setUsers((prev) => [...prev, newUser]);
@@ -1702,7 +1702,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         onClose={() => setShowPatientModal(false)}
         mode={patientModalMode}
         patient={selectedPatientForEdit}
-        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-a'}
+        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876'}
         pharmacyName={activePharmacy?.name || 'AfyaCare Chemist'}
         currentUserRole={activeUser?.role || 'admin'}
         currentUserName={activeUser?.name || 'Pharmacy Administrator'}

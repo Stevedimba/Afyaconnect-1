@@ -311,6 +311,17 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         temp_password: 'Afya#2026',
         employee_id: 'AFYA-DIR-001',
       },
+      'wodinga@gmail.com': {
+        id: 'user-superadmin-wodinga',
+        pharmacy_id: 'klinik_platform',
+        name: 'Wodinga',
+        role: 'superadmin',
+        phone: '+254 700 000 000',
+        status: 'active',
+        mfa_enabled: true,
+        temp_password: 'Afya#2026',
+        employee_id: 'AFYA-DIR-002',
+      },
       'new.admin@carepharmacy.co.ke': {
         id: 'user-new-admin',
         pharmacy_id: pharmacies[0]?.id || 'pharmacy-a',
@@ -5294,6 +5305,11 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
   };
 
   users.push(newUser);
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to persist new user to storage:', err);
+  }
 
   logAuditEvent(
     targetPharmacyId,
@@ -5364,7 +5380,11 @@ app.post('/api/users/:id/reset-password', (req: AuthenticatedRequest, res: Respo
   targetUser.temp_password = newPassword;
   (targetUser as any).password = newPassword;
   targetUser.must_change_password = req.body?.must_change_password !== undefined ? Boolean(req.body.must_change_password) : true;
-  storageManager.scheduleSave();
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save reset password:', err);
+  }
 
   const auditReason = req.body?.reason ? ` (Reason: ${req.body.reason})` : '';
   logAuditEvent(
@@ -5402,6 +5422,11 @@ app.patch('/api/users/:id/status', (req: AuthenticatedRequest, res: Response) =>
 
   const newStatus = req.body.status || (targetUser.status === 'active' ? 'suspended' : 'active');
   targetUser.status = newStatus;
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save user status:', err);
+  }
 
   logAuditEvent(
     targetUser.pharmacy_id,
