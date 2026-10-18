@@ -43,6 +43,7 @@ import {
   PatientCommunicationPreferences,
 } from '../../types';
 import { api } from '../../services/api';
+import { PatientCallManagerModal } from '../telephony/PatientCallManagerModal';
 import { UpgradePromptModal } from '../subscription/UpgradePromptModal';
 import { PatientFormModal } from '../patient/PatientFormModal';
 import { PatientAssignmentModal } from '../patient/PatientAssignmentModal';
@@ -116,6 +117,7 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
   const [showVoiceUpgradeModal, setShowVoiceUpgradeModal] = useState(false);
   const [showEditPatientModal, setShowEditPatientModal] = useState(false);
   const [showCareTeamAssignModal, setShowCareTeamAssignModal] = useState(false);
+  const [showCallModal, setShowCallModal] = useState(false);
 
   const handleSaveCommPrefs = async (newPrefs: PatientCommunicationPreferences) => {
     try {
@@ -130,30 +132,9 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
     }
   };
 
-  // Click to call (Restricted to AfyaCare Premium tier)
-  const handleInitiateCall = async () => {
-    try {
-      const accessRes = await api.checkFeatureAccess('voice_communication');
-      if (!accessRes.allowed) {
-        setShowVoiceUpgradeModal(true);
-        return;
-      }
-    } catch {
-      // Proceed if check succeeds or bypasses in test
-    }
-
-    if (confirm(`Bridge clinical consultation call to ${patient.name} (${patient.phone}) via RP Digital Phone?`)) {
-      try {
-        await api.initiateClickToCall({
-          patient_id: patient.id,
-          recipient: patient.phone,
-        });
-        alert('Call bridged via RP Digital Phone! Recording reference logged.');
-        onRefresh();
-      } catch (e: any) {
-        alert(`Call error: ${e.message}`);
-      }
-    }
+  // RP Digital Telephony Call Patient
+  const handleInitiateCall = () => {
+    setShowCallModal(true);
   };
 
   const handleAddClinicalNote = async () => {
@@ -1595,6 +1576,16 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
           setShowCareTeamAssignModal(false);
           onRefresh();
         }}
+      />
+
+      {/* RP Digital Telephony Call Manager Modal */}
+      <PatientCallManagerModal
+        isOpen={showCallModal}
+        onClose={() => setShowCallModal(false)}
+        patient={patient}
+        currentUser={currentUser}
+        pharmacyId={patient.pharmacy_id || currentUser.pharmacy_id}
+        onCallLogged={onRefresh}
       />
     </div>
   );

@@ -10,6 +10,7 @@ import { AdminOperations } from './components/admin/AdminOperations';
 import { InventoryManagement } from './components/inventory/InventoryManagement';
 import { PharmacyPosView } from './components/pos/PharmacyPosView';
 import { CommunicationCenter } from './components/communications/CommunicationCenter';
+import { TelephonyHub } from './components/telephony/TelephonyHub';
 import { PharmacyLogoUploadModal } from './components/pharmacy/PharmacyLogoUploadModal';
 import { RoleAccessMatrixModal } from './components/security/RoleAccessMatrixModal';
 import { UserProfileModal } from './components/users/UserProfileModal';
@@ -391,27 +392,45 @@ export default function App() {
         <>
           {/* SUPERADMIN VIEWS */}
           {currentRole === 'superadmin' && (
-            <SuperAdminDashboard
-              pharmacies={pharmacies}
-              onRefresh={refreshData}
-              activeTab={activeTab}
-              onPharmacyUpdated={handlePharmacyUpdated}
-              onTabChange={setActiveTab}
-              onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
-              onOpenRbacModal={() => setIsRbacModalOpen(true)}
-              onImpersonateTenant={(ph) => {
-                setImpersonatedTenant(ph);
-                setActivePharmacy(ph);
-                setNotification(`Entered tenant support mode for ${ph.name}`);
-                setTimeout(() => setNotification(null), 3500);
-              }}
-            />
+            (activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
+              <TelephonyHub
+                currentUser={currentUser}
+                activePharmacy={activePharmacy}
+                patients={patients}
+                allPharmacies={pharmacies}
+                onRefreshParent={refreshData}
+              />
+            ) : (
+              <SuperAdminDashboard
+                pharmacies={pharmacies}
+                onRefresh={refreshData}
+                activeTab={activeTab}
+                onPharmacyUpdated={handlePharmacyUpdated}
+                onTabChange={setActiveTab}
+                onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+                onOpenRbacModal={() => setIsRbacModalOpen(true)}
+                onImpersonateTenant={(ph) => {
+                  setImpersonatedTenant(ph);
+                  setActivePharmacy(ph);
+                  setNotification(`Entered tenant support mode for ${ph.name}`);
+                  setTimeout(() => setNotification(null), 3500);
+                }}
+              />
+            )
           )}
 
           {/* PHARMACY ADMINISTRATOR VIEWS */}
           {currentRole === 'admin' && (
             <>
-              {(activeTab === 'pos' || activeTab === 'pharmacy:pos') ? (
+              {(activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
+                <TelephonyHub
+                  currentUser={currentUser}
+                  activePharmacy={activePharmacy}
+                  patients={patients}
+                  allPharmacies={pharmacies}
+                  onRefreshParent={refreshData}
+                />
+              ) : (activeTab === 'pos' || activeTab === 'pharmacy:pos') ? (
                 <PharmacyPosView
                   currentUser={currentUser}
                   activePharmacy={activePharmacy}
@@ -447,7 +466,15 @@ export default function App() {
           {/* CLINICAL PHARMACIST & PHARMACY TECHNICIAN (MIRROR) VIEWS */}
           {(currentRole === 'pharmacist' || currentRole === 'pharmTech') && (
             <>
-              {(activeTab === 'pos' || activeTab === 'pharmacy:pos') && (
+              {(activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
+                <TelephonyHub
+                  currentUser={currentUser}
+                  activePharmacy={activePharmacy}
+                  patients={patients}
+                  allPharmacies={pharmacies}
+                  onRefreshParent={refreshData}
+                />
+              ) : (activeTab === 'pos' || activeTab === 'pharmacy:pos') ? (
                 <PharmacyPosView
                   currentUser={currentUser}
                   activePharmacy={activePharmacy}
@@ -455,26 +482,31 @@ export default function App() {
                   onRefresh={refreshData}
                   onSwitchToInventory={() => setActiveTab('inventory')}
                 />
-              )}
-              {(activeTab === 'dashboard' || activeTab === 'patients' || activeTab === 'prescriptions' || activeTab === 'renewals' || activeTab === 'care:plans' || activeTab === 'pharmacy:dispensing' || activeTab === 'reports') && (
+              ) : (activeTab === 'dashboard' || activeTab === 'patients' || activeTab === 'prescriptions' || activeTab === 'renewals' || activeTab === 'care:plans' || activeTab === 'pharmacy:dispensing' || activeTab === 'reports') ? (
                 <ClinicalPharmacistWorkspace
                   patients={patients}
                   onRefresh={refreshData}
                   activeTab={activeTab}
                   onTabChange={setActiveTab}
                 />
-              )}
-              {activeTab === 'inventory' && (
+              ) : activeTab === 'inventory' ? (
                 <InventoryManagement
                   onRefresh={refreshData}
                   onOpenPos={() => setActiveTab('pos')}
                 />
-              )}
-              {activeTab === 'communications' && (
+              ) : activeTab === 'communications' ? (
                 <CommunicationCenter
                   patients={patients}
                   activePharmacy={activePharmacy}
                   onRefresh={refreshData}
+                />
+              ) : (
+                <TelephonyHub
+                  currentUser={currentUser}
+                  activePharmacy={activePharmacy}
+                  patients={patients}
+                  allPharmacies={pharmacies}
+                  onRefreshParent={refreshData}
                 />
               )}
             </>

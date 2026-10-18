@@ -1278,3 +1278,198 @@ export interface AccessReviewUser {
   has_excessive_permissions: boolean;
   risk_flags: string[];
 }
+
+// ==========================================
+// RP DIGITAL CLOUD TELEPHONY INTEGRATION TYPES
+// ==========================================
+
+export type CallDirection = 'outbound' | 'inbound';
+export type TelephonyCallStatus =
+  | 'INITIATED'
+  | 'RINGING'
+  | 'ANSWER'
+  | 'BUSY'
+  | 'ABANDONMENT'
+  | 'CANCELLATION'
+  | 'FAILED'
+  | 'COMPLETED'
+  | 'NO_ANSWER';
+
+export interface PharmacyTelephonyConfig {
+  id: string;
+  pharmacy_id: string;
+  provider_id: ProviderId; // 'RP_DIGITAL'
+  enabled: boolean;
+  authcode: string; // Account authentication key
+  deskphone: string; // Assigned DID or deskphone, e.g. "+254207900000"
+  click_to_call_endpoint: string;
+  survey_broadcast_endpoint: string;
+  live_call_endpoint: string;
+  call_list_endpoint: string;
+  browser_phone_base_url: string;
+  webhook_secret: string;
+  firewall_ip_status: 'CONFIRMED' | 'UNCONFIRMED' | 'PENDING';
+  outbound_ip_checklist: string[];
+  default_wait_time: number; // e.g. 30 sec
+  default_call_limit: number; // e.g. 1800 sec
+  survey_base_loc: string; // Public HTTPS base url for WAV prompts
+  default_survey_welcome_prompt: string;
+  maximum_retries: number; // default 2
+  retry_interval_minutes: number; // default 15
+  status: 'active' | 'inactive' | 'degraded' | 'not_configured';
+  recording_allowlist_domains: string[];
+  last_sync_at?: string;
+  last_webhook_at?: string;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TelephonyCallRecord {
+  id: string;
+  pharmacy_id: string;
+  uid: string; // Application generated call id
+  call_sid?: string; // Provider Call SID from webhook or call_list
+  direction: CallDirection;
+  calling_party_a: string; // Agent / Pharmacist phone
+  calling_party_b: string; // Patient / Customer phone (normalized)
+  deskphone: string; // DID
+  source_number?: string;
+  destination_number?: string;
+  dial_whom_number?: string;
+  patient_id?: string;
+  patient_name?: string;
+  staff_id?: string;
+  staff_name?: string;
+  status: TelephonyCallStatus;
+  start_time: string; // UTC ISO
+  end_time?: string; // UTC ISO
+  duration_seconds: number;
+  coins?: number; // Provider reported cost/coins
+  recording_url?: string;
+  recording_authorized: boolean;
+  follow_up_notes?: string;
+  follow_up_action?: string;
+  follow_up_by?: string;
+  follow_up_at?: string;
+  campaign_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type VoiceCampaignType =
+  | 'refill_reminder'
+  | 'collection_notice'
+  | 'appointment_reminder'
+  | 'wellness_followup';
+
+export interface VoiceCampaign {
+  id: string;
+  pharmacy_id: string;
+  name: string;
+  campaign_type: VoiceCampaignType;
+  status: 'draft' | 'scheduled' | 'running' | 'completed' | 'paused' | 'failed';
+  voice_prompt_id: string;
+  voice_prompt_name: string;
+  welcome_prompt_file: string; // .wav filename
+  maximum_retries: number; // max 2
+  retry_interval_minutes: number;
+  deskphone: string;
+  created_by_user_id: string;
+  created_by_user_name: string;
+  consent_verified: boolean;
+  recipients_count: number;
+  submitted_count: number;
+  answered_count: number;
+  unanswered_count: number;
+  failed_count: number;
+  retried_count: number;
+  scheduled_at?: string;
+  launched_at?: string;
+  completed_at?: string;
+  created_at: string;
+}
+
+export interface VoiceCampaignRecipient {
+  id: string;
+  campaign_id: string;
+  pharmacy_id: string;
+  patient_id: string;
+  patient_name: string;
+  phone: string;
+  status: 'pending' | 'queued' | 'calling' | 'answered' | 'unanswered' | 'failed';
+  retry_count: number;
+  call_record_id?: string;
+  last_attempt_at?: string;
+  outcome_notes?: string;
+}
+
+export interface VoicePrompt {
+  id: string;
+  pharmacy_id: string; // 'klinik_platform' for platform-wide or specific pharmacy
+  title: string;
+  category: VoiceCampaignType;
+  filename: string; // .wav
+  audio_url: string; // Public HTTPS URL
+  duration_seconds: number;
+  format_specs: {
+    channels: 'mono';
+    bit_depth: 16;
+    sample_rate_hz: 8000;
+    format: 'WAV';
+  };
+  is_approved: boolean;
+  transcript: string;
+  created_at: string;
+}
+
+export interface TelephonyWebhookEvent {
+  id: string;
+  event_id: string; // unique hash/id for deduplication
+  pharmacy_id: string;
+  call_sid?: string;
+  source_number?: string;
+  destination_number?: string;
+  status?: string;
+  call_duration?: number;
+  recording_url?: string;
+  raw_payload: Record<string, any>;
+  processed: boolean;
+  verification_status: 'VERIFIED' | 'UNVERIFIED_PENDING_PROVIDER_SPEC' | 'INVALID_SIGNATURE';
+  created_at: string;
+}
+
+export interface TelephonyDashboardStats {
+  total_calls: number;
+  answered_calls: number;
+  missed_calls: number;
+  failed_calls: number;
+  total_duration_seconds: number;
+  avg_duration_seconds: number;
+  outbound_calls: number;
+  inbound_calls: number;
+  live_calls_count: number;
+  provider_balance_coins?: number;
+  provider_status: 'CONNECTED' | 'AWAITING_PROVIDER_SETUP' | 'ERROR' | 'NOT_CONFIGURED';
+}
+
+export interface ClickToCallPayload {
+  patient_id?: string;
+  patient_phone: string;
+  agent_phone: string;
+  deskphone?: string;
+  call_limit_seconds?: number;
+  wait_time_seconds?: number;
+  notes?: string;
+}
+
+export interface BrowserDialerLaunchResponse {
+  launch_url: string;
+  direct_url: string;
+  patient_id?: string;
+  patient_name: string;
+  normalized_phone: string;
+  deskphone: string;
+  timestamp: string;
+}
+

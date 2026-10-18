@@ -44,6 +44,14 @@ import {
   ProviderBouquetConfig,
   PosSale,
   PosSalePayload,
+  PharmacyTelephonyConfig,
+  TelephonyCallRecord,
+  VoiceCampaign,
+  VoicePrompt,
+  TelephonyWebhookEvent,
+  TelephonyDashboardStats,
+  ClickToCallPayload,
+  BrowserDialerLaunchResponse,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -1490,6 +1498,210 @@ export const api = {
     }
     return data;
   },
+
+  // ==========================================
+  // RP DIGITAL CLOUD TELEPHONY INTEGRATION
+  // ==========================================
+
+  async getTelephonyConfig(pharmacyId?: string): Promise<PharmacyTelephonyConfig & { authcode_masked: string; is_configured: boolean }> {
+    const query = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/telephony/config${query}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateTelephonyConfig(data: Partial<PharmacyTelephonyConfig> & { pharmacy_id?: string }): Promise<{ success: boolean; message: string; config: PharmacyTelephonyConfig }> {
+    const res = await fetch('/api/telephony/config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async triggerClickToCall(payload: ClickToCallPayload & { pharmacy_id?: string }): Promise<{ success: boolean; call: TelephonyCallRecord; message: string; provider_response?: any }> {
+    const res = await fetch('/api/telephony/click-to-call', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getBrowserDialerUrl(payload: { patient_id?: string; patient_phone: string; patient_name?: string; pharmacy_id?: string }): Promise<BrowserDialerLaunchResponse & { success: boolean }> {
+    const res = await fetch('/api/telephony/browser-dialer-url', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getTelephonyLiveCalls(pharmacyId?: string): Promise<any[]> {
+    const query = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/telephony/live-calls${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async getTelephonyCalls(params?: {
+    search?: string;
+    start_date?: string;
+    end_date?: string;
+    direction?: string;
+    status?: string;
+    patient_id?: string;
+    page?: number;
+    limit?: number;
+    mask?: boolean;
+    pharmacy_id?: string;
+  }): Promise<{ calls: TelephonyCallRecord[]; total: number; page: number; total_pages: number; limit: number }> {
+    const sp = new URLSearchParams();
+    if (params?.search) sp.set('search', params.search);
+    if (params?.start_date) sp.set('start_date', params.start_date);
+    if (params?.end_date) sp.set('end_date', params.end_date);
+    if (params?.direction) sp.set('direction', params.direction);
+    if (params?.status) sp.set('status', params.status);
+    if (params?.patient_id) sp.set('patient_id', params.patient_id);
+    if (params?.page) sp.set('page', String(params.page));
+    if (params?.limit) sp.set('limit', String(params.limit));
+    if (params?.mask !== undefined) sp.set('mask', String(params.mask));
+    if (params?.pharmacy_id) sp.set('pharmacy_id', params.pharmacy_id);
+
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    const res = await fetch(`/api/telephony/calls${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getTelephonyCall(id: string): Promise<TelephonyCallRecord> {
+    const res = await fetch(`/api/telephony/calls/${encodeURIComponent(id)}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateCallFollowUp(id: string, payload: { notes: string; next_action?: string; patient_id?: string }): Promise<{ success: boolean; message: string; call: TelephonyCallRecord }> {
+    const res = await fetch(`/api/telephony/calls/${encodeURIComponent(id)}/follow-up`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async syncTelephonyLogs(payload?: { start_date?: string; end_date?: string; pharmacy_id?: string }): Promise<{
+    success: boolean;
+    synced_new_records: number;
+    total_remote_reported: number;
+    total_local_records: number;
+    last_sync_at: string;
+  }> {
+    const res = await fetch('/api/telephony/sync-logs', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getTelephonyDashboardStats(pharmacyId?: string): Promise<TelephonyDashboardStats> {
+    const query = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/telephony/dashboard-stats${query}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getVoicePrompts(pharmacyId?: string): Promise<VoicePrompt[]> {
+    const query = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/telephony/prompts${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async getVoiceCampaigns(pharmacyId?: string): Promise<VoiceCampaign[]> {
+    const query = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/telephony/campaigns${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async createVoiceCampaign(payload: {
+    name: string;
+    campaign_type?: string;
+    voice_prompt_id: string;
+    recipient_patient_ids: string[];
+    consent_verified: boolean;
+    maximum_retries?: number;
+    retry_interval_minutes?: number;
+    pharmacy_id?: string;
+  }): Promise<{ success: boolean; campaign: VoiceCampaign; message: string }> {
+    const res = await fetch('/api/telephony/campaigns', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getTelephonyWebhookEvents(pharmacyId?: string): Promise<TelephonyWebhookEvent[]> {
+    const query = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/telephony/webhook-events${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async simulateTelephonyWebhook(payload: any, headers?: Record<string, string>): Promise<any> {
+    const res = await fetch('/api/telephony/webhook', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(headers || {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   getSession,
   clearSession,
 };

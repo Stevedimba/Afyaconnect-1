@@ -31,6 +31,7 @@ import {
   Share2,
   FileCheck,
   ShoppingCart,
+  Radio,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { INITIAL_USERS } from '../../server/mockData';
@@ -150,6 +151,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'COMMUNICATION',
           items: [
+            { id: 'telephony', label: 'Telephony & Call Centre', icon: <PhoneCall className="w-4 h-4" /> },
             { id: 'communications', label: 'Messages & Calls', icon: <MessageSquare className="w-4 h-4" /> },
           ],
         },
@@ -197,6 +199,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'COMMUNICATION',
           items: [
+            { id: 'telephony', label: 'Telephony & Call Centre', icon: <PhoneCall className="w-4 h-4" /> },
             { id: 'communications', label: 'Communications', icon: <MessageSquare className="w-4 h-4" /> },
           ],
         },
@@ -263,7 +266,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'GATEWAYS',
           items: [
-            { id: 'communications', label: 'Carrier Bouquets', icon: <PhoneCall className="w-4 h-4" /> },
+            { id: 'telephony', label: 'RP Digital Telephony', icon: <PhoneCall className="w-4 h-4" /> },
+            { id: 'communications', label: 'Carrier Bouquets', icon: <Radio className="w-4 h-4" /> },
             { id: 'integrations', label: 'Integrations', icon: <Layers className="w-4 h-4" /> },
             { id: 'data_flow', label: 'Data Flow Map', icon: <Share2 className="w-4 h-4" /> },
           ],
@@ -332,6 +336,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'access_review' && currentTab === 'access_review') return true;
     if (itemId === 'governance' && currentTab === 'governance') return true;
     if (itemId === 'certification' && currentTab === 'certification') return true;
+    if (itemId === 'telephony' && (currentTab === 'telephony' || currentTab.startsWith('telephony:'))) return true;
     return false;
   };
 

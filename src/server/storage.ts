@@ -30,6 +30,11 @@ import {
   DataSubjectRequest,
   PrivilegedExportLog,
   SupportModeSession,
+  PharmacyTelephonyConfig,
+  TelephonyCallRecord,
+  VoiceCampaign,
+  VoicePrompt,
+  TelephonyWebhookEvent,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -104,6 +109,11 @@ export interface DatabaseState {
   dataSubjectRequests: DataSubjectRequest[];
   privilegedExportLogs: PrivilegedExportLog[];
   activeSupportSessions: Record<string, SupportModeSession>;
+  telephonyConfigs: PharmacyTelephonyConfig[];
+  callRecords: TelephonyCallRecord[];
+  voiceCampaigns: VoiceCampaign[];
+  voicePrompts: VoicePrompt[];
+  telephonyWebhookEvents: TelephonyWebhookEvent[];
 }
 
 // Initial Production SuperAdmin (Required for initial system bootstrapping & pharmacy onboarding)
@@ -205,6 +215,11 @@ class StorageManager {
       dataSubjectRequests: [], // 0 dummy DSRs
       privilegedExportLogs: [], // Clean export logs
       activeSupportSessions: {},
+      telephonyConfigs: [],
+      callRecords: [],
+      voiceCampaigns: [],
+      voicePrompts: [],
+      telephonyWebhookEvents: [],
     };
   }
 
@@ -245,6 +260,11 @@ class StorageManager {
       dataSubjectRequests: JSON.parse(JSON.stringify(INITIAL_DATA_SUBJECT_REQUESTS)),
       privilegedExportLogs: JSON.parse(JSON.stringify(INITIAL_PRIVILEGED_EXPORTS)),
       activeSupportSessions: JSON.parse(JSON.stringify(ACTIVE_SUPPORT_SESSIONS)),
+      telephonyConfigs: [],
+      callRecords: [],
+      voiceCampaigns: [],
+      voicePrompts: [],
+      telephonyWebhookEvents: [],
     };
   }
 
@@ -255,6 +275,11 @@ class StorageManager {
         const raw = fs.readFileSync(filePath, 'utf-8');
         this.state = JSON.parse(raw);
         this.state.environment = env;
+        if (!this.state.telephonyConfigs) this.state.telephonyConfigs = [];
+        if (!this.state.callRecords) this.state.callRecords = [];
+        if (!this.state.voiceCampaigns) this.state.voiceCampaigns = [];
+        if (!this.state.voicePrompts) this.state.voicePrompts = [];
+        if (!this.state.telephonyWebhookEvents) this.state.telephonyWebhookEvents = [];
         console.log(`[AfyaConnect DB] Loaded database for environment: ${env.toUpperCase()}`);
         return;
       } catch (err) {

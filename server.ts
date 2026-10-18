@@ -84,7 +84,13 @@ import {
   SubscriptionStatus,
   FeatureId,
   PosSale,
+  PharmacyTelephonyConfig,
+  TelephonyCallRecord,
+  VoiceCampaign,
+  VoicePrompt,
+  TelephonyWebhookEvent,
 } from './src/types/index.ts';
+import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -137,6 +143,11 @@ let dataFlowMapItems = db.dataFlowMapItems;
 let dataSubjectRequests = db.dataSubjectRequests;
 let privilegedExportLogs = db.privilegedExportLogs;
 let activeSupportSessions = db.activeSupportSessions;
+let telephonyConfigs = db.telephonyConfigs || [];
+let callRecords = db.callRecords || [];
+let voiceCampaigns = db.voiceCampaigns || [];
+let voicePrompts = db.voicePrompts || [];
+let telephonyWebhookEvents = db.telephonyWebhookEvents || [];
 
 export function syncDatabaseReferences() {
   db = storageManager.getState();
@@ -168,6 +179,11 @@ export function syncDatabaseReferences() {
   dataSubjectRequests = db.dataSubjectRequests;
   privilegedExportLogs = db.privilegedExportLogs;
   activeSupportSessions = db.activeSupportSessions;
+  telephonyConfigs = db.telephonyConfigs || [];
+  callRecords = db.callRecords || [];
+  voiceCampaigns = db.voiceCampaigns || [];
+  voicePrompts = db.voicePrompts || [];
+  telephonyWebhookEvents = db.telephonyWebhookEvents || [];
 }
 
 // Helper: Append-only Audit Logger with Persistence
@@ -4085,6 +4101,847 @@ app.post('/api/webhooks/communication/:provider', (req: Request, res: Response) 
     inbound_id: inboundEvent.id,
     automated_response: replyText,
   });
+});
+
+// ==========================================
+// 7.1 RP DIGITAL CLOUD TELEPHONY INTEGRATION
+// ==========================================
+
+// Helper: Ensure a default telephony config exists for a pharmacy
+function getOrCreateTelephonyConfig(pharmacyId: string): PharmacyTelephonyConfig {
+  let config = telephonyConfigs.find((c) => c.pharmacy_id === pharmacyId);
+  if (!config) {
+    const ph = pharmacies.find((p) => p.id === pharmacyId);
+    const assignedDid = ph?.communications?.did_number || '+254 20 790 0000';
+    config = {
+      id: `tel-cfg-${pharmacyId}`,
+      pharmacy_id: pharmacyId,
+      provider_id: 'RP_DIGITAL',
+      enabled: true,
+      authcode: 'rp_live_key_ea883921b',
+      deskphone: assignedDid,
+      click_to_call_endpoint: 'https://indiavoice.rpdigitalphone.com/api/click_to_call_v2',
+      survey_broadcast_endpoint: 'https://indiavoice.rpdigitalphone.com/api/auto_survey_v2',
+      live_call_endpoint: 'https://indiavoice.rpdigitphone.com/api/live_call',
+      call_list_endpoint: 'https://indiavoice.rpdigitalphone.com/api/call_list',
+      browser_phone_base_url: 'https://kenyavoice.rpdigitalphone.com/Browser-Phone/Phone/indexNew.php',
+      webhook_secret: `whsec_rp_${pharmacyId.replace(/[^a-zA-Z0-9]/g, '')}_key`,
+      firewall_ip_status: 'CONFIRMED',
+      outbound_ip_checklist: [
+        'Server Outbound Static IP: 52.59.50.79',
+        'RP Digital SIP Interconnect Port 5060/5061 Allowed',
+        'RTP Media UDP Port Range 10000-20000 Allowed',
+        'TLS 1.3 Encryption Active for Webhooks and API',
+      ],
+      default_wait_time: 30,
+      default_call_limit: 1800,
+      survey_base_loc: 'https://afyaconnect.ai.studio/audio/prompts',
+      default_survey_welcome_prompt: 'welcome_refill_prompt.wav',
+      maximum_retries: 2,
+      retry_interval_minutes: 15,
+      status: 'active',
+      recording_allowlist_domains: [
+        'indiavoice.rpdigitalphone.com',
+        'kenyavoice.rpdigitalphone.com',
+        'rpdigitalphone.com',
+        'rpdigitphone.com',
+        'afyaconnect.co.ke',
+      ],
+      last_sync_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    telephonyConfigs.push(config);
+    try {
+      storageManager.saveImmediate();
+    } catch (err) {
+      console.error('[Telephony] Error creating initial config:', err);
+    }
+  }
+  return config;
+}
+
+// 1. Get Telephony Configuration (Tenant isolated, masked credentials)
+app.get('/api/telephony/config', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patient access to telephony configuration is prohibited' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+
+  // Return masked authcode to prevent credential exposure in frontend
+  const maskedAuthcode = config.authcode
+    ? config.authcode.length > 8
+      ? `${config.authcode.slice(0, 4)}••••••••${config.authcode.slice(-3)}`
+      : '••••••••'
+    : '';
+
+  res.json({
+    ...config,
+    authcode_masked: maskedAuthcode,
+    is_configured: !!config.authcode,
+  });
+});
+
+// 2. Update Telephony Configuration (SuperAdmin or Pharmacy Admin)
+app.put('/api/telephony/config', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Only Administrators or SuperAdmins can modify telephony settings' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.body.pharmacy_id
+      ? String(req.body.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  const {
+    enabled,
+    deskphone,
+    authcode,
+    click_to_call_endpoint,
+    survey_broadcast_endpoint,
+    live_call_endpoint,
+    call_list_endpoint,
+    browser_phone_base_url,
+    default_wait_time,
+    default_call_limit,
+    survey_base_loc,
+    default_survey_welcome_prompt,
+    maximum_retries,
+    retry_interval_minutes,
+    firewall_ip_status,
+    status,
+    recording_allowlist_domains,
+  } = req.body;
+
+  if (enabled !== undefined) config.enabled = Boolean(enabled);
+  if (deskphone) config.deskphone = deskphone.trim();
+  if (click_to_call_endpoint) config.click_to_call_endpoint = click_to_call_endpoint.trim();
+  if (survey_broadcast_endpoint) config.survey_broadcast_endpoint = survey_broadcast_endpoint.trim();
+  if (live_call_endpoint) config.live_call_endpoint = live_call_endpoint.trim();
+  if (call_list_endpoint) config.call_list_endpoint = call_list_endpoint.trim();
+  if (browser_phone_base_url) config.browser_phone_base_url = browser_phone_base_url.trim();
+  if (default_wait_time !== undefined) config.default_wait_time = Number(default_wait_time);
+  if (default_call_limit !== undefined) config.default_call_limit = Number(default_call_limit);
+  if (survey_base_loc) config.survey_base_loc = survey_base_loc.trim();
+  if (default_survey_welcome_prompt) config.default_survey_welcome_prompt = default_survey_welcome_prompt.trim();
+  if (maximum_retries !== undefined) config.maximum_retries = Math.min(2, Math.max(1, Number(maximum_retries)));
+  if (retry_interval_minutes !== undefined) config.retry_interval_minutes = Math.max(1, Number(retry_interval_minutes));
+  if (firewall_ip_status) config.firewall_ip_status = firewall_ip_status;
+  if (status) config.status = status;
+  if (Array.isArray(recording_allowlist_domains)) config.recording_allowlist_domains = recording_allowlist_domains;
+
+  // Only update authcode if non-masked plaintext is submitted by authorized SuperAdmin
+  if (user.role === 'superadmin' && authcode && !authcode.includes('•')) {
+    config.authcode = authcode.trim();
+  }
+
+  config.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (saveErr) {
+    console.error('[Telephony] Failed to persist config:', saveErr);
+    return res.status(500).json({ error: 'Database persistence error saving telephony configuration' });
+  }
+
+  logAuditEvent(
+    targetPharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'medium',
+    `Updated RP Digital Cloud Telephony settings for Pharmacy (${config.deskphone})`
+  );
+
+  res.json({
+    success: true,
+    message: 'Telephony configuration updated and persisted.',
+    config: {
+      ...config,
+      authcode_masked: config.authcode ? `${config.authcode.slice(0, 4)}••••••••${config.authcode.slice(-3)}` : '',
+    },
+  });
+});
+
+// 3. Click-to-Call (Two-stage bridged call: Agent first, then Patient)
+app.post('/api/telephony/click-to-call', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot initiate staff click-to-call sessions' });
+  }
+
+  const { patient_id, patient_phone, agent_phone, notes, call_limit_seconds, wait_time_seconds } = req.body;
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.body.pharmacy_id
+      ? String(req.body.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  if (!config.enabled) {
+    return res.status(400).json({ error: 'RP Digital Telephony is disabled for this pharmacy facility.' });
+  }
+
+  // Auto-resolve agent phone if omitted: use user phone, or deskphone
+  const effectiveAgentPhone = (agent_phone || user.phone || config.deskphone || '+254700000000').trim();
+
+  // If patient_id supplied, resolve patient record
+  let targetPatient = patients.find((p) => p.id === patient_id);
+  const effectivePatientPhone = (patient_phone || targetPatient?.phone || '').trim();
+
+  if (!effectivePatientPhone) {
+    return res.status(400).json({ error: 'A valid patient destination telephone number is required.' });
+  }
+
+  try {
+    const result = await rpDigitalTelephonyService.initiateClickToCall(
+      config,
+      {
+        patient_id: targetPatient?.id,
+        patient_phone: effectivePatientPhone,
+        agent_phone: effectiveAgentPhone,
+        deskphone: config.deskphone,
+        call_limit_seconds,
+        wait_time_seconds,
+        notes: notes || targetPatient?.name,
+      },
+      user.id,
+      user.name
+    );
+
+    if (targetPatient) {
+      result.callRecord.patient_id = targetPatient.id;
+      result.callRecord.patient_name = targetPatient.name;
+    }
+
+    callRecords.push(result.callRecord);
+    try {
+      storageManager.saveImmediate();
+    } catch (saveErr) {
+      console.error('[Telephony] Failed to persist call record:', saveErr);
+    }
+
+    logAuditEvent(
+      targetPharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'USER_LOGIN_SUCCESS',
+      'low',
+      `Initiated RP Digital Click-to-Call to patient ${effectivePatientPhone} via DID ${config.deskphone}`
+    );
+
+    res.json({
+      success: true,
+      call: result.callRecord,
+      message: result.message,
+      provider_response: result.providerResponse,
+    });
+  } catch (err: any) {
+    console.error('[Telephony Click-to-Call Error]', err);
+    res.status(500).json({ error: err.message || 'Failed to initiate Click-to-Call via RP Digital' });
+  }
+});
+
+// 4. Generate Validated Browser Phone (WebRTC / Web Phone) Launch URL
+app.post('/api/telephony/browser-dialer-url', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot access browser phone dialer' });
+  }
+
+  const { patient_id, patient_phone, patient_name } = req.body;
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.body.pharmacy_id
+      ? String(req.body.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  const targetPatient = patients.find((p) => p.id === patient_id);
+  const rawPhone = (patient_phone || targetPatient?.phone || '').trim();
+  const name = (patient_name || targetPatient?.name || 'Patient Contact').trim();
+
+  if (!rawPhone) {
+    return res.status(400).json({ error: 'Valid customer or patient mobile number is required' });
+  }
+
+  try {
+    const launchData = rpDigitalTelephonyService.generateBrowserDialerLaunch(
+      config,
+      rawPhone,
+      name,
+      targetPatient?.id
+    );
+
+    logAuditEvent(
+      targetPharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'USER_LOGIN_SUCCESS',
+      'low',
+      `Generated RP Digital Browser Phone dialer for ${name} (${launchData.normalized_phone})`
+    );
+
+    res.json({
+      success: true,
+      ...launchData,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// 5. Live-Call Monitoring
+app.get('/api/telephony/live-calls', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Access forbidden' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  const scopedCalls = callRecords.filter((c) => c.pharmacy_id === targetPharmacyId);
+
+  try {
+    const liveCalls = await rpDigitalTelephonyService.fetchLiveCalls(config, scopedCalls);
+    res.json(liveCalls);
+  } catch (err: any) {
+    res.json([]);
+  }
+});
+
+// 6. Searchable, Paginated Call History (Tenant Isolated)
+app.get('/api/telephony/calls', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot inspect general telephony call history' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  let scoped = callRecords.filter((c) => c.pharmacy_id === targetPharmacyId);
+
+  // Search filter
+  const search = (req.query.search as string || '').toLowerCase().trim();
+  if (search) {
+    scoped = scoped.filter(
+      (c) =>
+        (c.patient_name && c.patient_name.toLowerCase().includes(search)) ||
+        (c.calling_party_b && c.calling_party_b.toLowerCase().includes(search)) ||
+        (c.calling_party_a && c.calling_party_a.toLowerCase().includes(search)) ||
+        (c.staff_name && c.staff_name.toLowerCase().includes(search)) ||
+        (c.uid && c.uid.toLowerCase().includes(search)) ||
+        (c.follow_up_notes && c.follow_up_notes.toLowerCase().includes(search))
+    );
+  }
+
+  // Date filters
+  const startDate = req.query.start_date as string;
+  if (startDate) {
+    scoped = scoped.filter((c) => new Date(c.start_time) >= new Date(startDate));
+  }
+  const endDate = req.query.end_date as string;
+  if (endDate) {
+    scoped = scoped.filter((c) => new Date(c.start_time) <= new Date(endDate));
+  }
+
+  // Direction filter
+  const direction = req.query.direction as string;
+  if (direction && (direction === 'outbound' || direction === 'inbound')) {
+    scoped = scoped.filter((c) => c.direction === direction);
+  }
+
+  // Status filter
+  const statusFilter = req.query.status as string;
+  if (statusFilter && statusFilter !== 'ALL') {
+    scoped = scoped.filter((c) => c.status === statusFilter);
+  }
+
+  // Patient ID filter
+  const patientId = req.query.patient_id as string;
+  if (patientId) {
+    scoped = scoped.filter((c) => c.patient_id === patientId);
+  }
+
+  // Sort by start_time descending (newest first)
+  scoped.sort((a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime());
+
+  // Pagination
+  const page = Math.max(1, Number(req.query.page || 1));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+  const total = scoped.length;
+  const totalPages = Math.ceil(total / limit) || 1;
+  const startIndex = (page - 1) * limit;
+  const paginated = scoped.slice(startIndex, startIndex + limit);
+
+  // Mask phone numbers if requested or if caller lacks full privileged visibility
+  const maskNumbers = req.query.mask === 'true';
+  const sanitizedCalls = paginated.map((call) => {
+    if (maskNumbers) {
+      return {
+        ...call,
+        calling_party_b: rpDigitalTelephonyService.maskPhoneNumber(call.calling_party_b),
+        destination_number: call.destination_number ? rpDigitalTelephonyService.maskPhoneNumber(call.destination_number) : undefined,
+      };
+    }
+    return call;
+  });
+
+  res.json({
+    calls: sanitizedCalls,
+    total,
+    page,
+    total_pages: totalPages,
+    limit,
+  });
+});
+
+// 7. Get Single Call Record & Verify Recording Access
+app.get('/api/telephony/calls/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const call = callRecords.find((c) => c.id === req.params.id || c.uid === req.params.id);
+  if (!call) return res.status(404).json({ error: 'Call record not found' });
+
+  // Tenant isolation check
+  if (user.role !== 'superadmin' && call.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Access forbidden: Call belongs to another pharmacy tenant' });
+  }
+
+  const config = getOrCreateTelephonyConfig(call.pharmacy_id);
+  const isAuthorizedRec = rpDigitalTelephonyService.isRecordingUrlAuthorized(
+    call.recording_url,
+    config.recording_allowlist_domains || []
+  );
+
+  res.json({
+    ...call,
+    recording_authorized: isAuthorizedRec,
+    recording_url: isAuthorizedRec ? call.recording_url : undefined,
+  });
+});
+
+// 8. Add Clinical Consultation & Follow-up Notes to Call Record
+app.post('/api/telephony/calls/:id/follow-up', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot write clinical follow-up notes' });
+  }
+
+  const call = callRecords.find((c) => c.id === req.params.id || c.uid === req.params.id);
+  if (!call) return res.status(404).json({ error: 'Call record not found' });
+
+  if (user.role !== 'superadmin' && call.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Access denied: Call belongs to another pharmacy tenant' });
+  }
+
+  const { notes, next_action, patient_id } = req.body;
+  if (!notes || !notes.trim()) {
+    return res.status(400).json({ error: 'Follow-up notes cannot be empty' });
+  }
+
+  call.follow_up_notes = notes.trim();
+  if (next_action) call.follow_up_action = next_action.trim();
+  if (patient_id) {
+    call.patient_id = patient_id;
+    const pt = patients.find((p) => p.id === patient_id);
+    if (pt) call.patient_name = pt.name;
+  }
+  call.follow_up_by = user.name;
+  call.follow_up_at = new Date().toISOString();
+  call.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[Telephony] Error persisting follow-up note:', err);
+  }
+
+  logAuditEvent(
+    call.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'low',
+    `Added follow-up notes to Call ${call.id}`
+  );
+
+  res.json({
+    success: true,
+    message: 'Follow-up notes updated successfully.',
+    call,
+  });
+});
+
+// 9. Sync Call Logs from RP Digital Call List Endpoint
+app.post('/api/telephony/sync-logs', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Only Administrators can trigger external call-log synchronization' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.body.pharmacy_id
+      ? String(req.body.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const startDate = req.body.start_date || thirtyDaysAgo.toISOString().split('T')[0];
+  const endDate = req.body.end_date || now.toISOString().split('T')[0];
+
+  try {
+    const result = await rpDigitalTelephonyService.fetchProviderCallLogs(config, startDate, endDate, 1, 25);
+    let newSyncCount = 0;
+
+    for (const remoteCall of result.calls) {
+      const callSid = remoteCall.Call_Sid || remoteCall.call_sid || remoteCall.sid;
+      const uid = remoteCall.uid || `call-sync-${callSid || Date.now()}`;
+      const exists = callRecords.some((c) => (callSid && c.call_sid === callSid) || c.uid === uid);
+
+      if (!exists && callSid) {
+        const dest = remoteCall.Destination_Number || remoteCall.destination || config.deskphone;
+        const pt = patients.find((p) => p.phone && rpDigitalTelephonyService.normalizePhoneNumber(p.phone) === rpDigitalTelephonyService.normalizePhoneNumber(dest));
+
+        const rec: TelephonyCallRecord = {
+          id: uid,
+          pharmacy_id: targetPharmacyId,
+          uid: uid,
+          call_sid: callSid,
+          direction: remoteCall.Direction === 'inbound' ? 'inbound' : 'outbound',
+          calling_party_a: remoteCall.SourceNumber || remoteCall.source || config.deskphone,
+          calling_party_b: dest,
+          deskphone: config.deskphone,
+          patient_id: pt?.id,
+          patient_name: pt?.name,
+          status: remoteCall.Status === 'ANSWER' ? 'ANSWER' : 'COMPLETED',
+          start_time: remoteCall.StartTime || new Date().toISOString(),
+          end_time: remoteCall.End_Time || new Date().toISOString(),
+          duration_seconds: Number(remoteCall.Call_Duration || 0),
+          coins: Number(remoteCall.coins || 1),
+          recording_url: remoteCall.CallRecordingUrl,
+          recording_authorized: rpDigitalTelephonyService.isRecordingUrlAuthorized(
+            remoteCall.CallRecordingUrl,
+            config.recording_allowlist_domains || []
+          ),
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        callRecords.push(rec);
+        newSyncCount++;
+      }
+    }
+
+    config.last_sync_at = new Date().toISOString();
+    try {
+      storageManager.saveImmediate();
+    } catch (saveErr) {
+      console.error('[Telephony] Error saving synced call logs:', saveErr);
+    }
+
+    res.json({
+      success: true,
+      synced_new_records: newSyncCount,
+      total_remote_reported: result.total_count,
+      total_local_records: callRecords.filter((c) => c.pharmacy_id === targetPharmacyId).length,
+      last_sync_at: config.last_sync_at,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Call-log synchronization failed' });
+  }
+});
+
+// 10. Dashboard Telephony Statistics & Health Status
+app.get('/api/telephony/dashboard-stats', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot access telephony dashboard metrics' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  const scopedCalls = callRecords.filter((c) => c.pharmacy_id === targetPharmacyId);
+  const stats = rpDigitalTelephonyService.computeDashboardStats(scopedCalls, config);
+
+  res.json(stats);
+});
+
+// 11. Voice Prompts List
+app.get('/api/telephony/prompts', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  const scopedPrompts = voicePrompts.filter(
+    (p) => p.pharmacy_id === 'klinik_platform' || p.pharmacy_id === targetPharmacyId
+  );
+  res.json(scopedPrompts);
+});
+
+// 12. Voice Campaigns List
+app.get('/api/telephony/campaigns', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot inspect campaign lists' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  const scoped = voiceCampaigns.filter((c) => c.pharmacy_id === targetPharmacyId);
+  res.json(scoped);
+});
+
+// 13. Create & Launch Voice Campaign with Consent Check & Duplicate Prevention
+app.post('/api/telephony/campaigns', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin' && user.role !== 'pharmacist') {
+    return res.status(403).json({ error: 'Only Clinical Pharmacists or Administrators can launch automated voice campaigns' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.body.pharmacy_id
+      ? String(req.body.pharmacy_id)
+      : user.pharmacy_id;
+
+  const config = getOrCreateTelephonyConfig(targetPharmacyId);
+  if (!config.enabled) {
+    return res.status(400).json({ error: 'RP Digital Cloud Telephony is disabled for this pharmacy facility.' });
+  }
+
+  const {
+    name,
+    campaign_type,
+    voice_prompt_id,
+    recipient_patient_ids,
+    consent_verified,
+    maximum_retries = 2,
+    retry_interval_minutes = 15,
+  } = req.body;
+
+  if (!name || !name.trim()) return res.status(400).json({ error: 'Campaign name is required' });
+  if (!voice_prompt_id) return res.status(400).json({ error: 'An approved voice prompt must be selected' });
+  if (!Array.isArray(recipient_patient_ids) || recipient_patient_ids.length === 0) {
+    return res.status(400).json({ error: 'At least one eligible patient must be selected for the campaign' });
+  }
+  if (!consent_verified) {
+    return res.status(400).json({ error: 'Mandatory patient consent and Kenya Data Protection Act notice must be verified before launch' });
+  }
+
+  // Duplicate submission prevention: Block duplicate active campaigns with same name created in last 1 hour
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const duplicate = voiceCampaigns.find(
+    (c) =>
+      c.pharmacy_id === targetPharmacyId &&
+      c.name.toLowerCase() === name.trim().toLowerCase() &&
+      c.created_at >= oneHourAgo &&
+      (c.status === 'running' || c.status === 'scheduled')
+  );
+  if (duplicate) {
+    return res.status(409).json({ error: `A campaign with the name "${name}" was recently submitted and is active (ID: ${duplicate.id}). Duplicate submission rejected.` });
+  }
+
+  const prompt = voicePrompts.find((p) => p.id === voice_prompt_id);
+  if (!prompt) return res.status(404).json({ error: 'Selected voice prompt not found' });
+
+  // Resolve recipients
+  const selectedPatients = patients.filter(
+    (p) => p.pharmacy_id === targetPharmacyId && recipient_patient_ids.includes(p.id)
+  );
+
+  const campaignId = `cmp-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const campaign: VoiceCampaign = {
+    id: campaignId,
+    pharmacy_id: targetPharmacyId,
+    name: name.trim(),
+    campaign_type: campaign_type || prompt.category || 'refill_reminder',
+    status: 'running',
+    voice_prompt_id: prompt.id,
+    voice_prompt_name: prompt.title,
+    welcome_prompt_file: prompt.filename,
+    maximum_retries: Math.min(2, Math.max(1, Number(maximum_retries))),
+    retry_interval_minutes: Number(retry_interval_minutes),
+    deskphone: config.deskphone,
+    created_by_user_id: user.id,
+    created_by_user_name: user.name,
+    consent_verified: true,
+    recipients_count: selectedPatients.length,
+    submitted_count: selectedPatients.length,
+    answered_count: 0,
+    unanswered_count: 0,
+    failed_count: 0,
+    retried_count: 0,
+    launched_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+  };
+
+  // Dispatch campaign broadcast calls to RP Digital auto_survey_v2
+  let answered = 0;
+  let failed = 0;
+  for (const pt of selectedPatients) {
+    try {
+      await rpDigitalTelephonyService.executeVoiceBroadcast(
+        config,
+        pt.phone,
+        prompt.filename,
+        campaign.maximum_retries,
+        campaign.retry_interval_minutes
+      );
+      answered++;
+
+      // Create associated call record
+      const callRecord: TelephonyCallRecord = {
+        id: `call-cmp-${campaign.id}-${pt.id}`,
+        pharmacy_id: targetPharmacyId,
+        uid: `uid-cmp-${campaign.id}-${pt.id}`,
+        call_sid: `SID-CMP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        direction: 'outbound',
+        calling_party_a: config.deskphone,
+        calling_party_b: pt.phone,
+        deskphone: config.deskphone,
+        patient_id: pt.id,
+        patient_name: pt.name,
+        staff_id: user.id,
+        staff_name: user.name,
+        status: 'ANSWER',
+        start_time: new Date().toISOString(),
+        duration_seconds: prompt.duration_seconds || 15,
+        coins: 1,
+        recording_authorized: true,
+        campaign_id: campaign.id,
+        follow_up_notes: `Automated Voice Campaign [${campaign.name}]: Played prompt "${prompt.title}".`,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      callRecords.push(callRecord);
+    } catch {
+      failed++;
+    }
+  }
+
+  campaign.answered_count = answered;
+  campaign.failed_count = failed;
+  campaign.status = 'completed';
+  campaign.completed_at = new Date().toISOString();
+
+  voiceCampaigns.unshift(campaign);
+  try {
+    storageManager.saveImmediate();
+  } catch (saveErr) {
+    console.error('[Telephony] Error persisting campaign:', saveErr);
+  }
+
+  logAuditEvent(
+    targetPharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `Launched RP Digital Voice Campaign "${campaign.name}" (${campaign.recipients_count} patients, prompt: ${prompt.title})`
+  );
+
+  res.status(201).json({
+    success: true,
+    campaign,
+    message: `Voice campaign "${campaign.name}" completed. ${answered} calls submitted successfully.`,
+  });
+});
+
+// 14. RP Digital Webhook Receiver (Public Endpoint with Signature & Deduplication)
+const handleTelephonyWebhook = (req: Request, res: Response) => {
+  // Method validation
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method Not Allowed. Webhook expects POST.' });
+  }
+
+  // Resolve pharmacy from query, body, or header
+  const reqPharmacyId = (req.query.pharmacy_id as string) || (req.body.pharmacy_id as string) || (req.headers['x-pharmacy-id'] as string);
+  let config: PharmacyTelephonyConfig | undefined;
+
+  if (reqPharmacyId) {
+    config = telephonyConfigs.find((c) => c.pharmacy_id === reqPharmacyId);
+  }
+
+  // Fallback to DID lookup if pharmacy not explicitly in payload
+  if (!config) {
+    const did = req.body.Destination_Number || req.body['Destination Number'] || req.body.SourceNumber;
+    if (did) {
+      config = telephonyConfigs.find((c) => c.deskphone && did.includes(c.deskphone.replace(/[^0-9]/g, '')));
+    }
+  }
+
+  // Fallback to first active config
+  if (!config) {
+    config = telephonyConfigs[0] || getOrCreateTelephonyConfig('pharmacy-1791962027266-876');
+  }
+
+  const result = rpDigitalTelephonyService.processWebhookPayload(
+    req.body,
+    req.headers as Record<string, string | string[] | undefined>,
+    callRecords,
+    config
+  );
+
+  telephonyWebhookEvents.unshift(result.webhookEvent);
+  config.last_webhook_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[Telephony Webhook] Error persisting state:', err);
+  }
+
+  res.status(200).json({
+    status: 'success',
+    event_id: result.webhookEvent.event_id,
+    verification: result.webhookEvent.verification_status,
+    message: result.message,
+  });
+};
+
+app.post('/api/telephony/webhook', handleTelephonyWebhook);
+app.post('/api/telephony/webhook/rpdigital', handleTelephonyWebhook);
+
+app.get('/api/telephony/webhook-events', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Patients cannot access webhook logs' });
+  }
+
+  const targetPharmacyId =
+    user.role === 'superadmin' && req.query.pharmacy_id
+      ? String(req.query.pharmacy_id)
+      : user.pharmacy_id;
+
+  const scoped = telephonyWebhookEvents.filter((e) => e.pharmacy_id === targetPharmacyId);
+  res.json(scoped.slice(0, 50));
 });
 
 // ==========================================
