@@ -35,6 +35,11 @@ import {
   VoiceCampaign,
   VoicePrompt,
   TelephonyWebhookEvent,
+  PharmacyInvoice,
+  SasaPayConfig,
+  PaymentTransaction,
+  CallbackProcessingRecord,
+  ReconciliationException,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -114,6 +119,11 @@ export interface DatabaseState {
   voiceCampaigns: VoiceCampaign[];
   voicePrompts: VoicePrompt[];
   telephonyWebhookEvents: TelephonyWebhookEvent[];
+  invoices: PharmacyInvoice[];
+  sasapayConfigs: SasaPayConfig[];
+  paymentTransactions: PaymentTransaction[];
+  callbackProcessingRecords: CallbackProcessingRecord[];
+  reconciliationExceptions: ReconciliationException[];
 }
 
 // Initial Production SuperAdmin (Required for initial system bootstrapping & pharmacy onboarding)
@@ -220,6 +230,11 @@ class StorageManager {
       voiceCampaigns: [],
       voicePrompts: [],
       telephonyWebhookEvents: [],
+      invoices: [],
+      sasapayConfigs: [],
+      paymentTransactions: [],
+      callbackProcessingRecords: [],
+      reconciliationExceptions: [],
     };
   }
 
@@ -265,6 +280,11 @@ class StorageManager {
       voiceCampaigns: [],
       voicePrompts: [],
       telephonyWebhookEvents: [],
+      invoices: [],
+      sasapayConfigs: [],
+      paymentTransactions: [],
+      callbackProcessingRecords: [],
+      reconciliationExceptions: [],
     };
   }
 
@@ -280,6 +300,142 @@ class StorageManager {
         if (!this.state.voiceCampaigns) this.state.voiceCampaigns = [];
         if (!this.state.voicePrompts) this.state.voicePrompts = [];
         if (!this.state.telephonyWebhookEvents) this.state.telephonyWebhookEvents = [];
+        if (!this.state.invoices) this.state.invoices = [];
+        if (!this.state.sasapayConfigs) this.state.sasapayConfigs = [];
+        if (!this.state.paymentTransactions) this.state.paymentTransactions = [];
+        if (!this.state.callbackProcessingRecords) this.state.callbackProcessingRecords = [];
+        if (!this.state.reconciliationExceptions) this.state.reconciliationExceptions = [];
+
+        // If invoices are empty, populate initial realistic invoices for active pharmacies
+        if (this.state.invoices.length === 0 && this.state.pharmacies.length > 0) {
+          const phA = this.state.pharmacies[0];
+          const nowStr = new Date().toISOString();
+          const nextWeek = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+          this.state.invoices.push(
+            {
+              id: 'inv-seed-001',
+              pharmacy_id: phA.id,
+              pharmacy_name: phA.name,
+              invoice_number: 'AFYA-INV-2026-1001',
+              customer_id: 'patient-001',
+              customer_name: 'Amina Hassan',
+              customer_phone: '+254 711 222 333',
+              customer_email: 'amina.hassan@afyacare.co.ke',
+              prescription_id: 'rx-001',
+              items: [
+                {
+                  id: 'item-1',
+                  description: 'Metformin Hydrochloride 500mg (60 tabs)',
+                  quantity: 1,
+                  unit_price_kes: 1200,
+                  total_kes: 1200,
+                },
+                {
+                  id: 'item-2',
+                  description: 'Losartan Potassium 50mg (30 tabs)',
+                  quantity: 1,
+                  unit_price_kes: 1650,
+                  total_kes: 1650,
+                },
+              ],
+              subtotal_kes: 2850,
+              tax_kes: 0,
+              discount_kes: 0,
+              total_kes: 2850,
+              amount_paid_kes: 0,
+              balance_due_kes: 2850,
+              currency: 'KES',
+              status: 'ISSUED',
+              due_date: nextWeek,
+              notes: 'Monthly chronic maintenance refill (Hypertension & Diabetes Type 2).',
+              created_by_id: 'user-pharmacist-a',
+              created_by_name: 'Dr. Kiprop Chemist',
+              created_at: nowStr,
+              updated_at: nowStr,
+            },
+            {
+              id: 'inv-seed-002',
+              pharmacy_id: phA.id,
+              pharmacy_name: phA.name,
+              invoice_number: 'AFYA-INV-2026-1002',
+              customer_id: 'patient-002',
+              customer_name: 'John Kamau',
+              customer_phone: '+254 722 333 444',
+              customer_email: 'john.kamau@afyacare.co.ke',
+              items: [
+                {
+                  id: 'item-3',
+                  description: 'Salbutamol Inhaler 100mcg (1 canister)',
+                  quantity: 2,
+                  unit_price_kes: 850,
+                  total_kes: 1700,
+                },
+                {
+                  id: 'item-4',
+                  description: 'Amoxicillin / Clavulanate 625mg (14 tabs)',
+                  quantity: 1,
+                  unit_price_kes: 1550,
+                  total_kes: 1550,
+                },
+              ],
+              subtotal_kes: 3250,
+              tax_kes: 0,
+              discount_kes: 0,
+              total_kes: 3250,
+              amount_paid_kes: 0,
+              balance_due_kes: 3250,
+              currency: 'KES',
+              status: 'ISSUED',
+              due_date: nextWeek,
+              notes: 'Respiratory flare-up acute therapy and bronchodilator.',
+              created_by_id: 'user-admin-a',
+              created_by_name: 'Dr. Wanjiku Muthoni',
+              created_at: nowStr,
+              updated_at: nowStr,
+            },
+            {
+              id: 'inv-seed-003',
+              pharmacy_id: phA.id,
+              pharmacy_name: phA.name,
+              invoice_number: 'AFYA-INV-2026-1003',
+              customer_id: 'patient-003',
+              customer_name: 'Grace Achieng',
+              customer_phone: '+254 733 444 555',
+              items: [
+                {
+                  id: 'item-5',
+                  description: 'Blood Glucose Test Strips (Pack of 50)',
+                  quantity: 1,
+                  unit_price_kes: 2200,
+                  total_kes: 2200,
+                },
+                {
+                  id: 'item-6',
+                  description: 'Digital Blood Pressure Monitor Cuff',
+                  quantity: 1,
+                  unit_price_kes: 3800,
+                  total_kes: 3800,
+                },
+              ],
+              subtotal_kes: 6000,
+              tax_kes: 0,
+              discount_kes: 500,
+              total_kes: 5500,
+              amount_paid_kes: 5500,
+              balance_due_kes: 0,
+              currency: 'KES',
+              status: 'PAID',
+              due_date: nowStr,
+              paid_at: nowStr,
+              notes: 'Home vitals self-monitoring bundle - Paid via SasaPay M-Pesa.',
+              created_by_id: 'user-pharmacist-a',
+              created_by_name: 'Dr. Kiprop Chemist',
+              created_at: nowStr,
+              updated_at: nowStr,
+            }
+          );
+        }
+
         console.log(`[AfyaConnect DB] Loaded database for environment: ${env.toUpperCase()}`);
         return;
       } catch (err) {

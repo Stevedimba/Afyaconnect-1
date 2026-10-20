@@ -52,6 +52,12 @@ import {
   TelephonyDashboardStats,
   ClickToCallPayload,
   BrowserDialerLaunchResponse,
+  PharmacyInvoice,
+  SasaPayConfig,
+  PaymentTransaction,
+  ReconciliationException,
+  ReconciliationSummary,
+  InvoiceStatus,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -155,6 +161,275 @@ export const api = {
 
   async onboardPharmacy(payload: any): Promise<{ pharmacy: PharmacyTenant; administrator: UserSession; message?: string }> {
     const res = await fetch('/api/pharmacies/onboard', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Public Pharmacy Self Sign-Up Endpoint
+  async selfSignupPharmacy(payload: any): Promise<{
+    success: boolean;
+    pharmacy: PharmacyTenant;
+    user: UserSession;
+    token: string;
+    message: string;
+  }> {
+    const res = await fetch('/api/pharmacies/self-signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Lipa na M-Pesa STK Push
+  async initiateMpesaStkPush(payload: {
+    phone: string;
+    amount_kes: number;
+    pharmacy_name?: string;
+  }): Promise<{
+    success: boolean;
+    checkout_request_id: string;
+    merchant_request_id: string;
+    amount_kes: number;
+    phone: string;
+    message: string;
+  }> {
+    const res = await fetch('/api/payments/mpesa/stk-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // M-Pesa Query / Payment Verification
+  async queryMpesaPayment(payload: {
+    checkout_request_id?: string;
+    reference?: string;
+  }): Promise<{
+    success: boolean;
+    status: 'COMPLETED' | 'PENDING' | 'FAILED';
+    result_code: number;
+    mpesa_receipt_number: string;
+    transaction_date: string;
+    message: string;
+  }> {
+    const res = await fetch('/api/payments/mpesa/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // ==========================================
+  // INVOICING & SASAPAY PAYMENT GATEWAY
+  // ==========================================
+
+  async getInvoices(params?: { pharmacy_id?: string; status?: string; q?: string }): Promise<PharmacyInvoice[]> {
+    const query = new URLSearchParams();
+    if (params?.pharmacy_id) query.append('pharmacy_id', params.pharmacy_id);
+    if (params?.status) query.append('status', params.status);
+    if (params?.q) query.append('q', params.q);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`/api/invoices${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.invoices || [];
+  },
+
+  async getInvoice(id: string): Promise<PharmacyInvoice> {
+    const res = await fetch(`/api/invoices/${id}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.invoice;
+  },
+
+  async createInvoice(payload: Partial<PharmacyInvoice>): Promise<{ invoice: PharmacyInvoice; message: string }> {
+    const res = await fetch('/api/invoices', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateInvoice(id: string, payload: Partial<PharmacyInvoice>): Promise<{ invoice: PharmacyInvoice; message: string }> {
+    const res = await fetch(`/api/invoices/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // SasaPay C2B Payment Initiation
+  async initiateSasaPayPayment(payload: {
+    invoice_id: string;
+    phone_number: string;
+    channel?: string;
+    amount?: number;
+  }): Promise<{
+    success: boolean;
+    transaction: PaymentTransaction;
+    checkout_request_id: string;
+    merchant_transaction_reference: string;
+    message: string;
+  }> {
+    const res = await fetch('/api/payments/sasapay/initiate', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // SasaPay WAAS Status Check
+  async checkSasaPayStatus(payload: {
+    transaction_id?: string;
+    merchant_transaction_reference?: string;
+  }): Promise<{
+    success: boolean;
+    transaction: PaymentTransaction;
+    invoice?: PharmacyInvoice;
+    provider_status: any;
+  }> {
+    const res = await fetch('/api/payments/sasapay/check-status', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Payment Transactions List
+  async getPaymentTransactions(params?: {
+    pharmacy_id?: string;
+    invoice_id?: string;
+    status?: string;
+  }): Promise<PaymentTransaction[]> {
+    const query = new URLSearchParams();
+    if (params?.pharmacy_id) query.append('pharmacy_id', params.pharmacy_id);
+    if (params?.invoice_id) query.append('invoice_id', params.invoice_id);
+    if (params?.status) query.append('status', params.status);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`/api/payments/transactions${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.transactions || [];
+  },
+
+  // SasaPay Config
+  async getSasaPayConfig(): Promise<SasaPayConfig> {
+    const res = await fetch('/api/payments/sasapay/config', { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.config;
+  },
+
+  async updateSasaPayConfig(payload: Partial<SasaPayConfig>): Promise<SasaPayConfig> {
+    const res = await fetch('/api/payments/sasapay/config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.config;
+  },
+
+  // Reconciliation Report
+  async getReconciliationReport(pharmacyId?: string): Promise<{
+    summary: ReconciliationSummary;
+    exceptions: ReconciliationException[];
+    recent_callbacks: any[];
+  }> {
+    const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/payments/reconciliation${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Resolve Reconciliation Exception
+  async resolveReconciliationException(exceptionId: string, resolutionNotes?: string): Promise<any> {
+    const res = await fetch('/api/payments/reconciliation/resolve', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ exception_id: exceptionId, resolution_notes: resolutionNotes }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Sandbox Webhook Simulator
+  async simulateSasaPayCallback(payload: {
+    merchant_transaction_reference?: string;
+    checkout_request_id?: string;
+    amount?: number;
+    result_code?: number;
+    result_desc?: string;
+    sasapay_code?: string;
+    simulate_invalid_signature?: boolean;
+  }): Promise<any> {
+    const res = await fetch('/api/payments/sasapay/simulate-callback', {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(payload),

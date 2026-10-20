@@ -11,9 +11,12 @@ import {
   AlertCircle,
   Database,
   Clock,
+  Building2,
+  Sparkles,
 } from 'lucide-react';
 import { UserSession } from '../../types';
 import { api } from '../../services/api';
+import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
 
 interface LoginScreenProps {
   onLogin: (user: UserSession) => void;
@@ -33,6 +36,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [isSelfSignUpOpen, setIsSelfSignUpOpen] = useState(false);
 
   useEffect(() => {
     checkEnvironment();
@@ -167,6 +171,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </span>
           </div>
 
+          {/* Landing Navigation Tabs: Sign In vs Self Sign-Up */}
+          <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs">
+            <button
+              type="button"
+              className="flex-1 py-1.5 px-3 bg-white text-slate-900 font-bold rounded-lg shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-default"
+            >
+              <Lock className="w-3.5 h-3.5 text-slate-700" />
+              <span>Sign In to Facility</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSelfSignUpOpen(true)}
+              className="flex-1 py-1.5 px-3 text-emerald-800 hover:text-emerald-950 font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer hover:bg-emerald-50/70"
+            >
+              <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Register Pharmacy (Self Sign-Up)</span>
+            </button>
+          </div>
+
           <div>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-slate-900">Sign in to your Account</h2>
@@ -248,12 +271,58 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </button>
           </form>
 
+          {/* Self Sign-Up Callout for New Pharmacies */}
+          <div className="pt-1">
+            <div className="relative my-2">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-200"></div>
+              </div>
+              <div className="relative flex justify-center text-[10px] uppercase font-bold">
+                <span className="bg-white px-2.5 text-slate-400">New Pharmacy Facility?</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSelfSignUpOpen(true)}
+              className="w-full py-2.5 px-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 hover:from-emerald-100 hover:to-teal-100 border border-emerald-300 rounded-xl text-emerald-950 font-bold transition-all flex items-center justify-between shadow-xs cursor-pointer group"
+            >
+              <div className="flex items-center gap-2.5 text-left">
+                <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-900 group-hover:text-emerald-950 flex items-center gap-1.5">
+                    <span>Self Sign-Up for New Pharmacy</span>
+                    <span className="text-[9px] bg-emerald-200 text-emerald-900 font-extrabold px-1.5 py-0.2 rounded-full uppercase">
+                      Instant Active
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-normal">
+                    Upload regulatory KYC &amp; complete payment for active profile
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-emerald-700 group-hover:translate-x-0.5 transition-transform shrink-0" />
+            </button>
+          </div>
+
           {/* Clean security compliance footnote */}
           <div className="pt-3 border-t border-slate-100 flex items-center justify-center text-[10px] text-slate-400">
             <span>🔒 256-bit TLS Encrypted · Kenya ODPC &amp; PPB Health Security Compliant</span>
           </div>
         </div>
       </div>
+
+      {/* Pharmacy Self Sign-Up Wizard Modal */}
+      <PharmacySelfSignUpModal
+        isOpen={isSelfSignUpOpen}
+        onClose={() => setIsSelfSignUpOpen(false)}
+        onSuccess={(user) => {
+          setIsSelfSignUpOpen(false);
+          onLogin(user);
+        }}
+      />
     </div>
   );
 };

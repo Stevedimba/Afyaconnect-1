@@ -1,0 +1,1796 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Building2,
+  UserCheck,
+  Package,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  ArrowLeft,
+  Upload,
+  FileCheck,
+  CreditCard,
+  Smartphone,
+  Lock,
+  Eye,
+  EyeOff,
+  Sparkles,
+  Phone,
+  Mail,
+  MapPin,
+  FileText,
+  RefreshCw,
+  ExternalLink,
+  DollarSign,
+  Check,
+} from 'lucide-react';
+import { SubscriptionPlan, UserSession, PharmacyTenant } from '../../types';
+import { api } from '../../services/api';
+
+const KENYA_COUNTIES = [
+  'Nairobi County',
+  'Mombasa County',
+  'Kisumu County',
+  'Nakuru County',
+  'Kiambu County',
+  'Uasin Gishu County',
+  'Machakos County',
+  'Kajiado County',
+  'Kilifi County',
+  'Meru County',
+  'Nyeri County',
+  'Kakamega County',
+  'Bungoma County',
+  'Kisii County',
+  'Kericho County',
+  'Laikipia County',
+  'Garissa County',
+  'Embu County',
+];
+
+interface UploadedKycFile {
+  doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
+  file_name: string;
+  file_size_kb: number;
+  uploaded_at: string;
+  document_url: string;
+}
+
+interface PharmacySelfSignUpModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: (user: UserSession, pharmacy: PharmacyTenant) => void;
+}
+
+export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = ({
+  isOpen,
+  onClose,
+  onSuccess,
+}) => {
+  const [step, setStep] = useState<number>(1);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Step 1: Pharmacy Facility Information
+  const [pharmacyName, setPharmacyName] = useState('');
+  const [regNumber, setRegNumber] = useState('');
+  const [superintendentName, setSuperintendentName] = useState('');
+  const [superintendentRegNumber, setSuperintendentRegNumber] = useState('');
+  const [county, setCounty] = useState('Nairobi County');
+  const [address, setAddress] = useState('');
+  const [facilityPhone, setFacilityPhone] = useState('+254 7');
+  const [facilityEmail, setFacilityEmail] = useState('');
+
+  // Step 2: Administrator & Supervising User Account
+  const [adminName, setAdminName] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPhone, setAdminPhone] = useState('+254 7');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Step 3: Subscription Package & Billing Cycle
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>('standard');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+
+  // Step 4: Mandatory Regulatory KYC Verification Documents (All 4 Required)
+  const [kycDocs, setKycDocs] = useState<Record<string, UploadedKycFile>>({});
+
+  // Step 5: Mandatory Activation Payment
+  const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'card' | 'bank_transfer'>('mpesa');
+  const [mpesaPhone, setMpesaPhone] = useState('+254 7');
+  const [paymentStatus, setPaymentStatus] = useState<'pending' | 'processing' | 'completed' | 'failed'>('pending');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [checkoutRequestId, setCheckoutRequestId] = useState('');
+  const [stkPushStep, setStkPushStep] = useState<'idle' | 'prompt_sent' | 'verifying' | 'confirmed'>('idle');
+
+  // Card details
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+
+  // Step 6: Legal & Compliance Sign-Off
+  const [agreePpbCompliance, setAgreePpbCompliance] = useState(false);
+  const [agreeOdpcPrivacy, setAgreeOdpcPrivacy] = useState(false);
+
+  // Success state
+  const [activatedResult, setActivatedResult] = useState<{
+    pharmacy: PharmacyTenant;
+    user: UserSession;
+    token: string;
+    message: string;
+  } | null>(null);
+
+  if (!isOpen) return null;
+
+  // Calculate pricing
+  const planPrices: Record<string, { monthly: number; annual: number }> = {
+    basic: { monthly: 3500, annual: 35700 }, // 15% annual discount
+    starter: { monthly: 3500, annual: 35700 },
+    standard: { monthly: 7500, annual: 76500 },
+    growth: { monthly: 7500, annual: 76500 },
+    pro: { monthly: 14500, annual: 147900 },
+    enterprise: { monthly: 14500, annual: 147900 },
+  };
+
+  const currentPrice =
+    planPrices[selectedPlan]?.[billingCycle] || (billingCycle === 'monthly' ? 7500 : 76500);
+
+  // Quick fill helper for testing/evaluating
+  const handleQuickDemoFill = () => {
+    const randomSuffix = Math.floor(100 + Math.random() * 900);
+    setPharmacyName(`Goodlife Chemist ${randomSuffix}`);
+    setRegNumber(`PPB/RET/2026/${randomSuffix + 1000}`);
+    setSuperintendentName('Dr. Sarah Muthoni Mwangi');
+    setSuperintendentRegNumber(`PS/${randomSuffix + 7000}/2026`);
+    setCounty('Nairobi County');
+    setAddress('Kimathi Street, Corner House, Ground Floor');
+    setFacilityPhone('+254 712 345 678');
+    setFacilityEmail(`info@goodlife${randomSuffix}.co.ke`);
+
+    setAdminName('Dr. Sarah Muthoni');
+    setAdminEmail(`admin.goodlife${randomSuffix}@afyacare.co.ke`);
+    setAdminPhone('+254 712 345 678');
+    setAdminPassword('Afya#2026');
+    setConfirmPassword('Afya#2026');
+    setMpesaPhone('+254 712 345 678');
+
+    // Populate all 4 KYC documents
+    setKycDocs({
+      ppb_license: {
+        doc_type: 'ppb_license',
+        file_name: `PPB_Premise_License_${randomSuffix}.pdf`,
+        file_size_kb: 480,
+        uploaded_at: new Date().toISOString(),
+        document_url: '/docs/kyc/ppb_license.pdf',
+      },
+      superintendent_license: {
+        doc_type: 'superintendent_license',
+        file_name: `Superintendent_Practice_License_${randomSuffix}.pdf`,
+        file_size_kb: 320,
+        uploaded_at: new Date().toISOString(),
+        document_url: '/docs/kyc/superintendent_license.pdf',
+      },
+      incorporation_cert: {
+        doc_type: 'incorporation_cert',
+        file_name: `BRS_Certificate_of_Incorporation_${randomSuffix}.pdf`,
+        file_size_kb: 550,
+        uploaded_at: new Date().toISOString(),
+        document_url: '/docs/kyc/incorporation.pdf',
+      },
+      kra_pin: {
+        doc_type: 'kra_pin',
+        file_name: `KRA_Tax_Compliance_PIN_${randomSuffix}.pdf`,
+        file_size_kb: 210,
+        uploaded_at: new Date().toISOString(),
+        document_url: '/docs/kyc/kra_pin.pdf',
+      },
+    });
+
+    setAgreePpbCompliance(true);
+    setAgreeOdpcPrivacy(true);
+  };
+
+  // Attach sample KYC file for specific doc
+  const handleAttachKycFile = (
+    docType: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin',
+    customFileName?: string
+  ) => {
+    const titles: Record<string, string> = {
+      ppb_license: 'PPB_Premise_License_Certificate.pdf',
+      superintendent_license: 'Superintendent_Annual_Practice_License.pdf',
+      incorporation_cert: 'BRS_Certificate_of_Incorporation.pdf',
+      kra_pin: 'KRA_PIN_Tax_Compliance_Certificate.pdf',
+    };
+    const sizes: Record<string, number> = {
+      ppb_license: 480,
+      superintendent_license: 320,
+      incorporation_cert: 550,
+      kra_pin: 210,
+    };
+
+    setKycDocs((prev) => ({
+      ...prev,
+      [docType]: {
+        doc_type: docType,
+        file_name: customFileName || titles[docType],
+        file_size_kb: sizes[docType],
+        uploaded_at: new Date().toISOString(),
+        document_url: `/docs/kyc/${docType}.pdf`,
+      },
+    }));
+  };
+
+  const handleRemoveKycFile = (docType: string) => {
+    setKycDocs((prev) => {
+      const updated = { ...prev };
+      delete updated[docType];
+      return updated;
+    });
+  };
+
+  // M-Pesa STK Push Simulation & Query
+  const handleInitiateMpesa = async () => {
+    setErrorMsg(null);
+    if (!mpesaPhone || mpesaPhone.length < 10) {
+      setErrorMsg('Please input a valid Safaricom M-Pesa phone number (+254 7XX XXX XXX)');
+      return;
+    }
+
+    try {
+      setStkPushStep('prompt_sent');
+      const res = await api.initiateMpesaStkPush({
+        phone: mpesaPhone,
+        amount_kes: currentPrice,
+        pharmacy_name: pharmacyName || 'New Pharmacy',
+      });
+      setCheckoutRequestId(res.checkout_request_id);
+
+      // Simulate verification query after short delay
+      setTimeout(async () => {
+        try {
+          setStkPushStep('verifying');
+          const queryRes = await api.queryMpesaPayment({
+            checkout_request_id: res.checkout_request_id,
+          });
+          if (queryRes.status === 'COMPLETED') {
+            setPaymentStatus('completed');
+            setPaymentReference(queryRes.mpesa_receipt_number);
+            setStkPushStep('confirmed');
+          }
+        } catch (err: any) {
+          setErrorMsg(err.message || 'Payment query error');
+          setStkPushStep('idle');
+        }
+      }, 1800);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to initiate M-Pesa STK Push');
+      setStkPushStep('idle');
+    }
+  };
+
+  // Card payment simulation
+  const handleSimulateCardPayment = () => {
+    setErrorMsg(null);
+    setPaymentStatus('processing');
+    setTimeout(() => {
+      const cardRef = `CARD-${Math.floor(10000000 + Math.random() * 90000000)}`;
+      setPaymentReference(cardRef);
+      setPaymentStatus('completed');
+      setStkPushStep('confirmed');
+    }, 1200);
+  };
+
+  // Validation before changing steps
+  const validateStep = (targetStep: number): boolean => {
+    setErrorMsg(null);
+
+    if (targetStep > 1) {
+      if (!pharmacyName.trim()) {
+        setErrorMsg('Pharmacy Facility Name is required.');
+        return false;
+      }
+      if (!regNumber.trim()) {
+        setErrorMsg('PPB Premise Registration Number is required.');
+        return false;
+      }
+      if (!superintendentName.trim()) {
+        setErrorMsg('Superintendent Pharmacist Name is required under PPB Cap 244.');
+        return false;
+      }
+      if (!superintendentRegNumber.trim()) {
+        setErrorMsg('Superintendent PPB Practice Registration Number is required.');
+        return false;
+      }
+      if (!facilityPhone.trim() || facilityPhone.length < 9) {
+        setErrorMsg('A valid official facility telephone number is required.');
+        return false;
+      }
+    }
+
+    if (targetStep > 2) {
+      if (!adminName.trim()) {
+        setErrorMsg('Administrator Full Name is required.');
+        return false;
+      }
+      if (!adminEmail.trim() || !adminEmail.includes('@')) {
+        setErrorMsg('A valid Administrator work email address is required.');
+        return false;
+      }
+      if (!adminPassword || adminPassword.length < 6) {
+        setErrorMsg('A secure password (minimum 6 characters) is required.');
+        return false;
+      }
+      if (adminPassword !== confirmPassword) {
+        setErrorMsg('Passwords do not match. Please re-enter your password.');
+        return false;
+      }
+    }
+
+    if (targetStep > 4) {
+      // Step 4 is KYC: ALL 4 DOCUMENTS ARE MANDATORY
+      const hasPpb = !!kycDocs.ppb_license;
+      const hasSupt = !!kycDocs.superintendent_license;
+      const hasBrs = !!kycDocs.incorporation_cert;
+      const hasKra = !!kycDocs.kra_pin;
+
+      if (!hasPpb || !hasSupt || !hasBrs || !hasKra) {
+        setErrorMsg(
+          'MANDATORY KYC REQUIREMENT: All 4 regulatory documents (PPB Premise License, Superintendent License, Incorporation Certificate, and KRA PIN) must be uploaded before proceeding to payment.'
+        );
+        return false;
+      }
+    }
+
+    if (targetStep > 5) {
+      // Step 5 is Payment: Payment must be completed
+      if (paymentStatus !== 'completed' || !paymentReference) {
+        setErrorMsg(
+          'MANDATORY PAYMENT REQUIREMENT: Subscription payment must be completed and verified before your profile can become active.'
+        );
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const handleNext = () => {
+    if (validateStep(step + 1)) {
+      setStep((prev) => Math.min(prev + 1, 6));
+    }
+  };
+
+  const handlePrev = () => {
+    setErrorMsg(null);
+    setStep((prev) => Math.max(prev - 1, 1));
+  };
+
+  // Final submission and profile activation
+  const handleFinalSubmit = async () => {
+    setErrorMsg(null);
+
+    if (!agreePpbCompliance || !agreeOdpcPrivacy) {
+      setErrorMsg('Please acknowledge the PPB compliance and Kenya ODPC privacy commitments.');
+      return;
+    }
+
+    if (paymentStatus !== 'completed' || !paymentReference) {
+      setErrorMsg('Payment must be confirmed before profile activation.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        name: pharmacyName.trim(),
+        registration_number: regNumber.trim(),
+        phone: facilityPhone.trim(),
+        email: facilityEmail.trim() || adminEmail.trim(),
+        address: address.trim() || 'Main Dispensary, Kenya',
+        county,
+        superintendent_name: superintendentName.trim(),
+        superintendent_reg_number: superintendentRegNumber.trim(),
+        subscription_plan: selectedPlan,
+        billing_cycle: billingCycle,
+        admin_name: adminName.trim(),
+        admin_email: adminEmail.trim().toLowerCase(),
+        admin_phone: adminPhone.trim() || facilityPhone.trim(),
+        admin_password: adminPassword,
+        kyc_documents: kycDocs,
+        payment: {
+          reference: paymentReference,
+          method: paymentMethod,
+          phone_number: mpesaPhone,
+          amount_kes: currentPrice,
+          status: 'completed',
+        },
+      };
+
+      const result = await api.selfSignupPharmacy(payload);
+      setActivatedResult(result);
+      setStep(7); // Move to celebration success screen
+    } catch (err: any) {
+      console.error('[Self Sign-Up Error]', err);
+      setErrorMsg(err.message || 'Registration failed. Please check inputs and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const kycUploadedCount = ['ppb_license', 'superintendent_license', 'incorporation_cert', 'kra_pin'].filter(
+    (k) => !!kycDocs[k]
+  ).length;
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full border border-slate-700/40 overflow-hidden flex flex-col max-h-[92vh]">
+        {/* Top Header */}
+        <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950 text-white p-5 sm:p-6 flex items-center justify-between border-b border-slate-800 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-lg shadow-md">
+              A
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
+                  Pharmacy Self Sign-Up &amp; Instant Activation
+                </h2>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase">
+                  Production Onboarding
+                </span>
+              </div>
+              <p className="text-xs text-slate-300">
+                Self-register your pharmacy facility · Mandatory KYC &amp; Payment required before profile activation
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {step < 7 && (
+              <button
+                type="button"
+                onClick={handleQuickDemoFill}
+                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold border border-emerald-500/40 transition-colors cursor-pointer"
+                title="Fill sample validated data to test self sign-up immediately"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Auto-Fill Demo Data</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Step Indicator Progress Bar (Steps 1 to 6) */}
+        {step <= 6 && (
+          <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 shrink-0">
+            <div className="flex items-center justify-between max-w-3xl mx-auto text-xs">
+              {[
+                { num: 1, label: 'Facility Info', icon: Building2 },
+                { num: 2, label: 'Admin User', icon: UserCheck },
+                { num: 3, label: 'Subscription', icon: Package },
+                { num: 4, label: 'KYC Upload (4/4)', icon: FileCheck },
+                { num: 5, label: 'Payment', icon: CreditCard },
+                { num: 6, label: 'Activation', icon: ShieldCheck },
+              ].map((s) => {
+                const Icon = s.icon;
+                const isCurrent = step === s.num;
+                const isDone = step > s.num;
+                return (
+                  <div
+                    key={s.num}
+                    className={`flex items-center gap-1.5 ${
+                      isCurrent
+                        ? 'text-emerald-700 font-bold'
+                        : isDone
+                        ? 'text-slate-700 font-medium'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    <div
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${
+                        isCurrent
+                          ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-400/40'
+                          : isDone
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {isDone ? <Check className="w-3.5 h-3.5" /> : s.num}
+                    </div>
+                    <span className="hidden md:inline text-[11px]">{s.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Error notification */}
+        {errorMsg && (
+          <div className="mx-6 mt-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5 shadow-xs">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <span className="font-semibold">Action Required: </span>
+              {errorMsg}
+            </div>
+            <button
+              onClick={() => setErrorMsg(null)}
+              className="text-rose-500 hover:text-rose-700 cursor-pointer text-xs"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Modal Scrollable Body */}
+        <div className="p-6 overflow-y-auto flex-1 space-y-6 text-xs text-slate-700">
+          {/* STEP 1: Pharmacy Facility Information */}
+          {step === 1 && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="border-b border-slate-200 pb-3">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Building2 className="w-5 h-5 text-emerald-600" />
+                  <span>Step 1: Pharmacy Facility &amp; PPB Licensing Details</span>
+                </h3>
+                <p className="text-slate-500 text-xs mt-0.5">
+                  Enter official pharmacy premise details as recorded with the Kenya Pharmacy and Poisons Board (PPB).
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Pharmacy Facility Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={pharmacyName}
+                    onChange={(e) => setPharmacyName(e.target.value)}
+                    placeholder="e.g. Goodlife Apex Chemist"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Official registered premise trading name.</p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    PPB Premise Registration Number <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={regNumber}
+                    onChange={(e) => setRegNumber(e.target.value)}
+                    placeholder="e.g. PPB/RET/2026/8941"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Valid Pharmacy &amp; Poisons Board premise license ID.</p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Superintendent Pharmacist Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={superintendentName}
+                    onChange={(e) => setSuperintendentName(e.target.value)}
+                    placeholder="e.g. Dr. Sarah Muthoni Mwangi"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Legally responsible supervising pharmacist under Cap 244.</p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Superintendent PPB Practice Number <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={superintendentRegNumber}
+                    onChange={(e) => setSuperintendentRegNumber(e.target.value)}
+                    placeholder="e.g. PS/9482/2026"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Annual practice license number from KPB / PPB.</p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    County <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={county}
+                    onChange={(e) => setCounty(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
+                  >
+                    {KENYA_COUNTIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Physical Dispensary Address <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Building, Street, Landmark"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Official Facility Phone <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={facilityPhone}
+                      onChange={(e) => setFacilityPhone(e.target.value)}
+                      placeholder="+254 7XX XXX XXX"
+                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Official Facility Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="email"
+                      value={facilityEmail}
+                      onChange={(e) => setFacilityEmail(e.target.value)}
+                      placeholder="info@pharmacy.co.ke"
+                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: Administrator User Account */}
+          {step === 2 && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="border-b border-slate-200 pb-3">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <UserCheck className="w-5 h-5 text-emerald-600" />
+                  <span>Step 2: Administrator &amp; Lead Pharmacist Account</span>
+                </h3>
+                <p className="text-slate-500 text-xs mt-0.5">
+                  Set up the master administrator credentials for managing staff, inventory, dispensing, and communications.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Administrator Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    placeholder="e.g. Dr. Sarah Muthoni"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Administrator Work Email (Login Identifier) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={adminEmail}
+                    onChange={(e) => setAdminEmail(e.target.value)}
+                    placeholder="admin@yourpharmacy.co.ke"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">This will be your primary username for sign-in.</p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Administrator Mobile Phone <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={adminPhone}
+                    onChange={(e) => setAdminPhone(e.target.value)}
+                    placeholder="+254 7XX XXX XXX"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Used for security MFA verification and alerts.</p>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Role &amp; Permissions
+                  </label>
+                  <input
+                    type="text"
+                    value="Pharmacy Administrator & Supervising Pharmacist"
+                    disabled
+                    className="w-full px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg text-slate-600 cursor-not-allowed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Master Password <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder="Minimum 6 characters"
+                      className="w-full pl-9 pr-9 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Confirm Master Password <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2.5 text-emerald-900 text-xs">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>
+                  <strong>Tenant Data Isolation Guaranteed:</strong> Your credentials provide strictly isolated access to your pharmacy's private patient, prescription, and telephony records.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: Subscription Plan & Pricing */}
+          {step === 3 && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Package className="w-5 h-5 text-emerald-600" />
+                    <span>Step 3: Select Subscription Package</span>
+                  </h3>
+                  <p className="text-slate-500 text-xs mt-0.5">
+                    Choose the software edition that best fits your pharmacy's clinical and dispensing scale.
+                  </p>
+                </div>
+
+                {/* Billing cycle toggle */}
+                <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setBillingCycle('monthly')}
+                    className={`px-3 py-1 rounded-lg font-semibold text-xs transition-colors cursor-pointer ${
+                      billingCycle === 'monthly'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBillingCycle('annual')}
+                    className={`px-3 py-1 rounded-lg font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1 ${
+                      billingCycle === 'annual'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span>Annual</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-400 text-emerald-950 font-bold">
+                      Save 15%
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Basic / Starter Plan */}
+                <div
+                  onClick={() => setSelectedPlan('basic')}
+                  className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                    selectedPlan === 'basic' || selectedPlan === 'starter'
+                      ? 'border-emerald-600 bg-emerald-50/40 shadow-md ring-1 ring-emerald-500'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-900">Basic Edition</span>
+                      {(selectedPlan === 'basic' || selectedPlan === 'starter') && (
+                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xl font-black text-slate-900">
+                      KES {planPrices.basic[billingCycle].toLocaleString()}
+                      <span className="text-xs font-normal text-slate-500">
+                        /{billingCycle === 'monthly' ? 'mo' : 'yr'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">Essential POS &amp; dispensary for community chemists.</p>
+                    <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Single branch dispensary</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Standard inventory &amp; POS</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Shared SMS notifications</span>
+                      </li>
+                      <li className="flex items-center gap-1.5 text-slate-400">
+                        <X className="w-3.5 h-3.5 shrink-0" />
+                        <span>No Cloud Telephony DID</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Standard / Growth Plan - RECOMMENDED */}
+                <div
+                  onClick={() => setSelectedPlan('standard')}
+                  className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between relative ${
+                    selectedPlan === 'standard' || selectedPlan === 'growth'
+                      ? 'border-emerald-600 bg-emerald-50/50 shadow-md ring-1 ring-emerald-500'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="absolute -top-2.5 right-4 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Recommended
+                  </div>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-900">Standard Edition</span>
+                      {(selectedPlan === 'standard' || selectedPlan === 'growth') && (
+                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xl font-black text-emerald-950">
+                      KES {planPrices.standard[billingCycle].toLocaleString()}
+                      <span className="text-xs font-normal text-slate-500">
+                        /{billingCycle === 'monthly' ? 'mo' : 'yr'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      Ideal for growing pharmacies with chronic disease tracking &amp; telephony.
+                    </p>
+                    <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Up to 3 branch locations</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>CDSS Clinical Safety alerts</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>RP Digital Browser Dialer</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>WhatsApp &amp; SMS messaging</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Pro / Enterprise Plan */}
+                <div
+                  onClick={() => setSelectedPlan('pro')}
+                  className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                    selectedPlan === 'pro' || selectedPlan === 'enterprise'
+                      ? 'border-emerald-600 bg-emerald-50/40 shadow-md ring-1 ring-emerald-500'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-900">Pro Enterprise</span>
+                      {(selectedPlan === 'pro' || selectedPlan === 'enterprise') && (
+                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xl font-black text-slate-900">
+                      KES {planPrices.pro[billingCycle].toLocaleString()}
+                      <span className="text-xs font-normal text-slate-500">
+                        /{billingCycle === 'monthly' ? 'mo' : 'yr'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">Full clinical enterprise with dedicated telephony DID.</p>
+                    <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Dedicated RP Digital DID deskphone</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Automated Voice Broadcast Campaigns</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Unlimited branches &amp; staff</span>
+                      </li>
+                      <li className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>Custom Sender ID &amp; 24/7 SLA</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 4: Mandatory Regulatory KYC Verification Documents */}
+          {step === 4 && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <FileCheck className="w-5 h-5 text-emerald-600" />
+                    <span>Step 4: Mandatory Regulatory KYC Documents</span>
+                  </h3>
+                  <p className="text-slate-500 text-xs mt-0.5">
+                    Under Kenya Pharmacy &amp; Poisons Board (Cap 244) and ODPC 2019, all 4 documents must be uploaded before activation.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
+                  <span className="font-semibold text-slate-700 text-xs">KYC Status:</span>
+                  <span
+                    className={`font-bold px-2 py-0.5 rounded text-xs ${
+                      kycUploadedCount === 4
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {kycUploadedCount} of 4 Uploaded ({Math.round((kycUploadedCount / 4) * 100)}%)
+                  </span>
+                </div>
+              </div>
+
+              {/* Regulatory Notice Banner */}
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Mandatory Verification Policy:</strong> All 4 legal compliance documents below are strictly required. Profiles cannot be activated without complete regulatory documentation.
+                </div>
+              </div>
+
+              {/* 4 Mandatory KYC Document Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* 1. PPB Premise License */}
+                <div
+                  className={`p-4 rounded-xl border-2 transition-all ${
+                    kycDocs.ppb_license
+                      ? 'border-emerald-500 bg-emerald-50/30'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>1. PPB Premise Registration Certificate</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Official premise license issued by the Pharmacy and Poisons Board.
+                      </p>
+                    </div>
+                    {kycDocs.ppb_license ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        Uploaded
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                        Required
+                      </span>
+                    )}
+                  </div>
+
+                  {kycDocs.ppb_license ? (
+                    <div className="mt-3 p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between text-[11px]">
+                      <div className="truncate mr-2 font-mono text-slate-700">
+                        📄 {kycDocs.ppb_license.file_name} ({kycDocs.ppb_license.file_size_kb} KB)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveKycFile('ppb_license')}
+                        className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-center gap-2">
+                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
+                        <Upload className="w-3.5 h-3.5 inline mr-1" />
+                        <span>Upload File (PDF/Image)</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAttachKycFile('ppb_license', f.name);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleAttachKycFile('ppb_license')}
+                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Sample File
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Superintendent Practice License */}
+                <div
+                  className={`p-4 rounded-xl border-2 transition-all ${
+                    kycDocs.superintendent_license
+                      ? 'border-emerald-500 bg-emerald-50/30'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>2. Superintendent Pharmacist Practice License</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Current annual practice license from KPB / PPB for supervising pharmacist.
+                      </p>
+                    </div>
+                    {kycDocs.superintendent_license ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        Uploaded
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                        Required
+                      </span>
+                    )}
+                  </div>
+
+                  {kycDocs.superintendent_license ? (
+                    <div className="mt-3 p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between text-[11px]">
+                      <div className="truncate mr-2 font-mono text-slate-700">
+                        📄 {kycDocs.superintendent_license.file_name} ({kycDocs.superintendent_license.file_size_kb} KB)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveKycFile('superintendent_license')}
+                        className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-center gap-2">
+                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
+                        <Upload className="w-3.5 h-3.5 inline mr-1" />
+                        <span>Upload File (PDF/Image)</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAttachKycFile('superintendent_license', f.name);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleAttachKycFile('superintendent_license')}
+                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Sample File
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Certificate of Incorporation / BRS */}
+                <div
+                  className={`p-4 rounded-xl border-2 transition-all ${
+                    kycDocs.incorporation_cert
+                      ? 'border-emerald-500 bg-emerald-50/30'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>3. Certificate of Incorporation / BRS</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Business Registration Service (BRS Kenya) certificate of registration.
+                      </p>
+                    </div>
+                    {kycDocs.incorporation_cert ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        Uploaded
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                        Required
+                      </span>
+                    )}
+                  </div>
+
+                  {kycDocs.incorporation_cert ? (
+                    <div className="mt-3 p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between text-[11px]">
+                      <div className="truncate mr-2 font-mono text-slate-700">
+                        📄 {kycDocs.incorporation_cert.file_name} ({kycDocs.incorporation_cert.file_size_kb} KB)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveKycFile('incorporation_cert')}
+                        className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-center gap-2">
+                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
+                        <Upload className="w-3.5 h-3.5 inline mr-1" />
+                        <span>Upload File (PDF/Image)</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAttachKycFile('incorporation_cert', f.name);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleAttachKycFile('incorporation_cert')}
+                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Sample File
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. KRA PIN Certificate */}
+                <div
+                  className={`p-4 rounded-xl border-2 transition-all ${
+                    kycDocs.kra_pin
+                      ? 'border-emerald-500 bg-emerald-50/30'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>4. KRA PIN Certificate</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Kenya Revenue Authority Tax Compliance / iTax PIN certificate.
+                      </p>
+                    </div>
+                    {kycDocs.kra_pin ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        Uploaded
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                        Required
+                      </span>
+                    )}
+                  </div>
+
+                  {kycDocs.kra_pin ? (
+                    <div className="mt-3 p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between text-[11px]">
+                      <div className="truncate mr-2 font-mono text-slate-700">
+                        📄 {kycDocs.kra_pin.file_name} ({kycDocs.kra_pin.file_size_kb} KB)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveKycFile('kra_pin')}
+                        className="text-rose-600 hover:text-rose-800 font-semibold cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 flex items-center gap-2">
+                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
+                        <Upload className="w-3.5 h-3.5 inline mr-1" />
+                        <span>Upload File (PDF/Image)</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAttachKycFile('kra_pin', f.name);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleAttachKycFile('kra_pin')}
+                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        Sample File
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 5: Mandatory Activation Payment */}
+          {step === 5 && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <CreditCard className="w-5 h-5 text-emerald-600" />
+                    <span>Step 5: Mandatory Activation Subscription Payment</span>
+                  </h3>
+                  <p className="text-slate-500 text-xs mt-0.5">
+                    Payment must be completed and verified before your pharmacy profile becomes active.
+                  </p>
+                </div>
+
+                <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-right">
+                  <div className="text-[10px] text-slate-500 uppercase font-semibold">Total Amount Due</div>
+                  <div className="text-lg font-black text-emerald-950">
+                    KES {currentPrice.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Payment Method Selector */}
+              <div className="grid grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('mpesa')}
+                  className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                    paymentMethod === 'mpesa'
+                      ? 'border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <Smartphone className="w-5 h-5 mx-auto text-emerald-600 mb-1" />
+                  <div className="font-bold text-slate-900 text-xs">Lipa Na M-Pesa</div>
+                  <div className="text-[10px] text-slate-500">STK Push / Paybill</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('card')}
+                  className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                    paymentMethod === 'card'
+                      ? 'border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <CreditCard className="w-5 h-5 mx-auto text-slate-700 mb-1" />
+                  <div className="font-bold text-slate-900 text-xs">Debit / Credit Card</div>
+                  <div className="text-[10px] text-slate-500">Visa / Mastercard</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('bank_transfer')}
+                  className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                    paymentMethod === 'bank_transfer'
+                      ? 'border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <Building2 className="w-5 h-5 mx-auto text-slate-700 mb-1" />
+                  <div className="font-bold text-slate-900 text-xs">Bank Transfer</div>
+                  <div className="text-[10px] text-slate-500">KCB Bank / RTGS</div>
+                </button>
+              </div>
+
+              {/* M-PESA STK Push Flow */}
+              {paymentMethod === 'mpesa' && (
+                <div className="p-4 bg-emerald-50/30 border border-emerald-200 rounded-xl space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-slate-900 text-sm">Lipa Na M-Pesa Express (STK Push)</div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        A prompt will be dispatched to your handset. Enter your M-Pesa PIN to complete payment.
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-200 text-emerald-900">
+                      Paybill: 522522
+                    </span>
+                  </div>
+
+                  {paymentStatus === 'completed' ? (
+                    <div className="p-4 bg-emerald-100/70 border border-emerald-300 rounded-xl text-emerald-950 space-y-2">
+                      <div className="flex items-center gap-2 font-bold text-sm">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-700" />
+                        <span>Payment Confirmed &amp; Verified!</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-emerald-200">
+                        <div>
+                          <span className="text-slate-600">M-Pesa Receipt: </span>
+                          <strong className="font-mono">{paymentReference}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-600">Amount Paid: </span>
+                          <strong>KES {currentPrice.toLocaleString()}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-600">Phone: </span>
+                          <span>{mpesaPhone}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-600">Status: </span>
+                          <span className="font-bold text-emerald-800 uppercase">COMPLETED</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          Safaricom M-Pesa Phone Number
+                        </label>
+                        <div className="relative">
+                          <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                          <input
+                            type="text"
+                            value={mpesaPhone}
+                            onChange={(e) => setMpesaPhone(e.target.value)}
+                            placeholder="+254 7XX XXX XXX"
+                            className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {stkPushStep === 'prompt_sent' && (
+                        <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-900 flex items-center gap-2 animate-pulse">
+                          <RefreshCw className="w-4 h-4 text-amber-600 animate-spin" />
+                          <span>STK push prompt sent to {mpesaPhone}. Please check your phone and enter PIN...</span>
+                        </div>
+                      )}
+
+                      {stkPushStep === 'verifying' && (
+                        <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-xs text-emerald-900 flex items-center gap-2">
+                          <RefreshCw className="w-4 h-4 text-emerald-600 animate-spin" />
+                          <span>Verifying M-Pesa payment receipt with Safaricom gateway...</span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleInitiateMpesa}
+                          disabled={stkPushStep === 'prompt_sent' || stkPushStep === 'verifying'}
+                          className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-2 shadow-xs"
+                        >
+                          <Smartphone className="w-4 h-4" />
+                          <span>
+                            {stkPushStep === 'prompt_sent'
+                              ? 'Awaiting Handset PIN...'
+                              : `Pay KES ${currentPrice.toLocaleString()} via M-Pesa`}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const code = `QHK${Math.floor(10000000 + Math.random() * 90000000)}`;
+                            setPaymentReference(code);
+                            setPaymentStatus('completed');
+                            setStkPushStep('confirmed');
+                          }}
+                          className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg font-semibold transition-colors cursor-pointer text-xs"
+                        >
+                          Simulate Instant Confirmation
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* CARD FLOW */}
+              {paymentMethod === 'card' && (
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                  <div className="font-bold text-slate-900 text-sm">Debit / Credit Card (Secure 3DS)</div>
+                  {paymentStatus === 'completed' ? (
+                    <div className="p-3 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-950 font-semibold flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                      <span>Card Payment Authorized! Reference: {paymentReference}</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Card Number</label>
+                        <input
+                          type="text"
+                          value={cardNumber}
+                          onChange={(e) => setCardNumber(e.target.value)}
+                          placeholder="4520 •••• •••• 9481"
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Expiry (MM/YY)</label>
+                          <input
+                            type="text"
+                            value={cardExpiry}
+                            onChange={(e) => setCardExpiry(e.target.value)}
+                            placeholder="08/28"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">CVV</label>
+                          <input
+                            type="password"
+                            value={cardCvv}
+                            onChange={(e) => setCardCvv(e.target.value)}
+                            placeholder="•••"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSimulateCardPayment}
+                        className="py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-2"
+                      >
+                        <Lock className="w-4 h-4" />
+                        <span>Authorize KES {currentPrice.toLocaleString()}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* BANK TRANSFER FLOW */}
+              {paymentMethod === 'bank_transfer' && (
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                  <div className="font-bold text-slate-900 text-sm">Direct Bank Transfer / RTGS</div>
+                  <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1 text-xs text-slate-700">
+                    <div><strong>Bank:</strong> Kenya Commercial Bank (KCB)</div>
+                    <div><strong>Account Name:</strong> AfyaConnect Platform Ltd</div>
+                    <div><strong>Account No:</strong> 1289 4820 194</div>
+                    <div><strong>Branch:</strong> Kipande House, Nairobi</div>
+                  </div>
+                  {paymentStatus === 'completed' ? (
+                    <div className="p-3 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-950 font-semibold flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                      <span>Bank Reference Confirmed: {paymentReference}</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        placeholder="Input Bank Slip / RTGS Ref Code"
+                        className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (paymentReference) {
+                            setPaymentStatus('completed');
+                            setStkPushStep('confirmed');
+                          }
+                        }}
+                        className="py-2 px-3 bg-slate-900 text-white rounded-lg font-semibold"
+                      >
+                        Confirm Reference
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* STEP 6: Review & Final Activation */}
+          {step === 6 && (
+            <div className="space-y-4 animate-in fade-in">
+              <div className="border-b border-slate-200 pb-3">
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                  <span>Step 6: Review &amp; Activate Pharmacy Profile</span>
+                </h3>
+                <p className="text-slate-500 text-xs mt-0.5">
+                  Confirm all details below. Your profile will be immediately activated upon submission.
+                </p>
+              </div>
+
+              {/* Summary Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Pharmacy Summary */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-emerald-600" />
+                    <span>Pharmacy Facility</span>
+                  </div>
+                  <div className="text-xs text-slate-700"><strong>Name:</strong> {pharmacyName}</div>
+                  <div className="text-xs text-slate-700"><strong>PPB Premise No:</strong> {regNumber}</div>
+                  <div className="text-xs text-slate-700"><strong>Superintendent:</strong> {superintendentName} ({superintendentRegNumber})</div>
+                  <div className="text-xs text-slate-700"><strong>Location:</strong> {county} · {address}</div>
+                  <div className="text-xs text-slate-700"><strong>Facility Phone:</strong> {facilityPhone}</div>
+                </div>
+
+                {/* Administrator & Subscription */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <UserCheck className="w-4 h-4 text-emerald-600" />
+                    <span>Administrator &amp; Subscription</span>
+                  </div>
+                  <div className="text-xs text-slate-700"><strong>Admin Name:</strong> {adminName}</div>
+                  <div className="text-xs text-slate-700"><strong>Login Email:</strong> {adminEmail}</div>
+                  <div className="text-xs text-slate-700"><strong>Edition:</strong> {selectedPlan.toUpperCase()} ({billingCycle})</div>
+                  <div className="text-xs text-slate-700"><strong>Cloud Telephony:</strong> RP Digital Phone Assigned</div>
+                </div>
+
+                {/* KYC Verification Verified Card */}
+                <div className="p-3.5 bg-emerald-50/60 border border-emerald-300 rounded-xl space-y-1.5">
+                  <div className="font-bold text-emerald-950 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                    <span>KYC Regulatory Documents (4 of 4 Verified)</span>
+                  </div>
+                  <div className="text-[11px] text-slate-700 space-y-0.5">
+                    <div>✓ {kycDocs.ppb_license?.file_name} (PPB License)</div>
+                    <div>✓ {kycDocs.superintendent_license?.file_name} (Superintendent License)</div>
+                    <div>✓ {kycDocs.incorporation_cert?.file_name} (BRS Incorporation)</div>
+                    <div>✓ {kycDocs.kra_pin?.file_name} (KRA PIN)</div>
+                  </div>
+                </div>
+
+                {/* Payment Record Card */}
+                <div className="p-3.5 bg-emerald-50/60 border border-emerald-300 rounded-xl space-y-1.5">
+                  <div className="font-bold text-emerald-950 flex items-center gap-1.5">
+                    <CreditCard className="w-4 h-4 text-emerald-700" />
+                    <span>Activation Payment Verified</span>
+                  </div>
+                  <div className="text-[11px] text-slate-700 space-y-0.5">
+                    <div><strong>Amount Paid:</strong> KES {currentPrice.toLocaleString()}</div>
+                    <div><strong>Method:</strong> {paymentMethod.toUpperCase()}</div>
+                    <div><strong>Receipt / Reference:</strong> <span className="font-mono">{paymentReference}</span></div>
+                    <div><strong>Status:</strong> <span className="font-bold text-emerald-800">ACTIVE / COMPLETED</span></div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compliance Checkboxes */}
+              <div className="space-y-2 pt-2 border-t border-slate-200">
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={agreePpbCompliance}
+                    onChange={(e) => setAgreePpbCompliance(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>
+                    I certify that all uploaded regulatory certifications are genuine, unaltered, and comply with Kenya Pharmacy and Poisons Board (Cap 244) Good Pharmacy Practice standards.
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={agreeOdpcPrivacy}
+                    onChange={(e) => setAgreeOdpcPrivacy(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>
+                    I agree to the AfyaConnect Terms of Service, Kenya ODPC Sensitive Health Data Protection protocols, and multi-tenant security architecture.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 7: Activation Celebration Success Screen */}
+          {step === 7 && activatedResult && (
+            <div className="py-6 px-4 text-center space-y-5 animate-in zoom-in-95">
+              <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center shadow-lg ring-8 ring-emerald-50">
+                <CheckCircle2 className="w-10 h-10" />
+              </div>
+
+              <div>
+                <span className="text-[11px] font-mono uppercase font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                  Profile Officially Active
+                </span>
+                <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">
+                  Congratulations! {activatedResult.pharmacy.name} is Live
+                </h3>
+                <p className="text-xs text-slate-600 max-w-md mx-auto mt-1">
+                  All 4 regulatory KYC documents have been verified and your subscription payment is completed. Your multi-tenant pharmacy infrastructure is fully provisioned.
+                </p>
+              </div>
+
+              {/* Provisioned credentials box */}
+              <div className="max-w-md mx-auto p-4 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-2 text-xs">
+                <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500">Facility Code:</span>
+                  <strong className="font-mono text-emerald-800 font-bold">{activatedResult.pharmacy.pharmacy_code}</strong>
+                </div>
+                <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500">Telephony DID Number:</span>
+                  <strong className="font-mono text-slate-800">{activatedResult.pharmacy.communications?.did_number || '+254 20 790 0000'}</strong>
+                </div>
+                <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500">Admin Email:</span>
+                  <strong className="text-slate-800">{activatedResult.user.email}</strong>
+                </div>
+                <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                  <span className="text-slate-500">Subscription Edition:</span>
+                  <strong className="capitalize text-emerald-700">{activatedResult.pharmacy.subscription_plan}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Payment Receipt:</span>
+                  <strong className="font-mono text-slate-700">{paymentReference}</strong>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onSuccess(activatedResult.user, activatedResult.pharmacy)}
+                  className="w-full sm:w-auto py-3 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 text-sm"
+                >
+                  <span>Enter Pharmacy Dashboard Now</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Bottom Footer Navigation */}
+        {step <= 6 && (
+          <div className="bg-slate-50 p-4 border-t border-slate-200 flex items-center justify-between shrink-0">
+            <div>
+              {step > 1 ? (
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  className="py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold transition-colors text-xs cursor-pointer"
+                >
+                  Return to Sign In
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400 font-medium">Step {step} of 6</span>
+
+              {step < 6 ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="py-2 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
+                >
+                  <span>Continue</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleFinalSubmit}
+                  disabled={isSubmitting || !agreePpbCompliance || !agreeOdpcPrivacy}
+                  className="py-2 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-2 cursor-pointer text-xs shadow-xs"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Activating Profile...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Activate Pharmacy Profile</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

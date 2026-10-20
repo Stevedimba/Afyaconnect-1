@@ -362,6 +362,31 @@ export interface CommunicationConfig {
   };
 }
 
+export interface PharmacyKycDocument {
+  id: string;
+  name: string;
+  doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
+  file_name: string;
+  file_size_kb?: number;
+  uploaded_at: string;
+  status: 'verified' | 'pending' | 'rejected';
+  verified_by?: string;
+  verified_at?: string;
+  document_url?: string;
+}
+
+export interface PharmacyPaymentRecord {
+  payment_id: string;
+  reference: string;
+  method: 'mpesa' | 'card' | 'bank_transfer';
+  phone_number?: string;
+  amount_kes: number;
+  plan: string;
+  billing_cycle: 'monthly' | 'annual';
+  status: 'completed' | 'pending' | 'failed';
+  paid_at: string;
+}
+
 export interface PharmacyTenant {
   id: string;
   pharmacy_code: string;
@@ -378,6 +403,11 @@ export interface PharmacyTenant {
   branches?: PharmacyBranch[];
   logo_url?: string;
   brand_color?: string;
+  superintendent_name?: string;
+  superintendent_reg_number?: string;
+  kyc_status?: 'verified' | 'pending' | 'rejected' | 'unverified';
+  kyc_documents?: Record<string, PharmacyKycDocument>;
+  payment_record?: PharmacyPaymentRecord;
   created_at: string;
   updated_at: string;
 }
@@ -1035,7 +1065,11 @@ export interface AuditLog {
     | 'USER_LOGIN_SUCCESS'
     | 'DATA_BACKUP_CREATED'
     | 'DEMO_DATA_RESET'
-    | 'PROVIDER_FALLBACK';
+    | 'PROVIDER_FALLBACK'
+    | 'INVOICE_GENERATED'
+    | 'PAYMENT_RECEIVED'
+    | 'INVENTORY_RESTOCKED'
+    | 'COMMUNICATION_TRIGGERED';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;
@@ -1472,4 +1506,153 @@ export interface BrowserDialerLaunchResponse {
   deskphone: string;
   timestamp: string;
 }
+
+// ==========================================
+// SASAPAY PAYMENT GATEWAY & INVOICING TYPES
+// ==========================================
+
+export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'VOID';
+
+export type PaymentTransactionStatus =
+  | 'CREATED'
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'UNKNOWN'
+  | 'REQUIRES_REVIEW';
+
+export type SasaPayChannelCode = '63902' | '63903' | '0' | '63907';
+
+export interface InvoiceItem {
+  id: string;
+  inventory_id?: string;
+  description: string;
+  quantity: number;
+  unit_price_kes: number;
+  tax_rate?: number; // e.g. 0.16 for 16% VAT
+  discount_kes?: number;
+  total_kes: number;
+}
+
+export interface PharmacyInvoice {
+  id: string;
+  pharmacy_id: string;
+  pharmacy_name?: string;
+  invoice_number: string;
+  customer_id?: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email?: string;
+  prescription_id?: string;
+  items: InvoiceItem[];
+  subtotal_kes: number;
+  tax_kes: number;
+  discount_kes: number;
+  total_kes: number;
+  amount_paid_kes: number;
+  balance_due_kes: number;
+  currency: string; // 'KES'
+  status: InvoiceStatus;
+  due_date: string;
+  notes?: string;
+  created_by_id: string;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  paid_at?: string;
+}
+
+export interface SasaPayConfig {
+  id: string;
+  pharmacy_tenant_id?: string;
+  provider_name: 'SASAPAY';
+  environment: 'SANDBOX' | 'PRODUCTION';
+  client_id: string;
+  client_secret?: string;
+  merchant_code: string;
+  collection_channel: SasaPayChannelCode;
+  callback_url: string;
+  api_base_url: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  pharmacy_tenant_id: string;
+  invoice_id: string;
+  invoice_number?: string;
+  customer_id?: string;
+  customer_name?: string;
+  customer_phone?: string;
+  provider_name: 'SASAPAY';
+  merchant_transaction_reference: string;
+  provider_checkout_request_id?: string;
+  provider_transaction_code?: string;
+  amount: number;
+  currency: string;
+  payment_channel: SasaPayChannelCode;
+  payment_status: PaymentTransactionStatus;
+  provider_response_code?: string;
+  provider_message?: string;
+  customer_mobile?: string;
+  created_at: string;
+  updated_at: string;
+  verified_at?: string;
+  raw_response?: any;
+}
+
+export interface CallbackProcessingRecord {
+  id: string;
+  provider_name: 'SASAPAY';
+  provider_event_identifier?: string;
+  related_payment_id?: string;
+  merchant_transaction_reference?: string;
+  processing_status: 'PROCESSED' | 'FAILED' | 'DUPLICATE_IGNORED' | 'SIGNATURE_INVALID' | 'UNMATCHED';
+  received_at: string;
+  processed_at: string;
+  sanitized_error_code?: string;
+  http_status_returned: number;
+}
+
+export interface ReconciliationException {
+  id: string;
+  pharmacy_tenant_id?: string;
+  transaction_id?: string;
+  merchant_reference?: string;
+  sasapay_transaction_code?: string;
+  invoice_id?: string;
+  exception_type:
+    | 'UNMATCHED_PAYMENT'
+    | 'AMOUNT_MISMATCH'
+    | 'PENDING_TIMEOUT'
+    | 'DUPLICATE_CALLBACK'
+    | 'UNVERIFIED_INVOICE_PAID'
+    | 'STATUS_DISCREPANCY';
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  amount_expected?: number;
+  amount_received?: number;
+  details: string;
+  status: 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'IGNORED';
+  created_at: string;
+  resolved_at?: string;
+  resolved_by?: string;
+  resolution_notes?: string;
+}
+
+export interface ReconciliationSummary {
+  total_invoiced_kes: number;
+  total_collected_kes: number;
+  pending_amount_kes: number;
+  successful_transactions_count: number;
+  pending_transactions_count: number;
+  failed_transactions_count: number;
+  exceptions_count: number;
+  channel_breakdown: Record<string, { count: number; total_kes: number }>;
+  last_reconciled_at: string;
+}
+
 
