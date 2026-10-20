@@ -1027,6 +1027,30 @@ export const api = {
     return data.user;
   },
 
+  async updateUser(
+    userId: string,
+    payload: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      role?: Role;
+      status?: 'active' | 'suspended';
+      employee_id?: string;
+    }
+  ): Promise<UserSession> {
+    const res = await fetch(`/api/users/${userId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.user;
+  },
+
   async changePassword(new_password: string): Promise<{ success: boolean; message: string }> {
     const res = await fetch('/api/users/change-password', {
       method: 'POST',

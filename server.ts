@@ -285,12 +285,12 @@ app.use(resolveUserSession);
 
 // Authenticate user with email and credentials
 app.post('/api/auth/login', (req: Request, res: Response) => {
-  const { email, password, simulate_first_login } = req.body;
-  if (!email) {
+  const rawInput = (req.body.email || req.body.username || '').toString().trim();
+  const email = rawInput;
+  const { password, simulate_first_login } = req.body;
+  if (!rawInput) {
     return res.status(400).json({ error: 'Email address or staff username is required' });
   }
-
-  const rawInput = (email || '').toString().trim();
   const normalizedInput = rawInput.toLowerCase();
 
   // Find user by email, employee ID, ID, username prefix, or name
@@ -7329,6 +7329,43 @@ app.get('/api/users', (req: AuthenticatedRequest, res: Response) => {
   return res.json([user]);
 });
 
+// Helper: Validate and normalize phone numbers to Kenyan / International E.164
+function validateAndNormalizeStaffPhone(phoneInput: any): { valid: boolean; normalized?: string; error?: string } {
+  if (!phoneInput || typeof phoneInput !== 'string') {
+    return { valid: false, error: 'Phone number is mandatory. Please provide a valid mobile number (e.g. +254 7XX XXX XXX or 07XXXXXXXX).' };
+  }
+  const trimmed = phoneInput.trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Phone number cannot be empty or whitespace only.' };
+  }
+  const cleaned = trimmed.replace(/[\s\-\(\)\.]/g, '');
+  if (!/^\+?[0-9]+$/.test(cleaned)) {
+    return { valid: false, error: 'Phone number contains invalid characters. Only digits and an optional leading + are allowed.' };
+  }
+  let normalized = cleaned;
+  if (normalized.startsWith('0')) {
+    normalized = '+254' + normalized.slice(1);
+  } else if (normalized.startsWith('254')) {
+    normalized = '+' + normalized;
+  } else if (!normalized.startsWith('+')) {
+    if (/^(7|1)\d{8}$/.test(normalized)) {
+      normalized = '+254' + normalized;
+    } else {
+      normalized = '+' + normalized;
+    }
+  }
+  const isKenyanMobile = /^\+254(7|1)\d{8}$/.test(normalized);
+  const isGeneralE164 = /^\+[1-9]\d{7,14}$/.test(normalized);
+  if (normalized.startsWith('+254')) {
+    if (!isKenyanMobile) {
+      return { valid: false, error: 'Invalid Kenyan mobile number. Expected format: 07XXXXXXXX, 01XXXXXXXX, or +2547XXXXXXXX (10 digits).' };
+    }
+  } else if (!isGeneralE164) {
+    return { valid: false, error: 'Invalid phone number format. Please provide a valid mobile number in E.164 format (e.g. +2547XXXXXXXX).' };
+  }
+  return { valid: true, normalized };
+}
+
 // Create new user with secure login credentials
 app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
@@ -7342,6 +7379,12 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
 
   if (!name || !email || !role) {
     return res.status(400).json({ error: 'Full name, email address, and role are required' });
+  }
+
+  // Validate mandatory phone number
+  const phoneVal = validateAndNormalizeStaffPhone(phone);
+  if (!phoneVal.valid) {
+    return res.status(400).json({ error: phoneVal.error });
   }
 
   // Tenant scoping check:
@@ -7387,7 +7430,7 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
     name: name.trim(),
     email: email.toLowerCase().trim(),
     role,
-    phone: phone || '+254 700 000 000',
+    phone: phoneVal.normalized!,
     status: 'active',
     mfa_enabled: finalMfaEnabled,
     temp_password: initialPassword,
@@ -7532,6 +7575,95 @@ app.patch('/api/users/:id/status', (req: AuthenticatedRequest, res: Response) =>
   );
 
   res.json({ success: true, user: targetUser });
+});
+
+// Update existing staff profile details (scoped & role-validated)
+app.put('/api/users/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Insufficient permissions to update staff details.' });
+  }
+
+  const targetUser = users.find((u) => u.id === req.params.id);
+  if (!targetUser) {
+    return res.status(404).json({ error: 'Staff account not found in database.' });
+  }
+
+  const isSelf = user.id === targetUser.id;
+
+  // Tenant scoping: Pharmacy Admin cannot edit staff in another pharmacy
+  if (user.role === 'admin' && targetUser.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Access Denied: You cannot modify staff accounts belonging to another pharmacy facility.' });
+  }
+
+  const { name, email, phone, role, status, employee_id } = req.body;
+
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'Staff member full name is required.' });
+  }
+
+  if (!email || typeof email !== 'string' || !email.trim()) {
+    return res.status(400).json({ error: 'Email / username is required.' });
+  }
+
+  const phoneVal = validateAndNormalizeStaffPhone(phone);
+  if (!phoneVal.valid) {
+    return res.status(400).json({ error: phoneVal.error });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const existingWithEmail = users.find(
+    (u) => u.id !== targetUser.id && (u.email || '').toLowerCase() === normalizedEmail
+  );
+  if (existingWithEmail) {
+    return res.status(409).json({ error: `A user with email ${email} already exists in the system.` });
+  }
+
+  // Privilege restrictions: Pharmacy Admin cannot assign SuperAdmin or Admin, or escalate their own role
+  if (user.role === 'admin') {
+    if (role && (role === 'superadmin' || role === 'admin') && targetUser.role !== role) {
+      return res.status(403).json({ error: 'Permission Denied: Administrators cannot assign Admin or SuperAdmin privileges.' });
+    }
+    if (isSelf && role && role !== targetUser.role) {
+      return res.status(403).json({ error: 'Permission Denied: Administrators cannot modify their own administrative role.' });
+    }
+  }
+
+  // Update fields
+  targetUser.name = name.trim();
+  targetUser.email = normalizedEmail;
+  targetUser.phone = phoneVal.normalized!;
+  if (employee_id !== undefined) {
+    targetUser.employee_id = (employee_id || '').toString().trim();
+  }
+  if (role && !isSelf) {
+    targetUser.role = role;
+  }
+  if (status && !isSelf) {
+    targetUser.status = status;
+  }
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save updated staff member:', err);
+  }
+
+  logAuditEvent(
+    targetUser.pharmacy_id || 'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'USER_PROFILE_UPDATED',
+    'info',
+    `${user.name} (${user.role.toUpperCase()}) updated staff profile for ${targetUser.name} (${targetUser.email}): Role=${targetUser.role}, Status=${targetUser.status}, Phone=${targetUser.phone}`
+  );
+
+  res.json({
+    success: true,
+    message: `Staff details for ${targetUser.name} successfully updated.`,
+    user: targetUser,
+  });
 });
 
 // Change Own Password (RBAC Matrix: SuperAdmin=✅, Admin=✅, Pharmacist=✅, Assistant=✅, Patient=✅)

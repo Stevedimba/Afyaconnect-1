@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-18T08:21:23.510Z",
+  "last_updated_at": "2026-10-20T07:22:14.277Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -1354,7 +1354,7 @@
       "mfa_enabled": true,
       "temp_password": "Afya#2026",
       "must_change_password": true,
-      "last_login": "2026-10-15T07:50:57.157Z"
+      "last_login": "2026-10-20T07:22:20.990Z"
     },
     {
       "id": "user-admin-1792052382244-477",
@@ -1710,6 +1710,50 @@
       "must_change_password": true,
       "created_at": "2026-10-18T08:21:00.433Z",
       "last_login": "2026-10-18T08:21:04.702Z"
+    },
+    {
+      "id": "user-1792479853591-635",
+      "pharmacy_id": "klinik_platform",
+      "name": "James Maina",
+      "email": "james.maina@testrx.co.ke",
+      "role": "assistant",
+      "phone": "+254 712 345 678",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "Afya#wznHp2",
+      "must_change_password": true,
+      "created_at": "2026-10-20T07:04:13.591Z",
+      "employee_id": "EMP-8006"
+    },
+    {
+      "id": "user-1792479871125-766",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "name": "Francis Mwangi",
+      "email": "francis.mwangi@carepharmacy.co.ke",
+      "role": "pharmacist",
+      "phone": "+254 722 999 888",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "Afya#4ppAC8",
+      "must_change_password": true,
+      "created_at": "2026-10-20T07:04:31.125Z",
+      "employee_id": "EMP-2777",
+      "last_login": "2026-10-20T07:04:34.866Z"
+    },
+    {
+      "id": "user-1792480917235-313",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "name": "Dr. Evans Kiprotich CBS",
+      "email": "staff.test.1792480917226@afyacare.co.ke",
+      "role": "pharmTech",
+      "phone": "+254711223344",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "NewSecurePassword#2026",
+      "must_change_password": false,
+      "created_at": "2026-10-20T07:21:57.235Z",
+      "employee_id": "EMP-9999",
+      "last_login": "2026-10-20T07:21:57.282Z"
     }
   ],
   "patients": [
@@ -2348,6 +2392,123 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1792480934277-5",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-new-admin",
+      "user_name": "Dr. Catherine Waweru",
+      "user_role": "admin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Dr. Catherine Waweru (admin) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-20T07:22:14.277Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792480917284-363",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-1792480917235-313",
+      "user_name": "Dr. Evans Kiprotich CBS",
+      "user_role": "pharmTech",
+      "event": "USER_PASSWORD_RESET",
+      "severity": "info",
+      "details": "User Dr. Evans Kiprotich CBS (pharmTech) changed their own account password.",
+      "timestamp": "2026-10-20T07:21:57.284Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792480917276-840",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-1792480917235-313",
+      "user_name": "Dr. Evans Kiprotich CBS",
+      "user_role": "pharmTech",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Dr. Evans Kiprotich CBS (pharmTech) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-20T07:21:57.276Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792480917260-149",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-new-admin",
+      "user_name": "Dr. Catherine Waweru",
+      "user_role": "admin",
+      "event": "USER_PROFILE_UPDATED",
+      "severity": "info",
+      "details": "Dr. Catherine Waweru (ADMIN) updated staff profile for Dr. Evans Kiprotich CBS (staff.test.1792480917226@afyacare.co.ke): Role=pharmTech, Status=active, Phone=+254711223344",
+      "timestamp": "2026-10-20T07:21:57.260Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792480917238-35",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-new-admin",
+      "user_name": "Dr. Catherine Waweru",
+      "user_role": "admin",
+      "event": "USER_CREDENTIALS_CREATED",
+      "severity": "info",
+      "details": "Provisioned new PHARMACIST account for Dr. Evans Kiprotich (staff.test.1792480917226@afyacare.co.ke) with initial login credentials",
+      "timestamp": "2026-10-20T07:21:57.238Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792480917198-534",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-new-admin",
+      "user_name": "Dr. Catherine Waweru",
+      "user_role": "admin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Dr. Catherine Waweru (admin) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-20T07:21:57.198Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792479874868-849",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-1792479871125-766",
+      "user_name": "Francis Mwangi",
+      "user_role": "pharmacist",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Francis Mwangi (pharmacist) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-10-20T07:04:34.868Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792479871127-130",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-new-admin",
+      "user_name": "Dr. Catherine Waweru",
+      "user_role": "admin",
+      "event": "USER_CREDENTIALS_CREATED",
+      "severity": "info",
+      "details": "Provisioned new PHARMACIST account for Francis Mwangi (francis.mwangi@carepharmacy.co.ke) with initial login credentials",
+      "timestamp": "2026-10-20T07:04:31.127Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792479853593-436",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_CREDENTIALS_CREATED",
+      "severity": "info",
+      "details": "Provisioned new ASSISTANT account for James Maina (james.maina@testrx.co.ke) with initial login credentials",
+      "timestamp": "2026-10-20T07:04:13.593Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1792311683510-36",
       "pharmacy_id": "pharmacy-1791962027266-876",

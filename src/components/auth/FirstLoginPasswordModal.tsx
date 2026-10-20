@@ -36,7 +36,11 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || !currentUser) return null;
+
+  const userRole = currentUser.role || 'pharmacist';
+  const userName = currentUser.name || 'Staff Member';
+  const userEmail = currentUser.email || '';
 
   // Password Strength Calculation
   const calculateStrength = (pass: string) => {
@@ -182,15 +186,15 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Active Profile</div>
-                <div className="font-bold text-slate-900 truncate mt-0.5">{currentUser.name}</div>
-                <div className="text-[11px] text-slate-500 font-mono truncate">{currentUser.email}</div>
+                <div className="font-bold text-slate-900 truncate mt-0.5">{userName}</div>
+                <div className="text-[11px] text-slate-500 font-mono truncate">{userEmail}</div>
               </div>
-              <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider border shrink-0 ${getRoleBadgeStyle(currentUser.role)}`}>
-                {currentUser.role}
+              <span className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider border shrink-0 ${getRoleBadgeStyle(userRole)}`}>
+                {userRole}
               </span>
             </div>
             <div className="text-[10px] text-slate-600 bg-white/80 px-2 py-1 rounded border border-slate-200/80 font-medium">
-              {getRoleDescription(currentUser.role)}
+              {getRoleDescription(userRole)}
             </div>
           </div>
 

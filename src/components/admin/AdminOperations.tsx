@@ -53,6 +53,7 @@ import {
 import { api, getSession } from '../../services/api';
 import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
 import { CreateUserModal } from '../users/CreateUserModal';
+import { EditUserModal } from '../users/EditUserModal';
 import { RoleReportsView } from '../reports/RoleReportsView';
 import { UserCredentialsSlipModal } from '../users/UserCredentialsSlipModal';
 import { TodayPharmacyCommandCentre } from './TodayPharmacyCommandCentre';
@@ -92,6 +93,15 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConditionFilter, setSelectedConditionFilter] = useState<string>('all');
+
+  // Staff Management Module State
+  const [selectedUserForEdit, setSelectedUserForEdit] = useState<UserSession | null>(null);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
+  const [staffRoleFilter, setStaffRoleFilter] = useState<string>('all');
+  const [staffStatusFilter, setStaffStatusFilter] = useState<string>('all');
+  const [staffFeedback, setStaffFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [deactivateConfirmUser, setDeactivateConfirmUser] = useState<UserSession | null>(null);
+  const [isDeactivating, setIsDeactivating] = useState(false);
 
   // Modals state
   const [showLogoModal, setShowLogoModal] = useState(false);
@@ -222,12 +232,58 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   };
 
   const handleToggleUserStatus = async (user: UserSession) => {
+    if (user.id === activeUser?.id) {
+      setStaffFeedback({
+        type: 'error',
+        message: 'Security Policy: Pharmacy Administrators cannot suspend or deactivate their own active account.',
+      });
+      setTimeout(() => setStaffFeedback(null), 5000);
+      return;
+    }
+
+    if (user.status === 'active') {
+      // Require explicit confirmation before deactivation
+      setDeactivateConfirmUser(user);
+    } else {
+      // Activate suspended account
+      try {
+        await api.setUserStatus(user.id, 'active');
+        await loadAdminData();
+        setStaffFeedback({
+          type: 'success',
+          message: `Staff account for ${user.name} has been successfully activated.`,
+        });
+        setTimeout(() => setStaffFeedback(null), 4000);
+      } catch (e: any) {
+        setStaffFeedback({
+          type: 'error',
+          message: e.message || 'Failed to activate staff account.',
+        });
+        setTimeout(() => setStaffFeedback(null), 5000);
+      }
+    }
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!deactivateConfirmUser) return;
+    setIsDeactivating(true);
     try {
-      const newStatus = user.status === 'active' ? 'suspended' : 'active';
-      const updated = await api.setUserStatus(user.id, newStatus);
-      setUsers(users.map((u) => (u.id === updated.id ? updated : u)));
+      await api.setUserStatus(deactivateConfirmUser.id, 'suspended');
+      await loadAdminData();
+      setStaffFeedback({
+        type: 'success',
+        message: `Staff account for ${deactivateConfirmUser.name} has been suspended. Operational access revoked.`,
+      });
+      setDeactivateConfirmUser(null);
+      setTimeout(() => setStaffFeedback(null), 4000);
     } catch (e: any) {
-      alert(e.message || 'Failed to update user status');
+      setStaffFeedback({
+        type: 'error',
+        message: e.message || 'Failed to suspend staff account.',
+      });
+      setTimeout(() => setStaffFeedback(null), 5000);
+    } finally {
+      setIsDeactivating(false);
     }
   };
 
@@ -1074,109 +1130,322 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       {/* ========================================================================= */}
       {/* 7. STAFF & ACCESS SECTION */}
       {/* ========================================================================= */}
-      {isStaffSection && (
-        <div className="space-y-6">
-          <StaffWorkloadWidget />
+      {isStaffSection && (() => {
+        const currentPharmacyId = activePharmacy?.id || activeUser?.pharmacy_id;
+        const facilityStaff = activeUser.role === 'superadmin' 
+          ? users 
+          : users.filter((u) => u.pharmacy_id === currentPharmacyId);
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Staff Directory &amp; Login Credentials Management
-                </h3>
-                <p className="text-xs text-slate-500">
-                  User credentials, temporary passwords, MFA enforcement &amp; role-based access
-                </p>
+        const filteredStaff = facilityStaff.filter((u) => {
+          const q = staffSearchQuery.trim().toLowerCase();
+          const matchesQuery =
+            !q ||
+            u.name.toLowerCase().includes(q) ||
+            u.email.toLowerCase().includes(q) ||
+            (u.employee_id && u.employee_id.toLowerCase().includes(q)) ||
+            (u.phone && u.phone.includes(q));
+
+          const matchesRole = staffRoleFilter === 'all' || u.role === staffRoleFilter;
+          const matchesStatus = staffStatusFilter === 'all' || u.status === staffStatusFilter;
+
+          return matchesQuery && matchesRole && matchesStatus;
+        });
+
+        const totalStaff = facilityStaff.length;
+        const activeStaff = facilityStaff.filter((u) => u.status === 'active').length;
+        const suspendedStaff = facilityStaff.filter((u) => u.status === 'suspended').length;
+        const clinicalStaff = facilityStaff.filter((u) => u.role === 'pharmacist' || u.role === 'pharmTech').length;
+
+        return (
+          <div className="space-y-6">
+            <StaffWorkloadWidget />
+
+            {/* Staff Management Command Card */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+              {/* Header */}
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Staff Directory &amp; Role-Based Access Control
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Manage team member profiles, mandatory contact phones, operational roles, and credentials for {activePharmacy?.name || 'your pharmacy'}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowCreateUserModal(true)}
+                  className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0 shadow-2xs"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Create New Staff Member</span>
+                </button>
               </div>
-              <button
-                onClick={() => setShowCreateUserModal(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create New User Credentials</span>
-              </button>
-            </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
-                  <tr>
-                    <th className="px-4 py-3">Staff Member</th>
-                    <th className="px-4 py-3">Role &amp; Clearance</th>
-                    <th className="px-4 py-3">Username (Email)</th>
-                    <th className="px-4 py-3">Phone</th>
-                    <th className="px-4 py-3">Account Status</th>
-                    <th className="px-4 py-3 text-right">Credentials Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                            {u.name.charAt(0)}
-                          </div>
-                          <div>
-                            <div className="font-semibold text-slate-900">{u.name}</div>
-                            <div className="text-[10px] text-slate-400 font-mono">
-                              {u.employee_id || u.id}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-800 border border-slate-200">
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-slate-700">{u.email}</td>
-                      <td className="px-4 py-3 font-mono text-slate-600">{u.phone}</td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold capitalize ${
-                            u.status === 'active'
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : 'bg-rose-50 text-rose-800 border border-rose-200'
-                          }`}
-                        >
-                          {u.status === 'active' ? (
-                            <UserCheck className="w-3 h-3 text-emerald-600" />
-                          ) : (
-                            <UserX className="w-3 h-3 text-rose-600" />
-                          )}
-                          {u.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => setSelectedUserForCredentials(u)}
-                            className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded transition-colors flex items-center gap-1 cursor-pointer"
-                          >
-                            <Key className="w-3 h-3 text-slate-500" />
-                            <span>Credentials</span>
-                          </button>
-                          <button
-                            onClick={() => handleToggleUserStatus(u)}
-                            className={`text-[11px] font-medium underline ${
-                              u.status === 'active'
-                                ? 'text-rose-600 hover:text-rose-700'
-                                : 'text-emerald-600 hover:text-emerald-700'
-                            }`}
-                          >
-                            {u.status === 'active' ? 'Suspend' : 'Activate'}
-                          </button>
-                        </div>
-                      </td>
+              {/* Success / Error Feedback Alert */}
+              {staffFeedback && (
+                <div
+                  className={`mx-5 mt-4 p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+                    staffFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {staffFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    )}
+                    <span className="font-medium">{staffFeedback.message}</span>
+                  </div>
+                  <button
+                    onClick={() => setStaffFeedback(null)}
+                    className="text-slate-400 hover:text-slate-600 p-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {/* 4 Overview Stat Metrics */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 p-5 border-b border-slate-200 bg-slate-50/30">
+                <div className="p-3.5 bg-white rounded-lg border border-slate-200 shadow-2xs">
+                  <span className="text-[11px] font-medium text-slate-500 block">Total Pharmacy Staff</span>
+                  <div className="text-xl font-bold font-mono text-slate-900 mt-1">{totalStaff}</div>
+                  <span className="text-[10px] text-slate-400">Scoped facility team</span>
+                </div>
+                <div className="p-3.5 bg-white rounded-lg border border-emerald-200 shadow-2xs bg-emerald-50/20">
+                  <span className="text-[11px] font-medium text-emerald-800 block">Active Staff Members</span>
+                  <div className="text-xl font-bold font-mono text-emerald-700 mt-1">{activeStaff}</div>
+                  <span className="text-[10px] text-emerald-600">Access authorized</span>
+                </div>
+                <div className="p-3.5 bg-white rounded-lg border border-amber-200 shadow-2xs bg-amber-50/20">
+                  <span className="text-[11px] font-medium text-amber-800 block">Suspended Accounts</span>
+                  <div className="text-xl font-bold font-mono text-amber-700 mt-1">{suspendedStaff}</div>
+                  <span className="text-[10px] text-amber-600">Access revoked</span>
+                </div>
+                <div className="p-3.5 bg-white rounded-lg border border-blue-200 shadow-2xs bg-blue-50/20">
+                  <span className="text-[11px] font-medium text-blue-800 block">Clinical &amp; Dispensary</span>
+                  <div className="text-xl font-bold font-mono text-blue-700 mt-1">{clinicalStaff}</div>
+                  <span className="text-[10px] text-blue-600">Pharmacists &amp; Techs</span>
+                </div>
+              </div>
+
+              {/* Search & Filter Toolbar */}
+              <div className="p-4 border-b border-slate-200 bg-white flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 text-xs">
+                {/* Search Bar */}
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={staffSearchQuery}
+                    onChange={(e) => setStaffSearchQuery(e.target.value)}
+                    placeholder="Search staff by name, email, employee ID, or phone..."
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
+                  />
+                  {staffSearchQuery && (
+                    <button
+                      onClick={() => setStaffSearchQuery('')}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                {/* Filter Controls */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500 font-medium">Role:</span>
+                    <select
+                      value={staffRoleFilter}
+                      onChange={(e) => setStaffRoleFilter(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-700 text-xs bg-white focus:ring-1 focus:ring-slate-900 focus:outline-none cursor-pointer"
+                    >
+                      <option value="all">All Roles</option>
+                      <option value="pharmacist">Clinical Pharmacist</option>
+                      <option value="pharmTech">Pharmacy Technician</option>
+                      <option value="assistant">Pharmacy Assistant</option>
+                      <option value="admin">Administrator</option>
+                      <option value="patient">Patient Portal</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500 font-medium">Status:</span>
+                    <select
+                      value={staffStatusFilter}
+                      onChange={(e) => setStaffStatusFilter(e.target.value)}
+                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-slate-700 text-xs bg-white focus:ring-1 focus:ring-slate-900 focus:outline-none cursor-pointer"
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="active">Active Only</option>
+                      <option value="suspended">Suspended Only</option>
+                    </select>
+                  </div>
+
+                  {(staffSearchQuery || staffRoleFilter !== 'all' || staffStatusFilter !== 'all') && (
+                    <button
+                      onClick={() => {
+                        setStaffSearchQuery('');
+                        setStaffRoleFilter('all');
+                        setStaffStatusFilter('all');
+                      }}
+                      className="px-2.5 py-1.5 text-[11px] text-slate-600 hover:text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer font-medium"
+                    >
+                      Reset Filters
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Staff Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                    <tr>
+                      <th className="px-4 py-3">Staff Member</th>
+                      <th className="px-4 py-3">Role &amp; Clearance</th>
+                      <th className="px-4 py-3">Username (Email)</th>
+                      <th className="px-4 py-3">Phone Number *</th>
+                      <th className="px-4 py-3">Account Status</th>
+                      <th className="px-4 py-3">Created</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredStaff.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                          <div className="max-w-sm mx-auto space-y-2">
+                            <UserCheck className="w-8 h-8 text-slate-300 mx-auto" />
+                            <p className="font-semibold text-slate-700">No staff members match the selected criteria.</p>
+                            <p className="text-[11px] text-slate-400">
+                              Try clearing your search query or role filter, or provision a new staff member.
+                            </p>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredStaff.map((u) => {
+                        const isSelf = u.id === activeUser?.id;
+                        const createdDate = u.created_at
+                          ? new Date(u.created_at).toLocaleDateString('en-KE', {
+                              year: 'numeric',
+                              month: 'short',
+                              day: 'numeric',
+                            })
+                          : 'Active Profile';
+
+                        return (
+                          <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                                  {u.name.charAt(0)}
+                                </div>
+                                <div>
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <span>{u.name}</span>
+                                    {isSelf && (
+                                      <span className="text-[9px] font-mono px-1.5 py-0.2 bg-blue-100 text-blue-800 rounded font-bold">
+                                        You
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 font-mono">
+                                    {u.employee_id || u.id}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-100 text-slate-800 border border-slate-200">
+                                {u.role === 'admin'
+                                  ? 'Administrator'
+                                  : u.role === 'pharmTech'
+                                  ? 'Pharm Technician'
+                                  : u.role === 'pharmacist'
+                                  ? 'Pharmacist'
+                                  : u.role === 'assistant'
+                                  ? 'Assistant'
+                                  : u.role}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-mono text-slate-700">{u.email}</td>
+                            <td className="px-4 py-3 font-mono text-slate-700">
+                              <div className="flex items-center gap-1.5">
+                                <Smartphone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>{u.phone || '—'}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold capitalize ${
+                                  u.status === 'active'
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                                }`}
+                              >
+                                {u.status === 'active' ? (
+                                  <UserCheck className="w-3 h-3 text-emerald-600" />
+                                ) : (
+                                  <UserX className="w-3 h-3 text-rose-600" />
+                                )}
+                                {u.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-500 text-[11px] font-mono">
+                              {createdDate}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {/* Edit Details */}
+                                <button
+                                  onClick={() => setSelectedUserForEdit(u)}
+                                  title="Edit Staff Member Details"
+                                  className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3 h-3 text-slate-500" />
+                                  <span>Edit</span>
+                                </button>
+
+                                {/* Credentials / Password Slip */}
+                                <button
+                                  onClick={() => setSelectedUserForCredentials(u)}
+                                  title="Reissue Provisional Password or Reset Credentials"
+                                  className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Key className="w-3 h-3 text-slate-500" />
+                                  <span>Credentials</span>
+                                </button>
+
+                                {/* Suspend / Activate */}
+                                {!isSelf && (
+                                  <button
+                                    onClick={() => handleToggleUserStatus(u)}
+                                    className={`px-2.5 py-1 text-[11px] font-medium rounded-lg transition-colors cursor-pointer border ${
+                                      u.status === 'active'
+                                        ? 'text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100'
+                                        : 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                                    }`}
+                                  >
+                                    {u.status === 'active' ? 'Suspend' : 'Activate'}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* 7.5. DELIVERIES & COURIER DISPATCH OPERATIONS */}
@@ -1680,6 +1949,63 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           setUsers(users.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
         }}
       />
+
+      {/* Edit Staff Details & Clearance Modal */}
+      <EditUserModal
+        isOpen={!!selectedUserForEdit}
+        onClose={() => setSelectedUserForEdit(null)}
+        user={selectedUserForEdit}
+        currentUserRole={activeUser?.role || 'admin'}
+        currentUserId={activeUser?.id || ''}
+        onUserUpdated={(updatedUser) => {
+          setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
+          setStaffFeedback({
+            type: 'success',
+            message: `Staff details for ${updatedUser.name} updated successfully.`,
+          });
+          loadAdminData();
+          onRefresh();
+          setTimeout(() => setStaffFeedback(null), 4000);
+        }}
+      />
+
+      {/* Deactivation Confirmation Modal */}
+      {deactivateConfirmUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 border border-slate-200 animate-in fade-in zoom-in-95">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2.5 bg-rose-100 text-rose-700 rounded-lg">
+                <UserX className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Confirm Account Suspension</h3>
+                <p className="text-xs text-slate-500">Revoke operational clearance for staff</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">
+              Are you sure you want to suspend access for <strong>{deactivateConfirmUser.name}</strong> ({deactivateConfirmUser.email})?
+              They will be immediately blocked from signing into AfyaConnect or dispensing prescriptions.
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeactivateConfirmUser(null)}
+                className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Keep Active
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeactivate}
+                disabled={isDeactivating}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isDeactivating ? 'Suspending...' : 'Yes, Suspend Account'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Package Comparison & Commercial Plan Selector Modal */}
       {showPackageComparisonModal && activePharmacy && (

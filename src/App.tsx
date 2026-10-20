@@ -18,6 +18,7 @@ import { FirstLoginPasswordModal } from './components/auth/FirstLoginPasswordMod
 import { InactivityWarningModal } from './components/auth/InactivityWarningModal';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, UserSession, PharmacyTenant, PatientRecord } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
 import { INITIAL_USERS } from './server/mockData';
@@ -389,7 +390,7 @@ export default function App() {
           Connecting to AfyaCare Multi-Tenant Core...
         </div>
       ) : (
-        <>
+        <ErrorBoundary fallbackTitle="AfyaConnect Workspace Error">
           {/* SUPERADMIN VIEWS */}
           {currentRole === 'superadmin' && (
             (activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
@@ -540,7 +541,21 @@ export default function App() {
               onSectionChange={setActiveTab}
             />
           )}
-        </>
+
+          {/* FALLBACK VIEW FOR UNMAPPED ROLES */}
+          {!['superadmin', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
+            <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
+              <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center font-bold">
+                !
+              </div>
+              <h3 className="text-sm font-bold text-slate-900">Workspace Authorization Notice</h3>
+              <p className="text-xs text-slate-500">
+                Your account is currently assigned role clearance: <strong className="font-mono">{currentRole}</strong>.
+                If you require clinical dispensing or operational administrative access, please contact your pharmacy administrator.
+              </p>
+            </div>
+          )}
+        </ErrorBoundary>
       )}
 
       {/* IDOR & Security Verification Suite Modal */}

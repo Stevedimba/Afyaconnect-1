@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
+import { validateAndNormalizePhoneNumber } from '../../utils/phoneValidation';
 
 interface CreateUserModalProps {
   isOpen: boolean;
@@ -40,7 +41,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('+254 7');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<Role>('pharmacist');
   const [selectedPharmacyId, setSelectedPharmacyId] = useState(currentPharmacyId);
   const [employeeId, setEmployeeId] = useState(`EMP-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -73,7 +74,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     if (isOpen) {
       setName('');
       setEmail('');
-      setPhone('+254 7');
+      setPhone('');
       setRole(currentUserRole === 'admin' ? 'pharmacist' : 'pharmacist');
       setSelectedPharmacyId(currentPharmacyId);
       setEmployeeId(`EMP-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -95,14 +96,21 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       return;
     }
 
+    // Validate Mandatory Phone Number
+    const phoneVal = validateAndNormalizePhoneNumber(phone);
+    if (!phoneVal.valid) {
+      setError(phoneVal.error || 'Please provide a valid phone number (e.g. +2547XXXXXXXX or 07XXXXXXXX).');
+      return;
+    }
+
     setIsSubmitting(true);
     setError(null);
 
     try {
       const res = await api.createUser({
         name: name.trim(),
-        email: email.trim(),
-        phone: phone.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phoneVal.normalized,
         role,
         pharmacy_id: selectedPharmacyId,
         temp_password: tempPassword,
@@ -291,14 +299,23 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             {/* Phone & Employee ID */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Mobile Phone (SMS Delivery)</label>
-                <input
-                  type="text"
-                  placeholder="+254 711 000 000"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                />
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="+254 7XX XXX XXX or 07XXXXXXXX"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none font-mono text-xs"
+                    required
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Mandatory Kenyan format (+2547XXXXXXXX or 07XXXXXXXX) for SMS/calls.
+                </p>
               </div>
               <div>
                 <label className="block text-slate-600 font-medium mb-1">Staff / Employee ID</label>
