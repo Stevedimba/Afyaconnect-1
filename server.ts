@@ -489,6 +489,12 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
 
   // Check user account status
   if (matchedUser.status === 'suspended') {
+    const userPharmacy = matchedUser.pharmacy_id ? pharmacies.find((p) => p.id === matchedUser.pharmacy_id) : null;
+    if (userPharmacy && (userPharmacy.status === 'pending_approval' || (userPharmacy as any).approval_status === 'pending_approval')) {
+      return res.status(403).json({
+        error: `Account Pending Approval: Registration for "${userPharmacy.name}" is currently under review by AfyaConnect SuperAdmin. Once approved, you will receive a congratulations notification to log in to your account.`,
+      });
+    }
     logAuditEvent(
       matchedUser.pharmacy_id,
       matchedUser.id,
@@ -510,9 +516,9 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
           error: `Access Denied: Pharmacy facility "${userPharmacy.name}" is currently suspended. Please contact support.`,
         });
       }
-      if (userPharmacy.status === 'pending' || userPharmacy.status === 'pending_onboarding') {
+      if (userPharmacy.status === 'pending' || userPharmacy.status === 'pending_onboarding' || userPharmacy.status === 'pending_approval') {
         return res.status(403).json({
-          error: `Access Pending: Pharmacy profile "${userPharmacy.name}" is awaiting activation. Mandatory KYC verification documents must be uploaded and subscription payment completed before access is granted.`,
+          error: `Account Pending Approval: Pharmacy profile "${userPharmacy.name}" is currently awaiting SuperAdmin review and payment verification. You will receive an SMS congratulations notification once approved to log in.`,
         });
       }
     }
@@ -1315,6 +1321,8 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       },
     };
 
+    const pastedConfirmation = payment.pasted_confirmation || payment.confirmation_notes || payment.reference;
+
     const paymentRecord: PharmacyPaymentRecord = {
       payment_id: `pay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       reference: payment.reference,
@@ -1323,7 +1331,9 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       amount_kes: Number(payment.amount_kes),
       plan: normalizedPlan,
       billing_cycle: billing_cycle || 'monthly',
-      status: 'completed',
+      status: 'submitted_for_review',
+      confirmation_notes: payment.confirmation_notes || pastedConfirmation,
+      pasted_confirmation_raw: pastedConfirmation,
       paid_at: new Date().toISOString(),
     };
 
@@ -1336,7 +1346,9 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       email: email?.trim() || `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.ke`,
       address: address?.trim() || 'Nairobi Business District',
       county: facilityCounty,
-      status: 'active', // Profile active because KYC & Payment are verified
+      status: 'pending_approval', // Profile pending until SuperAdmin review and approval
+      approval_status: 'pending_approval',
+      pasted_payment_confirmation: pastedConfirmation,
       subscription_plan: normalizedPlan,
       communication_profile_type: 'PHARMACY_STANDARD',
       superintendent_name: superintendent_name.trim(),
@@ -1381,7 +1393,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
           address: address?.trim() || 'Main Dispensary',
           phone: phone.trim(),
           email: email?.trim() || `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.ke`,
-          status: 'active',
+          status: 'pending_inspection',
           created_at: new Date().toISOString(),
         },
       ],
@@ -1389,7 +1401,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       updated_at: new Date().toISOString(),
     };
 
-    // 6. Create Administrator User
+    // 6. Create Administrator User (Pending SuperAdmin review)
     const newAdminId = `user-admin-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
     const newAdmin: UserSession = {
       id: newAdminId,
@@ -1398,7 +1410,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       email: trimmedAdminEmail,
       phone: admin_phone?.trim() || phone.trim(),
       role: 'admin',
-      status: 'active',
+      status: 'suspended', // Suspended until SuperAdmin approves pharmacy account
       mfa_enabled: true,
       temp_password: admin_password,
       must_change_password: false, // Custom chosen password at signup
@@ -1408,7 +1420,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
     // 7. Push to In-Memory Stores
     pharmacies.push(newPharmacy);
     users.push(newAdmin);
-    entitlementEngine.changePlan(newPharmacyId, normalizedPlan, 'Self sign-up onboarding with initial payment');
+    entitlementEngine.changePlan(newPharmacyId, normalizedPlan, 'Self sign-up onboarding submitted with payment');
     getOrCreateTelephonyConfig(newPharmacyId);
 
     logAuditEvent(
@@ -1418,7 +1430,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       'admin',
       'SETTINGS_UPDATED',
       'high',
-      `Pharmacy self-sign up completed for "${trimmedName}" (${pharmacyCode}). KYC verified and payment of KES ${payment.amount_kes} confirmed via ${payment.method} (${payment.reference}). Profile activated.`
+      `Pharmacy self-sign up submitted for "${trimmedName}" (${pharmacyCode}). Payment reference: ${payment.reference} (${payment.method}). Awaiting SuperAdmin Review & Approval.`
     );
 
     // 8. Synchronously persist to disk storage
@@ -1436,12 +1448,80 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       pharmacy: newPharmacy,
       user: newAdmin,
       token,
-      message: `Congratulations! Pharmacy "${trimmedName}" (${pharmacyCode}) has been successfully activated. KYC verified and subscription payment confirmed.`,
+      message: `Application Submitted! Pharmacy "${trimmedName}" (${pharmacyCode}) has been received and sent to AfyaConnect SuperAdmin for review & approval.`,
     });
   } catch (err: any) {
     console.error('[Pharmacy Self Sign-Up Error]', err);
     res.status(500).json({ error: err.message || 'Internal server error processing pharmacy self-registration.' });
   }
+});
+
+// SuperAdmin Approve Pharmacy Facility
+app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can approve pharmacy accounts' });
+  }
+
+  const pharmacy = pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  pharmacy.status = 'active';
+  pharmacy.approval_status = 'approved';
+  pharmacy.approved_at = new Date().toISOString();
+  pharmacy.approved_by = user.name;
+  pharmacy.updated_at = new Date().toISOString();
+
+  if (pharmacy.payment_record) {
+    pharmacy.payment_record.status = 'completed';
+  }
+  if (pharmacy.branches) {
+    pharmacy.branches.forEach((b) => (b.status = 'active'));
+  }
+  if (pharmacy.communications) {
+    pharmacy.communications.status = 'active';
+  }
+
+  // Find and activate the administrator user for this pharmacy
+  const adminUser = users.find((u) => u.pharmacy_id === pharmacy.id && (u.role === 'admin' || u.role === 'pharmacist'));
+  if (adminUser) {
+    adminUser.status = 'active';
+  }
+
+  // Send congratulatory SMS notification via communication router
+  const recipientPhone = adminUser?.phone || pharmacy.phone;
+  if (recipientPhone) {
+    communicationRouter
+      .sendSMS(
+        pharmacy.communications,
+        recipientPhone,
+        `Congratulations! Your pharmacy facility "${pharmacy.name}" (${pharmacy.pharmacy_code}) has been reviewed and approved by AfyaConnect SuperAdmin. You can now log in at https://afyaconnect.ai.studio with your registered email (${adminUser?.email || pharmacy.email}) and password. Welcome aboard!`
+      )
+      .catch((err) => console.error('[Approval SMS Error]', err));
+  }
+
+  logAuditEvent(
+    pharmacy.id,
+    user.id,
+    user.name,
+    'superadmin',
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin ${user.name} reviewed and approved pharmacy "${pharmacy.name}" (${pharmacy.pharmacy_code}). Congratulations notification dispatched to ${recipientPhone}.`
+  );
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save approved pharmacy to disk:', err);
+    return res.status(500).json({ error: 'Database persistence error approving pharmacy.' });
+  }
+
+  res.json({
+    success: true,
+    pharmacy,
+    message: `Congratulations! "${pharmacy.name}" has been approved. Congratulations notification dispatched to ${recipientPhone}.`,
+  });
 });
 
 // ==========================================

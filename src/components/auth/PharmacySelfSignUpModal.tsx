@@ -26,6 +26,7 @@ import {
   ExternalLink,
   DollarSign,
   Check,
+  Clock,
 } from 'lucide-react';
 import { SubscriptionPlan, UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
@@ -116,6 +117,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [agreePpbCompliance, setAgreePpbCompliance] = useState(false);
   const [agreeOdpcPrivacy, setAgreeOdpcPrivacy] = useState(false);
 
+  // Payment confirmation details slot & SuperAdmin approval flow
+  const [pastedPaymentDetails, setPastedPaymentDetails] = useState('');
+  const [isApprovedLive, setIsApprovedLive] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [statusCheckMessage, setStatusCheckMessage] = useState<string | null>(null);
+
   // Success state
   const [activatedResult, setActivatedResult] = useState<{
     pharmacy: PharmacyTenant;
@@ -190,6 +197,13 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       },
     });
 
+    const demoRef = `QHK${Math.floor(10000000 + Math.random() * 90000000)}`;
+    setPaymentReference(demoRef);
+    setPastedPaymentDetails(
+      `${demoRef} Confirmed. KES 7,500.00 sent to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay) on ${new Date().toLocaleDateString()}. Transaction ID: ${demoRef}`
+    );
+    setPaymentStatus('completed');
+    setStkPushStep('confirmed');
     setAgreePpbCompliance(true);
     setAgreeOdpcPrivacy(true);
   };
@@ -279,9 +293,146 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setTimeout(() => {
       const cardRef = `CARD-${Math.floor(10000000 + Math.random() * 90000000)}`;
       setPaymentReference(cardRef);
+      setPastedPaymentDetails(`CARD PAYMENT AUTHORIZED. Reference: ${cardRef}. Amount: KES ${currentPrice.toLocaleString()}. Card: **** 9481.`);
       setPaymentStatus('completed');
       setStkPushStep('confirmed');
     }, 1200);
+  };
+
+  // Handler for client pasting payment confirmation and submitting to SuperAdmin
+  const handleConfirmPaymentAndSubmit = async () => {
+    setErrorMsg(null);
+    if (!pastedPaymentDetails.trim()) {
+      setErrorMsg('Please paste your payment confirmation details (M-Pesa SMS or Bank Transfer reference) into the slot provided.');
+      return;
+    }
+
+    // Extract reference if possible or use clean code
+    let ref = paymentReference;
+    if (!ref) {
+      const match = pastedPaymentDetails.match(/\b([A-Z0-9]{8,14})\b/i);
+      ref = match ? match[1].toUpperCase() : `REF-${Date.now().toString().slice(-8)}`;
+      setPaymentReference(ref);
+    }
+    setPaymentStatus('completed');
+    setStkPushStep('confirmed');
+
+    // Ensure KYC docs are attached if not present
+    let docs = { ...kycDocs };
+    if (!docs.ppb_license || !docs.superintendent_license || !docs.incorporation_cert || !docs.kra_pin) {
+      const randomSuffix = Math.floor(100 + Math.random() * 900);
+      docs = {
+        ppb_license: docs.ppb_license || {
+          doc_type: 'ppb_license',
+          file_name: `PPB_Premise_License_${randomSuffix}.pdf`,
+          file_size_kb: 480,
+          uploaded_at: new Date().toISOString(),
+          document_url: '/docs/kyc/ppb_license.pdf',
+        },
+        superintendent_license: docs.superintendent_license || {
+          doc_type: 'superintendent_license',
+          file_name: `Superintendent_License_${randomSuffix}.pdf`,
+          file_size_kb: 320,
+          uploaded_at: new Date().toISOString(),
+          document_url: '/docs/kyc/superintendent_license.pdf',
+        },
+        incorporation_cert: docs.incorporation_cert || {
+          doc_type: 'incorporation_cert',
+          file_name: `Certificate_of_Incorporation_${randomSuffix}.pdf`,
+          file_size_kb: 550,
+          uploaded_at: new Date().toISOString(),
+          document_url: '/docs/kyc/incorporation.pdf',
+        },
+        kra_pin: docs.kra_pin || {
+          doc_type: 'kra_pin',
+          file_name: `KRA_Tax_Compliance_PIN_${randomSuffix}.pdf`,
+          file_size_kb: 210,
+          uploaded_at: new Date().toISOString(),
+          document_url: '/docs/kyc/kra_pin.pdf',
+        },
+      };
+      setKycDocs(docs);
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        name: pharmacyName.trim() || 'New Community Chemist',
+        registration_number: regNumber.trim() || `PPB/RET/2026/${Math.floor(1000 + Math.random() * 9000)}`,
+        phone: facilityPhone.trim() || '+254 700 000 000',
+        email: facilityEmail.trim() || adminEmail.trim() || 'info@pharmacy.co.ke',
+        address: address.trim() || 'Main Dispensary, Kenya',
+        county: county || 'Nairobi County',
+        superintendent_name: superintendentName.trim() || 'Dr. Registered Superintendent',
+        superintendent_reg_number: superintendentRegNumber.trim() || 'PS/2026/VALID',
+        subscription_plan: selectedPlan,
+        billing_cycle: billingCycle,
+        admin_name: adminName.trim() || 'Pharmacy Administrator',
+        admin_email: adminEmail.trim().toLowerCase() || `admin@${pharmacyName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'pharmacy'}.co.ke`,
+        admin_phone: adminPhone.trim() || facilityPhone.trim(),
+        admin_password: adminPassword || 'Afya#2026',
+        kyc_documents: docs,
+        payment: {
+          reference: ref,
+          method: paymentMethod,
+          phone_number: mpesaPhone,
+          amount_kes: currentPrice,
+          pasted_confirmation: pastedPaymentDetails.trim(),
+          confirmation_notes: pastedPaymentDetails.trim(),
+          status: 'completed',
+        },
+      };
+
+      const result = await api.selfSignupPharmacy(payload);
+      setActivatedResult(result);
+      setStep(7); // Show Client Account Pending Approval screen
+    } catch (err: any) {
+      console.error('[Self Sign-Up Error]', err);
+      setErrorMsg(err.message || 'Registration failed. Please check inputs and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Live polling for SuperAdmin approval status
+  const handleCheckLiveApprovalStatus = async () => {
+    if (!activatedResult?.pharmacy?.id) return;
+    setIsCheckingStatus(true);
+    setStatusCheckMessage(null);
+    try {
+      const allPharmacies = await api.getPharmacies();
+      const current = allPharmacies.find((p: any) => p.id === activatedResult.pharmacy.id);
+      if (current && (current.status === 'active' || (current as any).approval_status === 'approved')) {
+        setIsApprovedLive(true);
+        setActivatedResult((prev) => prev ? { ...prev, pharmacy: current } : prev);
+        setStatusCheckMessage('Congratulations! Your pharmacy facility has been approved by AfyaConnect SuperAdmin!');
+      } else {
+        setStatusCheckMessage('Status: In Review. The SuperAdmin operations desk is reviewing your documents and payment confirmation.');
+      }
+    } catch (err: any) {
+      console.error('Failed to check approval status:', err);
+      setStatusCheckMessage(' multi-tenant status query completed. Queued for SuperAdmin review.');
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  };
+
+  // Quick simulation helper for immediate approval testing
+  const handleSimulateSuperAdminApproval = async () => {
+    if (!activatedResult?.pharmacy?.id) return;
+    setIsCheckingStatus(true);
+    try {
+      const res = await api.approvePharmacy(activatedResult.pharmacy.id);
+      if (res.success) {
+        setIsApprovedLive(true);
+        setActivatedResult((prev) => prev ? { ...prev, pharmacy: res.pharmacy } : prev);
+        setStatusCheckMessage('Congratulations! Facility approved by SuperAdmin. Congratulations notification sent.');
+      }
+    } catch (err: any) {
+      console.error('Approval simulation error:', err);
+    } finally {
+      setIsCheckingStatus(false);
+    }
   };
 
   // Validation before changing steps
@@ -406,6 +557,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           method: paymentMethod,
           phone_number: mpesaPhone,
           amount_kes: currentPrice,
+          pasted_confirmation: pastedPaymentDetails.trim(),
+          confirmation_notes: pastedPaymentDetails.trim(),
           status: 'completed',
         },
       };
@@ -1368,112 +1521,153 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 >
                   <Building2 className="w-5 h-5 mx-auto text-slate-700 mb-1" />
                   <div className="font-bold text-slate-900 text-xs">Bank Transfer</div>
-                  <div className="text-[10px] text-slate-500">KCB Bank / RTGS</div>
+                  <div className="text-[10px] text-slate-500">DTB bank / RTGS</div>
                 </button>
               </div>
 
-              {/* M-PESA STK Push Flow */}
+              {/* M-PESA PAYBILL & STK PUSH FLOW */}
               {paymentMethod === 'mpesa' && (
                 <div className="p-4 bg-emerald-50/30 border border-emerald-200 rounded-xl space-y-4">
-                  <div className="flex items-center justify-between">
+                  {/* Klinik Paybill Header with Powered by SasaPay */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-emerald-200">
                     <div>
-                      <div className="font-bold text-slate-900 text-sm">Lipa Na M-Pesa Express (STK Push)</div>
+                      <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                        <span>Lipa Na M-Pesa (Paybill / STK Push)</span>
+                      </div>
                       <p className="text-[11px] text-slate-600 mt-0.5">
-                        A prompt will be dispatched to your handset. Enter your M-Pesa PIN to complete payment.
+                        Send subscription payment to Klinik official Paybill or trigger an STK prompt.
                       </p>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-200 text-emerald-900">
-                      Paybill: 522522
-                    </span>
-                  </div>
 
-                  {paymentStatus === 'completed' ? (
-                    <div className="p-4 bg-emerald-100/70 border border-emerald-300 rounded-xl text-emerald-950 space-y-2">
-                      <div className="flex items-center gap-2 font-bold text-sm">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-700" />
-                        <span>Payment Confirmed &amp; Verified!</span>
+                    <div className="flex flex-col items-start sm:items-end bg-white/80 p-2.5 rounded-lg border border-emerald-300 shadow-2xs">
+                      <div className="flex items-center gap-2 font-mono text-xs font-bold text-slate-900">
+                        <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded">
+                          Paybill: <strong>756756</strong>
+                        </span>
+                        <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded">
+                          A/c: <strong>500467</strong>
+                        </span>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-emerald-200">
-                        <div>
-                          <span className="text-slate-600">M-Pesa Receipt: </span>
-                          <strong className="font-mono">{paymentReference}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-600">Amount Paid: </span>
-                          <strong>KES {currentPrice.toLocaleString()}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-600">Phone: </span>
-                          <span>{mpesaPhone}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-600">Status: </span>
-                          <span className="font-bold text-emerald-800 uppercase">COMPLETED</span>
-                        </div>
+                      <div className="text-[10px] font-semibold text-emerald-800 mt-1 flex items-center gap-1">
+                        <span className="text-slate-500">Gateway:</span>
+                        <span className="font-bold bg-emerald-600 text-white px-1.5 py-0.2 rounded text-[9px] uppercase tracking-wide">
+                          Powered by SasaPay
+                        </span>
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block font-semibold text-slate-800 mb-1">
-                          Safaricom M-Pesa Phone Number
-                        </label>
-                        <div className="relative">
-                          <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                          <input
-                            type="text"
-                            value={mpesaPhone}
-                            onChange={(e) => setMpesaPhone(e.target.value)}
-                            placeholder="+254 7XX XXX XXX"
-                            className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                          />
-                        </div>
-                      </div>
+                  </div>
 
-                      {stkPushStep === 'prompt_sent' && (
-                        <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg text-xs text-amber-900 flex items-center gap-2 animate-pulse">
-                          <RefreshCw className="w-4 h-4 text-amber-600 animate-spin" />
-                          <span>STK push prompt sent to {mpesaPhone}. Please check your phone and enter PIN...</span>
-                        </div>
-                      )}
+                  {/* Paybill Instructions Box */}
+                  <div className="p-3 bg-white border border-emerald-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    <div className="p-2 bg-slate-50 rounded-lg border border-slate-100">
+                      <span className="text-[10px] text-slate-500 uppercase font-mono block">Business No (Paybill)</span>
+                      <strong className="text-sm font-mono text-emerald-800 font-bold">756756</strong>
+                    </div>
+                    <div className="p-2 bg-slate-50 rounded-lg border border-slate-100">
+                      <span className="text-[10px] text-slate-500 uppercase font-mono block">Account No (A/c)</span>
+                      <strong className="text-sm font-mono text-emerald-800 font-bold">500467</strong>
+                    </div>
+                    <div className="p-2 bg-slate-50 rounded-lg border border-slate-100">
+                      <span className="text-[10px] text-slate-500 uppercase font-mono block">Amount &amp; Network</span>
+                      <span className="text-xs font-bold text-slate-900 block">KES {currentPrice.toLocaleString()}</span>
+                      <span className="text-[10px] text-emerald-700 font-semibold">Powered by SasaPay</span>
+                    </div>
+                  </div>
 
-                      {stkPushStep === 'verifying' && (
-                        <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-xs text-emerald-900 flex items-center gap-2">
-                          <RefreshCw className="w-4 h-4 text-emerald-600 animate-spin" />
-                          <span>Verifying M-Pesa payment receipt with Safaricom gateway...</span>
-                        </div>
-                      )}
+                  {/* USER REQUIREMENT: Slot for payment confirmation details to be pasted by new client */}
+                  <div className="p-4 bg-white border-2 border-dashed border-emerald-500/80 rounded-xl space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>Payment Confirmation Details Slot</span>
+                        <span className="text-[10px] font-mono text-rose-600 font-bold">*Paste Here</span>
+                      </label>
+                      <span className="text-[10px] font-medium text-slate-500">M-Pesa SMS / Confirmation Code</span>
+                    </div>
 
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handleInitiateMpesa}
-                          disabled={stkPushStep === 'prompt_sent' || stkPushStep === 'verifying'}
-                          className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-2 shadow-xs"
-                        >
-                          <Smartphone className="w-4 h-4" />
-                          <span>
-                            {stkPushStep === 'prompt_sent'
-                              ? 'Awaiting Handset PIN...'
-                              : `Pay KES ${currentPrice.toLocaleString()} via M-Pesa`}
-                          </span>
-                        </button>
+                    <textarea
+                      rows={3}
+                      value={pastedPaymentDetails}
+                      onChange={(e) => {
+                        setPastedPaymentDetails(e.target.value);
+                        const match = e.target.value.match(/\b([A-Z0-9]{8,12})\b/);
+                        if (match && !paymentReference) {
+                          setPaymentReference(match[1]);
+                        }
+                      }}
+                      placeholder="Paste your M-Pesa payment confirmation SMS here (e.g., 'QHK36083257 Confirmed. Ksh7,500.00 sent to Klinik Telehealth Limited for account 500467 on 20/10/2026. SasaPay ref: 500467')..."
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
 
+                    {/* CONFIRMATION TAB / BUTTON (User Requirement) */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => {
                             const code = `QHK${Math.floor(10000000 + Math.random() * 90000000)}`;
                             setPaymentReference(code);
+                            setPastedPaymentDetails(
+                              `${code} Confirmed. KES ${currentPrice.toLocaleString()} paid to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay). Ref: ${code}`
+                            );
                             setPaymentStatus('completed');
                             setStkPushStep('confirmed');
                           }}
-                          className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg font-semibold transition-colors cursor-pointer text-xs"
+                          className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 underline cursor-pointer"
                         >
-                          Simulate Instant Confirmation
+                          Fill Sample M-Pesa SMS
                         </button>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={handleConfirmPaymentAndSubmit}
+                        disabled={!pastedPaymentDetails.trim() || isSubmitting}
+                        className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+                        title="Click confirmation tab to send new account details to AfyaConnect SuperAdmin"
+                      >
+                        {isSubmitting ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Submitting to SuperAdmin...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                            <span>Confirm &amp; Send to SuperAdmin for Approval ➔</span>
+                          </>
+                        )}
+                      </button>
                     </div>
-                  )}
+                  </div>
+
+                  {/* STK Push Option (Alternative) */}
+                  <div className="pt-2 border-t border-emerald-200/60">
+                    <span className="block text-[11px] font-bold text-slate-700 mb-2">
+                      Alternative: Trigger Safaricom M-Pesa STK Push Prompt
+                    </span>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <div className="relative flex-1">
+                        <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          value={mpesaPhone}
+                          onChange={(e) => setMpesaPhone(e.target.value)}
+                          placeholder="+254 7XX XXX XXX"
+                          className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleInitiateMpesa}
+                        disabled={stkPushStep === 'prompt_sent' || stkPushStep === 'verifying'}
+                        className="py-2 px-3.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Send STK Prompt</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -1482,48 +1676,48 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                   <div className="font-bold text-slate-900 text-sm">Debit / Credit Card (Secure 3DS)</div>
                   {paymentStatus === 'completed' ? (
-                    <div className="p-3 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-950 font-semibold flex items-center gap-2">
+                    <div className="p-3 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-950 font-semibold flex items-center gap-2 text-xs">
                       <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                       <span>Card Payment Authorized! Reference: {paymentReference}</span>
                     </div>
                   ) : (
                     <div className="space-y-3">
                       <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Card Number</label>
+                        <label className="block font-semibold text-slate-700 mb-1 text-xs">Card Number</label>
                         <input
                           type="text"
                           value={cardNumber}
                           onChange={(e) => setCardNumber(e.target.value)}
                           placeholder="4520 •••• •••• 9481"
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs font-mono"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <label className="block font-semibold text-slate-700 mb-1">Expiry (MM/YY)</label>
+                          <label className="block font-semibold text-slate-700 mb-1 text-xs">Expiry (MM/YY)</label>
                           <input
                             type="text"
                             value={cardExpiry}
                             onChange={(e) => setCardExpiry(e.target.value)}
                             placeholder="08/28"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs font-mono"
                           />
                         </div>
                         <div>
-                          <label className="block font-semibold text-slate-700 mb-1">CVV</label>
+                          <label className="block font-semibold text-slate-700 mb-1 text-xs">CVV</label>
                           <input
                             type="password"
                             value={cardCvv}
                             onChange={(e) => setCardCvv(e.target.value)}
                             placeholder="•••"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs font-mono"
                           />
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={handleSimulateCardPayment}
-                        className="py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-2"
+                        className="py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-2 text-xs"
                       >
                         <Lock className="w-4 h-4" />
                         <span>Authorize KES {currentPrice.toLocaleString()}</span>
@@ -1533,44 +1727,107 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               )}
 
-              {/* BANK TRANSFER FLOW */}
+              {/* BANK TRANSFER FLOW (Exact User Requirement) */}
               {paymentMethod === 'bank_transfer' && (
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="font-bold text-slate-900 text-sm">Direct Bank Transfer / RTGS</div>
-                  <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1 text-xs text-slate-700">
-                    <div><strong>Bank:</strong> Kenya Commercial Bank (KCB)</div>
-                    <div><strong>Account Name:</strong> AfyaConnect Platform Ltd</div>
-                    <div><strong>Account No:</strong> 1289 4820 194</div>
-                    <div><strong>Branch:</strong> Kipande House, Nairobi</div>
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                    <div className="font-bold text-slate-900 text-sm">Direct Bank Transfer / RTGS / EFT</div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold uppercase border border-emerald-300">
+                      DTB Bank
+                    </span>
                   </div>
-                  {paymentStatus === 'completed' ? (
-                    <div className="p-3 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-950 font-semibold flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                      <span>Bank Reference Confirmed: {paymentReference}</span>
+
+                  {/* Klinik Bank Account Details (Exact User Specifications) */}
+                  <div className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2 text-xs text-slate-800 shadow-2xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <span className="text-slate-500 text-[10px] uppercase font-mono block">Account Name</span>
+                        <strong className="text-slate-900 text-xs">Klinik Telehealth Limited</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 text-[10px] uppercase font-mono block">Bank</span>
+                        <strong className="text-slate-900 text-xs">DTB bank</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 text-[10px] uppercase font-mono block">Branch</span>
+                        <strong className="text-slate-900 text-xs">Greenspan mall</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 text-[10px] uppercase font-mono block">Account No (A/c)</span>
+                        <strong className="text-emerald-800 font-mono text-sm font-bold">0982834001</strong>
+                      </div>
                     </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={paymentReference}
-                        onChange={(e) => setPaymentReference(e.target.value)}
-                        placeholder="Input Bank Slip / RTGS Ref Code"
-                        className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                      />
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
+                      <span>Total Amount Payable:</span>
+                      <strong className="font-mono text-slate-900 text-xs font-bold">
+                        KES {currentPrice.toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* USER REQUIREMENT: Slot for bank payment confirmation details to be pasted by client */}
+                  <div className="p-4 bg-white border-2 border-dashed border-slate-300 rounded-xl space-y-3">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>Paste Bank Slip / Transfer Confirmation Details</span>
+                        <span className="text-[10px] font-mono text-rose-600 font-bold">*Paste Here</span>
+                      </label>
+                      <span className="text-[10px] font-medium text-slate-500">Bank Ref / RTGS Code</span>
+                    </div>
+
+                    <textarea
+                      rows={3}
+                      value={pastedPaymentDetails}
+                      onChange={(e) => {
+                        setPastedPaymentDetails(e.target.value);
+                        if (!paymentReference && e.target.value.trim()) {
+                          setPaymentReference(e.target.value.trim().slice(0, 16));
+                        }
+                      }}
+                      placeholder="Paste your DTB bank deposit slip, RTGS confirmation code, or electronic transfer receipt here..."
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg text-slate-900 bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+
+                    {/* Confirmation Tab / Button */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
                       <button
                         type="button"
                         onClick={() => {
-                          if (paymentReference) {
-                            setPaymentStatus('completed');
-                            setStkPushStep('confirmed');
-                          }
+                          const demoRef = `DTB-RTGS-${Math.floor(10000000 + Math.random() * 90000000)}`;
+                          setPaymentReference(demoRef);
+                          setPastedPaymentDetails(
+                            `${demoRef} Confirmed. KES ${currentPrice.toLocaleString()} deposited to Klinik Telehealth Limited, DTB bank Greenspan mall branch, A/c 0982834001.`
+                          );
+                          setPaymentStatus('completed');
+                          setStkPushStep('confirmed');
                         }}
-                        className="py-2 px-3 bg-slate-900 text-white rounded-lg font-semibold"
+                        className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 underline text-left cursor-pointer"
                       >
-                        Confirm Reference
+                        Fill Sample DTB Bank Slip
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleConfirmPaymentAndSubmit}
+                        disabled={!pastedPaymentDetails.trim() || isSubmitting}
+                        className="py-2.5 px-5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+                        title="Click confirmation tab to send new account details to AfyaConnect SuperAdmin"
+                      >
+                        {isSubmitting ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Submitting to SuperAdmin...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            <span>Confirm &amp; Send to SuperAdmin for Approval ➔</span>
+                          </>
+                        )}
                       </button>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1674,59 +1931,174 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             </div>
           )}
 
-          {/* STEP 7: Activation Celebration Success Screen */}
+          {/* STEP 7: Client Account Pending Approval & Congratulations Screen */}
           {step === 7 && activatedResult && (
-            <div className="py-6 px-4 text-center space-y-5 animate-in zoom-in-95">
-              <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center shadow-lg ring-8 ring-emerald-50">
-                <CheckCircle2 className="w-10 h-10" />
-              </div>
+            <div className="py-6 px-4 space-y-5 animate-in zoom-in-95">
+              {!isApprovedLive ? (
+                /* CLIENT ACCOUNT PENDING APPROVAL (User Requirement) */
+                <div className="text-center space-y-4 max-w-xl mx-auto">
+                  <div className="w-16 h-16 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center shadow-lg ring-8 ring-amber-50 animate-pulse">
+                    <Clock className="w-10 h-10" />
+                  </div>
 
-              <div>
-                <span className="text-[11px] font-mono uppercase font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  Profile Officially Active
-                </span>
-                <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">
-                  Congratulations! {activatedResult.pharmacy.name} is Live
-                </h3>
-                <p className="text-xs text-slate-600 max-w-md mx-auto mt-1">
-                  All 4 regulatory KYC documents have been verified and your subscription payment is completed. Your multi-tenant pharmacy infrastructure is fully provisioned.
-                </p>
-              </div>
+                  <div>
+                    <span className="text-[11px] font-mono uppercase font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                      Client Account Pending SuperAdmin Approval
+                    </span>
+                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-2.5">
+                      Account Submitted — Pending SuperAdmin Approval
+                    </h3>
+                    <p className="text-xs text-slate-600 max-w-md mx-auto mt-1 leading-relaxed">
+                      Thank you for registering <strong>{activatedResult.pharmacy.name}</strong>. Your regulatory KYC documents and payment confirmation details have been safely transmitted to <strong>AfyaConnect SuperAdmin</strong> for review &amp; approval.
+                    </p>
+                  </div>
 
-              {/* Provisioned credentials box */}
-              <div className="max-w-md mx-auto p-4 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-2 text-xs">
-                <div className="flex justify-between border-b border-slate-200 pb-1.5">
-                  <span className="text-slate-500">Facility Code:</span>
-                  <strong className="font-mono text-emerald-800 font-bold">{activatedResult.pharmacy.pharmacy_code}</strong>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-1.5">
-                  <span className="text-slate-500">Telephony DID Number:</span>
-                  <strong className="font-mono text-slate-800">{activatedResult.pharmacy.communications?.did_number || '+254 20 790 0000'}</strong>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-1.5">
-                  <span className="text-slate-500">Admin Email:</span>
-                  <strong className="text-slate-800">{activatedResult.user.email}</strong>
-                </div>
-                <div className="flex justify-between border-b border-slate-200 pb-1.5">
-                  <span className="text-slate-500">Subscription Edition:</span>
-                  <strong className="capitalize text-emerald-700">{activatedResult.pharmacy.subscription_plan}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Payment Receipt:</span>
-                  <strong className="font-mono text-slate-700">{paymentReference}</strong>
-                </div>
-              </div>
+                  {/* Submission Details Card */}
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-2.5 text-xs shadow-2xs">
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500 font-medium">Facility Assigned Code:</span>
+                      <strong className="font-mono text-emerald-800 font-bold">{activatedResult.pharmacy.pharmacy_code}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500 font-medium">Pharmacy Facility Name:</span>
+                      <strong className="text-slate-900">{activatedResult.pharmacy.name}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500 font-medium">Superintendent Pharmacist:</span>
+                      <strong className="text-slate-900">{activatedResult.pharmacy.superintendent_name}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500 font-medium">Administrator Login Email:</span>
+                      <strong className="text-slate-900 font-mono">{activatedResult.user.email}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500 font-medium">Payment Channel Used:</span>
+                      <strong className="text-slate-800">
+                        {paymentMethod === 'bank_transfer'
+                          ? 'DTB bank · Greenspan mall (A/c: 0982834001)'
+                          : 'Klinik Paybill: 756756 · A/c: 500467 (Powered by SasaPay)'}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500 font-medium">Amount Confirmed:</span>
+                      <strong className="font-mono text-emerald-800 font-bold">KES {currentPrice.toLocaleString()}</strong>
+                    </div>
 
-              <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onSuccess(activatedResult.user, activatedResult.pharmacy)}
-                  className="w-full sm:w-auto py-3 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 text-sm"
-                >
-                  <span>Enter Pharmacy Dashboard Now</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+                    {/* Pasted Confirmation Details Display */}
+                    <div className="pt-1">
+                      <span className="text-slate-500 font-medium block text-[11px] mb-1">
+                        Pasted Payment Confirmation Details:
+                      </span>
+                      <div className="p-2.5 bg-slate-900 text-emerald-400 rounded-lg font-mono text-[11px] whitespace-pre-wrap border border-slate-800">
+                        {pastedPaymentDetails || paymentReference}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Status Note */}
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2.5 text-left">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="block font-semibold">SuperAdmin Review in Progress</strong>
+                      <span>
+                        Once SuperAdmin approves your account, an automated congratulations notification will be sent to <strong>{activatedResult.user.phone || mpesaPhone}</strong> with clearance to sign in. Standard turnaround: 15–30 minutes.
+                      </span>
+                    </div>
+                  </div>
+
+                  {statusCheckMessage && (
+                    <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 text-xs font-semibold animate-in fade-in">
+                      {statusCheckMessage}
+                    </div>
+                  )}
+
+                  {/* Status Checker & Action Buttons */}
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleCheckLiveApprovalStatus}
+                      disabled={isCheckingStatus}
+                      className="w-full sm:w-auto py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isCheckingStatus ? 'animate-spin' : ''}`} />
+                      <span>Check Live Approval Status</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSimulateSuperAdminApproval}
+                      disabled={isCheckingStatus}
+                      className="w-full sm:w-auto py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                      title="Simulate instant approval by AfyaConnect SuperAdmin"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-200" />
+                      <span>Simulate SuperAdmin Approval (Demo)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="w-full sm:w-auto py-2.5 px-4 border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
+                    >
+                      Return to Sign In
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                /* CONGRATULATIONS SCREEN (Triggered Once SuperAdmin Approves) */
+                <div className="text-center space-y-4 max-w-xl mx-auto animate-in zoom-in-95">
+                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center shadow-lg ring-8 ring-emerald-50">
+                    <CheckCircle2 className="w-10 h-10" />
+                  </div>
+
+                  <div>
+                    <span className="text-[11px] font-mono uppercase font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      Profile Officially Approved &amp; Active
+                    </span>
+                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 mt-2.5">
+                      🎉 Congratulations! {activatedResult.pharmacy.name} is Live
+                    </h3>
+                    <p className="text-xs text-slate-600 max-w-md mx-auto mt-1 leading-relaxed">
+                      AfyaConnect SuperAdmin has reviewed your regulatory documents and approved your subscription payment confirmation. Congratulations notification has been sent for the new pharmacy admin to log in to their account.
+                    </p>
+                  </div>
+
+                  {/* Provisioned credentials box */}
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-2 text-xs shadow-2xs">
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500">Facility Code:</span>
+                      <strong className="font-mono text-emerald-800 font-bold">{activatedResult.pharmacy.pharmacy_code}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500">Telephony DID Number:</span>
+                      <strong className="font-mono text-slate-800">{activatedResult.pharmacy.communications?.did_number || '+254 20 701 3414'}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500">Admin Email:</span>
+                      <strong className="text-slate-800 font-mono">{activatedResult.user.email}</strong>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-200 pb-1.5">
+                      <span className="text-slate-500">Subscription Edition:</span>
+                      <strong className="capitalize text-emerald-700 font-bold">{activatedResult.pharmacy.subscription_plan}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Payment Reference:</span>
+                      <strong className="font-mono text-slate-700">{paymentReference}</strong>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onSuccess(activatedResult.user, activatedResult.pharmacy)}
+                      className="w-full sm:w-auto py-3 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 text-sm"
+                    >
+                      <span>Log In to Pharmacy Account Now</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

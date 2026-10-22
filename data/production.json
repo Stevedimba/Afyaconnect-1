@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-20T07:22:14.277Z",
+  "last_updated_at": "2026-10-22T10:44:55.727Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -1286,6 +1286,132 @@
       ],
       "created_at": "2026-10-18T08:21:00.433Z",
       "updated_at": "2026-10-18T08:21:00.433Z"
+    },
+    {
+      "id": "pharmacy-1792665874298-256",
+      "pharmacy_code": "AFYA-296",
+      "name": "Greenspan Care Pharmacy",
+      "registration_number": "PPB/RET/2026/8899",
+      "phone": "+254 700 112 233",
+      "email": "info@greenspancare.co.ke",
+      "address": "Nairobi Business District",
+      "county": "Nairobi County",
+      "status": "active",
+      "approval_status": "approved",
+      "pasted_payment_confirmation": "QHK99887766 Confirmed. KES 7,500.00 sent to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay) on 22/10/2026.",
+      "subscription_plan": "premium",
+      "communication_profile_type": "PHARMACY_STANDARD",
+      "superintendent_name": "Dr. Dennis Kibet",
+      "superintendent_reg_number": "PS/2026/8899",
+      "kyc_status": "verified",
+      "kyc_documents": {
+        "ppb_license": {
+          "id": "kyc-ppb-1792665874298",
+          "name": "PPB Premise Registration Certificate",
+          "doc_type": "ppb_license",
+          "file_name": "ppb_lic.pdf",
+          "file_size_kb": 480,
+          "uploaded_at": "2026-10-22T10:44:34.298Z",
+          "status": "verified",
+          "verified_by": "PPB Direct Registry Validation",
+          "verified_at": "2026-10-22T10:44:34.298Z",
+          "document_url": "/docs/kyc/ppb_license.pdf"
+        },
+        "superintendent_license": {
+          "id": "kyc-supt-1792665874298",
+          "name": "Superintendent Pharmacist Practice License",
+          "doc_type": "superintendent_license",
+          "file_name": "supt_lic.pdf",
+          "file_size_kb": 320,
+          "uploaded_at": "2026-10-22T10:44:34.298Z",
+          "status": "verified",
+          "verified_by": "KPB / PPB License Database",
+          "verified_at": "2026-10-22T10:44:34.298Z",
+          "document_url": "/docs/kyc/superintendent_license.pdf"
+        },
+        "incorporation_cert": {
+          "id": "kyc-brs-1792665874298",
+          "name": "Certificate of Incorporation / BRS Business Registration",
+          "doc_type": "incorporation_cert",
+          "file_name": "inc_cert.pdf",
+          "file_size_kb": 550,
+          "uploaded_at": "2026-10-22T10:44:34.298Z",
+          "status": "verified",
+          "verified_by": "BRS Kenya Registry Check",
+          "verified_at": "2026-10-22T10:44:34.298Z",
+          "document_url": "/docs/kyc/incorporation.pdf"
+        },
+        "kra_pin": {
+          "id": "kyc-kra-1792665874298",
+          "name": "KRA PIN Certificate",
+          "doc_type": "kra_pin",
+          "file_name": "kra_pin.pdf",
+          "file_size_kb": 210,
+          "uploaded_at": "2026-10-22T10:44:34.298Z",
+          "status": "verified",
+          "verified_by": "KRA iTax Verification",
+          "verified_at": "2026-10-22T10:44:34.298Z",
+          "document_url": "/docs/kyc/kra_pin.pdf"
+        }
+      },
+      "payment_record": {
+        "payment_id": "pay-1792665874298-671",
+        "reference": "QHK99887766",
+        "method": "mpesa",
+        "phone_number": "+254 700 112 233",
+        "amount_kes": 7500,
+        "plan": "premium",
+        "billing_cycle": "monthly",
+        "status": "completed",
+        "confirmation_notes": "QHK99887766 Confirmed. KES 7,500.00 sent to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay) on 22/10/2026.",
+        "pasted_confirmation_raw": "QHK99887766 Confirmed. KES 7,500.00 sent to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay) on 22/10/2026.",
+        "paid_at": "2026-10-22T10:44:34.298Z"
+      },
+      "communications": {
+        "voice_enabled": true,
+        "did_number": "+254 20 838 1224",
+        "did_provider": "RP Digital Phone",
+        "did_provider_id": "RP-DID-AFYA-296",
+        "voice_mode": "dedicated",
+        "sms_enabled": true,
+        "sms_mode": "shared",
+        "sms_sender": "AFYACARE",
+        "whatsapp_enabled": true,
+        "whatsapp_number": "+254 700 000 111",
+        "whatsapp_business_account_id": "WABA-AFYA-296",
+        "whatsapp_phone_number_id": "WABA-PHONE-AFYA-296",
+        "whatsapp_mode": "shared",
+        "status": "active",
+        "last_test_at": "2026-10-22T10:44:34.298Z",
+        "last_test_status": "success",
+        "usage": {
+          "sms_count": 0,
+          "whatsapp_count": 0,
+          "voice_minutes": 0,
+          "calls_count": 0,
+          "failed_count": 0
+        }
+      },
+      "branches": [
+        {
+          "id": "branch-pharmacy-1792665874298-256-main",
+          "tenant_id": "pharmacy-1792665874298-256",
+          "branch_code": "AFYA-296-HQ",
+          "name": "Greenspan Care Pharmacy (HQ / Main)",
+          "premise_license_number": "PPB/RET/2026/8899",
+          "supervising_pharmacist_name": "Dr. Dennis Kibet",
+          "county": "Nairobi County",
+          "address": "Main Dispensary",
+          "phone": "+254 700 112 233",
+          "email": "info@greenspancare.co.ke",
+          "status": "active",
+          "created_at": "2026-10-22T10:44:34.298Z"
+        }
+      ],
+      "created_at": "2026-10-22T10:44:34.298Z",
+      "updated_at": "2026-10-22T10:44:55.726Z",
+      "approved_at": "2026-10-22T10:44:55.726Z",
+      "approved_by": "Platform SuperAdmin"
     }
   ],
   "users": [
@@ -1754,6 +1880,20 @@
       "created_at": "2026-10-20T07:21:57.235Z",
       "employee_id": "EMP-9999",
       "last_login": "2026-10-20T07:21:57.282Z"
+    },
+    {
+      "id": "user-admin-1792665874298-449",
+      "pharmacy_id": "pharmacy-1792665874298-256",
+      "name": "Dennis Kibet",
+      "email": "admin.kibet@greenspancare.co.ke",
+      "phone": "+254 700 112 233",
+      "role": "admin",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "SecurePassword#2026",
+      "must_change_password": true,
+      "created_at": "2026-10-22T10:44:34.298Z",
+      "last_login": "2026-10-22T10:45:00.385Z"
     }
   ],
   "patients": [
@@ -2392,6 +2532,32 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1792665895727-938",
+      "pharmacy_id": "pharmacy-1792665874298-256",
+      "pharmacy_name": "Greenspan Care Pharmacy",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin Platform SuperAdmin reviewed and approved pharmacy \"Greenspan Care Pharmacy\" (AFYA-296). Congratulations notification dispatched to +254 700 112 233.",
+      "timestamp": "2026-10-22T10:44:55.727Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792665874301-707",
+      "pharmacy_id": "pharmacy-1792665874298-256",
+      "pharmacy_name": "Greenspan Care Pharmacy",
+      "user_id": "user-admin-1792665874298-449",
+      "user_name": "Dennis Kibet",
+      "user_role": "admin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Pharmacy self-sign up submitted for \"Greenspan Care Pharmacy\" (AFYA-296). Payment reference: QHK99887766 (mpesa). Awaiting SuperAdmin Review & Approval.",
+      "timestamp": "2026-10-22T10:44:34.301Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1792480934277-5",
       "pharmacy_id": "pharmacy-1791962027266-876",
@@ -4119,6 +4285,44 @@
       "last_sync_at": "2026-10-18T08:21:00.433Z",
       "created_at": "2026-10-18T08:21:00.433Z",
       "updated_at": "2026-10-18T08:21:00.433Z"
+    },
+    {
+      "id": "tel-cfg-pharmacy-1792665874298-256",
+      "pharmacy_id": "pharmacy-1792665874298-256",
+      "provider_id": "RP_DIGITAL",
+      "enabled": true,
+      "authcode": "rp_live_key_ea883921b",
+      "deskphone": "+254 20 838 1224",
+      "click_to_call_endpoint": "https://indiavoice.rpdigitalphone.com/api/click_to_call_v2",
+      "survey_broadcast_endpoint": "https://indiavoice.rpdigitalphone.com/api/auto_survey_v2",
+      "live_call_endpoint": "https://indiavoice.rpdigitphone.com/api/live_call",
+      "call_list_endpoint": "https://indiavoice.rpdigitalphone.com/api/call_list",
+      "browser_phone_base_url": "https://kenyavoice.rpdigitalphone.com/Browser-Phone/Phone/indexNew.php",
+      "webhook_secret": "whsec_rp_pharmacy1792665874298256_key",
+      "firewall_ip_status": "CONFIRMED",
+      "outbound_ip_checklist": [
+        "Server Outbound Static IP: 52.59.50.79",
+        "RP Digital SIP Interconnect Port 5060/5061 Allowed",
+        "RTP Media UDP Port Range 10000-20000 Allowed",
+        "TLS 1.3 Encryption Active for Webhooks and API"
+      ],
+      "default_wait_time": 30,
+      "default_call_limit": 1800,
+      "survey_base_loc": "https://afyaconnect.ai.studio/audio/prompts",
+      "default_survey_welcome_prompt": "welcome_refill_prompt.wav",
+      "maximum_retries": 2,
+      "retry_interval_minutes": 15,
+      "status": "active",
+      "recording_allowlist_domains": [
+        "indiavoice.rpdigitalphone.com",
+        "kenyavoice.rpdigitalphone.com",
+        "rpdigitalphone.com",
+        "rpdigitphone.com",
+        "afyaconnect.co.ke"
+      ],
+      "last_sync_at": "2026-10-22T10:44:34.298Z",
+      "created_at": "2026-10-22T10:44:34.298Z",
+      "updated_at": "2026-10-22T10:44:34.298Z"
     }
   ],
   "callRecords": [

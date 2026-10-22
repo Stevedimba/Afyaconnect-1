@@ -192,6 +192,23 @@ export const api = {
     return res.json();
   },
 
+  // SuperAdmin Approve Pharmacy Facility
+  async approvePharmacy(pharmacyId: string): Promise<{
+    success: boolean;
+    pharmacy: PharmacyTenant;
+    message: string;
+  }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/approve`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   // Lipa na M-Pesa STK Push
   async initiateMpesaStkPush(payload: {
     phone: string;

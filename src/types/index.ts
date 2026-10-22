@@ -1,6 +1,6 @@
 export type Role = 'superadmin' | 'admin' | 'pharmacist' | 'pharmTech' | 'assistant' | 'patient';
 
-export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'deactivated';
+export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
 export type SubscriptionPlan = SubscriptionTier | 'starter' | 'growth' | 'pro' | 'enterprise';
 export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'SUSPENDED' | 'CANCELLED' | 'EXPIRED';
@@ -383,8 +383,10 @@ export interface PharmacyPaymentRecord {
   amount_kes: number;
   plan: string;
   billing_cycle: 'monthly' | 'annual';
-  status: 'completed' | 'pending' | 'failed';
+  status: 'completed' | 'pending' | 'failed' | 'submitted_for_review';
   paid_at: string;
+  confirmation_notes?: string;
+  pasted_confirmation_raw?: string;
 }
 
 export interface PharmacyTenant {
@@ -408,6 +410,10 @@ export interface PharmacyTenant {
   kyc_status?: 'verified' | 'pending' | 'rejected' | 'unverified';
   kyc_documents?: Record<string, PharmacyKycDocument>;
   payment_record?: PharmacyPaymentRecord;
+  approval_status?: 'pending_approval' | 'approved' | 'rejected';
+  approved_at?: string;
+  approved_by?: string;
+  pasted_payment_confirmation?: string;
   created_at: string;
   updated_at: string;
 }

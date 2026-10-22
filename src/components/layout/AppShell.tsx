@@ -100,6 +100,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [showPackageModal, setShowPackageModal] = useState(false);
+  const [showCongratulationsBanner, setShowCongratulationsBanner] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -969,6 +970,39 @@ export const AppShell: React.FC<AppShellProps> = ({
               </button>
             </div>
           )}
+          {/* SuperAdmin Approval Congratulations Notification for Pharmacy Admin (User Requirement) */}
+          {activePharmacy &&
+            ((activePharmacy as any).approval_status === 'approved' || (activePharmacy as any).approved_at) &&
+            currentRole === 'admin' &&
+            showCongratulationsBanner && (
+              <div className="mb-5 p-4 bg-gradient-to-r from-emerald-500/10 via-emerald-500/15 to-teal-500/10 border-2 border-emerald-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950 shadow-xs animate-in fade-in duration-300">
+                <div className="flex items-start sm:items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 ring-4 ring-emerald-50">
+                    <CheckCircle2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-emerald-950">
+                        🎉 Congratulations! {activePharmacy.name} is Officially Approved &amp; Live!
+                      </span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 font-bold uppercase">
+                        Facility Active
+                      </span>
+                    </div>
+                    <p className="text-slate-600 mt-0.5 leading-snug">
+                      Your pharmacy registration and payment confirmation details have been reviewed and approved by AfyaConnect SuperAdmin. Your pharmacy administrator account is fully active and ready to dispense.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCongratulationsBanner(false)}
+                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors cursor-pointer shrink-0 text-xs shadow-xs"
+                >
+                  Acknowledge &amp; Dismiss
+                </button>
+              </div>
+            )}
           {children}
         </main>
       </div>

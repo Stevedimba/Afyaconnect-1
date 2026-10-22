@@ -390,7 +390,7 @@ export default function App() {
           Connecting to AfyaCare Multi-Tenant Core...
         </div>
       ) : (
-        <ErrorBoundary fallbackTitle="AfyaConnect Workspace Error">
+        <ErrorBoundary fallbackTitle="AfyaConnect Workspace Error" onReset={refreshData}>
           {/* SUPERADMIN VIEWS */}
           {currentRole === 'superadmin' && (
             (activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (

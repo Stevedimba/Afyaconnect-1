@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { PatientRecord, DeliveryTask, VitalSign, Role, PharmacyTenant, UserSession } from '../../types';
 import { api, getSession } from '../../services/api';
+import { INITIAL_DELIVERY_TASKS } from '../../server/mockData';
 import { RoleReportsView } from '../reports/RoleReportsView';
 
 interface AssistantWorkspaceProps {
@@ -164,7 +165,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   const [sortBy, setSortBy] = useState<TaskSortBy>('due_time');
 
   // Task & Selection State
-  const [tasks, setTasks] = useState<DeliveryTask[]>([]);
+  const [tasks, setTasks] = useState<DeliveryTask[]>(INITIAL_DELIVERY_TASKS);
   const [selectedTaskId, setSelectedTaskId] = useState<string>('del-001');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [isMaskedPhone, setIsMaskedPhone] = useState(true);
@@ -1569,7 +1570,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredAndSortedTasks.map((task) => {
-                        const isSelected = activeTask.id === task.id;
+                        const isSelected = activeTask ? activeTask.id === task.id : false;
                         const isDelivery = task.task_type === 'delivery' || task.task_type === undefined;
                         const isReminder = task.task_type === 'reminder';
                         const isVitals = task.task_type === 'vitals';
@@ -1711,7 +1712,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 {/* MOBILE VIEW: CONVERT TASK TABLE INTO TOUCH CARDS (Item 14) */}
                 <div className="md:hidden divide-y divide-slate-100 p-2 space-y-2">
                   {filteredAndSortedTasks.map((task) => {
-                    const isSelected = activeTask.id === task.id;
+                    const isSelected = activeTask ? activeTask.id === task.id : false;
                     const isDelivery = task.task_type === 'delivery' || task.task_type === undefined;
                     const isReminder = task.task_type === 'reminder';
                     const isVitals = task.task_type === 'vitals';
@@ -1802,8 +1803,9 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
         {/* Right Column (1 col on lg): Active Task Quick Action Card */}
         <div className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col justify-between space-y-4">
-            <div className="space-y-4">
+          {activeTask ? (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 sm:p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold font-mono px-2 py-0.5 rounded bg-slate-900 text-white">
@@ -1934,7 +1936,20 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 </div>
               )}
             </div>
-          </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 text-center space-y-3">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Package className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-800">No Delivery Task Selected</h4>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Select a medication order from the delivery list to view patient contact, route window, and doorstep handover instructions.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
         </>
@@ -2214,7 +2229,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       )}
 
       {/* ITEM 14: MOBILE FULL-SCREEN / BOTTOM-SHEET TASK DETAIL MODAL */}
-      {mobileDetailOpen && (
+      {mobileDetailOpen && activeTask && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 space-y-4 animate-in slide-in-from-bottom duration-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2307,7 +2322,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       )}
 
       {/* MODAL: VIEW DELIVERY INSTRUCTIONS */}
-      {showDeliveryInstructionsModal && (
+      {showDeliveryInstructionsModal && activeTask && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-100">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2393,7 +2408,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
               <div>
                 <h3 className="text-base font-bold text-slate-900">Record Permitted Vitals</h3>
                 <span className="text-xs text-slate-500">
-                  Patient: {selectedPatient?.name || activeTask.patient_name}
+                  Patient: {selectedPatient?.name || activeTask?.patient_name || 'Patient Dossier'}
                 </span>
               </div>
               <button
@@ -2520,10 +2535,10 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-center space-y-2">
               <div className="text-xs text-slate-500 font-medium">Recipient</div>
               <div className="text-base font-bold text-slate-900">
-                {selectedPatient?.name || activeTask.patient_name}
+                {selectedPatient?.name || activeTask?.patient_name || 'Patient'}
               </div>
               <div className="text-xs font-mono text-slate-600">
-                {selectedPatient?.phone || activeTask.contact_phone}
+                {selectedPatient?.phone || activeTask?.contact_phone || '—'}
               </div>
 
               {callStatus === 'idle' && (
@@ -2556,7 +2571,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
             <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-1.5">
               <div className="font-bold text-slate-800 text-[11px]">Recommended Call Script:</div>
               <p className="text-[11px] text-slate-600 italic">
-                "Hujambo {selectedPatient?.name || activeTask.patient_name}, this is Kevin from AfyaCare
+                "Hujambo {selectedPatient?.name || activeTask?.patient_name || 'Patient'}, this is Kevin from AfyaCare
                 Heights Chemist confirming your scheduled refill delivery for today. Are you ready for
                 handover?"
               </p>

@@ -1587,9 +1587,9 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">{task.patient_name}</div>
                           <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
-                            <span className="font-bold text-slate-700">{task.task_code}</span>
+                            <span className="font-bold text-slate-700">{task?.task_code || task?.id || '—'}</span>
                             <span>·</span>
-                            <span>{task.patient_number}</span>
+                            <span>{task?.patient_number || '—'}</span>
                           </div>
                         </td>
 
