@@ -19,9 +19,7 @@ import { InactivityWarningModal } from './components/auth/InactivityWarningModal
 import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { Role, UserSession, PharmacyTenant, PatientRecord } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
-import { INITIAL_USERS } from './server/mockData';
 
 export default function App() {
   const initialSession = getSession();
@@ -233,17 +231,28 @@ export default function App() {
   };
 
   const handleRoleChange = async (newRole: Role, userId: string, pharmacyId: string) => {
-    const user = INITIAL_USERS.find((u) => u.id === userId);
-    if (!user) return;
+    try {
+      let targetUser: UserSession | undefined;
+      const allUsers = await api.getUsers();
+      if (userId) {
+        targetUser = allUsers.find((u: UserSession) => u.id === userId);
+      }
+      if (!targetUser) {
+        targetUser = allUsers.find((u: UserSession) => u.role === newRole && (!pharmacyId || u.pharmacy_id === pharmacyId));
+      }
+      if (!targetUser) {
+        // Fallback to active user with role updated
+        targetUser = { ...currentUser, role: newRole };
+      }
 
-    setSession(user);
-    setCurrentUser(user);
-    setCurrentRole(newRole);
+      setSession(targetUser);
+      setCurrentUser(targetUser);
+      setCurrentRole(newRole);
 
-    // Prompt new users on 1st login across all profiles
-    if (user.must_change_password || !user.last_login) {
-      setIsFirstLoginModalOpen(true);
-    }
+      // Prompt new users on 1st login across all profiles
+      if (targetUser.must_change_password || !targetUser.last_login) {
+        setIsFirstLoginModalOpen(true);
+      }
 
     // Reset impersonation when changing roles
     if (newRole !== 'superadmin') {
@@ -273,8 +282,11 @@ export default function App() {
       console.warn('Patient fetch scoped by role:', e);
     }
 
-    setNotification(`Switched persona to ${user.name} (${user.role.toUpperCase()})`);
+    setNotification(`Switched persona to ${targetUser.name} (${targetUser.role.toUpperCase()})`);
     setTimeout(() => setNotification(null), 3000);
+    } catch (err: any) {
+      console.error('Role change error:', err);
+    }
   };
 
   const handlePharmacyChange = async (pharmacyId: string) => {
@@ -521,14 +533,10 @@ export default function App() {
               activeTab={activeTab}
               onTabChange={setActiveTab}
               onViewPharmacistQueue={() => {
-                handleRoleChange('pharmacist', 'user-pharmacist-a', 'pharmacy-a');
                 setActiveTab('dashboard');
               }}
               onSwitchRole={(role) => {
-                const user = INITIAL_USERS.find((u) => u.role === role);
-                if (user) {
-                  handleRoleChange(role, user.id, user.pharmacy_id);
-                }
+                handleRoleChange(role, '', activePharmacy?.id || currentUser.pharmacy_id);
               }}
             />
           )}
@@ -536,7 +544,7 @@ export default function App() {
           {/* PATIENT "MY HEALTH" PORTAL VIEWS */}
           {currentRole === 'patient' && (
             <PatientPortal
-              patientId="patient-001"
+              patientId={currentUser.associated_patient_id || patients[0]?.id || currentUser.id}
               activeSection={activeTab}
               onSectionChange={setActiveTab}
             />

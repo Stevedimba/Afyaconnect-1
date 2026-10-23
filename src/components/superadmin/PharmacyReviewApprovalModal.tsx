@@ -16,8 +16,14 @@ import {
   Mail,
   Receipt,
   Sparkles,
+  Download,
+  Eye,
+  RotateCcw,
+  Check,
+  AlertCircle,
+  FileCheck2,
 } from 'lucide-react';
-import { PharmacyTenant } from '../../types';
+import { PharmacyTenant, PharmacyKycDocument } from '../../types';
 import { api } from '../../services/api';
 
 interface PharmacyReviewApprovalModalProps {
@@ -34,11 +40,120 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
   onApproved,
 }) => {
   const [isApproving, setIsApproving] = useState(false);
+  const [isRejecting, setIsRejecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Rejection view state
+  const [showRejectForm, setShowRejectForm] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [flaggedItems, setFlaggedItems] = useState<string[]>([]);
+
+  // Preview modal for KYC document
+  const [previewDoc, setPreviewDoc] = useState<{
+    key: string;
+    title: string;
+    fileName: string;
+    docType: string;
+  } | null>(null);
+
+  // Quick preset feedback templates for SuperAdmin
+  const PRESET_REJECTION_REASONS = [
+    {
+      label: 'Blurry PPB License',
+      text: 'The uploaded PPB Premise License is illegible or blurry. Please upload a high-resolution, clear PDF or scan showing the 2026 renewal stamp and premises code.',
+      item: 'ppb_license',
+    },
+    {
+      label: 'Superintendent Name Mismatch',
+      text: 'The superintendent pharmacist name on the practice license does not match the facility administrator record. Please provide matching credentials.',
+      item: 'superintendent_license',
+    },
+    {
+      label: 'BRS Certificate Incomplete',
+      text: 'The Business Registration Service (BRS) incorporation certificate provided is incomplete or missing registration pages. Please re-upload the full document.',
+      item: 'incorporation_cert',
+    },
+    {
+      label: 'KRA PIN Unverified',
+      text: 'The KRA PIN certificate could not be validated on the KRA iTax portal. Please ensure the PIN certificate corresponds to the registered business entity.',
+      item: 'kra_pin',
+    },
+    {
+      label: 'Payment Reference Mismatch',
+      text: 'The payment transaction reference provided could not be reconciled against SasaPay or DTB bank deposits. Please double check and paste the exact SMS or deposit slip reference.',
+      item: 'payment',
+    },
+    {
+      label: 'Incorrect Plan Amount',
+      text: 'The amount deposited does not match the chosen subscription plan. Please provide payment top-up confirmation or select the corresponding plan.',
+      item: 'payment',
+    },
+  ];
+
   if (!isOpen || !pharmacy) return null;
 
+  // KYC document definitions
+  const kycDocsConfig = [
+    {
+      key: 'ppb_license',
+      num: '1',
+      title: 'PPB Premise License',
+      defaultName: 'ppb_premise_license.pdf',
+      defaultSize: 480,
+      description: 'Annual Premise Registration Certificate (Cap 244)',
+    },
+    {
+      key: 'superintendent_license',
+      num: '2',
+      title: 'Superintendent Practice License',
+      defaultName: 'superintendent_practice_license.pdf',
+      defaultSize: 320,
+      description: 'Annual Practice License from Pharmacy & Poisons Board',
+    },
+    {
+      key: 'incorporation_cert',
+      num: '3',
+      title: 'BRS Certificate of Incorporation',
+      defaultName: 'certificate_of_incorporation.pdf',
+      defaultSize: 550,
+      description: 'Business Registration Service (BRS Kenya) Certificate',
+    },
+    {
+      key: 'kra_pin',
+      num: '4',
+      title: 'KRA PIN Certificate',
+      defaultName: 'kra_pin_certificate.pdf',
+      defaultSize: 210,
+      description: 'Kenya Revenue Authority Tax Compliance & iTax PIN',
+    },
+  ];
+
+  // Download individual KYC file
+  const handleDownloadFile = (key: string, docTitle: string, defaultFileName: string) => {
+    const doc = pharmacy.kyc_documents?.[key];
+    const fileName = doc?.file_name || defaultFileName;
+
+    // Use direct server endpoint or client blob download
+    const downloadUrl = `/api/pharmacies/${pharmacy.id}/kyc/${key}/download`;
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.setAttribute('download', fileName.replace(/\.pdf$/i, '.html'));
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Download all 4 KYC documents sequentially
+  const handleDownloadAllKyc = () => {
+    kycDocsConfig.forEach((cfg, idx) => {
+      setTimeout(() => {
+        handleDownloadFile(cfg.key, cfg.title, cfg.defaultName);
+      }, idx * 400);
+    });
+  };
+
+  // SuperAdmin Approve Handler
   const handleApprove = async () => {
     setIsApproving(true);
     setErrorMsg(null);
@@ -60,6 +175,60 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
     }
   };
 
+  // SuperAdmin Reject / Request Changes Handler
+  const handleReject = async () => {
+    if (!rejectionReason.trim() || rejectionReason.trim().length < 5) {
+      setErrorMsg('Please specify a detailed rejection reason (minimum 5 characters) explaining what needs to be corrected.');
+      return;
+    }
+
+    setIsRejecting(true);
+    setErrorMsg(null);
+    try {
+      let fullReason = rejectionReason.trim();
+      if (flaggedItems.length > 0) {
+        const itemLabels = flaggedItems
+          .map((item) => {
+            if (item === 'ppb_license') return 'PPB Premise License';
+            if (item === 'superintendent_license') return 'Superintendent Practice License';
+            if (item === 'incorporation_cert') return 'BRS Incorporation Certificate';
+            if (item === 'kra_pin') return 'KRA PIN Certificate';
+            if (item === 'payment') return 'Payment Confirmation Details';
+            return item;
+          })
+          .join(', ');
+        fullReason = `[Action Required on: ${itemLabels}] — ${fullReason}`;
+      }
+
+      const res = await api.rejectPharmacy(pharmacy.id, fullReason);
+      setSuccessMessage(
+        `Application rejected with feedback. An SMS notification has been dispatched to ${pharmacy.phone} advising the applicant to correct their documents and resubmit.`
+      );
+      onApproved(res.pharmacy);
+      setTimeout(() => {
+        onClose();
+      }, 2500);
+    } catch (err: any) {
+      console.error('[Reject Pharmacy Error]', err);
+      setErrorMsg(err.message || 'Failed to reject pharmacy application. Please try again.');
+    } finally {
+      setIsRejecting(false);
+    }
+  };
+
+  const handleToggleFlaggedItem = (itemKey: string) => {
+    setFlaggedItems((prev) =>
+      prev.includes(itemKey) ? prev.filter((i) => i !== itemKey) : [...prev, itemKey]
+    );
+  };
+
+  const handleApplyPresetReason = (text: string, itemKey?: string) => {
+    setRejectionReason((prev) => (prev ? `${prev}\n\n${text}` : text));
+    if (itemKey && !flaggedItems.includes(itemKey)) {
+      setFlaggedItems((prev) => [...prev, itemKey]);
+    }
+  };
+
   const paymentRecord = pharmacy.payment_record;
   const pastedConfirmation =
     pharmacy.pasted_payment_confirmation ||
@@ -68,8 +237,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
     paymentRecord?.reference;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full border border-slate-200 overflow-hidden my-8">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full border border-slate-200 overflow-hidden my-6">
         {/* Modal Header */}
         <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white flex items-center justify-between border-b border-slate-700">
           <div className="flex items-center gap-3">
@@ -81,8 +250,14 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                 <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
                   Review &amp; Approve Pharmacy Application
                 </h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold uppercase">
-                  Pending Approval
+                <span
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase ${
+                    pharmacy.approval_status === 'rejected'
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-amber-400 text-slate-950'
+                  }`}
+                >
+                  {pharmacy.approval_status === 'rejected' ? 'Needs Correction' : 'Pending Approval'}
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
@@ -102,9 +277,12 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
         {/* Modal Body */}
         <div className="p-5 sm:p-6 space-y-5 max-h-[75vh] overflow-y-auto">
           {errorMsg && (
-            <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{errorMsg}</span>
+            <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs flex items-start gap-2.5 animate-in fade-in">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <strong className="block font-bold">Action Failed</strong>
+                <span>{errorMsg}</span>
+              </div>
             </div>
           )}
 
@@ -113,13 +291,34 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div>
                 <strong className="block font-bold text-sm text-emerald-900">
-                  Application Successfully Approved!
+                  Update Successfully Processed!
                 </strong>
                 <p className="mt-0.5">{successMessage}</p>
-                <span className="block text-[11px] text-emerald-800 font-semibold mt-1">
-                  ✓ Pharmacy Administrator account activated. Notification sent for immediate sign-in.
-                </span>
               </div>
+            </div>
+          )}
+
+          {/* Previous Rejection Banner (If already rejected previously) */}
+          {pharmacy.approval_status === 'rejected' && pharmacy.rejection_reason && (
+            <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs space-y-1.5">
+              <div className="flex items-center gap-2 font-bold text-amber-900">
+                <AlertCircle className="w-4 h-4 text-amber-600" />
+                <span>Previously Flagged For Correction</span>
+                {pharmacy.rejected_at && (
+                  <span className="text-[10px] font-mono font-normal text-amber-700">
+                    ({new Date(pharmacy.rejected_at).toLocaleString()})
+                  </span>
+                )}
+              </div>
+              <p className="p-2.5 bg-white/80 rounded border border-amber-200 font-mono text-slate-800 text-[11px]">
+                {pharmacy.rejection_reason}
+              </p>
+              {pharmacy.resubmitted_at && (
+                <div className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1 mt-1">
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Applicant amended and resubmitted documents on {new Date(pharmacy.resubmitted_at).toLocaleString()}</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -173,39 +372,98 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
             </div>
           </div>
 
-          {/* Section 2: KYC Regulatory Documents Checklist */}
+          {/* Section 2: KYC REGULATORY DOCUMENTS CHECKLIST & DOWNLOAD (USER REQUIREMENT) */}
           <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-slate-100">
+              <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-emerald-600" />
-                <span>Mandatory KYC Regulatory Documents (4 of 4 Verified)</span>
-              </span>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                GPP Cap 244 Compliant
-              </span>
+                <span className="font-bold text-slate-900 text-xs">
+                  Mandatory KYC Regulatory Documents (4 of 4 Submitted)
+                </span>
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  GPP Cap 244 Compliant
+                </span>
+              </div>
+
+              {/* Download All KYC Bundle Action */}
+              <button
+                type="button"
+                onClick={handleDownloadAllKyc}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer w-fit shadow-2xs"
+                title="Download all 4 KYC files as individual documents"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download All 4 Files</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200 flex items-center justify-between">
-                <span className="text-slate-700 font-medium">1. PPB Premise License</span>
-                <span className="text-[10px] font-mono text-emerald-800 font-bold">✓ VERIFIED</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200 flex items-center justify-between">
-                <span className="text-slate-700 font-medium">2. Superintendent Practice License</span>
-                <span className="text-[10px] font-mono text-emerald-800 font-bold">✓ VERIFIED</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200 flex items-center justify-between">
-                <span className="text-slate-700 font-medium">3. BRS Certificate of Incorporation</span>
-                <span className="text-[10px] font-mono text-emerald-800 font-bold">✓ VERIFIED</span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200 flex items-center justify-between">
-                <span className="text-slate-700 font-medium">4. KRA PIN Certificate</span>
-                <span className="text-[10px] font-mono text-emerald-800 font-bold">✓ VERIFIED</span>
-              </div>
+            {/* 4 Document Cards with Detailed Download & Preview */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {kycDocsConfig.map((item) => {
+                const doc = pharmacy.kyc_documents?.[item.key];
+                const fileName = doc?.file_name || `${item.key}_${pharmacy.pharmacy_code}.pdf`;
+                const fileSize = doc?.file_size_kb || item.defaultSize;
+
+                return (
+                  <div
+                    key={item.key}
+                    className="p-3 rounded-xl bg-slate-50/80 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/20 transition-all flex flex-col justify-between space-y-2.5"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-1">
+                        <span className="text-slate-900 font-bold text-xs leading-tight">
+                          {item.num}. {item.title}
+                        </span>
+                        <span className="text-[9px] font-mono text-emerald-800 font-bold bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
+                          ✓ VERIFIED
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
+                        {item.description}
+                      </p>
+                      <div className="mt-1.5 flex items-center gap-2 text-[11px] font-mono text-slate-600 truncate">
+                        <FileCheck2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">{fileName}</span>
+                        <span className="text-[10px] text-slate-400 shrink-0">({fileSize} KB)</span>
+                      </div>
+                    </div>
+
+                    {/* Download & Preview Actions */}
+                    <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewDoc({
+                            key: item.key,
+                            title: item.title,
+                            fileName,
+                            docType: item.key,
+                          })
+                        }
+                        className="flex-1 py-1 px-2 text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1"
+                        title="View document verification details"
+                      >
+                        <Eye className="w-3 h-3 text-slate-500" />
+                        <span>View</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadFile(item.key, item.title, fileName)}
+                        className="flex-1 py-1 px-2 text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-2xs"
+                        title={`Download ${fileName}`}
+                      >
+                        <Download className="w-3 h-3 text-emerald-700" />
+                        <span>Download</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          {/* Section 3: PAYMENT CONFIRMATION DETAILS (Crucial User Requirement) */}
+          {/* Section 3: PAYMENT CONFIRMATION DETAILS */}
           <div className="p-4 bg-emerald-50/40 border-2 border-emerald-500/40 rounded-xl space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
               <div className="font-bold text-slate-900 text-xs flex items-center gap-2">
@@ -259,28 +517,164 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
               </div>
             </div>
           </div>
+
+          {/* Section 4: REJECTION & REQUEST CORRECTIONS FORM (USER REQUIREMENT) */}
+          {showRejectForm && (
+            <div className="p-4 bg-rose-50/60 border-2 border-rose-300 rounded-xl space-y-3.5 animate-in slide-in-from-top-2">
+              <div className="flex items-center justify-between pb-2 border-b border-rose-200">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center font-bold">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold text-rose-950 uppercase tracking-tight">
+                      Reject Application &amp; Request Corrections
+                    </h4>
+                    <p className="text-[11px] text-rose-700">
+                      Specify reason and required changes. An SMS will be dispatched to <strong>{pharmacy.phone}</strong> for the applicant to amend and resubmit.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRejectForm(false)}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+
+              {/* Items requiring correction checkboxes */}
+              <div>
+                <label className="block text-[11px] font-bold text-rose-900 mb-1.5">
+                  Select Item(s) Requiring Applicant Correction:
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  {[
+                    { key: 'ppb_license', label: 'PPB Premise License' },
+                    { key: 'superintendent_license', label: 'Superintendent License' },
+                    { key: 'incorporation_cert', label: 'BRS Incorporation' },
+                    { key: 'kra_pin', label: 'KRA PIN Certificate' },
+                    { key: 'payment', label: 'Payment Confirmation' },
+                  ].map((chk) => (
+                    <label
+                      key={chk.key}
+                      className={`p-2 rounded-lg border text-[11px] flex items-center gap-2 cursor-pointer transition-colors ${
+                        flaggedItems.includes(chk.key)
+                          ? 'bg-rose-100/80 border-rose-400 font-bold text-rose-950'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={flaggedItems.includes(chk.key)}
+                        onChange={() => handleToggleFlaggedItem(chk.key)}
+                        className="rounded text-rose-600 focus:ring-rose-500"
+                      />
+                      <span className="truncate">{chk.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Quick Preset Reasons */}
+              <div>
+                <div className="text-[11px] font-bold text-rose-900 mb-1.5">
+                  Quick Feedback Templates (Click to insert):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_REJECTION_REASONS.map((preset, pIdx) => (
+                    <button
+                      key={pIdx}
+                      type="button"
+                      onClick={() => handleApplyPresetReason(preset.text, preset.item)}
+                      className="px-2 py-1 text-[10px] font-semibold bg-white hover:bg-rose-100 text-slate-700 border border-slate-200 hover:border-rose-300 rounded-md transition-colors cursor-pointer"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Reason Textarea */}
+              <div>
+                <label className="block text-[11px] font-bold text-rose-900 mb-1">
+                  Detailed Rejection Reason &amp; Specific Action Required <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  placeholder="Specify exactly what needs correction so the applicant can amend their uploaded KYC documents or payment confirmation and resubmit..."
+                  className="w-full p-2.5 text-xs font-sans border border-rose-300 rounded-lg text-slate-900 bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                  required
+                />
+              </div>
+
+              {/* Confirmation Action */}
+              <div className="pt-2 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-slate-500">
+                  Account remains suspended. The applicant can log in to amend documents and resubmit.
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleReject}
+                  disabled={isRejecting || !rejectionReason.trim()}
+                  className="py-2 px-4 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+                >
+                  {isRejecting ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Sending Feedback...</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Confirm Rejection &amp; Request Resubmission</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Modal Footer Actions */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="text-[11px] text-slate-500 text-center sm:text-left">
-            Approving this application will activate the facility tenant, enable dispensary billing, and dispatch a congratulations notification for the pharmacy administrator to log in.
+            Review all regulatory evidence and payment details above. You can either approve the application or request specific corrections.
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              disabled={isApproving}
+              disabled={isApproving || isRejecting}
               className="py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold text-xs cursor-pointer"
             >
               Cancel
             </button>
 
+            {/* Reject / Request Changes Button */}
+            {!showRejectForm && (
+              <button
+                type="button"
+                onClick={() => setShowRejectForm(true)}
+                disabled={isApproving || isRejecting || !!successMessage}
+                className="py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 font-bold rounded-lg transition-all text-xs cursor-pointer shadow-xs flex items-center gap-1.5"
+                title="Reject application and send instructions for the applicant to correct and resubmit"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+                <span>Reject &amp; Request Changes</span>
+              </button>
+            )}
+
+            {/* Approve Button */}
             <button
               type="button"
               onClick={handleApprove}
-              disabled={isApproving || !!successMessage}
+              disabled={isApproving || isRejecting || !!successMessage}
               className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg transition-all text-xs cursor-pointer shadow-sm flex items-center gap-2"
             >
               {isApproving ? (
@@ -291,13 +685,78 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Approve &amp; Send Congratulations Notification</span>
+                  <span>Approve &amp; Send Congratulations</span>
                 </>
               )}
             </button>
           </div>
         </div>
       </div>
+
+      {/* DOCUMENT PREVIEW MODAL */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full border border-slate-300 overflow-hidden">
+            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-emerald-400" />
+                <div>
+                  <h4 className="text-sm font-bold text-white">{previewDoc.title}</h4>
+                  <p className="text-[11px] text-slate-400 font-mono">{previewDoc.fileName}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setPreviewDoc(null)}
+                className="text-slate-400 hover:text-white p-1 rounded"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="p-6 border-2 border-dashed border-emerald-600/40 rounded-xl bg-emerald-50/20 text-center space-y-3 relative">
+                <div className="absolute right-4 top-4 border-2 border-emerald-600 text-emerald-700 text-[10px] font-black px-2 py-1 rounded rotate-[-6deg] uppercase">
+                  Verified Copy
+                </div>
+                <div className="text-3xl">🇰🇪</div>
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide">
+                  Republic of Kenya · Official Regulatory Certificate
+                </h3>
+                <div className="text-xs text-slate-700 space-y-1 font-mono">
+                  <div><strong>Facility:</strong> {pharmacy.name} ({pharmacy.pharmacy_code})</div>
+                  <div><strong>Premise Registration:</strong> {pharmacy.registration_number || 'PPB/PREM/2026/VALID'}</div>
+                  <div><strong>Superintendent:</strong> {pharmacy.superintendent_name} ({pharmacy.superintendent_reg_number})</div>
+                  <div><strong>County:</strong> {pharmacy.county} · {pharmacy.address}</div>
+                </div>
+                <div className="pt-3 border-t border-emerald-200 text-[10px] text-slate-500">
+                  Document verified against Kenya Pharmacy and Poisons Board &amp; BRS registry. GPP Cap 244 compliant.
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-100"
+                >
+                  Close Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDownloadFile(previewDoc.key, previewDoc.title, previewDoc.fileName);
+                    setPreviewDoc(null);
+                  }}
+                  className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download This File</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

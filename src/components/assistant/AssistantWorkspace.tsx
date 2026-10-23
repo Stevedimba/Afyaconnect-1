@@ -50,7 +50,6 @@ import {
 } from 'lucide-react';
 import { PatientRecord, DeliveryTask, VitalSign, Role, PharmacyTenant, UserSession } from '../../types';
 import { api, getSession } from '../../services/api';
-import { INITIAL_DELIVERY_TASKS } from '../../server/mockData';
 import { RoleReportsView } from '../reports/RoleReportsView';
 
 interface AssistantWorkspaceProps {
@@ -165,8 +164,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   const [sortBy, setSortBy] = useState<TaskSortBy>('due_time');
 
   // Task & Selection State
-  const [tasks, setTasks] = useState<DeliveryTask[]>(INITIAL_DELIVERY_TASKS);
-  const [selectedTaskId, setSelectedTaskId] = useState<string>('del-001');
+  const [tasks, setTasks] = useState<DeliveryTask[]>([]);
+  const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [isMaskedPhone, setIsMaskedPhone] = useState(true);
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
@@ -319,11 +318,10 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   const loadTasks = async () => {
     try {
       const res = await api.getDeliveryTasks();
-      if (res && res.length > 0) {
-        setTasks(res);
-      }
+      setTasks(res || []);
     } catch (e) {
       console.error('Failed to load delivery tasks', e);
+      setTasks([]);
     }
   };
 

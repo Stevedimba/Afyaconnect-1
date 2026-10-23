@@ -20,7 +20,6 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
-import { INITIAL_USERS } from '../../server/mockData';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
 
 interface HeaderProps {
@@ -619,29 +618,21 @@ export const Header: React.FC<HeaderProps> = ({
                       ) : null}
                     </div>
                   )}
-                  <div className="px-3 py-1.5 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                    Switch Active Persona & Role
+                  <div className="px-3 py-2 text-xs border-b border-slate-100 bg-slate-50/70">
+                    <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                      Active Account
+                    </div>
+                    <div className="font-semibold text-slate-900 mt-0.5">
+                      {roleDisplay[currentRole]?.title || 'Authenticated User'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 capitalize">
+                      {roleDisplay[currentRole]?.subtitle || currentRole} · {activePharmacy?.name || 'Platform'}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1.5 text-[10px] text-emerald-700 font-semibold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                      <span>Production Isolation Active</span>
+                    </div>
                   </div>
-                  {INITIAL_USERS.map((user) => {
-                    const isCurrent = user.role === currentRole;
-                    return (
-                      <button
-                        key={user.id}
-                        onClick={() => handleSelectRole(user)}
-                        className={`w-full text-left px-3 py-2 text-xs flex items-center gap-2 hover:bg-slate-50 cursor-pointer ${
-                          isCurrent ? 'bg-slate-100 text-slate-900 font-medium' : 'text-slate-700'
-                        }`}
-                      >
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                        <div className="flex-1 truncate">
-                          <div className="font-medium text-slate-900 truncate">{user.name}</div>
-                          <div className="text-[10px] text-slate-500 capitalize">
-                            Role: {user.role} · {user.pharmacy_id}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
                   {onLogout && (
                     <div className="p-2 border-t border-slate-100 mt-1">
                       <button

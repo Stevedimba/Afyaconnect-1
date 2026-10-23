@@ -627,6 +627,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                             className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
                               pharmacy.status === 'active'
                                 ? 'bg-emerald-100 text-emerald-800'
+                                : (pharmacy as any).approval_status === 'rejected'
+                                ? 'bg-rose-100 text-rose-900 border border-rose-300 font-bold'
                                 : pharmacy.status === 'pending_approval' || (pharmacy as any).approval_status === 'pending_approval'
                                 ? 'bg-amber-100 text-amber-900 border border-amber-300 font-bold animate-pulse'
                                 : pharmacy.status === 'pending_onboarding' || pharmacy.status === 'pending'
@@ -634,21 +636,27 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {pharmacy.status === 'pending_approval' || (pharmacy as any).approval_status === 'pending_approval'
+                            {(pharmacy as any).approval_status === 'rejected'
+                              ? 'Needs Correction'
+                              : pharmacy.status === 'pending_approval' || (pharmacy as any).approval_status === 'pending_approval'
                               ? 'Pending Approval'
                               : pharmacy.status.replace('_', ' ')}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            {(pharmacy.status === 'pending_approval' || (pharmacy as any).approval_status === 'pending_approval') && (
+                            {(pharmacy.status === 'pending_approval' || (pharmacy as any).approval_status === 'pending_approval' || (pharmacy as any).approval_status === 'rejected') && (
                               <button
                                 onClick={() => setReviewApprovalTarget(pharmacy)}
-                                className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md transition-colors cursor-pointer whitespace-nowrap shadow-2xs flex items-center gap-1"
+                                className={`px-2.5 py-1 text-[11px] font-bold text-white rounded-md transition-colors cursor-pointer whitespace-nowrap shadow-2xs flex items-center gap-1 ${
+                                  (pharmacy as any).approval_status === 'rejected'
+                                    ? 'bg-rose-700 hover:bg-rose-800'
+                                    : 'bg-emerald-600 hover:bg-emerald-700'
+                                }`}
                                 title={`Review KYC documents and payment confirmation for ${pharmacy.name}`}
                               >
                                 <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>Review &amp; Approve</span>
+                                <span>{(pharmacy as any).approval_status === 'rejected' ? 'Re-inspect / Review' : 'Review & Approve'}</span>
                               </button>
                             )}
 

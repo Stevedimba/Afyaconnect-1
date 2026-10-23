@@ -34,7 +34,6 @@ import {
   Radio,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
-import { INITIAL_USERS } from '../../server/mockData';
 import { NotificationDrawer } from './NotificationDrawer';
 import { HelpGuideModal } from './HelpGuideModal';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
@@ -652,10 +651,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                               <button
                                 key={item.role}
                                 onClick={() => {
-                                  const match = INITIAL_USERS.find((u) => u.role === item.role);
-                                  if (match) {
-                                    onRoleChange(item.role, match.id, match.pharmacy_id);
-                                  }
+                                  onRoleChange(item.role, '', activePharmacy?.id || currentUser.pharmacy_id);
                                   setUserDropdownOpen(false);
                                 }}
                                 className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer flex items-center justify-between ${

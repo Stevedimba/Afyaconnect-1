@@ -209,6 +209,61 @@ export const api = {
     return res.json();
   },
 
+  // SuperAdmin Reject Pharmacy Application & Request Corrections
+  async rejectPharmacy(pharmacyId: string, reason: string): Promise<{
+    success: boolean;
+    pharmacy: PharmacyTenant;
+    message: string;
+  }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/reject`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Applicant Resubmit Corrected Pharmacy Application
+  async resubmitPharmacy(pharmacyId: string, payload: {
+    kyc_documents?: Record<string, any>;
+    payment?: any;
+    pasted_payment_confirmation?: string;
+    superintendent_name?: string;
+    superintendent_reg_number?: string;
+    address?: string;
+  }): Promise<{
+    success: boolean;
+    pharmacy: PharmacyTenant;
+    message: string;
+  }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/resubmit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Applicant Lookup Pharmacy by email, phone, or code
+  async lookupPharmacyPublic(query: string): Promise<{
+    found: boolean;
+    pharmacy?: PharmacyTenant;
+    admin_email?: string;
+    admin_phone?: string;
+  }> {
+    const res = await fetch(`/api/pharmacies/public-lookup?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return { found: false };
+    return res.json();
+  },
+
   // Lipa na M-Pesa STK Push
   async initiateMpesaStkPush(payload: {
     phone: string;
@@ -1791,7 +1846,14 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      customErr.approval_status = err.approval_status;
+      customErr.rejection_reason = err.rejection_reason;
+      customErr.pharmacy_id = err.pharmacy_id;
+      customErr.pharmacy = err.pharmacy;
+      customErr.can_resubmit = err.can_resubmit;
+      throw customErr;
     }
     const data = await res.json();
     setSession(data.user);

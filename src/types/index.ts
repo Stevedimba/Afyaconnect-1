@@ -413,6 +413,11 @@ export interface PharmacyTenant {
   approval_status?: 'pending_approval' | 'approved' | 'rejected';
   approved_at?: string;
   approved_by?: string;
+  rejection_reason?: string;
+  rejected_at?: string;
+  rejected_by?: string;
+  rejection_history?: Array<{ reason: string; rejected_at: string; rejected_by: string }>;
+  resubmitted_at?: string;
   pasted_payment_confirmation?: string;
   created_at: string;
   updated_at: string;

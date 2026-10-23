@@ -290,7 +290,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <ShieldAlert className="w-4 h-4 text-rose-600" />
-              <span>At-Risk Patients (9)</span>
+              <span>At-Risk Patients ({atRiskPatientsList.length})</span>
             </button>
           </div>
         </div>
@@ -407,14 +407,14 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               <AlertTriangle className={`w-4 h-4 ${activeQueueFilter === 'high' ? 'text-white' : 'text-rose-600'}`} />
             </div>
             <div className={`text-2xl font-bold font-mono tabular-nums leading-none mb-1 ${activeQueueFilter === 'high' ? 'text-white' : 'text-rose-600'}`}>
-              3
+              {highPriorityCount}
             </div>
             <div className={`text-xs font-medium leading-tight ${activeQueueFilter === 'high' ? 'text-rose-100' : 'text-slate-600'}`}>
               patients need attention
             </div>
           </button>
 
-          {/* PRIORITY 2: Refills (4 due today) */}
+          {/* PRIORITY 2: Refills */}
           <button
             onClick={() => setActiveQueueFilter('refill')}
             className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
@@ -430,14 +430,14 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               <Pill className={`w-4 h-4 ${activeQueueFilter === 'refill' ? 'text-white' : 'text-emerald-600'}`} />
             </div>
             <div className={`text-2xl font-bold font-mono tabular-nums leading-none mb-1 ${activeQueueFilter === 'refill' ? 'text-white' : 'text-emerald-600'}`}>
-              4
+              {refillsCount}
             </div>
             <div className={`text-xs font-medium leading-tight ${activeQueueFilter === 'refill' ? 'text-emerald-100' : 'text-slate-600'}`}>
               due today
             </div>
           </button>
 
-          {/* PRIORITY 3: Prescriptions (5 awaiting verification) */}
+          {/* PRIORITY 3: Prescriptions */}
           <button
             onClick={() => {
               if (onVerifyPrescription) {
@@ -462,7 +462,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
           </button>
 
-          {/* PRIORITY 4: Safety (1 unresolved medication issue) */}
+          {/* PRIORITY 4: Safety */}
           <button
             onClick={() => {
               setActiveQueueFilter('high');
@@ -485,7 +485,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
           </button>
 
-          {/* PRIORITY 5: Follow-ups (2 overdue) */}
+          {/* PRIORITY 5: Follow-ups */}
           <button
             onClick={() => setActiveQueueFilter('followup')}
             className={`text-left p-4 rounded-xl border transition-all cursor-pointer col-span-2 sm:col-span-1 ${
@@ -501,7 +501,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               <Clock className={`w-4 h-4 ${activeQueueFilter === 'followup' ? 'text-white' : 'text-amber-600'}`} />
             </div>
             <div className={`text-2xl font-bold font-mono tabular-nums leading-none mb-1 ${activeQueueFilter === 'followup' ? 'text-white' : 'text-amber-600'}`}>
-              2
+              {followupsCount}
             </div>
             <div className={`text-xs font-medium leading-tight ${activeQueueFilter === 'followup' ? 'text-amber-100' : 'text-slate-600'}`}>
               overdue
@@ -550,48 +550,55 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
           </button>
         </div>
 
-        {/* Visual Progress Steps (Created ➔ Verified ➔ Ready for dispensing ➔ Completed) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
-          {/* Step 1: Created */}
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>1. Created</span>
-            </div>
-            <div className="text-[11px] text-slate-500">Dr. Andrew Kibet (Clinician)</div>
-            <div className="text-[10px] text-emerald-700 font-medium">✓ Rx received</div>
+        {/* Visual Progress Steps (Conditional on Active Roster) */}
+        {patients.length === 0 ? (
+          <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center">
+            <p className="text-xs font-semibold text-slate-700">No active prescription workflow pending</p>
+            <p className="text-[11px] text-slate-400 mt-1">Prescriptions and dispensing lifecycles will appear here once registered.</p>
           </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1">
+            {/* Step 1: Created */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>1. Created</span>
+              </div>
+              <div className="text-[11px] text-slate-500">Rx Ingestion</div>
+              <div className="text-[10px] text-emerald-700 font-medium">✓ Validated</div>
+            </div>
 
-          {/* Step 2: Verified */}
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>2. Verified</span>
+            {/* Step 2: Verified */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>2. Verified</span>
+              </div>
+              <div className="text-[11px] text-slate-500">{currentUser?.name || 'Clinical Pharmacist'}</div>
+              <div className="text-[10px] text-emerald-700 font-medium">✓ Screened</div>
             </div>
-            <div className="text-[11px] text-slate-500">Pharm. Faith Mwangi</div>
-            <div className="text-[10px] text-emerald-700 font-medium">✓ Interaction screened</div>
-          </div>
 
-          {/* Step 3: Ready for Dispensing (ACTIVE) */}
-          <div className="p-3 rounded-xl bg-emerald-50 border-2 border-emerald-500 space-y-1 shadow-2xs">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
-              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping shrink-0" />
-              <span>3. Ready to Dispense</span>
+            {/* Step 3: Ready for Dispensing (ACTIVE) */}
+            <div className="p-3 rounded-xl bg-emerald-50 border-2 border-emerald-500 space-y-1 shadow-2xs">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+                <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping shrink-0" />
+                <span>3. Ready to Dispense</span>
+              </div>
+              <div className="text-[11px] text-emerald-800 font-medium">Action: Dispense Batch</div>
+              <div className="text-[10px] text-emerald-700 font-mono">FEFO Stock Allocation</div>
             </div>
-            <div className="text-[11px] text-emerald-800 font-medium">Action: Dispense batch</div>
-            <div className="text-[10px] text-emerald-700 font-mono">FEFO Stock: Aisle A-04</div>
-          </div>
 
-          {/* Step 4: Completed */}
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 opacity-75">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-              <span className="w-2 h-2 rounded-full bg-slate-300 shrink-0" />
-              <span>4. Completed</span>
+            {/* Step 4: Completed */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 opacity-75">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                <span className="w-2 h-2 rounded-full bg-slate-300 shrink-0" />
+                <span>4. Completed</span>
+              </div>
+              <div className="text-[11px] text-slate-400">Handover Confirmation</div>
+              <div className="text-[10px] text-slate-400">Dispensary Signoff</div>
             </div>
-            <div className="text-[11px] text-slate-400">Handover confirmation</div>
-            <div className="text-[10px] text-slate-400">Pending dispensary signoff</div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* PRIORITY QUEUE SECTION */}
@@ -646,19 +653,19 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span>🟢 Routine refills (4)</span>
+              <span>🟢 Routine refills ({refillsCount})</span>
             </button>
           </div>
         </div>
 
-        {/* 🔴 SECTION 1: 3 HIGH PRIORITY */}
+        {/* 🔴 SECTION 1: HIGH PRIORITY */}
         {(activeQueueFilter === 'all' || activeQueueFilter === 'high') && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="text-base" role="img" aria-label="High priority">🔴</span>
                 <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                  3 High Priority
+                  {highPriorityCount} High Priority
                 </h3>
               </div>
               <div className="text-xs text-slate-500 font-mono">
@@ -666,24 +673,26 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               </div>
             </div>
 
-            {/* Quick summary line matching user spec: Possible drug interaction — 1 · Abnormal vital — 1 · Allergy conflict — 1 */}
-            <div className="flex flex-wrap items-center gap-3 text-xs bg-rose-50/70 border border-rose-200/80 rounded-lg px-3.5 py-2 text-rose-900">
-              <span className="font-semibold text-rose-800">Critical Breakdown:</span>
-              <span className="flex items-center gap-1">
-                <Activity className="w-3.5 h-3.5 text-rose-600" />
-                <span>Possible drug interaction — <strong>1</strong></span>
-              </span>
-              <span aria-hidden="true" className="text-rose-300">·</span>
-              <span className="flex items-center gap-1">
-                <HeartPulse className="w-3.5 h-3.5 text-rose-600" />
-                <span>Abnormal vital — <strong>1</strong></span>
-              </span>
-              <span aria-hidden="true" className="text-rose-300">·</span>
-              <span className="flex items-center gap-1">
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                <span>Allergy conflict — <strong>1</strong></span>
-              </span>
-            </div>
+            {/* Dynamic Critical Breakdown */}
+            {highPriorityItems.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-xs bg-rose-50/70 border border-rose-200/80 rounded-lg px-3.5 py-2 text-rose-900">
+                <span className="font-semibold text-rose-800">Critical Breakdown:</span>
+                <span className="flex items-center gap-1">
+                  <Activity className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Possible drug interaction — <strong>{highPriorityItems.filter((i) => i.type === 'drug_interaction').length}</strong></span>
+                </span>
+                <span aria-hidden="true" className="text-rose-300">·</span>
+                <span className="flex items-center gap-1">
+                  <HeartPulse className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Abnormal vital — <strong>{highPriorityItems.filter((i) => i.type === 'abnormal_vital').length}</strong></span>
+                </span>
+                <span aria-hidden="true" className="text-rose-300">·</span>
+                <span className="flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Allergy conflict — <strong>{highPriorityItems.filter((i) => i.type === 'allergy_conflict').length}</strong></span>
+                </span>
+              </div>
+            )}
 
             {/* Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">

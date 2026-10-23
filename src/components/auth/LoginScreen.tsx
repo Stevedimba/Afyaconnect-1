@@ -9,8 +9,10 @@ import {
   AlertCircle,
   Building2,
   Lock,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react';
-import { UserSession } from '../../types';
+import { UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
 import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
 
@@ -31,11 +33,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isSelfSignUpOpen, setIsSelfSignUpOpen] = useState(false);
+  const [rejectedPharmacy, setRejectedPharmacy] = useState<PharmacyTenant | null>(null);
+  const [rejectionFeedback, setRejectionFeedback] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setLoginError(null);
+    setRejectedPharmacy(null);
+    setRejectionFeedback(null);
 
     try {
       const response = await api.login({
@@ -44,7 +50,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       });
       onLogin(response.user);
     } catch (err: any) {
-      setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
+      if (err.approval_status === 'rejected' || err.can_resubmit) {
+        setRejectedPharmacy(err.pharmacy || null);
+        setRejectionFeedback(err.rejection_reason || err.message);
+        setLoginError(null);
+      } else {
+        setRejectedPharmacy(null);
+        setRejectionFeedback(null);
+        setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -132,6 +146,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
+            {/* Application Rejected / Needs Correction Banner */}
+            {rejectedPharmacy && (
+              <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-xl space-y-2.5 text-xs animate-in fade-in shadow-xs">
+                <div className="flex items-center gap-2 font-bold text-rose-950">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Action Required: Application Needs Correction</span>
+                </div>
+                <p className="text-slate-700 text-xs leading-relaxed">
+                  Your application for <strong>{rejectedPharmacy.name}</strong> was reviewed by AfyaConnect SuperAdmin and requires updates:
+                </p>
+                <div className="p-2.5 bg-white rounded-lg border border-rose-200 text-rose-950 font-mono text-[11px] leading-relaxed whitespace-pre-wrap shadow-inner">
+                  {rejectionFeedback || rejectedPharmacy.rejection_reason}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSelfSignUpOpen(true)}
+                  className="w-full py-2.5 px-4 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Correct Documents &amp; Resubmit Application</span>
+                </button>
+              </div>
+            )}
+
             {loginError && (
               <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -200,7 +238,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <span className="text-slate-500">New pharmacy facility?</span>
               <button
                 type="button"
-                onClick={() => setIsSelfSignUpOpen(true)}
+                onClick={() => {
+                  setRejectedPharmacy(null);
+                  setRejectionFeedback(null);
+                  setIsSelfSignUpOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer hover:underline"
               >
                 <span>Register facility</span>
@@ -214,7 +256,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Pharmacy Self Sign-Up Wizard Modal */}
       <PharmacySelfSignUpModal
         isOpen={isSelfSignUpOpen}
-        onClose={() => setIsSelfSignUpOpen(false)}
+        initialPharmacy={rejectedPharmacy}
+        initialStep={rejectedPharmacy ? 7 : 1}
+        onClose={() => {
+          setIsSelfSignUpOpen(false);
+          setRejectedPharmacy(null);
+          setRejectionFeedback(null);
+        }}
         onSuccess={(user) => {
           setIsSelfSignUpOpen(false);
           onLogin(user);

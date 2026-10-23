@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-22T10:44:55.727Z",
+  "last_updated_at": "2026-10-23T09:30:48.457Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -1412,6 +1412,140 @@
       "updated_at": "2026-10-22T10:44:55.726Z",
       "approved_at": "2026-10-22T10:44:55.726Z",
       "approved_by": "Platform SuperAdmin"
+    },
+    {
+      "id": "pharmacy-1792746746008-932",
+      "pharmacy_code": "AFYA-808",
+      "name": "Nature pharmacy",
+      "registration_number": "ppb/prem/2026/1256",
+      "phone": "+254 704472293",
+      "email": "nature@gmail.com",
+      "address": "united mall 2nd floor",
+      "county": "Kisumu County",
+      "status": "active",
+      "approval_status": "approved",
+      "pasted_payment_confirmation": "QHK12234832 Confirmed. KES 3,500 paid to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay). Ref: QHK12234832",
+      "subscription_plan": "basic",
+      "communication_profile_type": "PHARMACY_STANDARD",
+      "superintendent_name": "Dr. Clive Gisairo",
+      "superintendent_reg_number": "ps/2345/2026",
+      "kyc_status": "verified",
+      "kyc_documents": {
+        "ppb_license": {
+          "id": "kyc-ppb-updated",
+          "name": "PPB Premise Registration Certificate",
+          "doc_type": "ppb_license",
+          "file_name": "Nature_Pharmacy_PPB_Premise_2026_HD.pdf",
+          "file_size_kb": 512,
+          "uploaded_at": "2026-10-23T09:12:26.047Z",
+          "status": "verified"
+        },
+        "superintendent_license": {
+          "id": "kyc-supt-1792746746008",
+          "name": "Superintendent Pharmacist Practice License",
+          "doc_type": "superintendent_license",
+          "file_name": "superintendent_practice_license.pdf",
+          "file_size_kb": 320,
+          "uploaded_at": "2026-10-23T09:12:26.008Z",
+          "status": "verified",
+          "verified_by": "KPB / PPB License Database",
+          "verified_at": "2026-10-23T09:12:26.008Z",
+          "document_url": "/docs/kyc/superintendent_license.pdf"
+        },
+        "incorporation_cert": {
+          "id": "kyc-brs-1792746746008",
+          "name": "Certificate of Incorporation / BRS Business Registration",
+          "doc_type": "incorporation_cert",
+          "file_name": "certificate_of_incorporation.pdf",
+          "file_size_kb": 550,
+          "uploaded_at": "2026-10-23T09:12:26.008Z",
+          "status": "verified",
+          "verified_by": "BRS Kenya Registry Check",
+          "verified_at": "2026-10-23T09:12:26.008Z",
+          "document_url": "/docs/kyc/incorporation.pdf"
+        },
+        "kra_pin": {
+          "id": "kyc-kra-1792746746008",
+          "name": "KRA PIN Certificate",
+          "doc_type": "kra_pin",
+          "file_name": "kra_pin_certificate.pdf",
+          "file_size_kb": 210,
+          "uploaded_at": "2026-10-23T09:12:26.008Z",
+          "status": "verified",
+          "verified_by": "KRA iTax Verification",
+          "verified_at": "2026-10-23T09:12:26.008Z",
+          "document_url": "/docs/kyc/kra_pin.pdf"
+        }
+      },
+      "payment_record": {
+        "payment_id": "pay-1792746746008-717",
+        "reference": "QHK12234832",
+        "method": "mpesa",
+        "phone_number": "+254 704472293",
+        "amount_kes": 3500,
+        "plan": "basic",
+        "billing_cycle": "monthly",
+        "status": "completed",
+        "confirmation_notes": "QHK12234832 Confirmed. KES 3,500 paid to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay). Ref: QHK12234832",
+        "pasted_confirmation_raw": "QHK12234832 Confirmed. KES 3,500 paid to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay). Ref: QHK12234832",
+        "paid_at": "2026-10-23T09:12:26.008Z"
+      },
+      "communications": {
+        "voice_enabled": true,
+        "did_number": "+254 20 772 4001",
+        "did_provider": "RP Digital Phone",
+        "did_provider_id": "RP-DID-AFYA-808",
+        "voice_mode": "dedicated",
+        "sms_enabled": true,
+        "sms_mode": "shared",
+        "sms_sender": "AFYACARE",
+        "whatsapp_enabled": true,
+        "whatsapp_number": "+254 700 000 111",
+        "whatsapp_business_account_id": "WABA-AFYA-808",
+        "whatsapp_phone_number_id": "WABA-PHONE-AFYA-808",
+        "whatsapp_mode": "shared",
+        "status": "active",
+        "last_test_at": "2026-10-23T09:12:26.008Z",
+        "last_test_status": "success",
+        "usage": {
+          "sms_count": 0,
+          "whatsapp_count": 0,
+          "voice_minutes": 0,
+          "calls_count": 0,
+          "failed_count": 0
+        }
+      },
+      "branches": [
+        {
+          "id": "branch-pharmacy-1792746746008-932-main",
+          "tenant_id": "pharmacy-1792746746008-932",
+          "branch_code": "AFYA-808-HQ",
+          "name": "Nature pharmacy (HQ / Main)",
+          "premise_license_number": "ppb/prem/2026/1256",
+          "supervising_pharmacist_name": "Dr. Clive Gisairo",
+          "county": "Kisumu County",
+          "address": "united mall 2nd floor",
+          "phone": "+254 704472293",
+          "email": "nature@gmail.com",
+          "status": "active",
+          "created_at": "2026-10-23T09:12:26.008Z"
+        }
+      ],
+      "created_at": "2026-10-23T09:12:26.008Z",
+      "updated_at": "2026-10-23T09:12:26.057Z",
+      "rejection_reason": "The uploaded PPB Premise License is blurry. Please upload a high-resolution scan showing the 2026 renewal stamp.",
+      "rejected_at": "2026-10-23T09:12:26.030Z",
+      "rejected_by": "Platform SuperAdmin",
+      "rejection_history": [
+        {
+          "reason": "The uploaded PPB Premise License is blurry. Please upload a high-resolution scan showing the 2026 renewal stamp.",
+          "rejected_at": "2026-10-23T09:12:26.031Z",
+          "rejected_by": "Platform SuperAdmin"
+        }
+      ],
+      "resubmitted_at": "2026-10-23T09:12:26.050Z",
+      "approved_at": "2026-10-23T09:12:26.057Z",
+      "approved_by": "Platform SuperAdmin"
     }
   ],
   "users": [
@@ -1894,6 +2028,19 @@
       "must_change_password": true,
       "created_at": "2026-10-22T10:44:34.298Z",
       "last_login": "2026-10-22T10:45:00.385Z"
+    },
+    {
+      "id": "user-admin-1792746746008-434",
+      "pharmacy_id": "pharmacy-1792746746008-932",
+      "name": "Dr. Clive Gisairo",
+      "email": "nature@gmail.com",
+      "phone": "+254 704472293",
+      "role": "admin",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "Password#2026",
+      "must_change_password": false,
+      "created_at": "2026-10-23T09:12:26.008Z"
     }
   ],
   "patients": [
@@ -2532,6 +2679,71 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-cleanup-1792747848457",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "AfyaConnect Production Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "MOCK_DATA_CLEANUP",
+      "severity": "info",
+      "details": "Production Data Isolation: Removed 3 auto-seeded mock invoices and 1 linked test transactions. Backed up to data/backups/production-pre-mock-cleanup-backup.json before cleanup.",
+      "timestamp": "2026-10-23T09:30:48.457Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792746746057-381",
+      "pharmacy_id": "pharmacy-1792746746008-932",
+      "pharmacy_name": "Nature pharmacy",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin Platform SuperAdmin reviewed and approved pharmacy \"Nature pharmacy\" (AFYA-808). Congratulations notification dispatched to +254 704472293.",
+      "timestamp": "2026-10-23T09:12:26.057Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792746746050-622",
+      "pharmacy_id": "pharmacy-1792746746008-932",
+      "pharmacy_name": "Nature pharmacy",
+      "user_id": "applicant",
+      "user_name": "Dr. Clive Gisairo",
+      "user_role": "admin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "medium",
+      "details": "Pharmacy \"Nature pharmacy\" (AFYA-808) corrected regulatory documents / payment and resubmitted application for SuperAdmin review.",
+      "timestamp": "2026-10-23T09:12:26.050Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792746746031-679",
+      "pharmacy_id": "pharmacy-1792746746008-932",
+      "pharmacy_name": "Nature pharmacy",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin Platform SuperAdmin rejected application for pharmacy \"Nature pharmacy\" (AFYA-808). Reason: \"The uploaded PPB Premise License is blurry. Please upload a high-resolution scan showing the 2026 renewal stamp.\". Feedback SMS sent to +254 704472293.",
+      "timestamp": "2026-10-23T09:12:26.031Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792746746012-211",
+      "pharmacy_id": "pharmacy-1792746746008-932",
+      "pharmacy_name": "Nature pharmacy",
+      "user_id": "user-admin-1792746746008-434",
+      "user_name": "Dr. Clive Gisairo",
+      "user_role": "admin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Pharmacy self-sign up submitted for \"Nature pharmacy\" (AFYA-808). Payment reference: QHK12234832 (mpesa). Awaiting SuperAdmin Review & Approval.",
+      "timestamp": "2026-10-23T09:12:26.012Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1792665895727-938",
       "pharmacy_id": "pharmacy-1792665874298-256",
@@ -4323,6 +4535,44 @@
       "last_sync_at": "2026-10-22T10:44:34.298Z",
       "created_at": "2026-10-22T10:44:34.298Z",
       "updated_at": "2026-10-22T10:44:34.298Z"
+    },
+    {
+      "id": "tel-cfg-pharmacy-1792746746008-932",
+      "pharmacy_id": "pharmacy-1792746746008-932",
+      "provider_id": "RP_DIGITAL",
+      "enabled": true,
+      "authcode": "rp_live_key_ea883921b",
+      "deskphone": "+254 20 772 4001",
+      "click_to_call_endpoint": "https://indiavoice.rpdigitalphone.com/api/click_to_call_v2",
+      "survey_broadcast_endpoint": "https://indiavoice.rpdigitalphone.com/api/auto_survey_v2",
+      "live_call_endpoint": "https://indiavoice.rpdigitphone.com/api/live_call",
+      "call_list_endpoint": "https://indiavoice.rpdigitalphone.com/api/call_list",
+      "browser_phone_base_url": "https://kenyavoice.rpdigitalphone.com/Browser-Phone/Phone/indexNew.php",
+      "webhook_secret": "whsec_rp_pharmacy1792746746008932_key",
+      "firewall_ip_status": "CONFIRMED",
+      "outbound_ip_checklist": [
+        "Server Outbound Static IP: 52.59.50.79",
+        "RP Digital SIP Interconnect Port 5060/5061 Allowed",
+        "RTP Media UDP Port Range 10000-20000 Allowed",
+        "TLS 1.3 Encryption Active for Webhooks and API"
+      ],
+      "default_wait_time": 30,
+      "default_call_limit": 1800,
+      "survey_base_loc": "https://afyaconnect.ai.studio/audio/prompts",
+      "default_survey_welcome_prompt": "welcome_refill_prompt.wav",
+      "maximum_retries": 2,
+      "retry_interval_minutes": 15,
+      "status": "active",
+      "recording_allowlist_domains": [
+        "indiavoice.rpdigitalphone.com",
+        "kenyavoice.rpdigitalphone.com",
+        "rpdigitalphone.com",
+        "rpdigitphone.com",
+        "afyaconnect.co.ke"
+      ],
+      "last_sync_at": "2026-10-23T09:12:26.009Z",
+      "created_at": "2026-10-23T09:12:26.009Z",
+      "updated_at": "2026-10-23T09:12:26.009Z"
     }
   ],
   "callRecords": [
@@ -4627,163 +4877,9 @@
       "created_at": "2026-10-18T07:14:37.267Z"
     }
   ],
-  "invoices": [
-    {
-      "id": "inv-seed-001",
-      "pharmacy_id": "pharmacy-1791962027266-876",
-      "pharmacy_name": "Nairobi Central Care Pharmacy",
-      "invoice_number": "AFYA-INV-2026-1001",
-      "customer_id": "patient-001",
-      "customer_name": "Amina Hassan",
-      "customer_phone": "+254 711 222 333",
-      "customer_email": "amina.hassan@afyacare.co.ke",
-      "prescription_id": "rx-001",
-      "items": [
-        {
-          "id": "item-1",
-          "description": "Metformin Hydrochloride 500mg (60 tabs)",
-          "quantity": 1,
-          "unit_price_kes": 1200,
-          "total_kes": 1200
-        },
-        {
-          "id": "item-2",
-          "description": "Losartan Potassium 50mg (30 tabs)",
-          "quantity": 1,
-          "unit_price_kes": 1650,
-          "total_kes": 1650
-        }
-      ],
-      "subtotal_kes": 2850,
-      "tax_kes": 0,
-      "discount_kes": 0,
-      "total_kes": 2850,
-      "amount_paid_kes": 2850,
-      "balance_due_kes": 0,
-      "currency": "KES",
-      "status": "PAID",
-      "due_date": "2026-10-25T08:20:40.012Z",
-      "notes": "Monthly chronic maintenance refill (Hypertension & Diabetes Type 2).",
-      "created_by_id": "user-pharmacist-a",
-      "created_by_name": "Dr. Kiprop Chemist",
-      "created_at": "2026-10-18T08:20:40.012Z",
-      "updated_at": "2026-10-18T08:21:28.197Z",
-      "paid_at": "2026-10-18T08:21:28.197Z"
-    },
-    {
-      "id": "inv-seed-002",
-      "pharmacy_id": "pharmacy-1791962027266-876",
-      "pharmacy_name": "Nairobi Central Care Pharmacy",
-      "invoice_number": "AFYA-INV-2026-1002",
-      "customer_id": "patient-002",
-      "customer_name": "John Kamau",
-      "customer_phone": "+254 722 333 444",
-      "customer_email": "john.kamau@afyacare.co.ke",
-      "items": [
-        {
-          "id": "item-3",
-          "description": "Salbutamol Inhaler 100mcg (1 canister)",
-          "quantity": 2,
-          "unit_price_kes": 850,
-          "total_kes": 1700
-        },
-        {
-          "id": "item-4",
-          "description": "Amoxicillin / Clavulanate 625mg (14 tabs)",
-          "quantity": 1,
-          "unit_price_kes": 1550,
-          "total_kes": 1550
-        }
-      ],
-      "subtotal_kes": 3250,
-      "tax_kes": 0,
-      "discount_kes": 0,
-      "total_kes": 3250,
-      "amount_paid_kes": 0,
-      "balance_due_kes": 3250,
-      "currency": "KES",
-      "status": "ISSUED",
-      "due_date": "2026-10-25T08:20:40.012Z",
-      "notes": "Respiratory flare-up acute therapy and bronchodilator.",
-      "created_by_id": "user-admin-a",
-      "created_by_name": "Dr. Wanjiku Muthoni",
-      "created_at": "2026-10-18T08:20:40.012Z",
-      "updated_at": "2026-10-18T08:20:40.012Z"
-    },
-    {
-      "id": "inv-seed-003",
-      "pharmacy_id": "pharmacy-1791962027266-876",
-      "pharmacy_name": "Nairobi Central Care Pharmacy",
-      "invoice_number": "AFYA-INV-2026-1003",
-      "customer_id": "patient-003",
-      "customer_name": "Grace Achieng",
-      "customer_phone": "+254 733 444 555",
-      "items": [
-        {
-          "id": "item-5",
-          "description": "Blood Glucose Test Strips (Pack of 50)",
-          "quantity": 1,
-          "unit_price_kes": 2200,
-          "total_kes": 2200
-        },
-        {
-          "id": "item-6",
-          "description": "Digital Blood Pressure Monitor Cuff",
-          "quantity": 1,
-          "unit_price_kes": 3800,
-          "total_kes": 3800
-        }
-      ],
-      "subtotal_kes": 6000,
-      "tax_kes": 0,
-      "discount_kes": 500,
-      "total_kes": 5500,
-      "amount_paid_kes": 5500,
-      "balance_due_kes": 0,
-      "currency": "KES",
-      "status": "PAID",
-      "due_date": "2026-10-18T08:20:40.012Z",
-      "paid_at": "2026-10-18T08:20:40.012Z",
-      "notes": "Home vitals self-monitoring bundle - Paid via SasaPay M-Pesa.",
-      "created_by_id": "user-pharmacist-a",
-      "created_by_name": "Dr. Kiprop Chemist",
-      "created_at": "2026-10-18T08:20:40.012Z",
-      "updated_at": "2026-10-18T08:20:40.012Z"
-    }
-  ],
+  "invoices": [],
   "sasapayConfigs": [],
-  "paymentTransactions": [
-    {
-      "id": "txn-1792311683508-756",
-      "pharmacy_tenant_id": "pharmacy-1791962027266-876",
-      "invoice_id": "inv-seed-001",
-      "invoice_number": "AFYA-INV-2026-1001",
-      "customer_id": "patient-001",
-      "customer_name": "Amina Hassan",
-      "customer_phone": "254712999888",
-      "provider_name": "SASAPAY",
-      "merchant_transaction_reference": "TXN-SASA-AFYA-INV-2026-1001-680333",
-      "provider_checkout_request_id": "ws_SASAPAY_1792311683508_974534",
-      "amount": 2850,
-      "currency": "KES",
-      "payment_channel": "63902",
-      "payment_status": "SUCCEEDED",
-      "provider_response_code": "0",
-      "provider_message": "Success. SasaPay payment request accepted for 254712999888 on channel 63902",
-      "customer_mobile": "254712999888",
-      "created_at": "2026-10-18T08:21:23.508Z",
-      "updated_at": "2026-10-18T08:21:28.197Z",
-      "raw_response": {
-        "status": true,
-        "response_code": "0",
-        "response_description": "Success. SasaPay payment request accepted for 254712999888 on channel 63902",
-        "CheckoutRequestID": "ws_SASAPAY_1792311683508_974534",
-        "MerchantTransactionReference": "TXN-SASA-1792311683508-953"
-      },
-      "verified_at": "2026-10-18T08:21:28.197Z",
-      "provider_transaction_code": "SASA1688197"
-    }
-  ],
+  "paymentTransactions": [],
   "callbackProcessingRecords": [],
   "reconciliationExceptions": []
 }
