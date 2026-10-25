@@ -690,7 +690,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            {step < 7 && (
+            {step < 7 && (import.meta.env.VITE_APP_ENV === 'demonstration' || import.meta.env.DEV) && (
               <button
                 type="button"
                 onClick={handleQuickDemoFill}
