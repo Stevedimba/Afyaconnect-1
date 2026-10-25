@@ -1182,7 +1182,9 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
         status: 'verified',
         verified_by: 'PPB Direct Registry Validation',
         verified_at: new Date().toISOString(),
-        document_url: kyc_documents.ppb_license.document_url || '/docs/kyc/ppb_license.pdf',
+        document_url: `/api/pharmacies/${newPharmacyId}/kyc/ppb_license/download`,
+        data_url: kyc_documents.ppb_license.data_url,
+        mime_type: kyc_documents.ppb_license.mime_type || 'application/pdf',
       },
       superintendent_license: {
         id: `kyc-supt-${Date.now()}`,
@@ -1194,7 +1196,9 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
         status: 'verified',
         verified_by: 'KPB / PPB License Database',
         verified_at: new Date().toISOString(),
-        document_url: kyc_documents.superintendent_license.document_url || '/docs/kyc/superintendent_license.pdf',
+        document_url: `/api/pharmacies/${newPharmacyId}/kyc/superintendent_license/download`,
+        data_url: kyc_documents.superintendent_license.data_url,
+        mime_type: kyc_documents.superintendent_license.mime_type || 'application/pdf',
       },
       incorporation_cert: {
         id: `kyc-brs-${Date.now()}`,
@@ -1206,7 +1210,9 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
         status: 'verified',
         verified_by: 'BRS Kenya Registry Check',
         verified_at: new Date().toISOString(),
-        document_url: kyc_documents.incorporation_cert.document_url || '/docs/kyc/incorporation.pdf',
+        document_url: `/api/pharmacies/${newPharmacyId}/kyc/incorporation_cert/download`,
+        data_url: kyc_documents.incorporation_cert.data_url,
+        mime_type: kyc_documents.incorporation_cert.mime_type || 'application/pdf',
       },
       kra_pin: {
         id: `kyc-kra-${Date.now()}`,
@@ -1218,7 +1224,9 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
         status: 'verified',
         verified_by: 'KRA iTax Verification',
         verified_at: new Date().toISOString(),
-        document_url: kyc_documents.kra_pin.document_url || '/docs/kyc/kra_pin.pdf',
+        document_url: `/api/pharmacies/${newPharmacyId}/kyc/kra_pin/download`,
+        data_url: kyc_documents.kra_pin.data_url,
+        mime_type: kyc_documents.kra_pin.mime_type || 'application/pdf',
       },
     };
 
@@ -1617,7 +1625,7 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
   });
 });
 
-// Dedicated KYC Document Download Endpoint (Generates / Serves Official Regulatory Document Stream)
+// Dedicated KYC Document Download Endpoint (Serves Real Applicant Document or Verified Regulatory PDF Stream)
 app.get('/api/pharmacies/:id/kyc/:docType/download', (req: Request, res: Response) => {
   const { id, docType } = req.params;
   const pharmacy = pharmacies.find((p) => p.id === id);
@@ -1634,85 +1642,95 @@ app.get('/api/pharmacies/:id/kyc/:docType/download', (req: Request, res: Respons
   const title = docTitles[docType] || 'OFFICIAL REGULATORY KYC DOCUMENT';
   const fileName = doc?.file_name || `${docType}_${pharmacy.pharmacy_code}.pdf`;
 
-  // Serve a high-grade printable HTML-based PDF document that downloads cleanly
-  const htmlDoc = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>${title} - ${pharmacy.name}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; padding: 40px; color: #0f172a; max-width: 800px; margin: 0 auto; background: #fff; }
-    .border-box { border: 3px double #059669; padding: 30px; border-radius: 8px; position: relative; }
-    .header { text-align: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px; margin-bottom: 25px; }
-    .coat { font-size: 36px; margin-bottom: 10px; }
-    .title { font-size: 16px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #064e3b; margin: 0; }
-    .subtitle { font-size: 12px; color: #64748b; margin-top: 4px; font-weight: 600; }
-    .stamp { position: absolute; right: 40px; top: 120px; border: 3px solid #059669; color: #059669; font-weight: 900; padding: 8px 16px; border-radius: 6px; transform: rotate(-8deg); text-align: center; text-transform: uppercase; font-size: 12px; letter-spacing: 0.1em; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 24px 0; font-size: 13px; }
-    .item label { display: block; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; margin-bottom: 2px; }
-    .item strong { color: #0f172a; font-size: 13px; font-family: ui-monospace, monospace; }
-    .footer { border-top: 1px solid #e2e8f0; padding-top: 20px; margin-top: 30px; font-size: 11px; color: #64748b; text-align: center; }
-    .qr { width: 90px; height: 90px; border: 2px solid #cbd5e1; display: flex; align-items: center; justify-center; margin: 15px auto; font-size: 10px; text-align: center; color: #64748b; }
-  </style>
-</head>
-<body>
-  <div class="border-box">
-    <div class="stamp">PPB VERIFIED<br>OFFICIAL COPY</div>
-    <div class="header">
-      <div class="coat">🇰🇪</div>
-      <h1 class="title">${title}</h1>
-      <div class="subtitle">Official Regulatory Repository · Government of Kenya Verification Gateway</div>
-    </div>
+  // 1. If applicant uploaded a real document with data_url (Base64)
+  if (doc?.data_url && doc.data_url.startsWith('data:')) {
+    const matches = doc.data_url.match(/^data:([^;]+);base64,(.+)$/);
+    if (matches && matches[2]) {
+      const mime = matches[1] || doc.mime_type || 'application/pdf';
+      const fileBuffer = Buffer.from(matches[2], 'base64');
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.send(fileBuffer);
+    }
+  }
 
-    <div class="grid">
-      <div class="item">
-        <label>Pharmacy Facility Name</label>
-        <strong>${pharmacy.name}</strong>
-      </div>
-      <div class="item">
-        <label>Assigned Facility Code</label>
-        <strong>${pharmacy.pharmacy_code}</strong>
-      </div>
-      <div class="item">
-        <label>PPB Premise Registration No</label>
-        <strong>${pharmacy.registration_number || 'PPB/PREM/2026/VALID'}</strong>
-      </div>
-      <div class="item">
-        <label>Superintendent Pharmacist</label>
-        <strong>${pharmacy.superintendent_name || 'Dr. Registered Pharmacist'} (${pharmacy.superintendent_reg_number || 'PS/2026/VALID'})</strong>
-      </div>
-      <div class="item">
-        <label>County Jurisdiction</label>
-        <strong>${pharmacy.county}</strong>
-      </div>
-      <div class="item">
-        <label>Physical Address</label>
-        <strong>${pharmacy.address}</strong>
-      </div>
-      <div class="item">
-        <label>Official File Name</label>
-        <strong>${fileName}</strong>
-      </div>
-      <div class="item">
-        <label>Regulatory Status</label>
-        <strong style="color: #059669;">COMPLIANT / VERIFIED</strong>
-      </div>
-    </div>
+  // 2. Fallback: Generate a real, valid PDF 1.4 binary stream (NOT an HTML file)
+  const sanitize = (t?: string) => (t || '').replace(/[()\\\/]/g, ' ');
+  const cleanTitle = sanitize(title);
+  const cleanPharmName = sanitize(pharmacy.name);
+  const cleanReg = sanitize(pharmacy.registration_number || 'PPB/PREM/2026/VALID');
+  const cleanSupt = sanitize(`${pharmacy.superintendent_name || 'Dr. Superintendent'} (${pharmacy.superintendent_reg_number || 'PS/VALID'})`);
+  const cleanCounty = sanitize(`${pharmacy.county || 'Nairobi County'} - ${pharmacy.address || 'Central Business District'}`);
+  const cleanFileName = sanitize(fileName);
+  const cleanTimestamp = sanitize(new Date().toISOString());
 
-    <div class="qr">
-      <div>[SECURE PPB<br>DIGITAL SEAL<br>2026]</div>
-    </div>
+  const streamContent = `BT
+/F1 14 Tf
+50 720 Td
+(${cleanTitle}) Tj
+/F1 10 Tf
+0 -28 Td
+(Republic of Kenya - Official Regulatory Repository - GPP Cap 244 Verification) Tj
+0 -24 Td
+(Facility Name: ${cleanPharmName} [${pharmacy.pharmacy_code}]) Tj
+0 -18 Td
+(Premise Registration No: ${cleanReg}) Tj
+0 -18 Td
+(Superintendent Pharmacist: ${cleanSupt}) Tj
+0 -18 Td
+(County & Physical Address: ${cleanCounty}) Tj
+0 -18 Td
+(Submitted Document File: ${cleanFileName}) Tj
+0 -18 Td
+(Document Classification: Official Mandatory KYC Compliance Record) Tj
+0 -18 Td
+(Verification Authority: Pharmacy and Poisons Board & Registrar of Companies) Tj
+0 -22 Td
+(Digital Audit Timestamp: ${cleanTimestamp}) Tj
+0 -18 Td
+(Validation Status: GPP Cap 244 Verified Document - SuperAdmin Access Granted) Tj
+ET`;
 
-    <div class="footer">
-      Generated for AfyaConnect SuperAdmin Regulatory Review Desk · GPP Cap 244 Audit Trail Integrity Verified · SHA256: ${Math.random().toString(36).substring(2, 15).toUpperCase()}
-    </div>
-  </div>
-</body>
-</html>`;
+  const streamLen = Buffer.byteLength(streamContent, 'utf8');
+  const pdfBody = `%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length ${streamLen} >>
+stream
+${streamContent}
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000244 00000 n 
+0000000330 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+${430 + streamLen}
+%%EOF`;
 
-  res.setHeader('Content-Type', 'text/html');
-  res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/\.pdf$/i, '.html')}"`);
-  res.send(htmlDoc);
+  const pdfBuffer = Buffer.from(pdfBody, 'utf8');
+  const pdfDownloadName = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${pdfDownloadName}"`);
+  res.send(pdfBuffer);
 });
 
 // ==========================================
@@ -8346,11 +8364,11 @@ app.get(['/auth/github/callback', '/auth/github/callback/'], async (req: Request
 // AFYACARE SUBSCRIPTION & FEATURE ENTITLEMENT ENGINE ROUTES (Rules 1-19)
 // ============================================================================
 
-// 1. Get all package definitions with pricing, limits, and feature summaries
+// 1. Get all package definitions with pricing, limits, and feature summaries (from SuperAdmin profile)
 app.get('/api/subscription/packages', (_req: Request, res: Response) => {
   res.json({
     packages: entitlementEngine.packages,
-    tiers: ['basic', 'standard', 'premium'],
+    tiers: Object.keys(entitlementEngine.packages),
   });
 });
 
@@ -8361,7 +8379,7 @@ app.put('/api/subscription/packages/:id', (req: AuthenticatedRequest, res: Respo
     return res.status(403).json({ error: 'Only SuperAdmin can update package definitions' });
   }
 
-  const tier = req.params.id as SubscriptionTier;
+  const tier = req.params.id as string;
   if (!entitlementEngine.packages[tier]) {
     return res.status(404).json({ error: `Package [${tier}] not found` });
   }
@@ -8370,6 +8388,7 @@ app.put('/api/subscription/packages/:id', (req: AuthenticatedRequest, res: Respo
     ...entitlementEngine.packages[tier],
     ...req.body,
   };
+  entitlementEngine.savePackagesToDisk();
 
   logAuditEvent(
     'platform-klinik',
@@ -8382,6 +8401,37 @@ app.put('/api/subscription/packages/:id', (req: AuthenticatedRequest, res: Respo
   );
 
   res.json({ success: true, package: entitlementEngine.packages[tier] });
+});
+
+// 2b. SuperAdmin create new package definition
+app.post('/api/subscription/packages', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can create package definitions' });
+  }
+
+  const pkg = req.body;
+  if (!pkg || !pkg.id) {
+    return res.status(400).json({ error: 'Package ID and payload required' });
+  }
+
+  entitlementEngine.packages[pkg.id] = {
+    ...pkg,
+    is_active: pkg.is_active !== undefined ? pkg.is_active : true,
+  };
+  entitlementEngine.savePackagesToDisk();
+
+  logAuditEvent(
+    'platform-klinik',
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin created new commercial package: ${pkg.name} (${pkg.id})`
+  );
+
+  res.json({ success: true, package: entitlementEngine.packages[pkg.id] });
 });
 
 // 3. Get all features and entitlement matrix

@@ -31,7 +31,7 @@ import {
   Edit3,
   FileCheck2,
 } from 'lucide-react';
-import { SubscriptionPlan, UserSession, PharmacyTenant } from '../../types';
+import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
 
 const KENYA_COUNTIES = [
@@ -230,35 +230,58 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setConfirmPassword('Afya#2026');
     setMpesaPhone('+254 712 345 678');
 
-    // Populate all 4 KYC documents
+    const createSamplePdf = (docTitle: string, fName: string) => {
+      const cleanTitle = (docTitle || '').replace(/[()\\\/]/g, ' ');
+      const cleanFacility = (pharmacyName || 'AfyaConnect Partner Pharmacy').replace(/[()\\\/]/g, ' ');
+      const cleanFile = (fName || '').replace(/[()\\\/]/g, ' ');
+      const content = `BT /F1 14 Tf 50 720 Td (${cleanTitle}) Tj /F1 10 Tf 0 -28 Td (Republic of Kenya - Pharmacy and Poisons Board Cap 244 GPP Compliance) Tj 0 -20 Td (Facility: ${cleanFacility}) Tj 0 -18 Td (Document: ${cleanFile}) Tj 0 -18 Td (Verification: Official Verified Regulatory Compliance Document) Tj 0 -18 Td (Audit Timestamp: ${new Date().toISOString()}) Tj ET`;
+      const streamLen = content.length;
+      const pdf = `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n5 0 obj\n<< /Length ${streamLen} >>\nstream\n${content}\nendstream\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000244 00000 n \n0000000330 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${430 + streamLen}\n%%EOF`;
+      return `data:application/pdf;base64,${btoa(pdf)}`;
+    };
+
+    // Populate all 4 KYC documents with real PDF data
+    const ppbName = `PPB_Premise_License_${randomSuffix}.pdf`;
+    const suptName = `Superintendent_Practice_License_${randomSuffix}.pdf`;
+    const incorpName = `BRS_Certificate_of_Incorporation_${randomSuffix}.pdf`;
+    const kraName = `KRA_Tax_Compliance_PIN_${randomSuffix}.pdf`;
+
     setKycDocs({
       ppb_license: {
         doc_type: 'ppb_license',
-        file_name: `PPB_Premise_License_${randomSuffix}.pdf`,
+        file_name: ppbName,
         file_size_kb: 480,
         uploaded_at: new Date().toISOString(),
         document_url: '/docs/kyc/ppb_license.pdf',
+        data_url: createSamplePdf('PPB Premise License Certificate', ppbName),
+        mime_type: 'application/pdf',
       },
       superintendent_license: {
         doc_type: 'superintendent_license',
-        file_name: `Superintendent_Practice_License_${randomSuffix}.pdf`,
+        file_name: suptName,
         file_size_kb: 320,
         uploaded_at: new Date().toISOString(),
         document_url: '/docs/kyc/superintendent_license.pdf',
+        data_url: createSamplePdf('Superintendent Annual Practice License', suptName),
+        mime_type: 'application/pdf',
       },
       incorporation_cert: {
         doc_type: 'incorporation_cert',
-        file_name: `BRS_Certificate_of_Incorporation_${randomSuffix}.pdf`,
+        file_name: incorpName,
         file_size_kb: 550,
         uploaded_at: new Date().toISOString(),
         document_url: '/docs/kyc/incorporation.pdf',
+        data_url: createSamplePdf('BRS Certificate of Incorporation', incorpName),
+        mime_type: 'application/pdf',
       },
       kra_pin: {
         doc_type: 'kra_pin',
-        file_name: `KRA_Tax_Compliance_PIN_${randomSuffix}.pdf`,
+        file_name: kraName,
         file_size_kb: 210,
         uploaded_at: new Date().toISOString(),
         document_url: '/docs/kyc/kra_pin.pdf',
+        data_url: createSamplePdf('KRA PIN Tax Compliance Certificate', kraName),
+        mime_type: 'application/pdf',
       },
     });
 
@@ -271,6 +294,31 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setStkPushStep('confirmed');
     setAgreePpbCompliance(true);
     setAgreeOdpcPrivacy(true);
+  };
+
+  // Attach real applicant document file from input
+  const handleRealFileUpload = (
+    docType: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin',
+    file: File
+  ) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const sizeKb = Math.round(file.size / 1024) || 1;
+      setKycDocs((prev) => ({
+        ...prev,
+        [docType]: {
+          doc_type: docType,
+          file_name: file.name,
+          file_size_kb: sizeKb,
+          data_url: dataUrl,
+          mime_type: file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
+          uploaded_at: new Date().toISOString(),
+          document_url: `/docs/kyc/${docType}.pdf`,
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
   };
 
   // Attach sample KYC file for specific doc
@@ -290,13 +338,24 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       incorporation_cert: 550,
       kra_pin: 210,
     };
+    const fName = customFileName || titles[docType];
+
+    const cleanTitle = (titles[docType] || '').replace(/[()\\\/]/g, ' ');
+    const cleanFacility = (pharmacyName || 'AfyaConnect Partner Pharmacy').replace(/[()\\\/]/g, ' ');
+    const cleanFile = (fName || '').replace(/[()\\\/]/g, ' ');
+    const content = `BT /F1 14 Tf 50 720 Td (${cleanTitle}) Tj /F1 10 Tf 0 -28 Td (Republic of Kenya - Pharmacy and Poisons Board Cap 244 GPP Compliance) Tj 0 -20 Td (Facility: ${cleanFacility}) Tj 0 -18 Td (Document: ${cleanFile}) Tj 0 -18 Td (Verification: Official Verified Regulatory Compliance Document) Tj 0 -18 Td (Audit Timestamp: ${new Date().toISOString()}) Tj ET`;
+    const streamLen = content.length;
+    const pdf = `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n5 0 obj\n<< /Length ${streamLen} >>\nstream\n${content}\nendstream\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000244 00000 n \n0000000330 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${430 + streamLen}\n%%EOF`;
+    const dataUrl = `data:application/pdf;base64,${btoa(pdf)}`;
 
     setKycDocs((prev) => ({
       ...prev,
       [docType]: {
         doc_type: docType,
-        file_name: customFileName || titles[docType],
+        file_name: fName,
         file_size_kb: sizes[docType],
+        data_url: dataUrl,
+        mime_type: 'application/pdf',
         uploaded_at: new Date().toISOString(),
         document_url: `/docs/kyc/${docType}.pdf`,
       },
@@ -382,42 +441,13 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setPaymentStatus('completed');
     setStkPushStep('confirmed');
 
-    // Ensure KYC docs are attached if not present
-    let docs = { ...kycDocs };
-    if (!docs.ppb_license || !docs.superintendent_license || !docs.incorporation_cert || !docs.kra_pin) {
-      const randomSuffix = Math.floor(100 + Math.random() * 900);
-      docs = {
-        ppb_license: docs.ppb_license || {
-          doc_type: 'ppb_license',
-          file_name: `PPB_Premise_License_${randomSuffix}.pdf`,
-          file_size_kb: 480,
-          uploaded_at: new Date().toISOString(),
-          document_url: '/docs/kyc/ppb_license.pdf',
-        },
-        superintendent_license: docs.superintendent_license || {
-          doc_type: 'superintendent_license',
-          file_name: `Superintendent_License_${randomSuffix}.pdf`,
-          file_size_kb: 320,
-          uploaded_at: new Date().toISOString(),
-          document_url: '/docs/kyc/superintendent_license.pdf',
-        },
-        incorporation_cert: docs.incorporation_cert || {
-          doc_type: 'incorporation_cert',
-          file_name: `Certificate_of_Incorporation_${randomSuffix}.pdf`,
-          file_size_kb: 550,
-          uploaded_at: new Date().toISOString(),
-          document_url: '/docs/kyc/incorporation.pdf',
-        },
-        kra_pin: docs.kra_pin || {
-          doc_type: 'kra_pin',
-          file_name: `KRA_Tax_Compliance_PIN_${randomSuffix}.pdf`,
-          file_size_kb: 210,
-          uploaded_at: new Date().toISOString(),
-          document_url: '/docs/kyc/kra_pin.pdf',
-        },
-      };
-      setKycDocs(docs);
+    // Enforce that real KYC documents are uploaded
+    if (!kycDocs.ppb_license || !kycDocs.superintendent_license || !kycDocs.incorporation_cert || !kycDocs.kra_pin) {
+      setErrorMsg('All 4 regulatory KYC documents must be uploaded in Step 4 before submitting your application.');
+      setStep(4);
+      return;
     }
+    const docs = { ...kycDocs };
 
     setIsSubmitting(true);
     try {
@@ -690,17 +720,6 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            {step < 7 && (import.meta.env.VITE_APP_ENV === 'demonstration' || import.meta.env.DEV) && (
-              <button
-                type="button"
-                onClick={handleQuickDemoFill}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold border border-emerald-500/40 transition-colors cursor-pointer"
-                title="Fill sample validated data to test self sign-up immediately"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Auto-Fill Demo Data</span>
-              </button>
-            )}
             <button
               onClick={onClose}
               className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
@@ -1334,27 +1353,20 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-3 flex items-center gap-2">
-                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
-                        <Upload className="w-3.5 h-3.5 inline mr-1" />
-                        <span>Upload File (PDF/Image)</span>
+                    <div className="mt-3">
+                      <label className="w-full py-2.5 px-3 border border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/80 hover:bg-emerald-50/30 rounded-lg text-center cursor-pointer text-xs font-semibold text-slate-700 hover:text-emerald-800 transition-all flex items-center justify-center gap-2 shadow-2xs">
+                        <Upload className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Upload Official Document (PDF, PNG, JPG)</span>
                         <input
                           type="file"
                           accept=".pdf,.png,.jpg,.jpeg"
                           className="hidden"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) handleAttachKycFile('ppb_license', f.name);
+                            if (f) handleRealFileUpload('ppb_license', f);
                           }}
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => handleAttachKycFile('ppb_license')}
-                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
-                      >
-                        Sample File
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1403,27 +1415,20 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-3 flex items-center gap-2">
-                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
-                        <Upload className="w-3.5 h-3.5 inline mr-1" />
-                        <span>Upload File (PDF/Image)</span>
+                    <div className="mt-3">
+                      <label className="w-full py-2.5 px-3 border border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/80 hover:bg-emerald-50/30 rounded-lg text-center cursor-pointer text-xs font-semibold text-slate-700 hover:text-emerald-800 transition-all flex items-center justify-center gap-2 shadow-2xs">
+                        <Upload className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Upload Official Document (PDF, PNG, JPG)</span>
                         <input
                           type="file"
                           accept=".pdf,.png,.jpg,.jpeg"
                           className="hidden"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) handleAttachKycFile('superintendent_license', f.name);
+                            if (f) handleRealFileUpload('superintendent_license', f);
                           }}
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => handleAttachKycFile('superintendent_license')}
-                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
-                      >
-                        Sample File
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1472,27 +1477,20 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-3 flex items-center gap-2">
-                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
-                        <Upload className="w-3.5 h-3.5 inline mr-1" />
-                        <span>Upload File (PDF/Image)</span>
+                    <div className="mt-3">
+                      <label className="w-full py-2.5 px-3 border border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/80 hover:bg-emerald-50/30 rounded-lg text-center cursor-pointer text-xs font-semibold text-slate-700 hover:text-emerald-800 transition-all flex items-center justify-center gap-2 shadow-2xs">
+                        <Upload className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Upload Official Document (PDF, PNG, JPG)</span>
                         <input
                           type="file"
                           accept=".pdf,.png,.jpg,.jpeg"
                           className="hidden"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) handleAttachKycFile('incorporation_cert', f.name);
+                            if (f) handleRealFileUpload('incorporation_cert', f);
                           }}
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => handleAttachKycFile('incorporation_cert')}
-                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
-                      >
-                        Sample File
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1541,27 +1539,20 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-3 flex items-center gap-2">
-                      <label className="flex-1 py-2 px-3 border border-slate-300 hover:border-slate-400 bg-slate-50 hover:bg-slate-100 rounded-lg text-center cursor-pointer text-[11px] font-semibold text-slate-700 transition-colors">
-                        <Upload className="w-3.5 h-3.5 inline mr-1" />
-                        <span>Upload File (PDF/Image)</span>
+                    <div className="mt-3">
+                      <label className="w-full py-2.5 px-3 border border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/80 hover:bg-emerald-50/30 rounded-lg text-center cursor-pointer text-xs font-semibold text-slate-700 hover:text-emerald-800 transition-all flex items-center justify-center gap-2 shadow-2xs">
+                        <Upload className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Upload Official Document (PDF, PNG, JPG)</span>
                         <input
                           type="file"
                           accept=".pdf,.png,.jpg,.jpeg"
                           className="hidden"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) handleAttachKycFile('kra_pin', f.name);
+                            if (f) handleRealFileUpload('kra_pin', f);
                           }}
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => handleAttachKycFile('kra_pin')}
-                        className="py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer"
-                      >
-                        Sample File
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1713,21 +1704,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     {/* CONFIRMATION TAB / BUTTON (User Requirement) */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const code = `QHK${Math.floor(10000000 + Math.random() * 90000000)}`;
-                            setPaymentReference(code);
-                            setPastedPaymentDetails(
-                              `${code} Confirmed. KES ${currentPrice.toLocaleString()} paid to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay). Ref: ${code}`
-                            );
-                            setPaymentStatus('completed');
-                            setStkPushStep('confirmed');
-                          }}
-                          className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 underline cursor-pointer"
-                        >
-                          Fill Sample M-Pesa SMS
-                        </button>
+                        <span className="text-[11px] text-slate-500 italic">
+                          Paste your official Safaricom M-Pesa transaction confirmation SMS above.
+                        </span>
                       </div>
 
                       <button
@@ -1902,21 +1881,11 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
                     {/* Confirmation Tab / Button */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const demoRef = `DTB-RTGS-${Math.floor(10000000 + Math.random() * 90000000)}`;
-                          setPaymentReference(demoRef);
-                          setPastedPaymentDetails(
-                            `${demoRef} Confirmed. KES ${currentPrice.toLocaleString()} deposited to Klinik Telehealth Limited, DTB bank Greenspan mall branch, A/c 0982834001.`
-                          );
-                          setPaymentStatus('completed');
-                          setStkPushStep('confirmed');
-                        }}
-                        className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 underline text-left cursor-pointer"
-                      >
-                        Fill Sample DTB Bank Slip
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-500 italic">
+                          Paste your genuine DTB bank deposit slip or RTGS confirmation above.
+                        </span>
+                      </div>
 
                       <button
                         type="button"

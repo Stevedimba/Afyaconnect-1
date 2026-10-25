@@ -373,6 +373,8 @@ export interface PharmacyKycDocument {
   verified_by?: string;
   verified_at?: string;
   document_url?: string;
+  data_url?: string;
+  mime_type?: string;
 }
 
 export interface PharmacyPaymentRecord {

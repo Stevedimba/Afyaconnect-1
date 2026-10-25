@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   FeatureEntitlement,
   FeatureId,
@@ -6,8 +9,14 @@ import {
   TenantSubscription,
 } from '../../types';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '../../../');
+const DATA_DIR = path.resolve(ROOT_DIR, 'data');
+const PACKAGES_FILE = path.resolve(DATA_DIR, 'subscription_packages.json');
+
 export class FeatureEntitlementEngine {
-  public packages: Record<SubscriptionTier, PackageDefinition> = {
+  public packages: Record<string, PackageDefinition> = {
     basic: {
       id: 'basic',
       name: 'AfyaCare Basic',
@@ -423,7 +432,35 @@ export class FeatureEntitlementEngine {
   private subscriptions: Map<string, TenantSubscription> = new Map();
 
   constructor() {
+    this.loadPackagesFromDisk();
     this.seedDefaultSubscriptions();
+  }
+
+  public loadPackagesFromDisk(): void {
+    try {
+      if (fs.existsSync(PACKAGES_FILE)) {
+        const raw = fs.readFileSync(PACKAGES_FILE, 'utf-8');
+        const data = JSON.parse(raw);
+        if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+          this.packages = { ...this.packages, ...data };
+        }
+      } else {
+        this.savePackagesToDisk();
+      }
+    } catch (err) {
+      console.error('Failed to load packages from disk:', err);
+    }
+  }
+
+  public savePackagesToDisk(): void {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      fs.writeFileSync(PACKAGES_FILE, JSON.stringify(this.packages, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Failed to save packages to disk:', err);
+    }
   }
 
   private seedDefaultSubscriptions() {

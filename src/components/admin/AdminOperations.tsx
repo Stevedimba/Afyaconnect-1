@@ -168,9 +168,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       setRenewalAlerts(rList);
       setInventory(iList);
       setAuditLogs(aList);
-      if (dList && dList.length > 0) {
-        setDeliveryTasks(dList);
-      }
+      setDeliveryTasks(dList || []);
     } catch (e) {
       console.error(e);
     }
@@ -451,6 +449,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             renewalAlerts={renewalAlerts}
             inventory={inventory}
             users={users}
+            deliveryTasks={deliveryTasks}
           />
 
           {/* CENTRE OF DASHBOARD: 🔴 Today's Pharmacy Command Centre */}
@@ -461,7 +460,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           />
 
           {/* GENUINE STAFF WORKLOAD WIDGET */}
-          <StaffWorkloadWidget />
+          <StaffWorkloadWidget users={users} />
 
           {/* Quick Staff Credentials Roster Summary */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -734,23 +733,39 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Hypertension Cohort</div>
-                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">48</div>
-                  <div className="text-[11px] text-emerald-600 mt-1">37 well-controlled (77%)</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('hypertens'))).length}
+                  </div>
+                  <div className="text-[11px] text-emerald-600 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('hypertens'))).length > 0 ? 'Active clinical monitoring' : '0 enrolled'}
+                  </div>
                 </div>
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Diabetes Cohort</div>
-                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">32</div>
-                  <div className="text-[11px] text-emerald-600 mt-1">22 in glycemic target (68%)</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('diabet'))).length}
+                  </div>
+                  <div className="text-[11px] text-emerald-600 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('diabet'))).length > 0 ? 'Glycemic target tracking' : '0 enrolled'}
+                  </div>
                 </div>
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
-                  <div className="text-xs font-semibold text-slate-500 uppercase">Asthma Cohort</div>
-                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">14</div>
-                  <div className="text-[11px] text-blue-600 mt-1">11 well-controlled</div>
+                  <div className="text-xs font-semibold text-slate-500 uppercase">Asthma / Respiratory</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('asthma') || c.toLowerCase().includes('copd'))).length}
+                  </div>
+                  <div className="text-[11px] text-blue-600 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('asthma') || c.toLowerCase().includes('copd'))).length > 0 ? 'Inhaler adherence review' : '0 enrolled'}
+                  </div>
                 </div>
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Other Complex Care</div>
-                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">21</div>
-                  <div className="text-[11px] text-slate-500 mt-1">Dyslipidemia, CKD &amp; Thyroid</div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                    {patients.filter((p) => p.chronic_conditions?.some((c) => !c.toLowerCase().includes('hypertens') && !c.toLowerCase().includes('diabet') && !c.toLowerCase().includes('asthma') && !c.toLowerCase().includes('copd'))).length}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1">
+                    Dyslipidemia, CKD &amp; Thyroid
+                  </div>
                 </div>
               </div>
 
@@ -758,7 +773,9 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 <div className="flex items-center gap-3">
                   <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
                   <div>
-                    <span className="font-bold">At-Risk Chronic Patients: 9</span>
+                    <span className="font-bold">
+                      At-Risk Chronic Patients: {patients.filter((p) => (p.adherence_score && p.adherence_score < 75) || p.risk_level === 'high' || p.refill_status === 'overdue').length}
+                    </span>
                     <p className="text-[11px] text-rose-700">
                       Patients with adherence rate &lt; 75% or uncontrolled systolic BP &gt; 140 mmHg.
                     </p>
@@ -787,52 +804,48 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                     Telephone check-ins, medication adherence reviews, and vitals titration
                   </p>
                 </div>
-                <span className="text-xs font-mono font-bold bg-amber-100 text-amber-900 px-2.5 py-1 rounded-md">
-                  2 Overdue Follow-ups
-                </span>
+                {patients.filter((p) => (p.adherence_score && p.adherence_score < 75) || p.risk_level === 'high' || p.refill_status === 'overdue').length > 0 ? (
+                  <span className="text-xs font-mono font-bold bg-amber-100 text-amber-900 px-2.5 py-1 rounded-md">
+                    {patients.filter((p) => (p.adherence_score && p.adherence_score < 75) || p.risk_level === 'high' || p.refill_status === 'overdue').length} Overdue Follow-ups
+                  </span>
+                ) : (
+                  <span className="text-xs font-mono font-bold bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-md">
+                    0 Overdue Follow-ups
+                  </span>
+                )}
               </div>
 
-              <div className="space-y-3">
-                {[
-                  {
-                    patient: 'Faith Mwangi (#AF-8910)',
-                    due: 'Due 2 days ago',
-                    task: 'Post-discharge 14-day evaluation and dizzy spell check with Enalapril',
-                    assigned: 'Pharm. Faith Mwangi',
-                    status: 'Overdue',
-                  },
-                  {
-                    patient: 'John Kiprono (#AF-9055)',
-                    due: 'Due today',
-                    task: 'Blood pressure titration check (BP 148/92 mmHg last reading)',
-                    assigned: 'PharmTech Sarah Otieno',
-                    status: 'Due Today',
-                  },
-                  {
-                    patient: 'Grace Achieng (#AF-9104)',
-                    due: 'Due in 3 days',
-                    task: 'Pre-refill adherence check-in and courier delivery window confirmation',
-                    assigned: 'Kevin Mutua',
-                    status: 'Scheduled',
-                  },
-                ].map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-slate-900">{item.patient}</div>
-                      <div className="text-slate-600 text-[11px] mt-0.5">{item.task}</div>
-                      <div className="text-[10px] text-slate-400 mt-1">
-                        Assigned: {item.assigned} · {item.due}
+              {patients.filter((p) => (p.adherence_score && p.adherence_score < 75) || p.risk_level === 'high' || p.refill_status === 'overdue').length === 0 ? (
+                <div className="p-8 text-center bg-slate-50 rounded-lg border border-slate-200">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-80" />
+                  <p className="font-semibold text-slate-700 text-sm">No pending patient follow-ups</p>
+                  <p className="text-slate-400 text-xs mt-1">When enrolled patients require adherence outreach or titration check-ins, they will appear here.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {patients
+                    .filter((p) => (p.adherence_score && p.adherence_score < 75) || p.risk_level === 'high' || p.refill_status === 'overdue')
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900">{item.name} ({item.patient_number || item.id})</div>
+                          <div className="text-slate-600 text-[11px] mt-0.5">
+                            Chronic check-in for {(item.chronic_conditions || ['Therapy']).join(', ')} · Adherence: {item.adherence_score || 70}%
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-1">
+                            Assigned: {item.assigned_pharmacist_name || 'Staff Pharmacist'} · {item.refill_status === 'overdue' ? 'Refill overdue' : 'Adherence outreach due'}
+                          </div>
+                        </div>
+                        <button className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors cursor-pointer">
+                          Complete Call
+                        </button>
                       </div>
-                    </div>
-                    <button className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 transition-colors">
-                      Complete Call
-                    </button>
-                  </div>
-                ))}
-              </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
 

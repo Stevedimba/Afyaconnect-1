@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   AlertCircle,
@@ -22,7 +22,7 @@ import { UserSession } from '../../types';
 
 export interface StaffWorkloadItem {
   id: string;
-  codeName: string; // e.g. "Pharmacist A", "Pharmacist B"
+  codeName: string;
   name: string;
   role: string;
   avatarInitial: string;
@@ -36,75 +36,79 @@ export interface StaffWorkloadItem {
 }
 
 interface StaffWorkloadWidgetProps {
+  users?: UserSession[];
   onAssignTask?: (staffId: string) => void;
 }
 
-export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = () => {
-  const [staffList, setStaffList] = useState<StaffWorkloadItem[]>([
-    {
-      id: 'staff-1',
-      codeName: 'Pharmacist A',
-      name: 'Pharm. Faith Mwangi',
-      role: 'Clinical Pharmacist',
-      avatarInitial: 'F',
-      tasksCount: 12,
-      status: 'High',
-      taskBreakdown: [
-        { type: 'prescription_review', label: 'prescription review', count: 5 },
-        { type: 'refill_followup', label: 'refill follow-up', count: 4 },
-        { type: 'intervention', label: 'intervention', count: 3 },
-      ],
-    },
-    {
-      id: 'staff-2',
-      codeName: 'Pharmacist B',
-      name: 'PharmTech Sarah Otieno',
-      role: 'Pharmacy Technician',
-      avatarInitial: 'S',
-      tasksCount: 5,
-      status: 'Normal',
-      taskBreakdown: [
-        { type: 'stock_reconciliation', label: 'stock reconciliation', count: 2 },
-        { type: 'refill_followup', label: 'refill follow-up', count: 2 },
-        { type: 'prescription_review', label: 'prescription review', count: 1 },
-      ],
-    },
-    {
-      id: 'staff-3',
-      codeName: 'Assistant A',
-      name: 'Kevin Mutua',
-      role: 'Pharmacy Assistant & Courier',
-      avatarInitial: 'K',
-      tasksCount: 8,
-      status: 'Busy',
-      taskBreakdown: [
-        { type: 'delivery', label: 'delivery', count: 4 },
-        { type: 'patient_call', label: 'patient call', count: 3 },
-        { type: 'appointment_followup', label: 'appointment follow-up', count: 1 },
-      ],
-    },
-    {
-      id: 'staff-4',
-      codeName: 'Assistant B',
-      name: 'Mary Wambui',
-      role: 'Pharmacy Assistant',
-      avatarInitial: 'M',
-      tasksCount: 3,
-      status: 'Normal',
-      taskBreakdown: [
-        { type: 'appointment_followup', label: 'appointment follow-up', count: 2 },
-        { type: 'delivery', label: 'delivery', count: 1 },
-      ],
-    },
-  ]);
+export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users = [], onAssignTask }) => {
+  const [staffList, setStaffList] = useState<StaffWorkloadItem[]>([]);
+
+  useEffect(() => {
+    if (!users || users.length === 0) {
+      setStaffList([]);
+      return;
+    }
+
+    const derived: StaffWorkloadItem[] = users.map((u, idx) => {
+      const parts = (u.name || u.username || 'Staff').trim().split(/\s+/);
+      const initials = parts.length > 1
+        ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+        : (parts[0]?.[0] || 'S').toUpperCase();
+
+      const roleLabel =
+        u.role === 'pharmacist'
+          ? 'Clinical Pharmacist'
+          : u.role === 'pharmacy_tech'
+          ? 'Pharmacy Technician'
+          : u.role === 'admin'
+          ? 'Pharmacy Administrator'
+          : u.role === 'superadmin'
+          ? 'Platform SuperAdmin'
+          : 'Healthcare Assistant';
+
+      const codeName =
+        u.role === 'pharmacist'
+          ? `Pharmacist ${String.fromCharCode(65 + (idx % 26))}`
+          : u.role === 'pharmacy_tech'
+          ? `Tech ${String.fromCharCode(65 + (idx % 26))}`
+          : u.role === 'admin'
+          ? 'Administrator'
+          : `Staff ${idx + 1}`;
+
+      return {
+        id: u.id,
+        codeName,
+        name: u.name || u.username,
+        role: roleLabel,
+        avatarInitial: initials,
+        tasksCount: 0,
+        status: 'Normal',
+        taskBreakdown: [],
+      };
+    });
+
+    setStaffList(derived);
+  }, [users]);
 
   // Modal for reassigning workload
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
-  const [selectedSourceStaff, setSelectedSourceStaff] = useState<string>('staff-1');
-  const [selectedTargetStaff, setSelectedTargetStaff] = useState<string>('staff-2');
-  const [tasksToTransfer, setTasksToTransfer] = useState<number>(2);
+  const [selectedSourceStaff, setSelectedSourceStaff] = useState<string>('');
+  const [selectedTargetStaff, setSelectedTargetStaff] = useState<string>('');
+  const [tasksToTransfer, setTasksToTransfer] = useState<number>(1);
   const [taskCategoryToTransfer, setTaskCategoryToTransfer] = useState<string>('refill_followup');
   const [notification, setNotification] = useState<string | null>(null);
+
+  // Sync selected staff whenever staffList changes
+  useEffect(() => {
+    if (staffList.length > 0) {
+      if (!selectedSourceStaff || !staffList.find((s) => s.id === selectedSourceStaff)) {
+        setSelectedSourceStaff(staffList[0].id);
+      }
+      if (!selectedTargetStaff || !staffList.find((s) => s.id === selectedTargetStaff)) {
+        setSelectedTargetStaff(staffList[1]?.id || staffList[0].id);
+      }
+    }
+  }, [staffList]);
 
   const getStatusBadge = (status: 'High' | 'Busy' | 'Normal') => {
     switch (status) {
@@ -136,6 +140,20 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = () => {
     if (count >= 10) return 'High';
     if (count >= 7) return 'Busy';
     return 'Normal';
+  };
+
+  const handleOpenReassignModal = () => {
+    if (staffList.length === 0) {
+      setNotification('No staff accounts provisioned for this facility.');
+      setTimeout(() => setNotification(null), 3500);
+      return;
+    }
+    if (totalTasks === 0) {
+      setNotification('All staff members currently have 0 open tasks. Workload is completely balanced.');
+      setTimeout(() => setNotification(null), 3500);
+      return;
+    }
+    setReassignModalOpen(true);
   };
 
   const handleExecuteRebalance = () => {
@@ -210,7 +228,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setReassignModalOpen(true)}
+            onClick={handleOpenReassignModal}
             className="px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 text-slate-600" />
@@ -219,160 +237,172 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = () => {
         </div>
       </div>
 
-      {/* Desktop & Tablet Workload Table (hidden on small mobile screens) */}
-      <div className="hidden sm:block overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
-            <tr>
-              <th className="px-5 py-3 font-semibold">Staff</th>
-              <th className="px-4 py-3 font-semibold">Role</th>
-              <th className="px-4 py-3 font-semibold text-center">Tasks</th>
-              <th className="px-4 py-3 font-semibold">Status</th>
-              <th className="px-4 py-3 font-semibold hidden md:table-cell">Task Distribution</th>
-              <th className="px-5 py-3 font-semibold text-right">Quick Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
+      {/* Empty State */}
+      {staffList.length === 0 ? (
+        <div className="p-8 text-center bg-white">
+          <Users className="w-8 h-8 text-slate-300 mx-auto mb-2 opacity-70" />
+          <p className="font-semibold text-slate-700 text-sm">No staff members enrolled yet</p>
+          <p className="text-slate-400 text-xs mt-1">Staff accounts provisioned for this facility will appear here with active workload telemetry.</p>
+        </div>
+      ) : (
+        <>
+          {/* Desktop & Tablet Workload Table */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Staff</th>
+                  <th className="px-4 py-3 font-semibold">Role</th>
+                  <th className="px-4 py-3 font-semibold text-center">Tasks</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold hidden md:table-cell">Task Distribution</th>
+                  <th className="px-5 py-3 font-semibold text-right">Quick Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {staffList.map((staff) => (
+                  <tr key={staff.id} className="hover:bg-slate-50/80 transition-colors">
+                    {/* Staff Column */}
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                          {staff.avatarInitial}
+                        </div>
+                        <div>
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <span>{staff.codeName}</span>
+                            <span className="text-[11px] text-slate-400 font-normal">({staff.name})</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">{staff.role}</div>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Role Column */}
+                    <td className="px-4 py-3.5 text-slate-600">
+                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-200">
+                        {staff.role}
+                      </span>
+                    </td>
+
+                    {/* Tasks Count */}
+                    <td className="px-4 py-3.5 text-center">
+                      <span className="font-mono text-base font-extrabold text-slate-900">
+                        {staff.tasksCount}
+                      </span>
+                    </td>
+
+                    {/* Status Column */}
+                    <td className="px-4 py-3.5">
+                      {getStatusBadge(staff.status)}
+                    </td>
+
+                    {/* Tasks Breakdown Column */}
+                    <td className="px-4 py-3.5 hidden md:table-cell">
+                      {staff.taskBreakdown.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {staff.taskBreakdown.map((t, idx) => (
+                            <span
+                              key={idx}
+                              className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200"
+                            >
+                              <span className="capitalize">{t.label}</span>
+                              <strong className="text-slate-900 font-mono">({t.count})</strong>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">No open tasks (Balanced)</span>
+                      )}
+                    </td>
+
+                    {/* Actions */}
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => {
+                            setSelectedSourceStaff(staff.id);
+                            if (totalTasks > 0) {
+                              setReassignModalOpen(true);
+                            } else {
+                              setNotification(`${staff.name} currently has 0 tasks to reassign.`);
+                              setTimeout(() => setNotification(null), 3000);
+                            }
+                          }}
+                          className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded transition-colors cursor-pointer"
+                        >
+                          Reassign
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Dedicated Mobile Cards Layout */}
+          <div className="block sm:hidden divide-y divide-slate-100">
             {staffList.map((staff) => (
-              <tr key={staff.id} className="hover:bg-slate-50/80 transition-colors">
-                {/* Staff Column */}
-                <td className="px-5 py-3.5">
-                  <div className="flex items-center gap-3">
+              <div key={staff.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
                       {staff.avatarInitial}
                     </div>
                     <div>
-                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                        <span>{staff.codeName}</span>
-                        <span className="text-[11px] text-slate-400 font-normal">({staff.name})</span>
+                      <div className="font-bold text-slate-900 text-xs">
+                        {staff.codeName} · <span className="font-normal text-slate-500">{staff.name}</span>
                       </div>
                       <div className="text-[11px] text-slate-500">{staff.role}</div>
                     </div>
                   </div>
-                </td>
+                  <div>{getStatusBadge(staff.status)}</div>
+                </div>
 
-                {/* Role Column */}
-                <td className="px-4 py-3.5 text-slate-600">
-                  <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-800 border border-slate-200">
-                    {staff.role}
+                <div className="flex items-center justify-between text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                  <span className="text-slate-600 font-medium">Assigned Tasks:</span>
+                  <span className="font-mono font-black text-slate-900 text-sm">
+                    {staff.tasksCount} active
                   </span>
-                </td>
+                </div>
 
-                {/* Tasks Count */}
-                <td className="px-4 py-3.5 text-center">
-                  <span className="font-mono text-base font-extrabold text-slate-900">
-                    {staff.tasksCount}
-                  </span>
-                </td>
-
-                {/* Status Column */}
-                <td className="px-4 py-3.5">
-                  {getStatusBadge(staff.status)}
-                </td>
-
-                {/* Tasks Breakdown Column */}
-                <td className="px-4 py-3.5 hidden md:table-cell">
-                  <div className="flex flex-wrap gap-1.5">
-                    {staff.taskBreakdown.map((t, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200"
-                      >
-                        <span className="capitalize">{t.label}</span>
-                        <strong className="text-slate-900 font-mono">({t.count})</strong>
-                      </span>
-                    ))}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Task Breakdown:
                   </div>
-                </td>
-
-                {/* Actions */}
-                <td className="px-5 py-3.5 text-right">
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      onClick={() => {
-                        setSelectedSourceStaff(staff.id);
-                        setReassignModalOpen(true);
-                      }}
-                      className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded transition-colors cursor-pointer"
-                    >
-                      Reassign
-                    </button>
-                  </div>
-                </td>
-              </tr>
+                  {staff.taskBreakdown.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {staff.taskBreakdown.map((t, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
+                        >
+                          <span className="capitalize">{t.label}</span>
+                          <strong className="text-slate-900 font-mono">({t.count})</strong>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 italic">No open tasks</span>
+                  )}
+                </div>
+              </div>
             ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Dedicated Mobile Cards Layout (visible on mobile < sm: screens) */}
-      <div className="block sm:hidden divide-y divide-slate-100">
-        {staffList.map((staff) => (
-          <div key={staff.id} className="p-4 space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                  {staff.avatarInitial}
-                </div>
-                <div>
-                  <div className="font-bold text-slate-900 text-xs">
-                    {staff.codeName} · <span className="font-normal text-slate-500">{staff.name}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500">{staff.role}</div>
-                </div>
-              </div>
-              <div>{getStatusBadge(staff.status)}</div>
-            </div>
-
-            <div className="flex items-center justify-between text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-              <span className="text-slate-600 font-medium">Assigned Tasks:</span>
-              <span className="font-mono font-black text-slate-900 text-sm">
-                {staff.tasksCount} active
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Task Breakdown:
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {staff.taskBreakdown.map((t, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200"
-                  >
-                    <span className="capitalize">{t.label}</span>
-                    <strong className="text-slate-900 font-mono">({t.count})</strong>
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-1">
-              <button
-                onClick={() => {
-                  setSelectedSourceStaff(staff.id);
-                  setReassignModalOpen(true);
-                }}
-                className="w-full py-1.5 px-3 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors text-center cursor-pointer"
-              >
-                Rebalance Tasks for {staff.codeName}
-              </button>
-            </div>
           </div>
-        ))}
-      </div>
+        </>
+      )}
 
-      {/* Rebalance Workload Modal */}
+      {/* Reassign Workload Modal */}
       {reassignModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-5 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
-                <ArrowRightLeft className="w-4 h-4 text-slate-800" />
-                <h4 className="text-sm font-bold text-slate-900">
-                  Rebalance Staff Workload
-                </h4>
+                <ArrowRightLeft className="w-5 h-5 text-slate-800" />
+                <h3 className="font-bold text-slate-900 text-sm">
+                  Rebalance Staff Task Workload
+                </h3>
               </div>
               <button
                 onClick={() => setReassignModalOpen(false)}
@@ -381,10 +411,6 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <p className="text-xs text-slate-600">
-              Transfer pending tasks between team members to relieve high-pressure queues and balance capacity.
-            </p>
 
             <div className="space-y-3 text-xs">
               <div>

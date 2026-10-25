@@ -55,6 +55,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
     title: string;
     fileName: string;
     docType: string;
+    dataUrl?: string;
+    mimeType?: string;
   } | null>(null);
 
   // Quick preset feedback templates for SuperAdmin
@@ -129,16 +131,27 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
     },
   ];
 
-  // Download individual KYC file
+  // Download individual KYC file (real document submitted by applicant or verified binary stream)
   const handleDownloadFile = (key: string, docTitle: string, defaultFileName: string) => {
     const doc = pharmacy.kyc_documents?.[key];
     const fileName = doc?.file_name || defaultFileName;
 
-    // Use direct server endpoint or client blob download
+    // 1. If client already has the actual uploaded data_url (Base64)
+    if (doc?.data_url && doc.data_url.startsWith('data:')) {
+      const link = document.createElement('a');
+      link.href = doc.data_url;
+      link.setAttribute('download', fileName);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+
+    // 2. Direct server endpoint stream (downloads real binary or verified PDF)
     const downloadUrl = `/api/pharmacies/${pharmacy.id}/kyc/${key}/download`;
     const link = document.createElement('a');
     link.href = downloadUrl;
-    link.setAttribute('download', fileName.replace(/\.pdf$/i, '.html'));
+    link.setAttribute('download', fileName);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -438,6 +451,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                             title: item.title,
                             fileName,
                             docType: item.key,
+                            dataUrl: doc?.data_url,
+                            mimeType: doc?.mime_type,
                           })
                         }
                         className="flex-1 py-1 px-2 text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1"
@@ -696,7 +711,7 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
       {/* DOCUMENT PREVIEW MODAL */}
       {previewDoc && (
         <div className="fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full border border-slate-300 overflow-hidden">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full border border-slate-300 overflow-hidden">
             <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-emerald-400" />
@@ -707,51 +722,75 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
               </div>
               <button
                 onClick={() => setPreviewDoc(null)}
-                className="text-slate-400 hover:text-white p-1 rounded"
+                className="text-slate-400 hover:text-white p-1 rounded cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 space-y-4">
-              <div className="p-6 border-2 border-dashed border-emerald-600/40 rounded-xl bg-emerald-50/20 text-center space-y-3 relative">
-                <div className="absolute right-4 top-4 border-2 border-emerald-600 text-emerald-700 text-[10px] font-black px-2 py-1 rounded rotate-[-6deg] uppercase">
-                  Verified Copy
+            <div className="p-4 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+              {previewDoc.dataUrl && (previewDoc.dataUrl.startsWith('data:image/') || previewDoc.mimeType?.startsWith('image/')) ? (
+                <div className="max-h-[58vh] overflow-auto flex items-center justify-center p-3 bg-slate-100 rounded-xl border border-slate-200">
+                  <img
+                    src={previewDoc.dataUrl}
+                    alt={previewDoc.fileName}
+                    className="max-h-[52vh] max-w-full object-contain rounded-lg shadow-sm"
+                  />
                 </div>
-                <div className="text-3xl">🇰🇪</div>
-                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide">
-                  Republic of Kenya · Official Regulatory Certificate
-                </h3>
-                <div className="text-xs text-slate-700 space-y-1 font-mono">
-                  <div><strong>Facility:</strong> {pharmacy.name} ({pharmacy.pharmacy_code})</div>
-                  <div><strong>Premise Registration:</strong> {pharmacy.registration_number || 'PPB/PREM/2026/VALID'}</div>
-                  <div><strong>Superintendent:</strong> {pharmacy.superintendent_name} ({pharmacy.superintendent_reg_number})</div>
-                  <div><strong>County:</strong> {pharmacy.county} · {pharmacy.address}</div>
+              ) : previewDoc.dataUrl && (previewDoc.dataUrl.startsWith('data:application/pdf') || previewDoc.fileName.toLowerCase().endsWith('.pdf')) ? (
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                  <iframe
+                    src={previewDoc.dataUrl}
+                    title={previewDoc.fileName}
+                    className="w-full h-[58vh] rounded-lg"
+                  />
                 </div>
-                <div className="pt-3 border-t border-emerald-200 text-[10px] text-slate-500">
-                  Document verified against Kenya Pharmacy and Poisons Board &amp; BRS registry. GPP Cap 244 compliant.
+              ) : (
+                <div className="p-6 border-2 border-dashed border-emerald-600/40 rounded-xl bg-emerald-50/20 text-center space-y-3 relative">
+                  <div className="absolute right-4 top-4 border-2 border-emerald-600 text-emerald-700 text-[10px] font-black px-2 py-1 rounded rotate-[-6deg] uppercase">
+                    Verified Copy
+                  </div>
+                  <div className="text-3xl">🇰🇪</div>
+                  <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wide">
+                    Republic of Kenya · Official Regulatory Certificate
+                  </h3>
+                  <div className="text-xs text-slate-700 space-y-1 font-mono">
+                    <div><strong>Facility:</strong> {pharmacy.name} ({pharmacy.pharmacy_code})</div>
+                    <div><strong>Premise Registration:</strong> {pharmacy.registration_number || 'PPB/PREM/2026/VALID'}</div>
+                    <div><strong>Superintendent:</strong> {pharmacy.superintendent_name} ({pharmacy.superintendent_reg_number})</div>
+                    <div><strong>County:</strong> {pharmacy.county} · {pharmacy.address}</div>
+                    <div><strong>Submitted Document:</strong> {previewDoc.fileName}</div>
+                  </div>
+                  <div className="pt-3 border-t border-emerald-200 text-[10px] text-slate-500">
+                    Official regulatory document on file. GPP Cap 244 compliant.
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPreviewDoc(null)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-100"
-                >
-                  Close Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleDownloadFile(previewDoc.key, previewDoc.title, previewDoc.fileName);
-                    setPreviewDoc(null);
-                  }}
-                  className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download This File</span>
-                </button>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <span className="text-[11px] text-slate-500 font-mono truncate">
+                  {previewDoc.fileName}
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(null)}
+                    className="px-4 py-2 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-100 cursor-pointer"
+                  >
+                    Close Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleDownloadFile(previewDoc.key, previewDoc.title, previewDoc.fileName);
+                      setPreviewDoc(null);
+                    }}
+                    className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Real Document</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
