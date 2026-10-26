@@ -19,6 +19,7 @@ import { InactivityWarningModal } from './components/auth/InactivityWarningModal
 import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { Role, PharmacyTenant, PatientRecord, UserSession } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
 
 export default function App() {
@@ -138,7 +139,7 @@ export default function App() {
         if (match) setActivePharmacy(match);
       } else {
         if (phList.length > 0) {
-          setActivePharmacy((prev) => prev || phList[0]);
+          setActivePharmacy((prev: PharmacyTenant | null) => prev || phList[0]);
         }
       }
     } catch (err) {

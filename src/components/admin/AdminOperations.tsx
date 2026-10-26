@@ -38,6 +38,8 @@ import {
   Settings,
   ShieldCheck,
   ShoppingCart,
+  MapPin,
+  Zap,
 } from 'lucide-react';
 import {
   PatientRecord,
@@ -49,9 +51,12 @@ import {
   PharmacyTenant,
   SubscriptionTier,
   DeliveryTask,
+  PharmacyQuotaStatus,
+  PharmacyBranch,
 } from '../../types';
 import { api, getSession } from '../../services/api';
 import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
+import { AddBranchModal } from '../pharmacy/AddBranchModal';
 import { CreateUserModal } from '../users/CreateUserModal';
 import { EditUserModal } from '../users/EditUserModal';
 import { RoleReportsView } from '../reports/RoleReportsView';
@@ -63,6 +68,8 @@ import { CareCircleCoverageManagement } from '../sponsors/CareCircleCoverageMana
 import { FeatureGatedCard } from '../subscription/FeatureGatedCard';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
 import { PharmacySubscriptionBillingPage } from '../subscription/PharmacySubscriptionBillingPage';
+import { QuotaExceededNotificationModal } from '../subscription/QuotaExceededNotificationModal';
+import { QuotaAlertBanner } from '../subscription/QuotaAlertBanner';
 import { PatientFormModal } from '../patient/PatientFormModal';
 import { PatientAssignmentModal } from '../patient/PatientAssignmentModal';
 
@@ -106,8 +113,14 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   // Modals state
   const [showLogoModal, setShowLogoModal] = useState(false);
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
+  const [showAddBranchModal, setShowAddBranchModal] = useState(false);
   const [showPackageComparisonModal, setShowPackageComparisonModal] = useState(false);
   const [selectedUserForCredentials, setSelectedUserForCredentials] = useState<UserSession | null>(null);
+
+  // Operational Quota & Cap Notification Modal State
+  const [quotaStatus, setQuotaStatus] = useState<PharmacyQuotaStatus | null>(null);
+  const [showQuotaExceededModal, setShowQuotaExceededModal] = useState(false);
+  const [quotaTriggeredAction, setQuotaTriggeredAction] = useState<string | undefined>(undefined);
 
   // Patient Add/Edit Modal State (Strictly scoped to current pharmacy)
   const [showPatientModal, setShowPatientModal] = useState(false);
@@ -132,10 +145,74 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     notes: '',
   });
 
+  const handleOpenAddBranch = () => {
+    const isPremium = activePharmacy?.subscription_plan === 'premium';
+    if (!isPremium) {
+      setShowAddBranchModal(true);
+      return;
+    }
+
+    const branchQuota = quotaStatus?.quotas?.branches;
+    const currentBranches = activePharmacy?.branches?.length || 1;
+    const branchLimit = branchQuota?.limit ?? 10;
+
+    if (branchLimit > 0 && currentBranches >= branchLimit) {
+      setQuotaTriggeredAction('Provision New Physical Branch (Maximum 10-Branch Cap Reached)');
+      setShowQuotaExceededModal(true);
+      return;
+    }
+
+    setQuotaTriggeredAction(undefined);
+    setShowAddBranchModal(true);
+  };
+
+  const handleBranchAdded = (newBranch: PharmacyBranch, updatedBranches: PharmacyBranch[]) => {
+    if (activePharmacy) {
+      const updated: PharmacyTenant = {
+        ...activePharmacy,
+        branches: updatedBranches,
+      };
+      if (onPharmacyUpdated) {
+        onPharmacyUpdated(updated);
+      }
+    }
+    loadAdminData();
+    onRefresh();
+  };
+
+  const handleOpenCreateStaff = () => {
+    const staffQuota = quotaStatus?.quotas?.staff_users;
+    if (staffQuota && staffQuota.limit > 0 && staffQuota.current >= staffQuota.limit) {
+      setQuotaTriggeredAction('Provision New Staff User Account');
+      setShowQuotaExceededModal(true);
+      return;
+    }
+    setQuotaTriggeredAction(undefined);
+    setShowCreateUserModal(true);
+  };
+
   const handleOpenAddPatient = () => {
+    const patientQuota = quotaStatus?.quotas?.patient_records;
+    if (patientQuota && patientQuota.limit > 0 && patientQuota.current >= patientQuota.limit) {
+      setQuotaTriggeredAction('Register New Patient Record');
+      setShowQuotaExceededModal(true);
+      return;
+    }
+    setQuotaTriggeredAction(undefined);
     setPatientModalMode('add');
     setSelectedPatientForEdit(null);
     setShowPatientModal(true);
+  };
+
+  const handlePlanUpgraded = async (newPlan: SubscriptionTier) => {
+    await loadAdminData();
+    onRefresh();
+    if (activePharmacy && onPharmacyUpdated) {
+      onPharmacyUpdated({
+        ...activePharmacy,
+        subscription_plan: newPlan,
+      });
+    }
   };
 
   const handleOpenEditPatient = (pt: PatientRecord) => {
@@ -155,13 +232,17 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
   const loadAdminData = async () => {
     try {
-      const [uList, sList, rList, iList, aList, dList] = await Promise.all([
+      const [uList, sList, rList, iList, aList, dList, qStatus] = await Promise.all([
         api.getUsers(),
         api.getSponsors(),
         api.getRenewalAlerts(),
         api.getInventory(),
         api.getAuditLogs(),
         api.getDeliveryTasks(),
+        api.getPharmacyQuotaStatus(activePharmacy?.id).catch((err) => {
+          console.warn('[AdminOperations] Could not fetch quota status:', err);
+          return null;
+        }),
       ]);
       setUsers(uList);
       setSponsors(sList);
@@ -169,6 +250,17 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       setInventory(iList);
       setAuditLogs(aList);
       setDeliveryTasks(dList || []);
+
+      if (qStatus) {
+        setQuotaStatus(qStatus);
+        // If facility has exceeded allowable quotas and hasn't seen pop notification in this session, trigger modal
+        const sessionKey = `afyacare_quota_notified_${qStatus.pharmacy_id}_${qStatus.current_plan}`;
+        const alreadyNotified = sessionStorage.getItem(sessionKey);
+        if (qStatus.has_exceeded_quota && !alreadyNotified) {
+          setShowQuotaExceededModal(true);
+          sessionStorage.setItem(sessionKey, 'true');
+        }
+      }
     } catch (e) {
       console.error(e);
     }
@@ -328,7 +420,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         </div>
         <div className="flex items-center gap-2.5">
           <button
-            onClick={() => setShowLogoModal(true)}
+            onClick={setShowLogoModal.bind(null, true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-slate-600" />
@@ -336,7 +428,16 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           </button>
 
           <button
-            onClick={() => setShowCreateUserModal(true)}
+            onClick={handleOpenAddBranch}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer shadow-2xs"
+            title="Add satellite pharmacy branch (AfyaCare Premium)"
+          >
+            <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Add Branch</span>
+          </button>
+
+          <button
+            onClick={handleOpenCreateStaff}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -344,6 +445,16 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Persistent Quota & Cap Exceeded Alert Banner */}
+      <QuotaAlertBanner
+        quotaStatus={quotaStatus}
+        onOpenModal={() => {
+          setQuotaTriggeredAction(undefined);
+          setShowQuotaExceededModal(true);
+        }}
+        onOpenComparison={() => setShowPackageComparisonModal(true)}
+      />
 
       {/* Pharmacy Facility Branding Banner */}
       {activePharmacy && (
@@ -438,6 +549,151 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         </div>
       )}
 
+      {/* Pharmacy Branches & Retail Network Overview */}
+      {activePharmacy && (
+        <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Registered Pharmacy Branches &amp; Physical Dispensaries
+                </h3>
+                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                  {(activePharmacy.branches?.length || 1)} of {(quotaStatus?.quotas?.branches?.limit ?? (activePharmacy.subscription_plan === 'premium' ? 10 : 1)) > 0 ? (quotaStatus?.quotas?.branches?.limit ?? (activePharmacy.subscription_plan === 'premium' ? 10 : 1)) : '∞'} Active
+                </span>
+                {activePharmacy.subscription_plan === 'premium' ? (
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    Premium Multi-Branch (Up to 10 Branches Included)
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                    Single-Branch ({activePharmacy.subscription_plan?.toUpperCase()})
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Physical retail dispensary network operating under {activePharmacy.name} corporate umbrella with unified inventory and staff transfers
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={handleOpenAddBranch}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Branch</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Grid of Branches */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+            {(activePharmacy.branches && activePharmacy.branches.length > 0
+              ? activePharmacy.branches
+              : [
+                  {
+                    id: `branch-flagship-${activePharmacy.id}`,
+                    tenant_id: activePharmacy.id,
+                    branch_code: 'AFYA-BR-01',
+                    name: `${activePharmacy.name} (Flagship HQ)`,
+                    premise_license_number: activePharmacy.registration_number || 'PPB/PREM/2026/001',
+                    supervising_pharmacist_name: activePharmacy.superintendent_name || 'Designated Superintendent Pharmacist',
+                    phone: activePharmacy.phone,
+                    email: activePharmacy.email,
+                    address: activePharmacy.address,
+                    county: activePharmacy.county,
+                    status: 'active' as const,
+                    created_at: activePharmacy.created_at || new Date().toISOString(),
+                  },
+                ]
+            ).map((branch, bIdx) => (
+              <div
+                key={branch.id || `br-${bIdx}`}
+                className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-emerald-300 transition-all shadow-2xs space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-slate-900 block text-xs">
+                      {branch.name}
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-800 font-semibold">
+                      {branch.branch_code} {bIdx === 0 && '· Flagship / HQ'}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 bg-emerald-100/60 px-1.5 py-0.5 rounded">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                    <span>Active</span>
+                  </span>
+                </div>
+
+                <div className="space-y-1 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
+                  <div className="flex items-center gap-1.5">
+                    <FileCheck className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span className="font-mono text-slate-800">{branch.premise_license_number}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <UserCheck className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span className="truncate">{branch.supervising_pharmacist_name}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span className="truncate">{branch.address}, {branch.county}</span>
+                  </div>
+                  {branch.phone && (
+                    <div className="flex items-center gap-1.5">
+                      <PhoneCall className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>{branch.phone}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {/* Dotted Quick Action Slot */}
+            {activePharmacy.subscription_plan === 'premium' &&
+              (quotaStatus?.quotas?.branches?.remaining ?? (10 - (activePharmacy.branches?.length || 1))) > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenAddBranch}
+                  className="p-4 rounded-xl border-2 border-dashed border-slate-300 hover:border-emerald-500 hover:bg-emerald-50/30 transition-all flex flex-col items-center justify-center gap-1.5 text-slate-500 hover:text-emerald-700 cursor-pointer min-h-[130px]"
+                >
+                  <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+                    <Plus className="w-4 h-4" />
+                  </div>
+                  <span className="font-semibold text-xs">Add Satellite Branch</span>
+                  <span className="text-[10px] text-slate-400">
+                    {quotaStatus?.quotas?.branches?.remaining ?? (10 - (activePharmacy.branches?.length || 1))} slots remaining under Premium cap
+                  </span>
+                </button>
+              )}
+
+            {activePharmacy.subscription_plan !== 'premium' && (
+              <div className="p-4 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 flex flex-col justify-between gap-2 text-xs">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold text-amber-900 text-xs">
+                    <Lock className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Multi-Branch Chain Expansion</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                    Deploy up to 10 retail dispensary branches across Kenya with synchronized inventory and central oversight on AfyaCare Premium.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPackageComparisonModal(true)}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1 shadow-2xs cursor-pointer self-start"
+                >
+                  <Zap className="w-3 h-3 fill-white" />
+                  <span>Upgrade to Premium (KES 7,500/mo)</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ========================================================================= */}
       {/* 1. OVERVIEW SCREEN (Default view with Command Centre, Workload & KPIs) */}
       {/* ========================================================================= */}
@@ -474,7 +730,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </p>
               </div>
               <button
-                onClick={() => setShowCreateUserModal(true)}
+                onClick={handleOpenCreateStaff}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -734,34 +990,37 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Hypertension Cohort</div>
                   <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('hypertens'))).length}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('hypertens'))).length}
                   </div>
                   <div className="text-[11px] text-emerald-600 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('hypertens'))).length > 0 ? 'Active clinical monitoring' : '0 enrolled'}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('hypertens'))).length > 0 ? 'Active clinical monitoring' : '0 enrolled'}
                   </div>
                 </div>
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Diabetes Cohort</div>
                   <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('diabet'))).length}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('diabet'))).length}
                   </div>
                   <div className="text-[11px] text-emerald-600 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('diabet'))).length > 0 ? 'Glycemic target tracking' : '0 enrolled'}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('diabet'))).length > 0 ? 'Glycemic target tracking' : '0 enrolled'}
                   </div>
                 </div>
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Asthma / Respiratory</div>
                   <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('asthma') || c.toLowerCase().includes('copd'))).length}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('asthma') || (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('copd'))).length}
                   </div>
                   <div className="text-[11px] text-blue-600 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => c.toLowerCase().includes('asthma') || c.toLowerCase().includes('copd'))).length > 0 ? 'Inhaler adherence review' : '0 enrolled'}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('asthma') || (typeof c === 'string' ? c : c.condition_name || '').toLowerCase().includes('copd'))).length > 0 ? 'Inhaler adherence review' : '0 enrolled'}
                   </div>
                 </div>
                 <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
                   <div className="text-xs font-semibold text-slate-500 uppercase">Other Complex Care</div>
                   <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-                    {patients.filter((p) => p.chronic_conditions?.some((c) => !c.toLowerCase().includes('hypertens') && !c.toLowerCase().includes('diabet') && !c.toLowerCase().includes('asthma') && !c.toLowerCase().includes('copd'))).length}
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => {
+                      const name = (typeof c === 'string' ? c : c.condition_name || '').toLowerCase();
+                      return !name.includes('hypertens') && !name.includes('diabet') && !name.includes('asthma') && !name.includes('copd');
+                    })).length}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1">
                     Dyslipidemia, CKD &amp; Thyroid
@@ -1186,7 +1445,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                   </p>
                 </div>
                 <button
-                  onClick={() => setShowCreateUserModal(true)}
+                  onClick={handleOpenCreateStaff}
                   className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0 shadow-2xs"
                 >
                   <UserPlus className="w-4 h-4" />
@@ -2020,6 +2279,33 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         </div>
       )}
 
+      {/* Operational Quota Exceeded & Upgrade Advisory Notification Pop-up Modal */}
+      <QuotaExceededNotificationModal
+        isOpen={showQuotaExceededModal}
+        onClose={() => setShowQuotaExceededModal(false)}
+        quotaStatus={quotaStatus}
+        pharmacyId={activePharmacy?.id}
+        onPlanUpgraded={handlePlanUpgraded}
+        onOpenComparison={() => {
+          setShowQuotaExceededModal(false);
+          setShowPackageComparisonModal(true);
+        }}
+        triggeredAction={quotaTriggeredAction}
+      />
+
+      {/* Add Pharmacy Branch Modal (Premium Multi-Branch with Cap Enforcement) */}
+      <AddBranchModal
+        isOpen={showAddBranchModal}
+        onClose={() => setShowAddBranchModal(false)}
+        pharmacy={activePharmacy || null}
+        onBranchAdded={handleBranchAdded}
+        quotaStatus={quotaStatus}
+        onOpenUpgradeModal={() => {
+          setShowAddBranchModal(false);
+          setShowPackageComparisonModal(true);
+        }}
+      />
+
       {/* Package Comparison & Commercial Plan Selector Modal */}
       {showPackageComparisonModal && activePharmacy && (
         <PackageComparisonModal
@@ -2030,7 +2316,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           onPlanChanged={(newPlan) => {
             activePharmacy.subscription_plan = newPlan;
             setShowPackageComparisonModal(false);
-            onRefresh();
+            handlePlanUpgraded(newPlan);
           }}
         />
       )}

@@ -30,7 +30,7 @@ export const AdminKpiCards: React.FC<AdminKpiCardsProps> = ({
 }) => {
   const activePatientsCount = patients.length;
   const chronicPatientsCount = patients.filter(
-    (p) => (p.chronic_conditions && p.chronic_conditions.length > 0) || p.program_enrolled
+    (p: any) => (p.chronic_conditions && p.chronic_conditions.length > 0) || p.program_enrolled || p.cohort
   ).length;
 
   const overdueAlertsCount = renewalAlerts.filter((a) => a.days_remaining <= 0).length;
@@ -53,10 +53,10 @@ export const AdminKpiCards: React.FC<AdminKpiCardsProps> = ({
 
   const deliveriesTodayCount = deliveryTasks.length;
   const dispatchedDeliveriesCount = deliveryTasks.filter(
-    (d) => d.status === 'in_transit' || d.status === 'delivered' || d.status === 'completed'
+    (d: any) => d.status === 'out_for_delivery' || d.status === 'dispatched' || d.status === 'delivered' || d.status === 'completed'
   ).length;
   const pendingDeliveriesCount = deliveryTasks.filter(
-    (d) => d.status === 'pending' || d.status === 'assigned' || d.status === 'ready_for_pickup'
+    (d: any) => d.status === 'pending' || d.status === 'assigned' || d.status === 'scheduled'
   ).length;
   const openTasksCount = overdueAlertsCount + lowStockCount + pendingDeliveriesCount;
 

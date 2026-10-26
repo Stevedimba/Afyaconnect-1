@@ -113,6 +113,46 @@ export interface TenantSubscription {
   demo_plan?: SubscriptionTier;
 }
 
+export interface QuotaMetricItem {
+  metric: string;
+  label: string;
+  current: number;
+  limit: number;
+  pct: number;
+}
+
+export interface QuotaCheckResult {
+  allowed: boolean;
+  current: number;
+  limit: number;
+  remaining: number;
+  usage_pct: number;
+  status: 'ok' | 'warning_80' | 'critical_90' | 'exceeded_100';
+  message: string;
+  label: string;
+}
+
+export interface PharmacyQuotaStatus {
+  pharmacy_id: string;
+  pharmacy_name: string;
+  current_plan: SubscriptionTier;
+  current_package: PackageDefinition;
+  has_exceeded_quota: boolean;
+  has_warning: boolean;
+  exceeded_count: number;
+  exceeded_metrics: QuotaMetricItem[];
+  warning_metrics: QuotaMetricItem[];
+  quotas: Record<string, QuotaCheckResult>;
+  recommended_upgrade: {
+    target_plan: SubscriptionTier;
+    target_package?: PackageDefinition;
+    advice_title: string;
+    advice_message: string;
+    highlights: string[];
+  };
+}
+
+
 export interface ProviderBouquetConfig {
   id: string;
   provider_id: ProviderId;

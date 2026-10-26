@@ -77,9 +77,18 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// Enable CORS for AI Studio preview iframe and custom security test headers
+// Handle payload size limits gracefully
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    return res.status(413).json({
+      error: 'Uploaded documents exceed the maximum file payload limit (50MB). Please ensure each uploaded document is under 15MB.',
+    });
+  }
+  next(err);
+});
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -173,7 +182,23 @@ export function syncDatabaseReferences() {
   paymentTransactions = db.paymentTransactions || [];
   callbackProcessingRecords = db.callbackProcessingRecords || [];
   reconciliationExceptions = db.reconciliationExceptions || [];
+
+  // Synchronize subscription plans and branch counts for each pharmacy
+  pharmacies.forEach((p) => {
+    if (p.id && p.subscription_plan) {
+      const sub = entitlementEngine.getSubscription(p.id);
+      if (sub && sub.plan !== p.subscription_plan && !sub.demo_mode) {
+        entitlementEngine.changePlan(p.id, p.subscription_plan as SubscriptionTier, 'Synced from database');
+      }
+      if (p.branches && p.branches.length > 0) {
+        sub.usage.branches_count = p.branches.length;
+      }
+    }
+  });
 }
+
+// Initial sync on server startup
+syncDatabaseReferences();
 
 // Helper: Append-only Audit Logger with Persistence
 export function logAuditEvent(
@@ -7357,8 +7382,8 @@ app.get('/api/superadmin/performance-metrics', (req: AuthenticatedRequest, res: 
       });
       const verified = inMonth.filter((rx) => rx.status === 'verified').length;
       const dispensed = inMonth.filter((rx) => rx.status === 'dispensed').length;
-      const pending = inMonth.filter((rx) => rx.status === 'pending' || rx.status === 'needs_review').length;
-      const refills = inMonth.filter((rx) => (rx.refills_remaining ?? 0) > 0).length;
+      const pending = inMonth.filter((rx: any) => rx.status === 'pending_verification' || rx.status === 'created' || rx.status === 'pending').length;
+      const refills = inMonth.filter((rx: any) => (rx.refills_allowed ?? rx.refills_remaining ?? 0) > 0).length;
       const pBreakdown: Record<string, number> = {};
       targetPharmacies.forEach((p) => {
         pBreakdown[p.id] = inMonth.filter((rx) => rx.pharmacy_id === p.id).length;
@@ -8619,6 +8644,155 @@ app.get('/api/subscription/limits/:metric', (req: AuthenticatedRequest, res: Res
 
   const check = entitlementEngine.checkUsageLimit(tenantId, metric);
   res.json(check);
+});
+
+// 12. Complete Quota & Cap Evaluation with Upgrade Advisory for Pharmacy Admin
+app.get('/api/subscription/pharmacy/:id/quota-status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot access another pharmacy quota status.' });
+  }
+
+  const sub = entitlementEngine.getSubscription(pharmacyId);
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+
+  // Sync live counts from actual database collections
+  const liveStaffCount = users.filter((u) => u.pharmacy_id === pharmacyId).length;
+  const livePatientCount = patients.filter((p) => p.pharmacy_id === pharmacyId).length;
+  const liveBranchesCount = pharmacy?.branches?.length || 1;
+
+  sub.usage.staff_users_count = Math.max(sub.usage.staff_users_count || 0, liveStaffCount);
+  sub.usage.patient_records_count = Math.max(sub.usage.patient_records_count || 0, livePatientCount);
+  sub.usage.branches_count = Math.max(sub.usage.branches_count || 0, liveBranchesCount);
+
+  const activePlanKey = sub.demo_mode && sub.demo_plan ? sub.demo_plan : sub.plan;
+  const currentPkg = entitlementEngine.packages[activePlanKey] || entitlementEngine.packages.standard;
+
+  // Evaluate each quota
+  const metrics: Array<'staff_users' | 'branches' | 'patient_records' | 'sms' | 'whatsapp' | 'voice'> = [
+    'staff_users',
+    'patient_records',
+    'branches',
+    'sms',
+    'whatsapp',
+    'voice',
+  ];
+
+  const labels: Record<string, string> = {
+    staff_users: 'Staff User Accounts',
+    patient_records: 'Patient Record Capacity',
+    branches: 'Branch Facility Quota',
+    sms: 'Monthly SMS Allowance',
+    whatsapp: 'Monthly WhatsApp Allowance',
+    voice: 'Monthly Voice Minutes',
+  };
+
+  const quotas: Record<string, any> = {};
+  const exceededList: Array<{ metric: string; label: string; current: number; limit: number; pct: number }> = [];
+  const warningList: Array<{ metric: string; label: string; current: number; limit: number; pct: number }> = [];
+
+  for (const m of metrics) {
+    const check = entitlementEngine.checkUsageLimit(pharmacyId, m);
+    quotas[m] = {
+      ...check,
+      label: labels[m],
+    };
+
+    if (check.limit !== -1 && check.limit > 0) {
+      if (check.current >= check.limit) {
+        exceededList.push({
+          metric: m,
+          label: labels[m],
+          current: check.current,
+          limit: check.limit,
+          pct: check.usage_pct,
+        });
+      } else if (check.usage_pct >= 80) {
+        warningList.push({
+          metric: m,
+          label: labels[m],
+          current: check.current,
+          limit: check.limit,
+          pct: check.usage_pct,
+        });
+      }
+    }
+  }
+
+  // Determine upgrade recommendation and advice
+  let recommendedPlan: SubscriptionTier = 'standard';
+  let adviceTitle = '';
+  let adviceMessage = '';
+  let upgradeHighlights: string[] = [];
+
+  if (activePlanKey === 'basic') {
+    recommendedPlan = 'standard';
+    const nextPkg = entitlementEngine.packages.standard;
+    adviceTitle = 'Upgrade to AfyaCare Standard Recommended';
+    adviceMessage = `Your pharmacy is currently operating on ${currentPkg.name} and has exceeded allowable operational caps. Upgrading to ${nextPkg.name} (KES ${nextPkg.monthly_price_kes.toLocaleString()}/mo) immediately unlocks higher capacity, prevents service interruptions, and adds advanced patient care tools.`;
+    upgradeHighlights = [
+      `Expand staff capacity from ${currentPkg.limits.max_staff_users} to ${nextPkg.limits.max_staff_users} active user seats`,
+      `Increase patient capacity from ${currentPkg.limits.max_patient_records.toLocaleString()} to ${nextPkg.limits.max_patient_records.toLocaleString()} patient profiles`,
+      `Add WhatsApp Cloud Automated Refill & Prescription Alerts (${nextPkg.limits.whatsapp_monthly_allowance.toLocaleString()} msgs/mo)`,
+      `Unlock Chronic Care Disease Registry (Hypertension, Diabetes, Asthma)`,
+      `Refill scheduling, adherence scoring & patient recall campaigns`,
+    ];
+  } else if (activePlanKey === 'standard') {
+    recommendedPlan = 'premium';
+    const nextPkg = entitlementEngine.packages.premium;
+    adviceTitle = 'Upgrade to AfyaCare Premium Enterprise Recommended';
+    adviceMessage = `Your pharmacy has reached the operational boundaries of ${currentPkg.name}. Upgrading to ${nextPkg.name} (KES ${nextPkg.monthly_price_kes.toLocaleString()}/mo) unlocks high-throughput multi-branch dispensing and enterprise telecommunications.`;
+    upgradeHighlights = [
+      `Unlimited staff user seats (Fair Use) instead of ${currentPkg.limits.max_staff_users} user seats`,
+      `Scale up to ${nextPkg.limits.max_branches} branch locations with cross-branch stock transfers`,
+      `Expand patient capacity up to ${nextPkg.limits.max_patient_records.toLocaleString()} patients`,
+      `Dedicated RP Digital Cloud Telephony DID deskphone with IVR voice reminders`,
+      `Automated voice broadcast campaigns & developer REST API integration`,
+    ];
+  } else {
+    recommendedPlan = 'premium';
+    adviceTitle = 'Enterprise Quota Expansion Available';
+    adviceMessage = `Your pharmacy is on ${currentPkg.name}. You have reached enterprise capacity quotas. Contact AfyaCare SuperAdmin support or request custom allocation add-ons.`;
+    upgradeHighlights = [
+      'Custom telecommunications bandwidth and high-throughput SMS interconnects',
+      'Dedicated compliance SLA and custom data warehousing',
+    ];
+  }
+
+  res.json({
+    pharmacy_id: pharmacyId,
+    pharmacy_name: pharmacy?.name || 'AfyaCare Partner Pharmacy',
+    current_plan: activePlanKey,
+    current_package: currentPkg,
+    has_exceeded_quota: exceededList.length > 0,
+    has_warning: warningList.length > 0,
+    exceeded_count: exceededList.length,
+    exceeded_metrics: exceededList,
+    warning_metrics: warningList,
+    quotas,
+    recommended_upgrade: {
+      target_plan: recommendedPlan,
+      target_package: entitlementEngine.packages[recommendedPlan],
+      advice_title: adviceTitle,
+      advice_message: adviceMessage,
+      highlights: upgradeHighlights,
+    },
+  });
+});
+
+// Current tenant quota status
+app.get('/api/subscription/quota-status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  // Forward to pharmacy endpoint
+  req.params.id = tenantId;
+  const handler = (app as any)._router.stack.find((r: any) => r.route?.path === '/api/subscription/pharmacy/:id/quota-status')?.route?.stack?.[0]?.handle;
+  if (handler) {
+    return handler(req, res);
+  }
+  res.redirect(`/api/subscription/pharmacy/${tenantId}/quota-status`);
 });
 
 // Vite Middleware Integration (Mounting Vite in Dev mode)

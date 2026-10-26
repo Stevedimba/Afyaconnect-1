@@ -58,6 +58,7 @@ import {
   ReconciliationException,
   ReconciliationSummary,
   InvoiceStatus,
+  PharmacyQuotaStatus,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -186,6 +187,9 @@ export const api = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
+      if (res.status === 413) {
+        throw new Error('Uploaded documents exceed file size limits. Please upload PDF or image files under 15MB each.');
+      }
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new Error(err.error || `HTTP ${res.status}`);
     }
@@ -246,6 +250,9 @@ export const api = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
+      if (res.status === 413) {
+        throw new Error('Uploaded documents exceed file size limits. Please upload PDF or image files under 15MB each.');
+      }
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new Error(err.error || `HTTP ${res.status}`);
     }
@@ -1771,13 +1778,28 @@ export const api = {
     return res.json();
   },
 
-  async addPharmacyBranch(pharmacyId: string, payload: Partial<PharmacyBranch>): Promise<any> {
+  async getPharmacyQuotaStatus(pharmacyId?: string): Promise<PharmacyQuotaStatus> {
+    const url = pharmacyId
+      ? `/api/subscription/pharmacy/${pharmacyId}/quota-status`
+      : '/api/subscription/quota-status';
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async addPharmacyBranch(
+    pharmacyId: string,
+    payload: Partial<PharmacyBranch>
+  ): Promise<{ success: boolean; branch: PharmacyBranch; branches: PharmacyBranch[] }> {
     const res = await fetch(`/api/pharmacies/${pharmacyId}/branches`, {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.message || err.error || err.reason || `HTTP ${res.status}`);
+    }
     return res.json();
   },
 

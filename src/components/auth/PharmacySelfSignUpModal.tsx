@@ -61,6 +61,8 @@ interface UploadedKycFile {
   file_size_kb: number;
   uploaded_at: string;
   document_url: string;
+  data_url?: string;
+  mime_type?: string;
 }
 
 interface PharmacySelfSignUpModalProps {
@@ -100,9 +102,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Step 3: Subscription Package & Billing Cycle
-  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>('standard');
+  // Step 3: Subscription Package & Billing Cycle (Dynamically fetched from SuperAdmin Profile)
+  const [selectedPlan, setSelectedPlan] = useState<string>('standard');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [superadminPackages, setSuperadminPackages] = useState<Record<string, PackageDefinition> | null>(null);
+  const [packageTiers, setPackageTiers] = useState<string[]>(['basic', 'standard', 'premium']);
+  const [loadingPackages, setLoadingPackages] = useState<boolean>(true);
 
   // Step 4: Mandatory Regulatory KYC Verification Documents (All 4 Required)
   const [kycDocs, setKycDocs] = useState<Record<string, UploadedKycFile>>({});
@@ -198,18 +203,54 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
   if (!isOpen) return null;
 
-  // Calculate pricing
-  const planPrices: Record<string, { monthly: number; annual: number }> = {
-    basic: { monthly: 3500, annual: 35700 }, // 15% annual discount
-    starter: { monthly: 3500, annual: 35700 },
-    standard: { monthly: 7500, annual: 76500 },
-    growth: { monthly: 7500, annual: 76500 },
-    pro: { monthly: 14500, annual: 147900 },
-    enterprise: { monthly: 14500, annual: 147900 },
-  };
+  // Fetch live commercial billing packages from SuperAdmin Profile
+  useEffect(() => {
+    let active = true;
+    const fetchSuperadminBilling = async () => {
+      try {
+        setLoadingPackages(true);
+        const res = await api.getSubscriptionPackages();
+        if (active && res && res.packages) {
+          setSuperadminPackages(res.packages);
+          if (res.tiers && res.tiers.length > 0) {
+            setPackageTiers(res.tiers);
+          } else {
+            setPackageTiers(Object.keys(res.packages));
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load SuperAdmin subscription billing module:', err);
+      } finally {
+        if (active) setLoadingPackages(false);
+      }
+    };
+    fetchSuperadminBilling();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const currentPrice =
-    planPrices[selectedPlan]?.[billingCycle] || (billingCycle === 'monthly' ? 7500 : 76500);
+  // Current package from SuperAdmin profile
+  const currentPackage: PackageDefinition | undefined = React.useMemo(() => {
+    if (!superadminPackages) return undefined;
+    if (superadminPackages[selectedPlan]) return superadminPackages[selectedPlan];
+    const p = String(selectedPlan).toLowerCase().trim();
+    if (p === 'basic' || p === 'starter') return superadminPackages['basic'];
+    if (p === 'premium' || p === 'pro' || p === 'enterprise') return superadminPackages['premium'];
+    return superadminPackages['standard'] || Object.values(superadminPackages)[0];
+  }, [superadminPackages, selectedPlan]);
+
+  // Dynamic price from SuperAdmin profile (annual or monthly)
+  const currentPrice: number = React.useMemo(() => {
+    if (currentPackage) {
+      if (billingCycle === 'annual') {
+        return currentPackage.annual_price_kes || (currentPackage.monthly_price_kes * 10);
+      }
+      return currentPackage.monthly_price_kes;
+    }
+    // Baseline fallback
+    return billingCycle === 'annual' ? 35000 : 3500;
+  }, [currentPackage, billingCycle]);
 
   // Quick fill helper for testing/evaluating
   const handleQuickDemoFill = () => {
@@ -614,6 +655,10 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
 
     if (targetStep > 5) {
+      if (paymentMethod === 'card') {
+        setErrorMsg('Debit / Credit Card channel is coming soon. Please complete your subscription activation via Lipa Na M-Pesa or DTB Bank Transfer.');
+        return false;
+      }
       // Step 5 is Payment: Payment must be completed
       if (paymentStatus !== 'completed' || !paymentReference) {
         setErrorMsg(
@@ -1124,150 +1169,110 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Basic / Starter Plan */}
-                <div
-                  onClick={() => setSelectedPlan('basic')}
-                  className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                    selectedPlan === 'basic' || selectedPlan === 'starter'
-                      ? 'border-emerald-600 bg-emerald-50/40 shadow-md ring-1 ring-emerald-500'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm text-slate-900">Basic Edition</span>
-                      {(selectedPlan === 'basic' || selectedPlan === 'starter') && (
-                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xl font-black text-slate-900">
-                      KES {planPrices.basic[billingCycle].toLocaleString()}
-                      <span className="text-xs font-normal text-slate-500">
-                        /{billingCycle === 'monthly' ? 'mo' : 'yr'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600">Essential POS &amp; dispensary for community chemists.</p>
-                    <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Single branch dispensary</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Standard inventory &amp; POS</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Shared SMS notifications</span>
-                      </li>
-                      <li className="flex items-center gap-1.5 text-slate-400">
-                        <X className="w-3.5 h-3.5 shrink-0" />
-                        <span>No Cloud Telephony DID</span>
-                      </li>
-                    </ul>
-                  </div>
+              {loadingPackages && !superadminPackages ? (
+                <div className="py-12 text-center space-y-2 bg-slate-50 rounded-xl border border-slate-200">
+                  <RefreshCw className="w-6 h-6 animate-spin text-emerald-600 mx-auto" />
+                  <div className="text-xs font-semibold text-slate-700">Loading authorized commercial packages from SuperAdmin profile...</div>
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {packageTiers.map((tierKey) => {
+                    const pkg = superadminPackages?.[tierKey];
+                    if (!pkg || pkg.is_active === false) return null;
 
-                {/* Standard / Growth Plan - RECOMMENDED */}
-                <div
-                  onClick={() => setSelectedPlan('standard')}
-                  className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between relative ${
-                    selectedPlan === 'standard' || selectedPlan === 'growth'
-                      ? 'border-emerald-600 bg-emerald-50/50 shadow-md ring-1 ring-emerald-500'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                  }`}
-                >
-                  <div className="absolute -top-2.5 right-4 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                    Recommended
-                  </div>
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm text-slate-900">Standard Edition</span>
-                      {(selectedPlan === 'standard' || selectedPlan === 'growth') && (
-                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xl font-black text-emerald-950">
-                      KES {planPrices.standard[billingCycle].toLocaleString()}
-                      <span className="text-xs font-normal text-slate-500">
-                        /{billingCycle === 'monthly' ? 'mo' : 'yr'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600">
-                      Ideal for growing pharmacies with chronic disease tracking &amp; telephony.
-                    </p>
-                    <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Up to 3 branch locations</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>CDSS Clinical Safety alerts</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>RP Digital Browser Dialer</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>WhatsApp &amp; SMS messaging</span>
-                      </li>
-                    </ul>
-                  </div>
-                </div>
+                    const isSelected =
+                      selectedPlan === tierKey ||
+                      (tierKey === 'basic' && (selectedPlan === 'basic' || selectedPlan === 'starter')) ||
+                      (tierKey === 'standard' && (selectedPlan === 'standard' || selectedPlan === 'growth')) ||
+                      (tierKey === 'premium' && (selectedPlan === 'premium' || selectedPlan === 'pro' || selectedPlan === 'enterprise'));
 
-                {/* Pro / Enterprise Plan */}
-                <div
-                  onClick={() => setSelectedPlan('pro')}
-                  className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
-                    selectedPlan === 'pro' || selectedPlan === 'enterprise'
-                      ? 'border-emerald-600 bg-emerald-50/40 shadow-md ring-1 ring-emerald-500'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-sm text-slate-900">Pro Enterprise</span>
-                      {(selectedPlan === 'pro' || selectedPlan === 'enterprise') && (
-                        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5" />
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xl font-black text-slate-900">
-                      KES {planPrices.pro[billingCycle].toLocaleString()}
-                      <span className="text-xs font-normal text-slate-500">
-                        /{billingCycle === 'monthly' ? 'mo' : 'yr'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600">Full clinical enterprise with dedicated telephony DID.</p>
-                    <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Dedicated RP Digital DID deskphone</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Automated Voice Broadcast Campaigns</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Unlimited branches &amp; staff</span>
-                      </li>
-                      <li className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Custom Sender ID &amp; 24/7 SLA</span>
-                      </li>
-                    </ul>
-                  </div>
+                    const price =
+                      billingCycle === 'annual'
+                        ? (pkg.annual_price_kes || pkg.monthly_price_kes * 10)
+                        : pkg.monthly_price_kes;
+
+                    const isRecommended =
+                      tierKey === 'standard' ||
+                      Boolean(pkg.badge && (pkg.badge.toLowerCase().includes('popular') || pkg.badge.toLowerCase().includes('recommend')));
+
+                    return (
+                      <div
+                        key={tierKey}
+                        onClick={() => setSelectedPlan(tierKey)}
+                        className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between relative ${
+                          isSelected
+                            ? 'border-emerald-600 bg-emerald-50/50 shadow-md ring-1 ring-emerald-500'
+                            : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                      >
+                        {isRecommended && (
+                          <div className="absolute -top-2.5 right-4 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs">
+                            {pkg.badge || 'Recommended'}
+                          </div>
+                        )}
+                        {!isRecommended && pkg.badge && (
+                          <div className="absolute -top-2.5 right-4 bg-slate-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                            {pkg.badge}
+                          </div>
+                        )}
+
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-sm text-slate-900">{pkg.name}</span>
+                            {isSelected && (
+                              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                                <Check className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-xl font-black text-slate-900">
+                            KES {price.toLocaleString()}
+                            <span className="text-xs font-normal text-slate-500">
+                              /{billingCycle === 'monthly' ? 'mo' : 'yr'}
+                            </span>
+                          </div>
+
+                          <p className="text-[11px] text-slate-600 leading-snug">{pkg.description}</p>
+
+                          {/* Limits Capsule */}
+                          {pkg.limits && (
+                            <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 text-[10px] text-slate-700 flex flex-wrap gap-1 font-mono">
+                              <span className="font-semibold text-emerald-800">
+                                {pkg.limits.max_staff_users} Staff
+                              </span>
+                              <span>•</span>
+                              <span>{pkg.limits.max_branches} {pkg.limits.max_branches === 1 ? 'Branch' : 'Branches'}</span>
+                              <span>•</span>
+                              <span>{pkg.limits.max_patient_records.toLocaleString()} Patients</span>
+                            </div>
+                          )}
+
+                          {/* Dynamic Features List from SuperAdmin Profile */}
+                          <ul className="space-y-1.5 text-[11px] text-slate-700 pt-2 border-t border-slate-100">
+                            {(pkg.features_summary || []).slice(0, 5).map((feat, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5">
+                                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                <span>{feat}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="mt-4 pt-3 border-t border-slate-100 text-center">
+                          <span
+                            className={`text-xs font-bold ${
+                              isSelected ? 'text-emerald-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {isSelected ? '✓ Selected Edition' : 'Select This Edition'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -1601,15 +1606,18 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('card')}
-                  className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                  className={`p-3 rounded-xl border-2 text-center transition-all cursor-pointer relative ${
                     paymentMethod === 'card'
-                      ? 'border-emerald-600 bg-emerald-50/50 shadow-xs ring-1 ring-emerald-500'
+                      ? 'border-amber-500 bg-amber-50/50 shadow-xs ring-1 ring-amber-400'
                       : 'border-slate-200 hover:border-slate-300 bg-white'
                   }`}
                 >
-                  <CreditCard className="w-5 h-5 mx-auto text-slate-700 mb-1" />
+                  <span className="absolute -top-2.5 right-2 px-2 py-0.5 rounded-full bg-amber-500 text-white font-bold text-[9px] uppercase tracking-wider shadow-xs">
+                    Coming Soon
+                  </span>
+                  <CreditCard className="w-5 h-5 mx-auto text-slate-500 mb-1" />
                   <div className="font-bold text-slate-900 text-xs">Debit / Credit Card</div>
-                  <div className="text-[10px] text-slate-500">Visa / Mastercard</div>
+                  <div className="text-[10px] text-amber-700 font-semibold">Channel Not Ready</div>
                 </button>
 
                 <button
@@ -1761,59 +1769,72 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               )}
 
-              {/* CARD FLOW */}
+              {/* CARD FLOW - COMING SOON BANNER */}
               {paymentMethod === 'card' && (
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="font-bold text-slate-900 text-sm">Debit / Credit Card (Secure 3DS)</div>
-                  {paymentStatus === 'completed' ? (
-                    <div className="p-3 bg-emerald-100/70 border border-emerald-300 rounded-lg text-emerald-950 font-semibold flex items-center gap-2 text-xs">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                      <span>Card Payment Authorized! Reference: {paymentReference}</span>
+                <div className="p-5 bg-gradient-to-br from-amber-50 to-orange-50/40 border-2 border-amber-300 rounded-xl space-y-4 shadow-2xs animate-in fade-in">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Clock className="w-5 h-5" />
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1 text-xs">Card Number</label>
-                        <input
-                          type="text"
-                          value={cardNumber}
-                          onChange={(e) => setCardNumber(e.target.value)}
-                          placeholder="4520 •••• •••• 9481"
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs font-mono"
-                        />
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                          Coming Soon
+                        </span>
+                        <h4 className="font-bold text-slate-900 text-sm">
+                          Debit / Credit Card Payment Gateway
+                        </h4>
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1 text-xs">Expiry (MM/YY)</label>
-                          <input
-                            type="text"
-                            value={cardExpiry}
-                            onChange={(e) => setCardExpiry(e.target.value)}
-                            placeholder="08/28"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs font-mono"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1 text-xs">CVV</label>
-                          <input
-                            type="password"
-                            value={cardCvv}
-                            onChange={(e) => setCardCvv(e.target.value)}
-                            placeholder="•••"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs font-mono"
-                          />
-                        </div>
-                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        Online Card checkout (Visa &amp; Mastercard) is currently undergoing PCI-DSS clearance and payment gateway integration. This channel is not yet available for subscription onboarding.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 bg-white border border-amber-200 rounded-xl space-y-2.5 text-xs text-slate-700">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>Please use one of the two active payment channels to activate your pharmacy:</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                       <button
                         type="button"
-                        onClick={handleSimulateCardPayment}
-                        className="py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-2 text-xs"
+                        onClick={() => setPaymentMethod('mpesa')}
+                        className="p-3 bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-300 rounded-xl text-left transition-all cursor-pointer flex items-center gap-3 group shadow-2xs"
                       >
-                        <Lock className="w-4 h-4" />
-                        <span>Authorize KES {currentPrice.toLocaleString()}</span>
+                        <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <Smartphone className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-emerald-950 text-xs group-hover:text-emerald-800">
+                            Lipa Na M-Pesa ➔
+                          </div>
+                          <div className="text-[10px] text-emerald-700">
+                            Paybill 756756 · Instant Activation
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('bank_transfer')}
+                        className="p-3 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl text-left transition-all cursor-pointer flex items-center gap-3 group shadow-2xs"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-slate-800 text-white flex items-center justify-center shrink-0">
+                          <Building2 className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="font-bold text-slate-900 text-xs group-hover:text-slate-800">
+                            DTB Bank Transfer ➔
+                          </div>
+                          <div className="text-[10px] text-slate-600">
+                            A/c 0982834001 · Greenspan Mall
+                          </div>
+                        </div>
                       </button>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
 
@@ -1949,7 +1970,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   </div>
                   <div className="text-xs text-slate-700"><strong>Admin Name:</strong> {adminName}</div>
                   <div className="text-xs text-slate-700"><strong>Login Email:</strong> {adminEmail}</div>
-                  <div className="text-xs text-slate-700"><strong>Edition:</strong> {selectedPlan.toUpperCase()} ({billingCycle})</div>
+                  <div className="text-xs text-slate-700"><strong>Commercial Plan:</strong> {currentPackage?.name || selectedPlan.toUpperCase()} ({billingCycle === 'annual' ? 'Annual Plan' : 'Monthly Plan'} · KES {currentPrice.toLocaleString()})</div>
                   <div className="text-xs text-slate-700"><strong>Cloud Telephony:</strong> RP Digital Phone Assigned</div>
                 </div>
 

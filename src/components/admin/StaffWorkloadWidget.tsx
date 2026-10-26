@@ -50,7 +50,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
     }
 
     const derived: StaffWorkloadItem[] = users.map((u, idx) => {
-      const parts = (u.name || u.username || 'Staff').trim().split(/\s+/);
+      const parts = (u.name || (u as any).username || 'Staff').trim().split(/\s+/);
       const initials = parts.length > 1
         ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
         : (parts[0]?.[0] || 'S').toUpperCase();
@@ -58,7 +58,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
       const roleLabel =
         u.role === 'pharmacist'
           ? 'Clinical Pharmacist'
-          : u.role === 'pharmacy_tech'
+          : (u.role === 'pharmTech' || (u.role as any) === 'pharmacy_tech')
           ? 'Pharmacy Technician'
           : u.role === 'admin'
           ? 'Pharmacy Administrator'
@@ -69,7 +69,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
       const codeName =
         u.role === 'pharmacist'
           ? `Pharmacist ${String.fromCharCode(65 + (idx % 26))}`
-          : u.role === 'pharmacy_tech'
+          : (u.role === 'pharmTech' || (u.role as any) === 'pharmacy_tech')
           ? `Tech ${String.fromCharCode(65 + (idx % 26))}`
           : u.role === 'admin'
           ? 'Administrator'
@@ -78,7 +78,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
       return {
         id: u.id,
         codeName,
-        name: u.name || u.username,
+        name: u.name || (u as any).username || 'Staff Member',
         role: roleLabel,
         avatarInitial: initials,
         tasksCount: 0,

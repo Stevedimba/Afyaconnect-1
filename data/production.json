@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-23T09:30:48.457Z",
+  "last_updated_at": "2026-10-26T06:29:44.731Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -132,6 +132,20 @@
           "email": "central@carepharmacy.co.ke",
           "status": "active",
           "created_at": "2026-10-14T07:13:47.267Z"
+        },
+        {
+          "id": "branch-1792996184728",
+          "tenant_id": "pharmacy-1791962027266-876",
+          "branch_code": "AFYA-BR-02",
+          "name": "Nairobi Central Care - Karen Satellite Hub",
+          "premise_license_number": "PPB/PREM/2026/8942",
+          "supervising_pharmacist_name": "Dr. Joseph Omondi, BPharm",
+          "phone": "+254 712 345 678",
+          "email": "karen@nairobiecentralcare.co.ke",
+          "address": "Karen Shopping Centre, Langata Road",
+          "county": "Nairobi County",
+          "status": "active",
+          "created_at": "2026-10-26T06:29:44.728Z"
         }
       ],
       "created_at": "2026-10-14T07:13:47.267Z",
@@ -1561,7 +1575,7 @@
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
       "employee_id": "AFYA-HQ-001",
       "must_change_password": false,
-      "last_login": "2026-10-18T08:15:55.998Z",
+      "last_login": "2026-10-26T05:59:18.328Z",
       "temp_password": "DatalinK123*"
     },
     {
@@ -2679,6 +2693,97 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1792996184731-26",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-admin-1791962027267-464",
+      "user_name": "Dr. Beatrice Wanjiku",
+      "user_role": "admin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Added new branch \"Nairobi Central Care - Karen Satellite Hub\" (AFYA-BR-02)",
+      "timestamp": "2026-10-26T06:29:44.731Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792995854171-587",
+      "pharmacy_id": "platform-klinik",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin updated commercial pricing and limits for PREMIUM package",
+      "timestamp": "2026-10-26T06:24:14.171Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792994427674-512",
+      "pharmacy_id": "platform-klinik",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin updated commercial pricing and limits for BASIC package",
+      "timestamp": "2026-10-26T06:00:27.674Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792994416131-281",
+      "pharmacy_id": "platform-klinik",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin updated commercial pricing and limits for PREMIUM package",
+      "timestamp": "2026-10-26T06:00:16.131Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792994409061-128",
+      "pharmacy_id": "platform-klinik",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin updated commercial pricing and limits for STANDARD package",
+      "timestamp": "2026-10-26T06:00:09.061Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792994385285-268",
+      "pharmacy_id": "platform-klinik",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin updated commercial pricing and limits for BASIC package",
+      "timestamp": "2026-10-26T05:59:45.285Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792994358331-408",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-10-26T05:59:18.331Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-cleanup-1792747848457",
       "pharmacy_id": "klinik_platform",

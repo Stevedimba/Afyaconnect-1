@@ -65,10 +65,11 @@ async function runTestSuite() {
     user_id: 'system',
     user_name: 'Verification Suite',
     user_role: 'superadmin',
-    event: 'VERIFICATION_SUITE_CHECK',
+    event: 'DATA_BACKUP_CREATED',
     severity: 'info',
     details: 'Automated verification check running in persistent storage.',
     timestamp: new Date().toISOString(),
+    ip_address: '127.0.0.1',
   });
   storageManager.saveImmediate();
 

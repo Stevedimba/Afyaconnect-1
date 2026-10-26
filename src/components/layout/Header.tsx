@@ -54,6 +54,15 @@ export interface NavItem {
   children?: NavSubItem[];
 }
 
+const roleDisplay: Record<string, { title: string; subtitle: string }> = {
+  superadmin: { title: 'Platform SuperAdmin', subtitle: 'Platform Governance & Entitlements' },
+  admin: { title: 'Pharmacy Administrator', subtitle: 'Operations & Facility Management' },
+  pharmacist: { title: 'Lead Clinical Pharmacist', subtitle: 'Clinical Dispensing & Refills' },
+  pharmTech: { title: 'Pharmacy Technician', subtitle: 'Dispensing & Medication Handling' },
+  assistant: { title: 'Pharmacy Assistant', subtitle: 'Operational Handover & Delivery' },
+  patient: { title: 'Patient Portal', subtitle: 'Personal Health Records' },
+};
+
 export const Header: React.FC<HeaderProps> = ({
   currentRole,
   onRoleChange,
