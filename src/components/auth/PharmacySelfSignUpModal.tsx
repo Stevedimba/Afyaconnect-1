@@ -201,8 +201,6 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
   }, [initialPharmacy, initialStep]);
 
-  if (!isOpen) return null;
-
   // Fetch live commercial billing packages from SuperAdmin Profile
   useEffect(() => {
     let active = true;
@@ -251,6 +249,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     // Baseline fallback
     return billingCycle === 'annual' ? 35000 : 3500;
   }, [currentPackage, billingCycle]);
+
+  if (!isOpen) return null;
 
   // Quick fill helper for testing/evaluating
   const handleQuickDemoFill = () => {

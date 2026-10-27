@@ -59,6 +59,11 @@ import {
   ReconciliationSummary,
   InvoiceStatus,
   PharmacyQuotaStatus,
+  PaymentSubmissionRecord,
+  PlatformPaymentConfig,
+  SubscriptionExpiryReminder,
+  PendingPackageUpgrade,
+  ScheduledPackageDowngrade,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -1714,7 +1719,199 @@ export const api = {
       headers: getHeaders(),
       body: JSON.stringify({ plan, reason }),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async requestSubscriptionUpgrade(
+    pharmacyId: string,
+    payload: {
+      target_plan: SubscriptionTier;
+      billing_cycle?: 'monthly' | 'quarterly' | 'annual';
+      payment_method: 'SASAPAY_MPESA' | 'BANK_TRANSFER';
+      bank_details?: {
+        transaction_reference: string;
+        transaction_date?: string;
+        payer_name?: string;
+        payer_phone?: string;
+        evidence_notes?: string;
+      };
+      mpesa_phone?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    invoice: PharmacyInvoice;
+    submission: PaymentSubmissionRecord;
+    pending_upgrade: PendingPackageUpgrade;
+  }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/request-upgrade`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async submitBankTransferDetails(payload: {
+    pharmacy_id?: string;
+    invoice_id?: string;
+    transaction_reference: string;
+    transaction_date?: string;
+    amount?: number;
+    payer_name?: string;
+    payer_phone?: string;
+    evidence_notes?: string;
+  }): Promise<{ success: boolean; message: string; submission: PaymentSubmissionRecord }> {
+    const res = await fetch('/api/payments/bank-transfer/submit', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async cancelSubscriptionUpgrade(pharmacyId: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/cancel-upgrade`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async requestSubscriptionDowngrade(
+    pharmacyId: string,
+    payload: {
+      target_plan: SubscriptionTier;
+      reason?: string;
+      notes?: string;
+    }
+  ): Promise<{ success: boolean; scheduled_downgrade: ScheduledPackageDowngrade; message: string }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/request-downgrade`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async cancelSubscriptionDowngrade(pharmacyId: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/cancel-downgrade`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPaymentSubmissions(params?: {
+    status?: string;
+    payment_method?: string;
+    pharmacy_id?: string;
+    search?: string;
+  }): Promise<{
+    success: boolean;
+    submissions: PaymentSubmissionRecord[];
+    counts: { total: number; pending_review: number; approved: number; rejected: number };
+  }> {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set('status', params.status);
+    if (params?.payment_method) sp.set('payment_method', params.payment_method);
+    if (params?.pharmacy_id) sp.set('pharmacy_id', params.pharmacy_id);
+    if (params?.search) sp.set('search', params.search);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    const res = await fetch(`/api/subscription/payment-submissions${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async approvePaymentSubmission(id: string): Promise<{
+    success: boolean;
+    message: string;
+    submission: PaymentSubmissionRecord;
+    subscription: TenantSubscription;
+  }> {
+    const res = await fetch(`/api/subscription/payment-submissions/${id}/approve`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async rejectPaymentSubmission(id: string, rejection_reason: string): Promise<{
+    success: boolean;
+    message: string;
+    submission: PaymentSubmissionRecord;
+  }> {
+    const res = await fetch(`/api/subscription/payment-submissions/${id}/reject`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ rejection_reason }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getSubscriptionPaymentConfig(): Promise<{ success: boolean; config: PlatformPaymentConfig }> {
+    const res = await fetch('/api/subscription/payment-config', { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateSubscriptionPaymentConfig(config: Partial<PlatformPaymentConfig>): Promise<{ success: boolean; config: PlatformPaymentConfig; message: string }> {
+    const res = await fetch('/api/subscription/payment-config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(config),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getSubscriptionNotifications(pharmacyId: string): Promise<{ success: boolean; notifications: SubscriptionExpiryReminder[] }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/notifications`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
     return res.json();
   },
 

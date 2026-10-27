@@ -40,6 +40,9 @@ import {
   PaymentTransaction,
   CallbackProcessingRecord,
   ReconciliationException,
+  PaymentSubmissionRecord,
+  PlatformPaymentConfig,
+  SubscriptionExpiryReminder,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -124,7 +127,29 @@ export interface DatabaseState {
   paymentTransactions: PaymentTransaction[];
   callbackProcessingRecords: CallbackProcessingRecord[];
   reconciliationExceptions: ReconciliationException[];
+  paymentSubmissions: PaymentSubmissionRecord[];
+  platformPaymentConfig: PlatformPaymentConfig;
+  subscriptionNotificationLogs: SubscriptionExpiryReminder[];
 }
+
+export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
+  mpesa_paybill: {
+    enabled: true,
+    business_name: 'AfyaConnect SasaPay Paybill',
+    paybill_number: '600100',
+    account_reference_instructions: 'Enter Account No: AFYA-<INVOICE_NUMBER> (e.g. AFYA-INV-1001)',
+  },
+  bank_transfer: {
+    enabled: true,
+    bank_name: 'Equity Bank Kenya',
+    account_name: 'AfyaConnect Healthcare Technologies Ltd',
+    account_number: '0180299834120',
+    branch_name: 'Upper Hill Branch, Nairobi',
+    branch_code: '068',
+    swift_code: 'EQBLKENA',
+    reference_instructions: 'Use your Invoice Number (e.g. INV-1001) as the deposit/transfer reference. Then submit bank transaction details below.',
+  },
+};
 
 // Initial Production SuperAdmin (Required for initial system bootstrapping & pharmacy onboarding)
 export const PRODUCTION_BOOTSTRAP_SUPERADMIN: UserSession = {
@@ -235,6 +260,9 @@ class StorageManager {
       paymentTransactions: [],
       callbackProcessingRecords: [],
       reconciliationExceptions: [],
+      paymentSubmissions: [],
+      platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
+      subscriptionNotificationLogs: [],
     };
   }
 
@@ -285,6 +313,9 @@ class StorageManager {
       paymentTransactions: [],
       callbackProcessingRecords: [],
       reconciliationExceptions: [],
+      paymentSubmissions: [],
+      platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
+      subscriptionNotificationLogs: [],
     };
   }
 
@@ -305,6 +336,9 @@ class StorageManager {
         if (!this.state.paymentTransactions) this.state.paymentTransactions = [];
         if (!this.state.callbackProcessingRecords) this.state.callbackProcessingRecords = [];
         if (!this.state.reconciliationExceptions) this.state.reconciliationExceptions = [];
+        if (!this.state.paymentSubmissions) this.state.paymentSubmissions = [];
+        if (!this.state.platformPaymentConfig) this.state.platformPaymentConfig = { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
+        if (!this.state.subscriptionNotificationLogs) this.state.subscriptionNotificationLogs = [];
         // Strict Production Data Isolation: Never auto-seed sample records in production
         // Invoices, transactions, patients, and inventory must only be created through authorized production workflows.
 

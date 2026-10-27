@@ -79,11 +79,11 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
       setUpgradeError(null);
       const effectivePharmacyId = pharmacyId || quotaStatus.pharmacy_id;
 
-      await api.changePharmacyPlan(
-        effectivePharmacyId,
-        targetPlan,
-        `Self-service administrative quota upgrade from ${currentPlan.toUpperCase()} to ${targetPlan.toUpperCase()}`
-      );
+      await api.requestSubscriptionUpgrade(effectivePharmacyId, {
+        target_plan: targetPlan,
+        billing_cycle: 'monthly',
+        payment_method: 'BANK_TRANSFER',
+      });
 
       setUpgradeSuccess(true);
       if (onPlanUpgraded) {
@@ -92,7 +92,7 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
       setTimeout(() => {
         setUpgradeSuccess(false);
         onClose();
-      }, 1800);
+      }, 2000);
     } catch (err: any) {
       setUpgradeError(err.message || 'Upgrade request failed. Please check network connectivity.');
     } finally {
@@ -279,8 +279,8 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
               <Zap className="w-4 h-4 fill-white" />
               <span>
                 {upgrading
-                  ? 'Provisioning Higher Quotas...'
-                  : `Upgrade to AfyaCare ${targetPlan.toUpperCase()} Immediately (KES ${(targetPkg?.monthly_price_kes || (targetPlan === 'standard' ? 3500 : 7500)).toLocaleString()}/mo)`}
+                  ? 'Submitting Upgrade Request...'
+                  : `Request Upgrade to AfyaCare ${targetPlan.toUpperCase()} (KES ${(targetPkg?.monthly_price_kes || (targetPlan === 'standard' ? 3500 : 7500)).toLocaleString()}/mo)`}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>

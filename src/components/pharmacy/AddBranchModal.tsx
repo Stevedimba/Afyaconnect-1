@@ -85,13 +85,11 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
   quotaStatus,
   onOpenUpgradeModal,
 }) => {
-  if (!isOpen || !pharmacy) return null;
-
-  const currentPlan = (pharmacy.subscription_plan as SubscriptionTier) || 'basic';
+  const currentPlan = (pharmacy?.subscription_plan as SubscriptionTier) || 'basic';
   const isPremium = currentPlan === 'premium';
 
   // Branch Cap Calculations
-  const currentBranchesCount = pharmacy.branches?.length || 1;
+  const currentBranchesCount = pharmacy?.branches?.length || 1;
   const maxBranchesLimit = quotaStatus?.quotas?.branches?.limit ?? (isPremium ? 10 : 1);
   const isCapReached = isPremium && maxBranchesLimit > 0 && currentBranchesCount >= maxBranchesLimit;
 
@@ -103,15 +101,17 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
     branch_code: nextBranchCode,
     premise_license_number: '',
     supervising_pharmacist_name: '',
-    phone: pharmacy.phone || '+254 ',
+    phone: pharmacy?.phone || '+254 ',
     email: '',
     address: '',
-    county: pharmacy.county || 'Nairobi County',
+    county: pharmacy?.county || 'Nairobi County',
   });
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  if (!isOpen || !pharmacy) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

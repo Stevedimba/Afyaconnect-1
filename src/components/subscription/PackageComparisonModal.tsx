@@ -38,22 +38,44 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
     }
 
     const isDowngrade = (currentPlan === 'premium' && plan !== 'premium') || (currentPlan === 'standard' && plan === 'basic');
-    const message = isDowngrade
-      ? `Confirm downgrade to AfyaCare ${plan.toUpperCase()}?\nAll historical patient and clinical records remain safely preserved in read-only mode.\n\n(Direct Self-Service Activation: No SuperAdmin approval required)`
-      : `Upgrade pharmacy to AfyaCare ${plan.toUpperCase()} with immediate effect?\n\n(Direct Self-Service Activation: No SuperAdmin approval required)`;
 
-    if (!confirm(message)) return;
-
-    try {
-      setUpdating(plan);
-      await api.changePharmacyPlan(pharmacyId, plan, `Direct self-service plan change to ${plan} by Pharmacy Admin`);
-      alert(`Package updated successfully to AfyaCare ${plan.toUpperCase()} with immediate effect! No SuperAdmin approval was required.`);
-      if (onPlanChanged) onPlanChanged(plan);
-      onClose();
-    } catch (e: any) {
-      alert(`Plan change error: ${e.message}`);
-    } finally {
-      setUpdating(null);
+    if (isDowngrade) {
+      if (!confirm(`Schedule downgrade to AfyaCare ${plan.toUpperCase()}?\nYour current features and limits will remain 100% active until your current billing cycle expires.`)) {
+        return;
+      }
+      try {
+        setUpdating(plan);
+        const res = await api.requestSubscriptionDowngrade(pharmacyId, {
+          target_plan: plan,
+          reason: 'Requested via package comparison modal',
+        });
+        alert(res.message || `Downgrade to AfyaCare ${plan.toUpperCase()} successfully scheduled.`);
+        if (onPlanChanged) onPlanChanged(plan);
+        onClose();
+      } catch (e: any) {
+        alert(`Downgrade scheduling error: ${e.message}`);
+      } finally {
+        setUpdating(null);
+      }
+    } else {
+      if (!confirm(`Submit upgrade request for AfyaCare ${plan.toUpperCase()}?\nYour request will be queued for Super Admin payment verification.`)) {
+        return;
+      }
+      try {
+        setUpdating(plan);
+        const res = await api.requestSubscriptionUpgrade(pharmacyId, {
+          target_plan: plan,
+          billing_cycle: 'monthly',
+          payment_method: 'BANK_TRANSFER',
+        });
+        alert(res.message || `Upgrade request to AfyaCare ${plan.toUpperCase()} queued for Super Admin review. Please submit your payment reference in the Billing tab.`);
+        if (onPlanChanged) onPlanChanged(plan);
+        onClose();
+      } catch (e: any) {
+        alert(`Upgrade request error: ${e.message}`);
+      } finally {
+        setUpdating(null);
+      }
     }
   };
 

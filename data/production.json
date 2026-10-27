@@ -4986,5 +4986,25 @@
   "sasapayConfigs": [],
   "paymentTransactions": [],
   "callbackProcessingRecords": [],
-  "reconciliationExceptions": []
+  "reconciliationExceptions": [],
+  "paymentSubmissions": [],
+  "platformPaymentConfig": {
+    "mpesa_paybill": {
+      "enabled": true,
+      "business_name": "AfyaConnect SasaPay Paybill",
+      "paybill_number": "600100",
+      "account_reference_instructions": "Enter Account No: AFYA-<INVOICE_NUMBER> (e.g. AFYA-INV-1001)"
+    },
+    "bank_transfer": {
+      "enabled": true,
+      "bank_name": "Equity Bank Kenya",
+      "account_name": "AfyaConnect Healthcare Technologies Ltd",
+      "account_number": "0180299834120",
+      "branch_name": "Upper Hill Branch, Nairobi",
+      "branch_code": "068",
+      "swift_code": "EQBLKENA",
+      "reference_instructions": "Use your Invoice Number (e.g. INV-1001) as the deposit/transfer reference. Then submit bank transaction details below."
+    }
+  },
+  "subscriptionNotificationLogs": []
 }

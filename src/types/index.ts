@@ -3,7 +3,16 @@ export type Role = 'superadmin' | 'admin' | 'pharmacist' | 'pharmTech' | 'assist
 export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
 export type SubscriptionPlan = SubscriptionTier | 'starter' | 'growth' | 'pro' | 'enterprise';
-export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'GRACE_PERIOD' | 'SUSPENDED' | 'CANCELLED' | 'EXPIRED';
+export type SubscriptionStatus =
+  | 'TRIAL'
+  | 'ACTIVE'
+  | 'UPGRADE_PENDING'
+  | 'DOWNGRADE_SCHEDULED'
+  | 'PAST_DUE'
+  | 'GRACE_PERIOD'
+  | 'SUSPENDED'
+  | 'CANCELLED'
+  | 'EXPIRED';
 
 export type FeatureId =
   | 'pos_operations'
@@ -49,7 +58,9 @@ export interface PackageDefinition {
   id: SubscriptionTier;
   name: string;
   monthly_price_kes: number;
+  quarterly_price_kes?: number;
   annual_price_kes: number;
+  currency?: string; // 'KES'
   badge?: string;
   description: string;
   target_customer: string;
@@ -59,6 +70,10 @@ export interface PackageDefinition {
   support_level?: 'community' | 'standard_email' | 'priority_sla' | 'dedicated_manager';
   trial_days: number;
   grace_period_days: number;
+  applicable_discounts?: {
+    quarterly_discount_pct?: number;
+    annual_discount_pct?: number;
+  };
   overage_pricing?: {
     extra_user_kes_per_month: number;
     extra_branch_kes_per_month: number;
@@ -79,11 +94,34 @@ export interface PackageDefinition {
   features_summary: string[];
 }
 
+export interface ScheduledPackageDowngrade {
+  target_plan: SubscriptionTier;
+  billing_cycle: 'monthly' | 'quarterly' | 'annual';
+  effective_date: string;
+  scheduled_at: string;
+  scheduled_by_id: string;
+  scheduled_by_name: string;
+  reason?: string;
+  notes?: string;
+}
+
+export interface PendingPackageUpgrade {
+  target_plan: SubscriptionTier;
+  billing_cycle: 'monthly' | 'quarterly' | 'annual';
+  invoice_id: string;
+  invoice_number: string;
+  amount_kes: number;
+  payment_method: 'SASAPAY_MPESA' | 'BANK_TRANSFER';
+  status: 'PENDING_PAYMENT' | 'PENDING_REVIEW';
+  requested_at: string;
+  submission_id?: string;
+}
+
 export interface TenantSubscription {
   tenant_id: string;
   plan: SubscriptionTier;
   status: SubscriptionStatus;
-  billing_cycle: 'monthly' | 'annual';
+  billing_cycle: 'monthly' | 'quarterly' | 'annual';
   start_date: string;
   renewal_date: string;
   trial_end_date?: string;
@@ -111,7 +149,74 @@ export interface TenantSubscription {
   limits: PackageDefinition['limits'];
   demo_mode?: boolean;
   demo_plan?: SubscriptionTier;
+  pending_upgrade?: PendingPackageUpgrade;
+  scheduled_downgrade?: ScheduledPackageDowngrade;
 }
+
+export interface PaymentSubmissionRecord {
+  id: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  pharmacy_code?: string;
+  invoice_id: string;
+  invoice_number: string;
+  submission_type: 'UPGRADE' | 'RENEWAL' | 'ADDON';
+  current_plan: SubscriptionTier;
+  target_plan: SubscriptionTier;
+  billing_cycle: 'monthly' | 'quarterly' | 'annual';
+  payment_method: 'SASAPAY_MPESA' | 'BANK_TRANSFER';
+  amount_expected: number;
+  amount_paid: number;
+  currency: string;
+  transaction_reference: string;
+  transaction_date: string;
+  payer_name?: string;
+  payer_phone?: string;
+  evidence_url?: string;
+  evidence_notes?: string;
+  status: 'PENDING_REVIEW' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
+  submitted_by_id: string;
+  submitted_by_name: string;
+  submitted_at: string;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  rejection_reason?: string;
+}
+
+export interface PlatformPaymentConfig {
+  mpesa_paybill: {
+    enabled: boolean;
+    business_name: string;
+    paybill_number: string;
+    account_reference_instructions: string;
+  };
+  bank_transfer: {
+    enabled: boolean;
+    bank_name: string;
+    account_name: string;
+    account_number: string;
+    branch_name: string;
+    branch_code?: string;
+    swift_code?: string;
+    reference_instructions: string;
+  };
+}
+
+export interface SubscriptionExpiryReminder {
+  id: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  current_plan: SubscriptionTier;
+  renewal_date: string;
+  days_until_expiry: number;
+  interval_type: '7_DAYS_BEFORE' | '3_DAYS_BEFORE' | '1_DAY_BEFORE' | 'ON_EXPIRY';
+  amount_kes: number;
+  status: 'DELIVERED' | 'ACKNOWLEDGED';
+  sent_at: string;
+  message: string;
+}
+
 
 export interface QuotaMetricItem {
   metric: string;
@@ -921,7 +1026,7 @@ export interface CommunicationEvent {
   staff_name: string;
   channel: 'sms' | 'whatsapp' | 'voice' | 'otp' | 'two_way';
   direction: 'outbound' | 'inbound';
-  event_type: 'refill_reminder' | 'vitals_due' | 'adherence_check' | 'delivery_update' | 'call_log' | 'patient_inquiry' | 'otp_verification' | 'campaign' | 'health_education';
+  event_type: 'refill_reminder' | 'vitals_due' | 'adherence_check' | 'delivery_update' | 'call_log' | 'patient_inquiry' | 'otp_verification' | 'campaign' | 'health_education' | 'transactional';
   provider: 'rp_digital' | 'mobile_sasa' | 'cellcom' | string;
   provider_id?: ProviderId;
   provider_name?: string;

@@ -54,11 +54,12 @@ import {
   ProviderId,
 } from '../../types';
 import { api } from '../../services/api';
+import { PaymentReviewConsole } from './PaymentReviewConsole';
 
 interface SubscriptionPackageManagementProps {
   pharmacies: PharmacyTenant[];
   onRefreshParent: () => void;
-  initialSubTab?: 'packages' | 'bouquets' | 'providers' | 'matrix' | 'tenants' | 'usage' | 'billing' | 'simulator';
+  initialSubTab?: 'packages' | 'bouquets' | 'providers' | 'matrix' | 'tenants' | 'usage' | 'billing' | 'simulator' | 'payments';
 }
 
 export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManagementProps> = ({
@@ -67,7 +68,7 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
   initialSubTab,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<
-    'packages' | 'bouquets' | 'providers' | 'matrix' | 'tenants' | 'usage' | 'billing' | 'simulator'
+    'packages' | 'bouquets' | 'providers' | 'matrix' | 'tenants' | 'usage' | 'billing' | 'simulator' | 'payments'
   >(initialSubTab || 'packages');
   const [packages, setPackages] = useState<Record<SubscriptionTier, PackageDefinition> | null>(null);
   const [features, setFeatures] = useState<FeatureEntitlement[]>([]);
@@ -599,7 +600,26 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
           <Zap className="w-3.5 h-3.5" />
           <span>Simulator</span>
         </button>
+
+        <button
+          onClick={() => setActiveSubTab('payments')}
+          className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+            activeSubTab === 'payments'
+              ? 'bg-amber-600 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>Payment Review Queue</span>
+        </button>
       </div>
+
+      {/* ========================================================================= */}
+      {/* PAYMENT REVIEW QUEUE TAB */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'payments' && (
+        <PaymentReviewConsole onRefreshParent={loadSubscriptionData} />
+      )}
 
       {/* ========================================================================= */}
       {/* 1. PACKAGE SPECIFICATIONS TAB */}

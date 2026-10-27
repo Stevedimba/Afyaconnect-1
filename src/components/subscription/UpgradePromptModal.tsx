@@ -54,12 +54,27 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
     `Please upgrade our subscription from ${currentPlan.toUpperCase()} to ${requiredPlan.toUpperCase()} to enable ${featureName}.`
   );
   const [requestSent, setRequestSent] = useState(false);
+  const [packagePrices, setPackagePrices] = useState<Record<string, number>>({ basic: 1500, standard: 3500, premium: 7500 });
+
+  React.useEffect(() => {
+    api.getSubscriptionPackages()
+      .then((res) => {
+        if (res.packages) {
+          const map: Record<string, number> = {};
+          Object.values(res.packages).forEach((p) => {
+            map[p.id] = p.monthly_price_kes;
+          });
+          setPackagePrices((prev) => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   if (!isOpen) return null;
 
   const targetPlan = requiredPlan || 'standard';
-  const priceKes = targetPlan === 'standard' ? 3500 : 7500;
-  const currentPriceKes = currentPlan === 'basic' ? 1500 : currentPlan === 'standard' ? 3500 : 7500;
+  const priceKes = packagePrices[targetPlan] || (targetPlan === 'standard' ? 3500 : 7500);
+  const currentPriceKes = packagePrices[currentPlan] || (currentPlan === 'premium' ? 7500 : currentPlan === 'standard' ? 3500 : 1500);
 
   const getHeadline = () => {
     if (featureId === 'refill_management' || featureName.toLowerCase().includes('refill')) {
@@ -74,15 +89,16 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
   const handleInstantUpgrade = async () => {
     try {
       setUpgrading(true);
-      await api.changePharmacyPlan(
-        pharmacyId,
-        targetPlan,
-        `In-app upgrade requested to unlock ${featureName}`
-      );
+      await api.requestSubscriptionUpgrade(pharmacyId, {
+        target_plan: targetPlan,
+        billing_cycle: 'monthly',
+        payment_method: 'BANK_TRANSFER',
+      });
+      alert(`Upgrade request to AfyaCare ${targetPlan.toUpperCase()} submitted! It is now queued for Super Admin payment verification. You can view your invoice and submit payment in the Billing tab.`);
       if (onUpgradeSuccess) onUpgradeSuccess(targetPlan);
       onClose();
     } catch (e: any) {
-      alert(`Upgrade failed: ${e.message}`);
+      alert(`Upgrade request failed: ${e.message}`);
     } finally {
       setUpgrading(false);
     }
@@ -236,8 +252,8 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
               <Zap className="w-4 h-4" />
               <span>
                 {upgrading
-                  ? 'Activating Upgrade...'
-                  : `Instant Upgrade to ${targetPlan.toUpperCase()} (KES ${priceKes.toLocaleString()}/mo) · No Approval Needed`}
+                  ? 'Submitting Upgrade Request...'
+                  : `Request Upgrade to ${targetPlan.toUpperCase()} (KES ${priceKes.toLocaleString()}/mo)`}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
