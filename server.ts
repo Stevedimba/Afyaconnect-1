@@ -194,6 +194,13 @@ export function syncDatabaseReferences() {
   platformPaymentConfig = db.platformPaymentConfig || { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
   subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
 
+  // Synchronize subscription packages from database
+  if (db.subscriptionPackages && Object.keys(db.subscriptionPackages).length > 0) {
+    entitlementEngine.packages = { ...entitlementEngine.packages, ...db.subscriptionPackages };
+  } else {
+    db.subscriptionPackages = entitlementEngine.packages;
+  }
+
   // Synchronize subscription plans and branch counts for each pharmacy
   pharmacies.forEach((p) => {
     if (p.id && p.subscription_plan) {
@@ -1184,16 +1191,16 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
     }
 
     // 4. MANDATORY PAYMENT VERIFICATION
-    // Payment must be done and confirmed before profile becomes active
+    // Payment details or transaction confirmation must be provided
+    const paymentRef = (payment?.reference || payment?.pasted_confirmation || payment?.confirmation_notes || '').trim();
     if (
       !payment ||
-      !payment.reference ||
+      !paymentRef ||
       !payment.amount_kes ||
-      Number(payment.amount_kes) < 2000 ||
-      payment.status !== 'completed'
+      Number(payment.amount_kes) <= 0
     ) {
       return res.status(400).json({
-        error: 'Activation Payment Required: Subscription payment must be completed and verified before the pharmacy profile becomes active.',
+        error: 'Activation Payment Required: Subscription payment details and transaction reference must be provided before the application can be submitted for review.',
       });
     }
 
@@ -1368,6 +1375,69 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
     entitlementEngine.changePlan(newPharmacyId, normalizedPlan, 'Self sign-up onboarding submitted with payment');
     getOrCreateTelephonyConfig(newPharmacyId);
 
+    const paymentAmount = Number(payment.amount_kes) || 1500;
+    // Create onboarding invoice and queued payment submission for SuperAdmin review
+    const newInvoice: PharmacyInvoice = {
+      id: `inv-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      invoice_number: `INV-${1000 + invoices.length}`,
+      pharmacy_id: newPharmacyId,
+      pharmacy_name: trimmedName,
+      customer_name: admin_name.trim(),
+      customer_phone: phone.trim(),
+      customer_email: email?.trim(),
+      items: [
+        {
+          id: `item-${Date.now()}`,
+          description: `AfyaCare ${normalizedPlan.toUpperCase()} Subscription Onboarding (${billing_cycle || 'monthly'})`,
+          quantity: 1,
+          unit_price_kes: paymentAmount,
+          total_kes: paymentAmount,
+        },
+      ],
+      subtotal_kes: paymentAmount,
+      tax_kes: 0,
+      discount_kes: 0,
+      total_kes: paymentAmount,
+      amount_paid_kes: 0,
+      balance_due_kes: paymentAmount,
+      currency: 'KES',
+      status: 'ISSUED',
+      due_date: new Date().toISOString().slice(0, 10),
+      notes: `Subscription onboarding payment reference: ${payment.reference || paymentRef}`,
+      created_by_id: newAdmin.id,
+      created_by_name: newAdmin.name,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    invoices.unshift(newInvoice);
+
+    const newPaymentSubmission: PaymentSubmissionRecord = {
+      id: `sub-pay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      pharmacy_id: newPharmacyId,
+      pharmacy_name: trimmedName,
+      pharmacy_code: pharmacyCode,
+      invoice_id: newInvoice.id,
+      invoice_number: newInvoice.invoice_number,
+      submission_type: 'UPGRADE',
+      current_plan: normalizedPlan,
+      target_plan: normalizedPlan,
+      billing_cycle: (billing_cycle as 'monthly' | 'quarterly' | 'annual') || 'monthly',
+      payment_method: payment.method === 'bank_transfer' ? 'BANK_TRANSFER' : 'SASAPAY_MPESA',
+      amount_expected: paymentAmount,
+      amount_paid: paymentAmount,
+      currency: 'KES',
+      transaction_reference: payment.reference || paymentRef,
+      transaction_date: new Date().toISOString().slice(0, 10),
+      payer_name: admin_name.trim(),
+      payer_phone: phone.trim(),
+      evidence_notes: payment.confirmation_notes || pastedConfirmation,
+      status: 'PENDING_REVIEW',
+      submitted_by_id: newAdmin.id,
+      submitted_by_name: newAdmin.name,
+      submitted_at: new Date().toISOString(),
+    };
+    paymentSubmissions.unshift(newPaymentSubmission);
+
     logAuditEvent(
       newPharmacyId,
       newAdmin.id,
@@ -1375,7 +1445,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       'admin',
       'SETTINGS_UPDATED',
       'high',
-      `Pharmacy self-sign up submitted for "${trimmedName}" (${pharmacyCode}). Payment reference: ${payment.reference} (${payment.method}). Awaiting SuperAdmin Review & Approval.`
+      `Pharmacy self-sign up submitted for "${trimmedName}" (${pharmacyCode}). Payment reference: ${payment.reference || paymentRef} (${payment.method || 'mpesa'}). Awaiting SuperAdmin Review & Approval.`
     );
 
     // 8. Synchronously persist to disk storage
@@ -1420,6 +1490,23 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
   if (pharmacy.payment_record) {
     pharmacy.payment_record.status = 'completed';
   }
+  paymentSubmissions
+    .filter((s) => s.pharmacy_id === pharmacy.id && s.status === 'PENDING_REVIEW')
+    .forEach((s) => {
+      s.status = 'APPROVED';
+      s.reviewed_by_id = user.id;
+      s.reviewed_by_name = user.name;
+      s.reviewed_at = new Date().toISOString();
+    });
+  invoices
+    .filter((inv) => inv.pharmacy_id === pharmacy.id && inv.status === 'ISSUED')
+    .forEach((inv) => {
+      inv.status = 'PAID';
+      inv.paid_at = new Date().toISOString();
+      inv.amount_paid_kes = inv.total_kes;
+      inv.balance_due_kes = 0;
+      inv.notes = `Payment confirmed: ${pharmacy.payment_record?.reference || 'SUPERADMIN_APPROVAL'}`;
+    });
   if (pharmacy.branches) {
     pharmacy.branches.forEach((b) => (b.status = 'active'));
   }
@@ -8425,6 +8512,9 @@ app.put('/api/subscription/packages/:id', (req: AuthenticatedRequest, res: Respo
     ...req.body,
   };
   entitlementEngine.savePackagesToDisk();
+  const dbState = storageManager.getState();
+  dbState.subscriptionPackages = entitlementEngine.packages;
+  storageManager.saveImmediate();
 
   logAuditEvent(
     'platform-klinik',
@@ -8456,6 +8546,9 @@ app.post('/api/subscription/packages', (req: AuthenticatedRequest, res: Response
     is_active: pkg.is_active !== undefined ? pkg.is_active : true,
   };
   entitlementEngine.savePackagesToDisk();
+  const dbState = storageManager.getState();
+  dbState.subscriptionPackages = entitlementEngine.packages;
+  storageManager.saveImmediate();
 
   logAuditEvent(
     'platform-klinik',
@@ -9232,6 +9325,17 @@ app.post('/api/subscription/payment-submissions/:id/approve', (req: Authenticate
   const ph = pharmacies.find((p) => p.id === submission.pharmacy_id);
   if (ph) {
     ph.subscription_plan = targetPlan;
+    if (ph.approval_status === 'pending_approval') {
+      ph.status = 'active';
+      ph.approval_status = 'approved';
+      ph.approved_at = now;
+      ph.approved_by = user.name;
+      if (ph.payment_record) ph.payment_record.status = 'completed';
+      const adminUser = users.find((u) => u.pharmacy_id === ph.id && (u.role === 'admin' || u.role === 'pharmacist'));
+      if (adminUser) {
+        adminUser.status = 'active';
+      }
+    }
   }
 
   // Mark invoice as PAID

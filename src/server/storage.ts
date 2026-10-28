@@ -43,6 +43,7 @@ import {
   PaymentSubmissionRecord,
   PlatformPaymentConfig,
   SubscriptionExpiryReminder,
+  PackageDefinition,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -130,6 +131,7 @@ export interface DatabaseState {
   paymentSubmissions: PaymentSubmissionRecord[];
   platformPaymentConfig: PlatformPaymentConfig;
   subscriptionNotificationLogs: SubscriptionExpiryReminder[];
+  subscriptionPackages?: Record<string, PackageDefinition>;
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -339,6 +341,16 @@ class StorageManager {
         if (!this.state.paymentSubmissions) this.state.paymentSubmissions = [];
         if (!this.state.platformPaymentConfig) this.state.platformPaymentConfig = { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
         if (!this.state.subscriptionNotificationLogs) this.state.subscriptionNotificationLogs = [];
+        if (!this.state.subscriptionPackages) {
+          try {
+            const pkgFile = path.resolve(DATA_DIR, 'subscription_packages.json');
+            if (fs.existsSync(pkgFile)) {
+              this.state.subscriptionPackages = JSON.parse(fs.readFileSync(pkgFile, 'utf-8'));
+            }
+          } catch (e) {
+            // ignore
+          }
+        }
         // Strict Production Data Isolation: Never auto-seed sample records in production
         // Invoices, transactions, patients, and inventory must only be created through authorized production workflows.
 

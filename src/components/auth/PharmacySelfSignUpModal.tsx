@@ -31,7 +31,7 @@ import {
   Edit3,
   FileCheck2,
 } from 'lucide-react';
-import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant } from '../../types';
+import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig } from '../../types';
 import { api } from '../../services/api';
 
 const KENYA_COUNTIES = [
@@ -201,13 +201,18 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
   }, [initialPharmacy, initialStep]);
 
-  // Fetch live commercial billing packages from SuperAdmin Profile
+  const [platformPaymentConfig, setPlatformPaymentConfig] = useState<PlatformPaymentConfig | null>(null);
+
+  // Fetch live commercial billing packages and platform payment config from SuperAdmin Profile
   useEffect(() => {
     let active = true;
     const fetchSuperadminBilling = async () => {
       try {
         setLoadingPackages(true);
-        const res = await api.getSubscriptionPackages();
+        const [res, cfgRes] = await Promise.all([
+          api.getSubscriptionPackages(),
+          api.getSubscriptionPaymentConfig().catch(() => null),
+        ]);
         if (active && res && res.packages) {
           setSuperadminPackages(res.packages);
           if (res.tiers && res.tiers.length > 0) {
@@ -216,17 +221,22 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             setPackageTiers(Object.keys(res.packages));
           }
         }
+        if (active && cfgRes && cfgRes.config) {
+          setPlatformPaymentConfig(cfgRes.config);
+        }
       } catch (err) {
         console.error('Failed to load SuperAdmin subscription billing module:', err);
       } finally {
         if (active) setLoadingPackages(false);
       }
     };
-    fetchSuperadminBilling();
+    if (isOpen) {
+      fetchSuperadminBilling();
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [isOpen]);
 
   // Current package from SuperAdmin profile
   const currentPackage: PackageDefinition | undefined = React.useMemo(() => {
@@ -249,6 +259,16 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     // Baseline fallback
     return billingCycle === 'annual' ? 35000 : 3500;
   }, [currentPackage, billingCycle]);
+
+  // Dynamic Payment Channel Details from SuperAdmin Configuration
+  const paybillNumber = platformPaymentConfig?.mpesa_paybill?.paybill_number || '600100';
+  const paybillAccount = regNumber.trim() || facilityPhone.trim().replace(/\s+/g, '') || 'AFYA-FACILITY';
+  const paybillBusinessName = platformPaymentConfig?.mpesa_paybill?.business_name || 'AfyaConnect SasaPay Paybill';
+
+  const bankName = platformPaymentConfig?.bank_transfer?.bank_name || 'Equity Bank Kenya';
+  const bankAccountName = platformPaymentConfig?.bank_transfer?.account_name || 'AfyaConnect Healthcare Technologies Ltd';
+  const bankAccountNumber = platformPaymentConfig?.bank_transfer?.account_number || '0180299834120';
+  const bankBranch = platformPaymentConfig?.bank_transfer?.branch_name || 'Upper Hill Branch, Nairobi';
 
   if (!isOpen) return null;
 
@@ -329,7 +349,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     const demoRef = `QHK${Math.floor(10000000 + Math.random() * 90000000)}`;
     setPaymentReference(demoRef);
     setPastedPaymentDetails(
-      `${demoRef} Confirmed. KES 7,500.00 sent to Klinik Telehealth Limited Paybill 756756 A/c 500467 (Powered by SasaPay) on ${new Date().toLocaleDateString()}. Transaction ID: ${demoRef}`
+      `${demoRef} Confirmed. KES ${currentPrice.toLocaleString()}.00 sent to ${paybillBusinessName} Paybill ${paybillNumber} on ${new Date().toLocaleDateString()}. Transaction ID: ${demoRef}`
     );
     setPaymentStatus('completed');
     setStkPushStep('confirmed');
@@ -656,13 +676,13 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
     if (targetStep > 5) {
       if (paymentMethod === 'card') {
-        setErrorMsg('Debit / Credit Card channel is coming soon. Please complete your subscription activation via Lipa Na M-Pesa or DTB Bank Transfer.');
+        setErrorMsg('Debit / Credit Card channel is coming soon. Please complete your subscription activation via Lipa Na M-Pesa or Bank Transfer.');
         return false;
       }
-      // Step 5 is Payment: Payment must be completed
-      if (paymentStatus !== 'completed' || !paymentReference) {
+      // Step 5 is Payment: Payment confirmation details or reference required
+      if (!pastedPaymentDetails.trim() && !paymentReference) {
         setErrorMsg(
-          'MANDATORY PAYMENT REQUIREMENT: Subscription payment must be completed and verified before your profile can become active.'
+          'MANDATORY PAYMENT REQUIREMENT: Subscription payment confirmation details or transaction reference must be provided before your application can be submitted.'
         );
         return false;
       }
@@ -672,6 +692,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   };
 
   const handleNext = () => {
+    if (step === 5) {
+      if (pastedPaymentDetails.trim() || paymentReference) {
+        handleConfirmPaymentAndSubmit();
+        return;
+      }
+    }
     if (validateStep(step + 1)) {
       setStep((prev) => Math.min(prev + 1, 6));
     }
@@ -1638,24 +1664,24 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
               {/* M-PESA PAYBILL & STK PUSH FLOW */}
               {paymentMethod === 'mpesa' && (
                 <div className="p-4 bg-emerald-50/30 border border-emerald-200 rounded-xl space-y-4">
-                  {/* Klinik Paybill Header with Powered by SasaPay */}
+                  {/* Paybill Header with Powered by SasaPay */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-emerald-200">
                     <div>
                       <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
                         <span>Lipa Na M-Pesa (Paybill / STK Push)</span>
                       </div>
                       <p className="text-[11px] text-slate-600 mt-0.5">
-                        Send subscription payment to Klinik official Paybill or trigger an STK prompt.
+                        Send subscription payment to official {paybillBusinessName} or trigger an STK prompt.
                       </p>
                     </div>
 
                     <div className="flex flex-col items-start sm:items-end bg-white/80 p-2.5 rounded-lg border border-emerald-300 shadow-2xs">
                       <div className="flex items-center gap-2 font-mono text-xs font-bold text-slate-900">
                         <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded">
-                          Paybill: <strong>756756</strong>
+                          Paybill: <strong>{paybillNumber}</strong>
                         </span>
                         <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded">
-                          A/c: <strong>500467</strong>
+                          A/c: <strong>{paybillAccount}</strong>
                         </span>
                       </div>
                       <div className="text-[10px] font-semibold text-emerald-800 mt-1 flex items-center gap-1">
@@ -1671,11 +1697,11 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   <div className="p-3 bg-white border border-emerald-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100">
                       <span className="text-[10px] text-slate-500 uppercase font-mono block">Business No (Paybill)</span>
-                      <strong className="text-sm font-mono text-emerald-800 font-bold">756756</strong>
+                      <strong className="text-sm font-mono text-emerald-800 font-bold">{paybillNumber}</strong>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100">
                       <span className="text-[10px] text-slate-500 uppercase font-mono block">Account No (A/c)</span>
-                      <strong className="text-sm font-mono text-emerald-800 font-bold">500467</strong>
+                      <strong className="text-sm font-mono text-emerald-800 font-bold">{paybillAccount}</strong>
                     </div>
                     <div className="p-2 bg-slate-50 rounded-lg border border-slate-100">
                       <span className="text-[10px] text-slate-500 uppercase font-mono block">Amount &amp; Network</span>
@@ -1811,7 +1837,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                             Lipa Na M-Pesa ➔
                           </div>
                           <div className="text-[10px] text-emerald-700">
-                            Paybill 756756 · Instant Activation
+                            Paybill {paybillNumber} · SasaPay Integrated
                           </div>
                         </div>
                       </button>
@@ -1826,10 +1852,10 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         </div>
                         <div>
                           <div className="font-bold text-slate-900 text-xs group-hover:text-slate-800">
-                            DTB Bank Transfer ➔
+                            {bankName} Transfer ➔
                           </div>
                           <div className="text-[10px] text-slate-600">
-                            A/c 0982834001 · Greenspan Mall
+                            A/c {bankAccountNumber} · {bankBranch}
                           </div>
                         </div>
                       </button>
@@ -1844,28 +1870,28 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                     <div className="font-bold text-slate-900 text-sm">Direct Bank Transfer / RTGS / EFT</div>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold uppercase border border-emerald-300">
-                      DTB Bank
+                      {bankName}
                     </span>
                   </div>
 
-                  {/* Klinik Bank Account Details (Exact User Specifications) */}
+                  {/* Bank Account Details */}
                   <div className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2 text-xs text-slate-800 shadow-2xs">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
                         <span className="text-slate-500 text-[10px] uppercase font-mono block">Account Name</span>
-                        <strong className="text-slate-900 text-xs">Klinik Telehealth Limited</strong>
+                        <strong className="text-slate-900 text-xs">{bankAccountName}</strong>
                       </div>
                       <div>
                         <span className="text-slate-500 text-[10px] uppercase font-mono block">Bank</span>
-                        <strong className="text-slate-900 text-xs">DTB bank</strong>
+                        <strong className="text-slate-900 text-xs">{bankName}</strong>
                       </div>
                       <div>
                         <span className="text-slate-500 text-[10px] uppercase font-mono block">Branch</span>
-                        <strong className="text-slate-900 text-xs">Greenspan mall</strong>
+                        <strong className="text-slate-900 text-xs">{bankBranch}</strong>
                       </div>
                       <div>
                         <span className="text-slate-500 text-[10px] uppercase font-mono block">Account No (A/c)</span>
-                        <strong className="text-emerald-800 font-mono text-sm font-bold">0982834001</strong>
+                        <strong className="text-emerald-800 font-mono text-sm font-bold">{bankAccountNumber}</strong>
                       </div>
                     </div>
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
@@ -2164,8 +2190,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         <span className="text-slate-500 font-medium">Payment Channel Used:</span>
                         <strong className="text-slate-800">
                           {paymentMethod === 'bank_transfer'
-                            ? 'DTB bank · Greenspan mall (A/c: 0982834001)'
-                            : 'Klinik Paybill: 756756 · A/c: 500467 (Powered by SasaPay)'}
+                            ? `${bankName} (${bankAccountNumber})`
+                            : `${paybillBusinessName}: ${paybillNumber} · A/c: ${paybillAccount}`}
                         </strong>
                       </div>
                       <div className="flex justify-between border-b border-slate-200 pb-1.5">

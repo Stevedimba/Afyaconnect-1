@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   CheckCircle2,
@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Building2,
 } from 'lucide-react';
-import { SubscriptionTier } from '../../types';
+import { SubscriptionTier, PackageDefinition } from '../../types';
 import { api } from '../../services/api';
 
 interface PackageComparisonModalProps {
@@ -28,8 +28,45 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   onPlanChanged,
 }) => {
   const [updating, setUpdating] = useState<string | null>(null);
+  const [packages, setPackages] = useState<Record<string, PackageDefinition> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (isOpen) {
+      api.getSubscriptionPackages()
+        .then((res) => {
+          if (active && res && res.packages) {
+            setPackages(res.packages);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const basicMonthly = packages?.basic ? `KES ${packages.basic.monthly_price_kes.toLocaleString()}` : 'KES 1,500';
+  const standardMonthly = packages?.standard ? `KES ${packages.standard.monthly_price_kes.toLocaleString()}` : 'KES 3,500';
+  const premiumMonthly = packages?.premium ? `KES ${packages.premium.monthly_price_kes.toLocaleString()}` : 'KES 7,500';
+
+  const basicAnnual = packages?.basic ? `KES ${(packages.basic.annual_price_kes || packages.basic.monthly_price_kes * 10).toLocaleString()} / yr` : 'KES 15,000 / yr';
+  const standardAnnual = packages?.standard ? `KES ${(packages.standard.annual_price_kes || packages.standard.monthly_price_kes * 10).toLocaleString()} / yr` : 'KES 35,000 / yr';
+  const premiumAnnual = packages?.premium ? `KES ${(packages.premium.annual_price_kes || packages.premium.monthly_price_kes * 10).toLocaleString()} / yr` : 'KES 75,000 / yr';
+
+  const basicSeats = packages?.basic?.limits ? `${packages.basic.limits.max_staff_users} Users` : '3 Users';
+  const standardSeats = packages?.standard?.limits ? `${packages.standard.limits.max_staff_users} Users` : '10 Users';
+  const premiumSeats = packages?.premium?.limits ? `${packages.premium.limits.max_staff_users} Users (Fair Use)` : 'Unlimited (Fair Use)';
+
+  const basicBranches = packages?.basic?.limits ? `${packages.basic.limits.max_branches} Branch` : '1 Branch';
+  const standardBranches = packages?.standard?.limits ? `${packages.standard.limits.max_branches} Branch` : '1 Branch';
+  const premiumBranches = packages?.premium?.limits ? `Multiple Branches (${packages.premium.limits.max_branches}+)` : 'Multiple Branches (10+)';
+
+  const basicPatients = packages?.basic?.limits ? `${packages.basic.limits.max_patient_records.toLocaleString()} Patients` : '1,000 Patients';
+  const standardPatients = packages?.standard?.limits ? `${packages.standard.limits.max_patient_records.toLocaleString()} Patients` : '5,000 Patients';
+  const premiumPatients = packages?.premium?.limits ? `${packages.premium.limits.max_patient_records.toLocaleString()}+ Patients` : '25,000+ Patients';
 
   const handleSelectPlan = async (plan: SubscriptionTier) => {
     if (plan === currentPlan) {
@@ -92,11 +129,11 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
     {
       category: 'Commercial Plan & Scope',
       features: [
-        { name: 'Monthly Fee', basic: 'KES 1,500', standard: 'KES 3,500', premium: 'KES 7,500' },
-        { name: 'Annual Rate (2 Mos Free)', basic: 'KES 15,000 / yr', standard: 'KES 35,000 / yr', premium: 'KES 75,000 / yr' },
-        { name: 'Staff User Seats', basic: '3 Users', standard: '10 Users', premium: 'Unlimited (Fair Use)' },
-        { name: 'Pharmacy Branches', basic: '1 Branch', standard: '1 Branch', premium: 'Multiple Branches (10+)' },
-        { name: 'Patient Record Capacity', basic: '1,000 Patients', standard: '5,000 Patients', premium: '25,000+ Patients' },
+        { name: 'Monthly Fee', basic: basicMonthly, standard: standardMonthly, premium: premiumMonthly },
+        { name: 'Annual Rate (2 Mos Free)', basic: basicAnnual, standard: standardAnnual, premium: premiumAnnual },
+        { name: 'Staff User Seats', basic: basicSeats, standard: standardSeats, premium: premiumSeats },
+        { name: 'Pharmacy Branches', basic: basicBranches, standard: standardBranches, premium: premiumBranches },
+        { name: 'Patient Record Capacity', basic: basicPatients, standard: standardPatients, premium: premiumPatients },
       ],
     },
     {

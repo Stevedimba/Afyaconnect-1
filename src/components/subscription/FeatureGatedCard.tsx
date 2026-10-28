@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sparkles,
   ArrowRight,
@@ -17,6 +17,7 @@ import {
 import { FeatureId, SubscriptionTier } from '../../types';
 import { PackageComparisonModal } from './PackageComparisonModal';
 import { UpgradePromptModal } from './UpgradePromptModal';
+import { api } from '../../services/api';
 
 interface FeatureGatedCardProps {
   featureId: FeatureId;
@@ -47,8 +48,30 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
   );
   const [contactSent, setContactSent] = useState(false);
 
-  const priceKes = requiredPlan === 'standard' ? 3500 : 7500;
-  const currentPriceKes = currentPlan === 'basic' ? 1500 : currentPlan === 'standard' ? 3500 : 7500;
+  const [packagePrices, setPackagePrices] = useState<Record<string, number>>({ basic: 1500, standard: 3500, premium: 7500 });
+
+  useEffect(() => {
+    let active = true;
+    api.getSubscriptionPackages()
+      .then((res: any) => {
+        if (active && res && res.packages) {
+          const map: Record<string, number> = {};
+          Object.values(res.packages).forEach((p: any) => {
+            if (p && p.id && typeof p.monthly_price_kes === 'number') {
+              map[p.id] = p.monthly_price_kes;
+            }
+          });
+          setPackagePrices((prev) => ({ ...prev, ...map }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const priceKes = packagePrices[requiredPlan] || (requiredPlan === 'standard' ? 3500 : 7500);
+  const currentPriceKes = packagePrices[currentPlan] || (currentPlan === 'basic' ? 1500 : currentPlan === 'standard' ? 3500 : 7500);
 
   // Generate the required phrasing per requirement:
   // e.g. "Automated chronic-patient refill reminders are available on Standard and Premium."

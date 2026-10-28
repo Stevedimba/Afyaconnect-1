@@ -2111,7 +2111,8 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
                 <tbody className="divide-y divide-slate-100">
                   {pharmacies.map((ph) => {
                     const sub = tenantSubscriptions[ph.id];
-                    const swFee = sub?.monthly_fee_kes || (ph.subscription_plan === 'basic' ? 1500 : ph.subscription_plan === 'premium' ? 7500 : 3500);
+                    const planKey = (ph.subscription_plan as SubscriptionTier) || 'basic';
+                    const swFee = sub?.monthly_fee_kes || (packages as Record<string, PackageDefinition> | null)?.[planKey]?.monthly_price_kes || (ph.subscription_plan === 'basic' ? 1500 : ph.subscription_plan === 'premium' ? 7500 : 3500);
                     const commFee = sub?.communication_cost_kes || 4500;
                     const overageFee = sub?.overage_cost_kes || 0;
                     const total = swFee + commFee + overageFee;

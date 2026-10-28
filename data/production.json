@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-26T06:29:44.731Z",
+  "last_updated_at": "2026-10-28T06:35:04.809Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2694,6 +2694,19 @@
   "deliveryTasks": [],
   "auditLogs": [
     {
+      "id": "audit-1793169304809-49",
+      "pharmacy_id": "pharmacy-1793169304804-302",
+      "pharmacy_name": "Nairobi Central Test Chemist",
+      "user_id": "user-admin-1793169304805-470",
+      "user_name": "Sarah Kamau",
+      "user_role": "admin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Pharmacy self-sign up submitted for \"Nairobi Central Test Chemist\" (AFYA-716). Payment reference: UJ091AYG5F (mpesa). Awaiting SuperAdmin Review & Approval.",
+      "timestamp": "2026-10-28T06:35:04.809Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
       "id": "audit-1792996184731-26",
       "pharmacy_id": "pharmacy-1791962027266-876",
       "pharmacy_name": "Nairobi Central Care Pharmacy",
@@ -4678,6 +4691,44 @@
       "last_sync_at": "2026-10-23T09:12:26.009Z",
       "created_at": "2026-10-23T09:12:26.009Z",
       "updated_at": "2026-10-23T09:12:26.009Z"
+    },
+    {
+      "id": "tel-cfg-pharmacy-1793169304804-302",
+      "pharmacy_id": "pharmacy-1793169304804-302",
+      "provider_id": "RP_DIGITAL",
+      "enabled": true,
+      "authcode": "rp_live_key_ea883921b",
+      "deskphone": "+254 20 752 8874",
+      "click_to_call_endpoint": "https://indiavoice.rpdigitalphone.com/api/click_to_call_v2",
+      "survey_broadcast_endpoint": "https://indiavoice.rpdigitalphone.com/api/auto_survey_v2",
+      "live_call_endpoint": "https://indiavoice.rpdigitphone.com/api/live_call",
+      "call_list_endpoint": "https://indiavoice.rpdigitalphone.com/api/call_list",
+      "browser_phone_base_url": "https://kenyavoice.rpdigitalphone.com/Browser-Phone/Phone/indexNew.php",
+      "webhook_secret": "whsec_rp_pharmacy1793169304804302_key",
+      "firewall_ip_status": "CONFIRMED",
+      "outbound_ip_checklist": [
+        "Server Outbound Static IP: 52.59.50.79",
+        "RP Digital SIP Interconnect Port 5060/5061 Allowed",
+        "RTP Media UDP Port Range 10000-20000 Allowed",
+        "TLS 1.3 Encryption Active for Webhooks and API"
+      ],
+      "default_wait_time": 30,
+      "default_call_limit": 1800,
+      "survey_base_loc": "https://afyaconnect.ai.studio/audio/prompts",
+      "default_survey_welcome_prompt": "welcome_refill_prompt.wav",
+      "maximum_retries": 2,
+      "retry_interval_minutes": 15,
+      "status": "active",
+      "recording_allowlist_domains": [
+        "indiavoice.rpdigitalphone.com",
+        "kenyavoice.rpdigitalphone.com",
+        "rpdigitalphone.com",
+        "rpdigitphone.com",
+        "afyaconnect.co.ke"
+      ],
+      "last_sync_at": "2026-10-28T06:35:04.805Z",
+      "created_at": "2026-10-28T06:35:04.805Z",
+      "updated_at": "2026-10-28T06:35:04.805Z"
     }
   ],
   "callRecords": [
@@ -4987,7 +5038,33 @@
   "paymentTransactions": [],
   "callbackProcessingRecords": [],
   "reconciliationExceptions": [],
-  "paymentSubmissions": [],
+  "paymentSubmissions": [
+    {
+      "id": "sub-pay-1793169304809-484",
+      "pharmacy_id": "pharmacy-1793169304804-302",
+      "pharmacy_name": "Nairobi Central Test Chemist",
+      "pharmacy_code": "AFYA-716",
+      "invoice_id": "inv-1793169304809-662",
+      "invoice_number": "INV-1000",
+      "submission_type": "UPGRADE",
+      "current_plan": "basic",
+      "target_plan": "basic",
+      "billing_cycle": "monthly",
+      "payment_method": "SASAPAY_MPESA",
+      "amount_expected": 1500,
+      "amount_paid": 1500,
+      "currency": "KES",
+      "transaction_reference": "UJ091AYG5F",
+      "transaction_date": "2026-10-28",
+      "payer_name": "Sarah Kamau",
+      "payer_phone": "+254 711 992 001",
+      "evidence_notes": "UJ091AYG5F Confirmed. Ksh1500.00 sent to SASAPAY on 24/10/26 at 4:05 PM. New M-PESA balance is Ksh0.00.",
+      "status": "PENDING_REVIEW",
+      "submitted_by_id": "user-admin-1793169304805-470",
+      "submitted_by_name": "Sarah Kamau",
+      "submitted_at": "2026-10-28T06:35:04.809Z"
+    }
+  ],
   "platformPaymentConfig": {
     "mpesa_paybill": {
       "enabled": true,
@@ -5006,5 +5083,134 @@
       "reference_instructions": "Use your Invoice Number (e.g. INV-1001) as the deposit/transfer reference. Then submit bank transaction details below."
     }
   },
-  "subscriptionNotificationLogs": []
+  "subscriptionNotificationLogs": [],
+  "subscriptionPackages": {
+    "basic": {
+      "id": "basic",
+      "name": "AfyaCare Basic",
+      "monthly_price_kes": 1500,
+      "annual_price_kes": 15000,
+      "badge": "Starter Operations",
+      "description": "Digital pharmacy operations, inventory, FEFO batch tracking, POS & basic patient records.",
+      "target_customer": "Small independent retail pharmacies and community dispensaries.",
+      "is_active": true,
+      "storage_limit_gb": 5,
+      "analytics_access": "basic",
+      "support_level": "standard_email",
+      "overage_pricing": {
+        "extra_user_kes_per_month": 500,
+        "extra_branch_kes_per_month": 1200,
+        "extra_1k_patients_kes": 500,
+        "extra_sms_kes": 1,
+        "extra_whatsapp_kes": 2.8
+      },
+      "limits": {
+        "max_staff_users": 3,
+        "max_branches": 1,
+        "max_patient_records": 1000,
+        "sms_monthly_allowance": 500,
+        "whatsapp_monthly_allowance": 0,
+        "voice_monthly_minutes": 0,
+        "campaigns_monthly_max": 0,
+        "api_access_allowed": false
+      },
+      "features_summary": [
+        "Point of Sale (POS) & Receipting",
+        "Inventory Management & Stock Adjustment",
+        "FEFO Expiry Tracking & Batch Management",
+        "Suppliers & Purchases Log",
+        "Basic Patient Profile & Prescription History",
+        "Audit Trail & User Activity Logs",
+        "Basic SMS Transactional Notifications",
+        "3 Staff Users · 1 Branch · 1,000 Patients"
+      ],
+      "trial_days": 14,
+      "grace_period_days": 5
+    },
+    "standard": {
+      "id": "standard",
+      "name": "AfyaCare Standard",
+      "monthly_price_kes": 3500,
+      "annual_price_kes": 35000,
+      "badge": "Most Popular",
+      "description": "Comprehensive patient CRM, chronic-care disease registry, automated refill reminders & growth analytics.",
+      "target_customer": "Established and growing retail pharmacies seeking chronic patient loyalty and repeat refills.",
+      "is_active": true,
+      "storage_limit_gb": 25,
+      "analytics_access": "advanced",
+      "support_level": "priority_sla",
+      "overage_pricing": {
+        "extra_user_kes_per_month": 400,
+        "extra_branch_kes_per_month": 1000,
+        "extra_1k_patients_kes": 400,
+        "extra_sms_kes": 0.9,
+        "extra_whatsapp_kes": 2.5
+      },
+      "limits": {
+        "max_staff_users": 10,
+        "max_branches": 1,
+        "max_patient_records": 5000,
+        "sms_monthly_allowance": 2500,
+        "whatsapp_monthly_allowance": 1000,
+        "voice_monthly_minutes": 0,
+        "campaigns_monthly_max": 10,
+        "api_access_allowed": false
+      },
+      "features_summary": [
+        "Everything in Basic included",
+        "Advanced Patient CRM (Segmentation, Tags, Timeline)",
+        "Chronic-Disease Registry (Hypertension, Diabetes, Asthma)",
+        "Automated Refill Schedules & Missed-Refill Alerts",
+        "WhatsApp Cloud & Multi-Channel Patient Reminders",
+        "Patient Reactivation Campaigns & Response Tracking",
+        "Repeat Customer & Adherence Analytics",
+        "10 Staff Users · 1 Branch · 5,000 Patients"
+      ],
+      "trial_days": 14,
+      "grace_period_days": 7
+    },
+    "premium": {
+      "id": "premium",
+      "name": "AfyaCare Premium",
+      "monthly_price_kes": 7500,
+      "annual_price_kes": 75000,
+      "badge": "Enterprise & Chains",
+      "description": "Multi-branch operations, automated voice campaigns, claims reconciliation, executive ROI & developer APIs.",
+      "target_customer": "High-volume pharmacies, pharmacy chains, hospital dispensaries and healthcare institutions.",
+      "is_active": true,
+      "storage_limit_gb": 100,
+      "analytics_access": "executive",
+      "support_level": "dedicated_manager",
+      "overage_pricing": {
+        "extra_user_kes_per_month": 300,
+        "extra_branch_kes_per_month": 800,
+        "extra_1k_patients_kes": 300,
+        "extra_sms_kes": 0.75,
+        "extra_whatsapp_kes": 2.2
+      },
+      "limits": {
+        "max_staff_users": 50,
+        "max_branches": 10,
+        "max_patient_records": 25000,
+        "sms_monthly_allowance": 10000,
+        "whatsapp_monthly_allowance": 5000,
+        "voice_monthly_minutes": 200,
+        "campaigns_monthly_max": 50,
+        "api_access_allowed": true
+      },
+      "features_summary": [
+        "Everything in Standard included",
+        "Multi-Branch Management & Consolidated Reporting",
+        "Cross-Branch Stock Visibility & Transfers",
+        "Interactive Voice (IVR) & Automated Voice Reminders",
+        "SHA / Insurance Claims Reconciliation Workflow",
+        "Advanced Risk Stratification & Clinical Escalations",
+        "Executive Dashboard & Patient Lifetime Value (LTV)",
+        "Developer REST APIs, Webhooks & Priority 24/7 SLA"
+      ],
+      "trial_days": 30,
+      "grace_period_days": 14
+    }
+  },
+  "payment_submissions": []
 }
