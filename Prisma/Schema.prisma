@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model SuperAdminConfig {
+  id              String @id @default("core")
+  basicPrice      Int    @default(800)
+  standardPrice   Int    @default(1500)
+  premiumPrice    Int    @default(3500)
+  mpesaPaybill    String @default("756756")
+  mpesaAccount    String @default("500467")
+  dtbBank         String @default("DTB")
+  dtbBranch       String @default("Greenspan")
+  dtbAccountNo    String @default("0982834001")
+  dtbAccountName  String @default("KLINIK TELEHEALTH LIMITED")
+}
+
+model Pharmacy {
+  id                   String @id @default(uuid())
+  name                 String
+  licenseNo            String @unique
+  ownerName            String
+  phone                String
+  email                String @unique
+  commsProvider        String
+  packageType          String
+  paymentMethod        String
+  paymentProof         String
+  status               String @default("pending_approval")
+  paymentStatus        String @default("pending")
+  createdAt            DateTime @default(now())
+}
