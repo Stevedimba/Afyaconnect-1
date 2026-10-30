@@ -105,6 +105,15 @@ export interface ScheduledPackageDowngrade {
   notes?: string;
 }
 
+export type SubscriptionRequestStatus =
+  | 'PENDING_PAYMENT'
+  | 'PENDING_APPROVAL'
+  | 'PENDING_REVIEW'
+  | 'ACTION_REQUIRED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ACTIVATION_FAILED';
+
 export interface PendingPackageUpgrade {
   target_plan: SubscriptionTier;
   billing_cycle: 'monthly' | 'quarterly' | 'annual';
@@ -112,7 +121,7 @@ export interface PendingPackageUpgrade {
   invoice_number: string;
   amount_kes: number;
   payment_method: 'SASAPAY_MPESA' | 'BANK_TRANSFER';
-  status: 'PENDING_PAYMENT' | 'PENDING_REVIEW';
+  status: SubscriptionRequestStatus;
   requested_at: string;
   submission_id?: string;
 }
@@ -174,7 +183,9 @@ export interface PaymentSubmissionRecord {
   payer_phone?: string;
   evidence_url?: string;
   evidence_notes?: string;
-  status: 'PENDING_REVIEW' | 'VERIFIED' | 'APPROVED' | 'REJECTED';
+  receipt_url?: string;
+  receipt_filename?: string;
+  status: SubscriptionRequestStatus;
   submitted_by_id: string;
   submitted_by_name: string;
   submitted_at: string;
@@ -182,6 +193,28 @@ export interface PaymentSubmissionRecord {
   reviewed_by_name?: string;
   reviewed_at?: string;
   rejection_reason?: string;
+  action_required_notes?: string;
+  history?: Array<{
+    status: SubscriptionRequestStatus;
+    timestamp: string;
+    actor_id: string;
+    actor_name: string;
+    notes?: string;
+  }>;
+}
+
+export interface InAppNotification {
+  id: string;
+  recipient_role: 'superadmin' | 'admin' | 'all';
+  pharmacy_id?: string;
+  category: 'urgent' | 'action_required' | 'info';
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  action_label?: string;
+  target_tab?: string;
+  reference_id?: string;
 }
 
 export interface PlatformPaymentConfig {

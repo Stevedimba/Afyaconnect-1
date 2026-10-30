@@ -44,6 +44,7 @@ import {
   PlatformPaymentConfig,
   SubscriptionExpiryReminder,
   PackageDefinition,
+  InAppNotification,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -132,6 +133,7 @@ export interface DatabaseState {
   platformPaymentConfig: PlatformPaymentConfig;
   subscriptionNotificationLogs: SubscriptionExpiryReminder[];
   subscriptionPackages?: Record<string, PackageDefinition>;
+  inAppNotifications?: InAppNotification[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -265,6 +267,7 @@ class StorageManager {
       paymentSubmissions: [],
       platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
       subscriptionNotificationLogs: [],
+      inAppNotifications: [],
     };
   }
 
@@ -318,6 +321,7 @@ class StorageManager {
       paymentSubmissions: [],
       platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
       subscriptionNotificationLogs: [],
+      inAppNotifications: [],
     };
   }
 
@@ -341,6 +345,7 @@ class StorageManager {
         if (!this.state.paymentSubmissions) this.state.paymentSubmissions = [];
         if (!this.state.platformPaymentConfig) this.state.platformPaymentConfig = { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
         if (!this.state.subscriptionNotificationLogs) this.state.subscriptionNotificationLogs = [];
+        if (!this.state.inAppNotifications) this.state.inAppNotifications = [];
         if (!this.state.subscriptionPackages) {
           try {
             const pkgFile = path.resolve(DATA_DIR, 'subscription_packages.json');

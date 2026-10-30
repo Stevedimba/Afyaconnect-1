@@ -72,6 +72,8 @@ import {
   SubscriptionExpiryReminder,
   PendingPackageUpgrade,
   ScheduledPackageDowngrade,
+  InAppNotification,
+  SubscriptionRequestStatus,
 } from './src/types/index.ts';
 import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
@@ -149,6 +151,31 @@ let reconciliationExceptions = db.reconciliationExceptions || [];
 let paymentSubmissions = db.paymentSubmissions || [];
 let platformPaymentConfig = db.platformPaymentConfig || { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
 let subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
+let inAppNotifications: InAppNotification[] = db.inAppNotifications || [];
+
+export function addInAppNotification(notif: {
+  recipient_role: 'superadmin' | 'admin' | 'all';
+  pharmacy_id?: string;
+  category: 'urgent' | 'action_required' | 'info';
+  title: string;
+  message: string;
+  action_label?: string;
+  target_tab?: string;
+  reference_id?: string;
+}): InAppNotification {
+  const newNotif: InAppNotification = {
+    id: `notif-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    timestamp: new Date().toISOString(),
+    read: false,
+    ...notif,
+  };
+  inAppNotifications.unshift(newNotif);
+  if (inAppNotifications.length > 200) {
+    inAppNotifications.length = 200;
+  }
+  db.inAppNotifications = inAppNotifications;
+  return newNotif;
+}
 
 export function syncDatabaseReferences() {
   db = storageManager.getState();
@@ -193,6 +220,7 @@ export function syncDatabaseReferences() {
   paymentSubmissions = db.paymentSubmissions || [];
   platformPaymentConfig = db.platformPaymentConfig || { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
   subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
+  inAppNotifications = db.inAppNotifications || [];
 
   // Synchronize subscription packages from database
   if (db.subscriptionPackages && Object.keys(db.subscriptionPackages).length > 0) {
@@ -8840,7 +8868,21 @@ app.get('/api/subscription/pharmacy/:id/notifications', (req: AuthenticatedReque
 app.post('/api/subscription/pharmacy/:id/request-upgrade', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const pharmacyId = req.params.id;
-  const { target_plan, billing_cycle = 'monthly', payment_method, bank_details, mpesa_phone } = req.body;
+  const {
+    target_plan,
+    billing_cycle = 'monthly',
+    payment_method = 'BANK_TRANSFER',
+    transaction_reference,
+    transaction_date,
+    amount_paid,
+    payer_name,
+    payer_phone,
+    receipt_url,
+    receipt_filename,
+    evidence_notes,
+    bank_details,
+    mpesa_phone,
+  } = req.body;
 
   if (user.role !== 'superadmin' && user.role !== 'admin') {
     return res.status(403).json({ error: 'Only Pharmacy Administrators or SuperAdmin can request subscription upgrades.' });
@@ -8861,15 +8903,33 @@ app.post('/api/subscription/pharmacy/:id/request-upgrade', (req: AuthenticatedRe
   }
 
   // Calculate authoritative backend price
-  let amount = targetPkg.monthly_price_kes;
+  let expectedAmount = targetPkg.monthly_price_kes;
   if (billing_cycle === 'annual') {
-    amount = targetPkg.annual_price_kes || (targetPkg.monthly_price_kes * 12 * 0.85);
+    expectedAmount = targetPkg.annual_price_kes || (targetPkg.monthly_price_kes * 12 * 0.85);
   } else if (billing_cycle === 'quarterly') {
-    amount = targetPkg.quarterly_price_kes || Math.round(targetPkg.monthly_price_kes * 3 * 0.95);
+    expectedAmount = targetPkg.quarterly_price_kes || Math.round(targetPkg.monthly_price_kes * 3 * 0.95);
   }
 
-  if (amount <= 0 || isNaN(amount)) {
+  if (expectedAmount <= 0 || isNaN(expectedAmount)) {
     return res.status(400).json({ error: 'Authoritative backend pricing error. Amount must be positive.' });
+  }
+
+  // Validate Transaction Reference
+  const refClean = (transaction_reference || bank_details?.transaction_reference || '').trim().toUpperCase();
+  if (!refClean) {
+    return res.status(400).json({
+      error: 'Payment transaction reference or M-Pesa confirmation code is required before submitting your upgrade request.',
+    });
+  }
+
+  // Check for duplicate transaction reference across approved submissions
+  const duplicateApproved = paymentSubmissions.find(
+    (s) => s.status === 'APPROVED' && s.transaction_reference.trim().toUpperCase() === refClean
+  );
+  if (duplicateApproved) {
+    return res.status(409).json({
+      error: `Duplicate payment reference rejected: Transaction reference [${refClean}] was already approved for ${duplicateApproved.pharmacy_name}. Please provide an authentic, unique payment transaction.`,
+    });
   }
 
   const sub = entitlementEngine.getSubscription(pharmacyId);
@@ -8886,23 +8946,25 @@ app.post('/api/subscription/pharmacy/:id/request-upgrade', (req: AuthenticatedRe
     customer_name: pharmacy?.name || 'AfyaCare Chemist',
     customer_phone: pharmacy?.phone || user.phone || '',
     customer_email: pharmacy?.email || user.email || '',
-    items: [{
-      id: `item-${Date.now()}`,
-      description: `Upgrade to AfyaCare ${targetPkg.name} (${billing_cycle})`,
-      quantity: 1,
-      unit_price_kes: amount,
-      total_kes: amount,
-    }],
-    subtotal_kes: amount,
+    items: [
+      {
+        id: `item-${Date.now()}`,
+        description: `Upgrade to AfyaCare ${targetPkg.name} (${billing_cycle})`,
+        quantity: 1,
+        unit_price_kes: expectedAmount,
+        total_kes: expectedAmount,
+      },
+    ],
+    subtotal_kes: expectedAmount,
     tax_kes: 0,
     discount_kes: 0,
-    total_kes: amount,
+    total_kes: expectedAmount,
     amount_paid_kes: 0,
-    balance_due_kes: amount,
+    balance_due_kes: expectedAmount,
     currency: 'KES',
     status: 'ISSUED',
     due_date: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
-    notes: `Subscription upgrade request from ${sub.plan.toUpperCase()} to ${target_plan.toUpperCase()}. Awaiting SuperAdmin verification.`,
+    notes: `Subscription upgrade request from ${sub.plan.toUpperCase()} to ${target_plan.toUpperCase()}. Awaiting SuperAdmin verification. Ref: ${refClean}`,
     created_by_id: user.id,
     created_by_name: user.name,
     created_at: now,
@@ -8910,13 +8972,11 @@ app.post('/api/subscription/pharmacy/:id/request-upgrade', (req: AuthenticatedRe
   };
   invoices.push(invoice);
 
-  // Generate Payment Submission Record
-  const submissionStatus = (payment_method === 'BANK_TRANSFER' && bank_details?.transaction_reference)
-    ? 'PENDING_REVIEW'
-    : 'PENDING_REVIEW';
+  const finalAmountPaid = Number(amount_paid) || expectedAmount;
+  const requestId = `UPG-REQ-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
   const submission: PaymentSubmissionRecord = {
-    id: `subm-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: requestId,
     pharmacy_id: pharmacyId,
     pharmacy_name: pharmacy?.name || 'AfyaCare Chemist',
     pharmacy_code: pharmacy?.pharmacy_code,
@@ -8927,36 +8987,71 @@ app.post('/api/subscription/pharmacy/:id/request-upgrade', (req: AuthenticatedRe
     target_plan,
     billing_cycle,
     payment_method: payment_method === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'SASAPAY_MPESA',
-    amount_expected: amount,
-    amount_paid: amount,
+    amount_expected: expectedAmount,
+    amount_paid: finalAmountPaid,
     currency: 'KES',
-    transaction_reference: bank_details?.transaction_reference || `REF-PENDING-${Date.now()}`,
-    transaction_date: bank_details?.transaction_date || now.slice(0, 10),
-    payer_name: bank_details?.payer_name || user.name,
-    payer_phone: bank_details?.payer_phone || mpesa_phone || user.phone,
-    evidence_notes: bank_details?.evidence_notes || (payment_method === 'SASAPAY_MPESA' ? `SasaPay M-Pesa initiated for ${mpesa_phone || user.phone}` : ''),
-    status: submissionStatus,
+    transaction_reference: refClean,
+    transaction_date: transaction_date || bank_details?.transaction_date || now.slice(0, 10),
+    payer_name: payer_name || bank_details?.payer_name || user.name,
+    payer_phone: payer_phone || bank_details?.payer_phone || mpesa_phone || user.phone,
+    receipt_url: receipt_url || undefined,
+    receipt_filename: receipt_filename || undefined,
+    evidence_notes: evidence_notes || bank_details?.evidence_notes || (payment_method === 'SASAPAY_MPESA' ? `M-Pesa payment submitted for ${mpesa_phone || user.phone}` : 'Bank deposit submitted for verification'),
+    status: 'PENDING_APPROVAL',
     submitted_by_id: user.id,
     submitted_by_name: user.name,
     submitted_at: now,
+    history: [
+      {
+        status: 'PENDING_APPROVAL',
+        timestamp: now,
+        actor_id: user.id,
+        actor_name: user.name,
+        notes: `Upgrade request submitted by ${user.name} with reference ${refClean}`,
+      },
+    ],
   };
   paymentSubmissions.unshift(submission);
 
-  // Set Subscription to UPGRADE_PENDING without activating it
+  // Set Subscription to UPGRADE_PENDING without activating it!
+  // CRITICAL RULE: Current package features and limits remain 100% active until SuperAdmin explicitly approves.
   const pendingUpgrade: PendingPackageUpgrade = {
     target_plan,
     billing_cycle,
     invoice_id: invoice.id,
     invoice_number: invoice.invoice_number,
-    amount_kes: amount,
+    amount_kes: expectedAmount,
     payment_method: submission.payment_method,
-    status: submissionStatus,
+    status: 'PENDING_APPROVAL',
     requested_at: now,
     submission_id: submission.id,
   };
 
   sub.pending_upgrade = pendingUpgrade;
   sub.status = 'UPGRADE_PENDING';
+
+  // Add persistent in-app notification to Super Admin
+  addInAppNotification({
+    recipient_role: 'superadmin',
+    category: 'action_required',
+    title: 'New Subscription Upgrade Request Awaiting Review',
+    message: `Pharmacy "${pharmacy?.name}" has requested an upgrade to ${targetPkg.name} (Ref: ${refClean}, KES ${finalAmountPaid.toLocaleString()}). Requires Super Admin payment verification.`,
+    action_label: 'Review Upgrade',
+    target_tab: 'subscriptions',
+    reference_id: submission.id,
+  });
+
+  // Add persistent in-app notification to Pharmacy Admin
+  addInAppNotification({
+    recipient_role: 'admin',
+    pharmacy_id: pharmacyId,
+    category: 'info',
+    title: 'Upgrade Request Submitted Successfully',
+    message: `Your upgrade request to AfyaCare ${target_plan.toUpperCase()} (Request ID: ${requestId}, Ref: ${refClean}) has been received. Your current package remains active while payment is verified by Super Admin.`,
+    action_label: 'View Billing',
+    target_tab: 'billing',
+    reference_id: submission.id,
+  });
 
   storageManager.saveImmediate();
 
@@ -8967,12 +9062,13 @@ app.post('/api/subscription/pharmacy/:id/request-upgrade', (req: AuthenticatedRe
     user.role,
     'SETTINGS_UPDATED',
     'high',
-    `Upgrade requested to ${target_plan.toUpperCase()} by ${user.name}. Queued in SuperAdmin Payment Review Console under Invoice ${invoice.invoice_number}. Current plan features remain active until verified and approved.`
+    `Subscription upgrade request ${requestId} submitted to ${target_plan.toUpperCase()} by ${user.name} (Ref: ${refClean}, KES ${finalAmountPaid.toLocaleString()}). Queued in Super Admin Payment Review Console. Current plan remains active.`
   );
 
   res.status(201).json({
     success: true,
-    message: `Upgrade request to ${targetPkg.name} submitted successfully. Your request is queued for Super Admin payment verification.`,
+    message: `Upgrade request to ${targetPkg.name} submitted successfully! Request ID: ${requestId}. It is now queued for Super Admin payment verification.`,
+    request_id: requestId,
     invoice,
     submission,
     pending_upgrade: pendingUpgrade,
@@ -9222,61 +9318,87 @@ app.post('/api/subscription/pharmacy/:id/cancel-downgrade', (req: AuthenticatedR
 // 7f. SuperAdmin Payment Review Console - List All Submissions
 app.get('/api/subscription/payment-submissions', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  if (user.role !== 'superadmin') {
-    return res.status(403).json({ error: 'Only SuperAdmin can access the payment review console.' });
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Unauthorized to view payment submissions.' });
   }
 
-  const { status, payment_method, pharmacy_id, search } = req.query;
+  const { status, payment_method, target_plan, pharmacy_id, search, date } = req.query;
 
   let list = [...paymentSubmissions];
 
-  if (status && typeof status === 'string' && status !== 'ALL') {
-    list = list.filter((s) => s.status === status);
+  // Tenant isolation: Pharmacy Admins can only see their own pharmacy's payment submissions
+  if (user.role === 'admin') {
+    list = list.filter((s) => s.pharmacy_id === user.pharmacy_id);
+  } else if (pharmacy_id && typeof pharmacy_id === 'string') {
+    list = list.filter((s) => s.pharmacy_id === pharmacy_id);
   }
+
+  if (status && typeof status === 'string' && status !== 'ALL') {
+    if (status === 'PENDING_APPROVAL' || status === 'PENDING_REVIEW') {
+      list = list.filter((s) => s.status === 'PENDING_APPROVAL' || s.status === 'PENDING_REVIEW');
+    } else {
+      list = list.filter((s) => s.status === status);
+    }
+  }
+
   if (payment_method && typeof payment_method === 'string' && payment_method !== 'ALL') {
     list = list.filter((s) => s.payment_method === payment_method);
   }
-  if (pharmacy_id && typeof pharmacy_id === 'string') {
-    list = list.filter((s) => s.pharmacy_id === pharmacy_id);
+
+  if (target_plan && typeof target_plan === 'string' && target_plan !== 'ALL') {
+    list = list.filter((s) => s.target_plan === target_plan);
   }
+
+  if (date && typeof date === 'string') {
+    list = list.filter((s) => (s.submitted_at && s.submitted_at.startsWith(date)) || s.transaction_date === date);
+  }
+
   if (search && typeof search === 'string') {
     const q = search.toLowerCase().trim();
     list = list.filter(
       (s) =>
+        s.id.toLowerCase().includes(q) ||
         s.pharmacy_name.toLowerCase().includes(q) ||
+        (s.pharmacy_code && s.pharmacy_code.toLowerCase().includes(q)) ||
         s.transaction_reference.toLowerCase().includes(q) ||
         s.invoice_number.toLowerCase().includes(q) ||
         (s.payer_name && s.payer_name.toLowerCase().includes(q))
     );
   }
 
+  const baseForCounts = user.role === 'admin'
+    ? paymentSubmissions.filter((s) => s.pharmacy_id === user.pharmacy_id)
+    : paymentSubmissions;
+
   res.json({
     success: true,
     submissions: list,
     counts: {
-      total: paymentSubmissions.length,
-      pending_review: paymentSubmissions.filter((s) => s.status === 'PENDING_REVIEW').length,
-      approved: paymentSubmissions.filter((s) => s.status === 'APPROVED').length,
-      rejected: paymentSubmissions.filter((s) => s.status === 'REJECTED').length,
+      total: baseForCounts.length,
+      pending_review: baseForCounts.filter((s) => s.status === 'PENDING_REVIEW' || s.status === 'PENDING_APPROVAL').length,
+      pending_approval: baseForCounts.filter((s) => s.status === 'PENDING_REVIEW' || s.status === 'PENDING_APPROVAL').length,
+      action_required: baseForCounts.filter((s) => s.status === 'ACTION_REQUIRED').length,
+      approved: baseForCounts.filter((s) => s.status === 'APPROVED').length,
+      rejected: baseForCounts.filter((s) => s.status === 'REJECTED').length,
     },
   });
 });
 
-// 7g. SuperAdmin Approve Payment Submission & Activate Upgrade
+// 7g. SuperAdmin Approve Payment Submission & Atomically Activate Upgrade
 app.post('/api/subscription/payment-submissions/:id/approve', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin') {
-    return res.status(403).json({ error: 'Only SuperAdmin can approve subscription payments.' });
+    return res.status(403).json({ error: 'Security Violation: Only authenticated SuperAdmin can approve subscription payments and activate packages.' });
   }
 
   const submissionId = req.params.id;
   const submission = paymentSubmissions.find((s) => s.id === submissionId);
   if (!submission) {
-    return res.status(404).json({ error: 'Payment submission not found.' });
+    return res.status(404).json({ error: 'Payment submission request not found.' });
   }
 
   if (submission.status === 'APPROVED') {
-    return res.status(400).json({ error: 'Payment submission has already been approved.' });
+    return res.status(400).json({ error: 'Payment submission has already been approved and activated.' });
   }
 
   // Prevent duplicate upgrades from the same transaction reference across other submissions
@@ -9296,102 +9418,130 @@ app.post('/api/subscription/payment-submissions/:id/approve', (req: Authenticate
   const pkg = entitlementEngine.packages[targetPlan];
 
   if (!pkg) {
-    return res.status(400).json({ error: `Package definition for [${targetPlan}] not found.` });
+    return res.status(400).json({ error: `Authoritative package definition for [${targetPlan}] not found in SuperAdmin pricing profile.` });
   }
 
-  // Activate upgrade in entitlement engine
+  // Atomically activate upgrade in entitlement engine
   const sub = entitlementEngine.getSubscription(submission.pharmacy_id);
   const previousPlan = sub.plan;
 
-  entitlementEngine.changePlan(
-    submission.pharmacy_id,
-    targetPlan,
-    `Payment verified and approved by SuperAdmin ${user.name} (Method: ${submission.payment_method}, Ref: ${submission.transaction_reference})`
-  );
+  try {
+    entitlementEngine.changePlan(
+      submission.pharmacy_id,
+      targetPlan,
+      `Payment verified and approved by SuperAdmin ${user.name} (Method: ${submission.payment_method}, Ref: ${submission.transaction_reference})`
+    );
 
-  // Calculate new renewal date based on billing cycle
-  let cycleDays = 30;
-  if (submission.billing_cycle === 'annual') cycleDays = 365;
-  else if (submission.billing_cycle === 'quarterly') cycleDays = 90;
-  const newRenewalDate = new Date(Date.now() + cycleDays * 86400000).toISOString().slice(0, 10);
+    // Calculate new renewal date based on billing cycle
+    let cycleDays = 30;
+    if (submission.billing_cycle === 'annual') cycleDays = 365;
+    else if (submission.billing_cycle === 'quarterly') cycleDays = 90;
+    const newRenewalDate = new Date(Date.now() + cycleDays * 86400000).toISOString().slice(0, 10);
 
-  sub.billing_cycle = submission.billing_cycle;
-  sub.start_date = today;
-  sub.renewal_date = newRenewalDate;
-  sub.status = 'ACTIVE';
-  sub.pending_upgrade = undefined;
+    sub.billing_cycle = submission.billing_cycle;
+    sub.start_date = today;
+    sub.renewal_date = newRenewalDate;
+    sub.status = 'ACTIVE';
+    sub.pending_upgrade = undefined;
 
-  // Sync to pharmacy object
-  const ph = pharmacies.find((p) => p.id === submission.pharmacy_id);
-  if (ph) {
-    ph.subscription_plan = targetPlan;
-    if (ph.approval_status === 'pending_approval') {
-      ph.status = 'active';
-      ph.approval_status = 'approved';
-      ph.approved_at = now;
-      ph.approved_by = user.name;
-      if (ph.payment_record) ph.payment_record.status = 'completed';
-      const adminUser = users.find((u) => u.pharmacy_id === ph.id && (u.role === 'admin' || u.role === 'pharmacist'));
-      if (adminUser) {
-        adminUser.status = 'active';
+    // Synchronize to pharmacy object
+    const ph = pharmacies.find((p) => p.id === submission.pharmacy_id);
+    if (ph) {
+      ph.subscription_plan = targetPlan;
+      if (ph.approval_status === 'pending_approval') {
+        ph.status = 'active';
+        ph.approval_status = 'approved';
+        ph.approved_at = now;
+        ph.approved_by = user.name;
+        if (ph.payment_record) ph.payment_record.status = 'completed';
+        const adminUser = users.find((u) => u.pharmacy_id === ph.id && (u.role === 'admin' || u.role === 'pharmacist'));
+        if (adminUser) {
+          adminUser.status = 'active';
+        }
       }
     }
-  }
 
-  // Mark invoice as PAID
-  const invoice = invoices.find((inv) => inv.id === submission.invoice_id || inv.invoice_number === submission.invoice_number);
-  if (invoice) {
-    invoice.status = 'PAID';
-    invoice.paid_at = now;
-    invoice.amount_paid_kes = submission.amount_paid;
-    invoice.balance_due_kes = 0;
-    invoice.updated_at = now;
-  }
+    // Mark invoice as PAID
+    const invoice = invoices.find((inv) => inv.id === submission.invoice_id || inv.invoice_number === submission.invoice_number);
+    if (invoice) {
+      invoice.status = 'PAID';
+      invoice.paid_at = now;
+      invoice.amount_paid_kes = submission.amount_paid;
+      invoice.balance_due_kes = 0;
+      invoice.notes = `Payment verified and approved by SuperAdmin ${user.name}. Ref: ${submission.transaction_reference}`;
+      invoice.updated_at = now;
+    }
 
-  // Mark submission as APPROVED
-  submission.status = 'APPROVED';
-  submission.reviewed_by_id = user.id;
-  submission.reviewed_by_name = user.name;
-  submission.reviewed_at = now;
-
-  storageManager.saveImmediate();
-
-  logAuditEvent(
-    submission.pharmacy_id,
-    user.id,
-    user.name,
-    user.role,
-    'SETTINGS_UPDATED',
-    'high',
-    `SuperAdmin ${user.name} APPROVED payment submission ${submission.id} (KES ${submission.amount_paid.toLocaleString()} via ${submission.payment_method}). Activated ${targetPlan.toUpperCase()} package for ${submission.pharmacy_name}. Previous plan: ${previousPlan.toUpperCase()}.`
-  );
-
-  // Send confirmation communication
-  if (ph?.phone || ph?.email) {
-    communications.unshift({
-      id: `comm-appr-${Date.now()}`,
-      pharmacy_id: submission.pharmacy_id,
-      patient_id: 'admin',
-      staff_id: user.id,
-      staff_name: user.name,
-      channel: 'sms',
-      direction: 'outbound',
-      event_type: 'transactional',
-      provider: 'afyaconnect_billing',
-      provider_message_id: submission.id,
-      recipient: ph.phone || ph.email,
-      message_content: `AfyaCare: Your payment of KES ${submission.amount_paid.toLocaleString()} (Ref: ${submission.transaction_reference}) has been approved. Your pharmacy is now upgraded to ${pkg.name}. Renewal date: ${newRenewalDate}.`,
-      status: 'delivered',
+    // Mark submission as APPROVED with audit history
+    submission.status = 'APPROVED';
+    submission.reviewed_by_id = user.id;
+    submission.reviewed_by_name = user.name;
+    submission.reviewed_at = now;
+    if (!submission.history) submission.history = [];
+    submission.history.push({
+      status: 'APPROVED',
       timestamp: now,
+      actor_id: user.id,
+      actor_name: user.name,
+      notes: `Payment verified and upgrade to ${targetPlan.toUpperCase()} activated by SuperAdmin ${user.name}`,
     });
-  }
 
-  res.json({
-    success: true,
-    message: `Payment verified and ${pkg.name} package successfully activated for ${submission.pharmacy_name}.`,
-    submission,
-    subscription: sub,
-  });
+    // In-App Notification to Pharmacy Admin
+    addInAppNotification({
+      recipient_role: 'admin',
+      pharmacy_id: submission.pharmacy_id,
+      category: 'info',
+      title: 'Upgrade Payment Approved & Package Activated! 🎉',
+      message: `Your payment of KES ${submission.amount_paid.toLocaleString()} (Ref: ${submission.transaction_reference}) was approved by SuperAdmin ${user.name}. Your pharmacy is now active on AfyaCare ${targetPlan.toUpperCase()} with updated quotas and features.`,
+      action_label: 'View Features',
+      target_tab: 'subscription',
+      reference_id: submission.id,
+    });
+
+    storageManager.saveImmediate();
+
+    logAuditEvent(
+      submission.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'SETTINGS_UPDATED',
+      'high',
+      `SuperAdmin ${user.name} APPROVED payment submission ${submission.id} (KES ${submission.amount_paid.toLocaleString()} via ${submission.payment_method}). Activated ${targetPlan.toUpperCase()} package for ${submission.pharmacy_name}. Previous plan: ${previousPlan.toUpperCase()}.`
+    );
+
+    // Send confirmation communication
+    if (ph?.phone || ph?.email) {
+      communications.unshift({
+        id: `comm-appr-${Date.now()}`,
+        pharmacy_id: submission.pharmacy_id,
+        patient_id: 'admin',
+        staff_id: user.id,
+        staff_name: user.name,
+        channel: 'sms',
+        direction: 'outbound',
+        event_type: 'transactional',
+        provider: 'afyaconnect_billing',
+        provider_message_id: submission.id,
+        recipient: ph.phone || ph.email,
+        message_content: `AfyaCare: Your payment of KES ${submission.amount_paid.toLocaleString()} (Ref: ${submission.transaction_reference}) has been approved. Your pharmacy is now upgraded to ${pkg.name}. Renewal date: ${newRenewalDate}.`,
+        status: 'delivered',
+        timestamp: now,
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Payment verified and ${pkg.name} package successfully activated for ${submission.pharmacy_name}.`,
+      submission,
+      subscription: sub,
+    });
+  } catch (err: any) {
+    console.error('[Package Activation Failed]', err);
+    submission.status = 'ACTIVATION_FAILED';
+    storageManager.saveImmediate();
+    return res.status(500).json({ error: `Package activation failed during database update: ${err.message}` });
+  }
 });
 
 // 7h. SuperAdmin Reject Payment Submission
@@ -9419,13 +9569,33 @@ app.post('/api/subscription/payment-submissions/:id/reject', (req: Authenticated
   submission.reviewed_by_id = user.id;
   submission.reviewed_by_name = user.name;
   submission.reviewed_at = now;
+  if (!submission.history) submission.history = [];
+  submission.history.push({
+    status: 'REJECTED',
+    timestamp: now,
+    actor_id: user.id,
+    actor_name: user.name,
+    notes: rejection_reason.trim(),
+  });
 
-  // Revert subscription pending state
+  // Revert subscription pending state: current package, quotas, and limits remain 100% UNCHANGED
   const sub = entitlementEngine.getSubscription(submission.pharmacy_id);
   sub.pending_upgrade = undefined;
   if (sub.status === 'UPGRADE_PENDING') {
     sub.status = 'ACTIVE';
   }
+
+  // In-App Notification to Pharmacy Admin
+  addInAppNotification({
+    recipient_role: 'admin',
+    pharmacy_id: submission.pharmacy_id,
+    category: 'urgent',
+    title: 'Subscription Upgrade Payment Rejected',
+    message: `Your payment for AfyaCare ${submission.target_plan.toUpperCase()} was rejected by Super Admin. Reason: "${rejection_reason.trim()}". Your current plan remains active. You can review and resubmit corrected payment details in Billing.`,
+    action_label: 'Review Billing',
+    target_tab: 'billing',
+    reference_id: submission.id,
+  });
 
   storageManager.saveImmediate();
 
@@ -9464,6 +9634,218 @@ app.post('/api/subscription/payment-submissions/:id/reject', (req: Authenticated
     message: 'Payment submission marked as rejected and pharmacy notified.',
     submission,
   });
+});
+
+// 7i. SuperAdmin Request Additional Information (ACTION_REQUIRED)
+app.post('/api/subscription/payment-submissions/:id/request-info', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can request additional payment information.' });
+  }
+
+  const submissionId = req.params.id;
+  const { clarification_notes } = req.body;
+
+  if (!clarification_notes || clarification_notes.trim().length < 5) {
+    return res.status(400).json({ error: 'Please provide clear instructions on what additional information or verification is required (min 5 characters).' });
+  }
+
+  const submission = paymentSubmissions.find((s) => s.id === submissionId);
+  if (!submission) {
+    return res.status(404).json({ error: 'Payment submission not found.' });
+  }
+
+  const now = new Date().toISOString();
+  submission.status = 'ACTION_REQUIRED';
+  submission.action_required_notes = clarification_notes.trim();
+  submission.reviewed_by_id = user.id;
+  submission.reviewed_by_name = user.name;
+  submission.reviewed_at = now;
+  if (!submission.history) submission.history = [];
+  submission.history.push({
+    status: 'ACTION_REQUIRED',
+    timestamp: now,
+    actor_id: user.id,
+    actor_name: user.name,
+    notes: clarification_notes.trim(),
+  });
+
+  const sub = entitlementEngine.getSubscription(submission.pharmacy_id);
+  if (sub.pending_upgrade) {
+    sub.pending_upgrade.status = 'ACTION_REQUIRED';
+  }
+
+  addInAppNotification({
+    recipient_role: 'admin',
+    pharmacy_id: submission.pharmacy_id,
+    category: 'action_required',
+    title: 'Action Required: Upgrade Payment Clarification',
+    message: `Super Admin requested additional information regarding payment for Invoice ${submission.invoice_number}: "${clarification_notes.trim()}". Please update your reference or upload a receipt.`,
+    action_label: 'Update Details',
+    target_tab: 'billing',
+    reference_id: submission.id,
+  });
+
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    submission.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `SuperAdmin ${user.name} requested additional payment clarification for submission ${submission.id}: "${clarification_notes.trim()}"`
+  );
+
+  res.json({
+    success: true,
+    message: 'Clarification request sent to Pharmacy Administrator.',
+    submission,
+  });
+});
+
+// 7j. Pharmacy Admin Respond to Clarification / Update Payment Evidence
+app.post('/api/subscription/payment-submissions/:id/respond', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const submissionId = req.params.id;
+  const { transaction_reference, transaction_date, receipt_url, receipt_filename, evidence_notes } = req.body;
+
+  const submission = paymentSubmissions.find((s) => s.id === submissionId);
+  if (!submission) {
+    return res.status(404).json({ error: 'Payment submission not found.' });
+  }
+
+  if (user.role === 'admin' && user.pharmacy_id !== submission.pharmacy_id) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot update another pharmacy payment submission.' });
+  }
+
+  const now = new Date().toISOString();
+  if (transaction_reference && transaction_reference.trim()) {
+    const refClean = transaction_reference.trim().toUpperCase();
+    const dupApproved = paymentSubmissions.find(
+      (s) => s.id !== submission.id && s.status === 'APPROVED' && s.transaction_reference.trim().toUpperCase() === refClean
+    );
+    if (dupApproved) {
+      return res.status(409).json({
+        error: `Duplicate reference rejected: [${refClean}] was already approved for ${dupApproved.pharmacy_name}.`,
+      });
+    }
+    submission.transaction_reference = refClean;
+  }
+
+  if (transaction_date) submission.transaction_date = transaction_date;
+  if (receipt_url) submission.receipt_url = receipt_url;
+  if (receipt_filename) submission.receipt_filename = receipt_filename;
+  if (evidence_notes) submission.evidence_notes = evidence_notes;
+
+  submission.status = 'PENDING_APPROVAL';
+  if (!submission.history) submission.history = [];
+  submission.history.push({
+    status: 'PENDING_APPROVAL',
+    timestamp: now,
+    actor_id: user.id,
+    actor_name: user.name,
+    notes: `Applicant updated payment details: ${evidence_notes || 'Updated reference/receipt'}`,
+  });
+
+  const sub = entitlementEngine.getSubscription(submission.pharmacy_id);
+  if (sub.pending_upgrade) {
+    sub.pending_upgrade.status = 'PENDING_APPROVAL';
+  }
+
+  addInAppNotification({
+    recipient_role: 'superadmin',
+    category: 'info',
+    title: 'Payment Details Updated by Pharmacy',
+    message: `Pharmacy "${submission.pharmacy_name}" has provided updated payment evidence for request ${submission.id} (Ref: ${submission.transaction_reference}). Ready for verification.`,
+    action_label: 'Review Submission',
+    target_tab: 'subscriptions',
+    reference_id: submission.id,
+  });
+
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    submission.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Payment submission ${submission.id} updated by ${user.name} and re-queued for Super Admin verification.`
+  );
+
+  res.json({
+    success: true,
+    message: 'Payment details successfully updated and re-submitted for Super Admin verification.',
+    submission,
+  });
+});
+
+// 7k. Get Pharmacy Upgrade History
+app.get('/api/subscription/pharmacy/:id/upgrade-history', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot access another pharmacy upgrade history.' });
+  }
+
+  const history = paymentSubmissions.filter((s) => s.pharmacy_id === pharmacyId);
+  res.json({
+    success: true,
+    history,
+  });
+});
+
+// 7l. In-App Notifications API (Real-time and persistent across sessions)
+app.get('/api/in-app-notifications', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  let filtered = [...inAppNotifications];
+
+  if (user.role === 'superadmin') {
+    filtered = filtered.filter((n) => n.recipient_role === 'superadmin' || n.recipient_role === 'all');
+  } else {
+    filtered = filtered.filter(
+      (n) =>
+        (n.recipient_role === 'admin' || n.recipient_role === 'all') &&
+        (!n.pharmacy_id || n.pharmacy_id === user.pharmacy_id)
+    );
+  }
+
+  res.json({
+    success: true,
+    notifications: filtered,
+    unread_count: filtered.filter((n) => !n.read).length,
+  });
+});
+
+app.post('/api/in-app-notifications/:id/read', (req: AuthenticatedRequest, res: Response) => {
+  const notif = inAppNotifications.find((n) => n.id === req.params.id);
+  if (notif) {
+    notif.read = true;
+    storageManager.saveImmediate();
+  }
+  res.json({ success: true });
+});
+
+app.post('/api/in-app-notifications/read-all', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  inAppNotifications.forEach((n) => {
+    if (user.role === 'superadmin') {
+      if (n.recipient_role === 'superadmin' || n.recipient_role === 'all') n.read = true;
+    } else {
+      if (
+        (n.recipient_role === 'admin' || n.recipient_role === 'all') &&
+        (!n.pharmacy_id || n.pharmacy_id === user.pharmacy_id)
+      ) {
+        n.read = true;
+      }
+    }
+  });
+  storageManager.saveImmediate();
+  res.json({ success: true });
 });
 
 // 8. SuperAdmin Direct Plan Change (Override only)

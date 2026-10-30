@@ -5212,5 +5212,6 @@
       "grace_period_days": 14
     }
   },
-  "payment_submissions": []
+  "payment_submissions": [],
+  "inAppNotifications": []
 }

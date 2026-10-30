@@ -34,6 +34,10 @@ import {
   X,
   Check,
   Info,
+  XCircle,
+  Copy,
+  UploadCloud,
+  Eye,
 } from 'lucide-react';
 import {
   PharmacyTenant,
@@ -95,6 +99,22 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
   const [targetUpgradePlan, setTargetUpgradePlan] = useState<SubscriptionTier>('standard');
   const [targetBillingCycle, setTargetBillingCycle] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<'SASAPAY_MPESA' | 'BANK_TRANSFER'>('BANK_TRANSFER');
+  const [upgradeTxRef, setUpgradeTxRef] = useState<string>('');
+  const [upgradeTxDate, setUpgradeTxDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [upgradePayerName, setUpgradePayerName] = useState<string>('');
+  const [upgradePayerPhone, setUpgradePayerPhone] = useState<string>('');
+  const [upgradeEvidenceNotes, setUpgradeEvidenceNotes] = useState<string>('');
+  const [receiptFileBase64, setReceiptFileBase64] = useState<string | null>(null);
+  const [receiptFileName, setReceiptFileName] = useState<string | null>(null);
+
+  // Upgrade History & Clarification State
+  const [upgradeSubmissions, setUpgradeSubmissions] = useState<PaymentSubmissionRecord[]>([]);
+  const [activeClarificationSubmission, setActiveClarificationSubmission] = useState<PaymentSubmissionRecord | null>(null);
+  const [clarificationResponseNotes, setClarificationResponseNotes] = useState<string>('');
+  const [clarificationNewRef, setClarificationNewRef] = useState<string>('');
+  const [clarificationReceiptBase64, setClarificationReceiptBase64] = useState<string | null>(null);
+  const [clarificationReceiptName, setClarificationReceiptName] = useState<string | null>(null);
+  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
 
   // Downgrade Request Modal State
   const [showDowngradeModal, setShowDowngradeModal] = useState<boolean>(false);
@@ -128,15 +148,24 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
     setTimeout(() => setNotification(null), 4000);
   };
 
+  const getUpgradeCost = (targetPlan: SubscriptionTier, cycle: 'monthly' | 'quarterly' | 'annual') => {
+    const pkg = packages?.[targetPlan];
+    const base = pkg?.monthly_price_kes || (targetPlan === 'premium' ? 7500 : targetPlan === 'standard' ? 3500 : 1500);
+    if (cycle === 'annual') return pkg?.annual_price_kes || Math.round(base * 12 * 0.85);
+    if (cycle === 'quarterly') return pkg?.quarterly_price_kes || Math.round(base * 3 * 0.95);
+    return base;
+  };
+
   const loadSubscriptionData = async () => {
     setLoading(true);
     try {
-      const [subRes, pkgsRes, bouquetsRes, configRes, notifsRes] = await Promise.all([
+      const [subRes, pkgsRes, bouquetsRes, configRes, notifsRes, historyRes] = await Promise.all([
         api.getPharmacySubscription(activePharmacy.id),
         api.getSubscriptionPackages(),
         api.getProviderBouquets(),
         api.getSubscriptionPaymentConfig(),
         api.getSubscriptionNotifications(activePharmacy.id).catch(() => ({ success: true, notifications: [] })),
+        api.getPharmacyUpgradeHistory(activePharmacy.id).catch(() => ({ success: true, submissions: [] })),
       ]);
 
       setSubscription(subRes.subscription);
@@ -145,6 +174,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       setProviderBouquets(bouquetsRes.bouquets || []);
       if (configRes.config) setPaymentConfig(configRes.config);
       if (notifsRes.notifications) setNotifications(notifsRes.notifications);
+      if (historyRes.submissions) setUpgradeSubmissions(historyRes.submissions);
 
       if (subRes.subscription) {
         setTargetProviderId(subRes.subscription.communication_provider_id || 'RP_DIGITAL');
@@ -164,37 +194,106 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
     loadSubscriptionData();
   }, [activePharmacy.id]);
 
+  const handleReceiptFileSelect = (e: React.ChangeEvent<HTMLInputElement>, isClarification = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Document exceeds maximum file limit of 5MB. Please upload a smaller image or PDF.', 'error');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      if (isClarification) {
+        setClarificationReceiptBase64(result);
+        setClarificationReceiptName(file.name);
+      } else {
+        setReceiptFileBase64(result);
+        setReceiptFileName(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   // Request Upgrade Submission
   const handleExecuteUpgradeRequest = async () => {
+    const refClean = upgradeTxRef.trim();
+    if (!refClean) {
+      showToast('Payment transaction reference or confirmation code is required.', 'error');
+      return;
+    }
     setActionLoading(true);
     try {
+      const expectedAmount = getUpgradeCost(targetUpgradePlan, targetBillingCycle);
       const payload: any = {
         target_plan: targetUpgradePlan,
         billing_cycle: targetBillingCycle,
         payment_method: selectedPaymentMethod,
+        transaction_reference: refClean,
+        transaction_date: upgradeTxDate,
+        amount_paid: expectedAmount,
+        payer_name: upgradePayerName.trim() || activePharmacy.name,
+        payer_phone: upgradePayerPhone.trim() || activePharmacy.phone,
+        evidence_notes: upgradeEvidenceNotes.trim(),
+        receipt_url: receiptFileBase64 || undefined,
+        receipt_filename: receiptFileName || undefined,
       };
 
       if (selectedPaymentMethod === 'BANK_TRANSFER') {
         payload.bank_details = {
-          transaction_reference: bankTxRef.trim(),
-          transaction_date: bankTxDate,
-          payer_name: bankPayerName.trim() || activePharmacy.name,
-          payer_phone: bankPayerPhone.trim() || activePharmacy.phone,
-          evidence_notes: bankEvidenceNotes.trim(),
+          transaction_reference: refClean,
+          transaction_date: upgradeTxDate,
+          payer_name: upgradePayerName.trim() || activePharmacy.name,
+          payer_phone: upgradePayerPhone.trim() || activePharmacy.phone,
+          evidence_notes: upgradeEvidenceNotes.trim(),
         };
       } else {
-        payload.mpesa_phone = mpesaPhone.trim();
+        payload.mpesa_phone = (upgradePayerPhone || mpesaPhone).trim();
       }
 
       const res = await api.requestSubscriptionUpgrade(activePharmacy.id, payload);
       showToast(res.message || 'Upgrade request submitted to Super Admin for verification!');
       setShowUpgradeModal(false);
-      setBankTxRef('');
-      setBankEvidenceNotes('');
+      setUpgradeTxRef('');
+      setUpgradeEvidenceNotes('');
+      setReceiptFileBase64(null);
+      setReceiptFileName(null);
       await loadSubscriptionData();
       onRefreshParent();
     } catch (err: any) {
       showToast(`Upgrade request failed: ${err.message}`, 'error');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Respond to Clarification Request (ACTION_REQUIRED)
+  const handleRespondToClarification = async () => {
+    if (!activeClarificationSubmission) return;
+    if (!clarificationNewRef.trim() && !clarificationResponseNotes.trim() && !clarificationReceiptBase64) {
+      showToast('Please provide updated transaction reference, notes, or uploaded proof document.', 'error');
+      return;
+    }
+    setActionLoading(true);
+    try {
+      const res = await api.respondToPaymentSubmission(activeClarificationSubmission.id, {
+        transaction_reference: clarificationNewRef.trim() || activeClarificationSubmission.transaction_reference,
+        receipt_url: clarificationReceiptBase64 || undefined,
+        receipt_filename: clarificationReceiptName || undefined,
+        notes: clarificationResponseNotes.trim(),
+      });
+      showToast(res.message || 'Clarification details submitted. Queued for Super Admin approval.');
+      setActiveClarificationSubmission(null);
+      setClarificationResponseNotes('');
+      setClarificationNewRef('');
+      setClarificationReceiptBase64(null);
+      setClarificationReceiptName(null);
+      await loadSubscriptionData();
+      onRefreshParent();
+    } catch (err: any) {
+      showToast(`Clarification submission failed: ${err.message}`, 'error');
     } finally {
       setActionLoading(false);
     }
@@ -520,6 +619,97 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
           ))}
         </div>
       )}
+
+      {/* ACTION REQUIRED BANNER (Clarification requested by Super Admin) */}
+      {(() => {
+        const actionRequiredSub = upgradeSubmissions.find((s) => s.status === 'ACTION_REQUIRED');
+        if (!actionRequiredSub) return null;
+        return (
+          <div className="p-4 bg-purple-50 border-2 border-purple-400 rounded-2xl text-purple-950 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-purple-200/80 rounded-xl text-purple-900 shrink-0 mt-0.5">
+                <AlertTriangle className="w-5 h-5 text-purple-700 animate-bounce" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-purple-200 text-purple-900 border border-purple-300">
+                    Payment Verification Action Required
+                  </span>
+                  <span className="text-xs font-mono font-bold text-purple-800">
+                    ID: {actionRequiredSub.id} • Ref: {actionRequiredSub.transaction_reference}
+                  </span>
+                </div>
+                <h4 className="text-sm font-bold text-purple-950 mt-1">
+                  Clarification requested for AfyaCare {actionRequiredSub.target_plan.toUpperCase()} upgrade payment
+                </h4>
+                <div className="text-xs text-purple-900 bg-white/80 p-2.5 rounded-lg border border-purple-200 mt-1.5 leading-relaxed">
+                  <strong>Super Admin Note:</strong> {actionRequiredSub.action_required_notes || 'Please provide updated payment slip or reference details.'}
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0 self-end sm:self-auto">
+              <button
+                onClick={() => {
+                  setActiveClarificationSubmission(actionRequiredSub);
+                  setClarificationNewRef(actionRequiredSub.transaction_reference);
+                  setClarificationResponseNotes('');
+                  setClarificationReceiptBase64(null);
+                  setClarificationReceiptName(null);
+                }}
+                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <FileCheck2 className="w-4 h-4" />
+                <span>Update Payment Details &amp; Resubmit</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* RECENT REJECTION BANNER */}
+      {(() => {
+        const latestSub = upgradeSubmissions[0];
+        if (!latestSub || latestSub.status !== 'REJECTED' || pendingUpgrade) return null;
+        return (
+          <div className="p-4 bg-red-50 border-2 border-red-400 rounded-2xl text-red-950 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-red-200/80 rounded-xl text-red-900 shrink-0 mt-0.5">
+                <XCircle className="w-5 h-5 text-red-700" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-red-200 text-red-900 border border-red-300">
+                    Upgrade Payment Rejected
+                  </span>
+                  <span className="text-xs font-mono font-bold text-red-800">
+                    Ref: {latestSub.transaction_reference}
+                  </span>
+                </div>
+                <h4 className="text-sm font-bold text-red-950 mt-1">
+                  Upgrade request for AfyaCare {latestSub.target_plan.toUpperCase()} was not approved
+                </h4>
+                <div className="text-xs text-red-900 bg-white/80 p-2.5 rounded-lg border border-red-200 mt-1.5 leading-relaxed">
+                  <strong>Super Admin Reason:</strong> {latestSub.rejection_reason || 'Payment could not be verified against records.'}
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0 self-end sm:self-auto">
+              <button
+                onClick={() => {
+                  setTargetUpgradePlan(latestSub.target_plan);
+                  setShowUpgradeModal(true);
+                }}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <span>Submit New Upgrade Request</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* PENDING UPGRADE BANNER (Awaiting Super Admin Review) */}
       {(pendingUpgrade || subscription?.status === 'UPGRADE_PENDING') && (
@@ -1317,6 +1507,207 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               <span>Channel Under Certification</span>
             </div>
           </div>
+
+          {/* UPGRADE & PAYMENT VERIFICATION HISTORY TABLE */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                  Upgrade &amp; Payment Verification History
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Track all past, pending, and reviewed package upgrade payment submissions for this facility.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetUpgradePlan('standard');
+                    setShowUpgradeModal(true);
+                  }}
+                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Request Upgrade</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="p-3.5">Submission ID</th>
+                    <th className="p-3.5">Date</th>
+                    <th className="p-3.5">Target Package</th>
+                    <th className="p-3.5">Amount Paid</th>
+                    <th className="p-3.5">Channel</th>
+                    <th className="p-3.5">Transaction Ref</th>
+                    <th className="p-3.5">Verification Status</th>
+                    <th className="p-3.5">Reviewer Notes</th>
+                    <th className="p-3.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {upgradeSubmissions.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="p-8 text-center text-slate-400">
+                        <Receipt className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="font-semibold text-slate-600 text-sm">No subscription upgrade requests on record</p>
+                        <p className="text-xs text-slate-400 mt-1">
+                          When you request a package upgrade or submit payment evidence, its progress and verification status will appear here.
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    upgradeSubmissions.map((sub) => {
+                      const isPending = sub.status === 'PENDING_APPROVAL' || sub.status === 'PENDING_REVIEW';
+                      const isActionRequired = sub.status === 'ACTION_REQUIRED';
+                      const isApproved = sub.status === 'APPROVED';
+                      const isRejected = sub.status === 'REJECTED';
+
+                      return (
+                        <tr key={sub.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="p-3.5 font-mono">
+                            <div className="font-bold text-slate-900">{sub.id}</div>
+                            <div className="text-[10px] text-slate-500">Inv: {sub.invoice_number}</div>
+                          </td>
+
+                          <td className="p-3.5 text-slate-600 whitespace-nowrap">
+                            <div>
+                              {new Date(sub.submitted_at).toLocaleDateString('en-GB', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {new Date(sub.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </div>
+                          </td>
+
+                          <td className="p-3.5">
+                            <span
+                              className={`capitalize px-2 py-0.5 rounded text-[11px] font-bold ${
+                                sub.target_plan === 'premium'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : sub.target_plan === 'standard'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              AfyaCare {sub.target_plan}
+                            </span>
+                            <div className="text-[10px] text-slate-400 capitalize mt-0.5">
+                              {sub.billing_cycle} cycle
+                            </div>
+                          </td>
+
+                          <td className="p-3.5 font-bold text-slate-900 whitespace-nowrap">
+                            KES {sub.amount_paid.toLocaleString()}
+                          </td>
+
+                          <td className="p-3.5 whitespace-nowrap">
+                            {sub.payment_method === 'BANK_TRANSFER' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                <Building2 className="w-3 h-3" />
+                                Bank Transfer
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <CreditCard className="w-3 h-3" />
+                                M-Pesa Paybill
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="p-3.5">
+                            <div className="font-mono font-bold text-slate-900">{sub.transaction_reference}</div>
+                            {sub.receipt_url && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewReceiptUrl(sub.receipt_url || null)}
+                                className="text-[10px] text-blue-600 hover:text-blue-800 font-semibold underline block mt-0.5 cursor-pointer"
+                              >
+                                View Proof Slip
+                              </button>
+                            )}
+                          </td>
+
+                          <td className="p-3.5 whitespace-nowrap">
+                            {isPending && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                <Clock className="w-3 h-3 text-amber-600 animate-pulse" />
+                                Pending Super Admin Approval
+                              </span>
+                            )}
+                            {isActionRequired && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-300">
+                                <AlertTriangle className="w-3 h-3 text-purple-600" />
+                                Action Required
+                              </span>
+                            )}
+                            {isApproved && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                Approved &amp; Live
+                              </span>
+                            )}
+                            {isRejected && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-red-100 text-red-800 border border-red-300">
+                                <XCircle className="w-3 h-3 text-red-600" />
+                                Rejected
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="p-3.5 text-slate-600 max-w-[200px]">
+                            {sub.action_required_notes ? (
+                              <div className="text-purple-800 font-semibold text-[11px] bg-purple-50 p-1.5 rounded border border-purple-200">
+                                {sub.action_required_notes}
+                              </div>
+                            ) : sub.rejection_reason ? (
+                              <div className="text-red-700 font-semibold text-[11px]">
+                                {sub.rejection_reason}
+                              </div>
+                            ) : sub.reviewed_at ? (
+                              <div className="text-[11px] text-slate-500">
+                                Verified by {sub.reviewed_by_name}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Queued in Super Admin console</span>
+                            )}
+                          </td>
+
+                          <td className="p-3.5 text-right whitespace-nowrap">
+                            {isActionRequired ? (
+                              <button
+                                onClick={() => {
+                                  setActiveClarificationSubmission(sub);
+                                  setClarificationNewRef(sub.transaction_reference);
+                                  setClarificationResponseNotes('');
+                                  setClarificationReceiptBase64(null);
+                                  setClarificationReceiptName(null);
+                                }}
+                                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-2xs"
+                              >
+                                Respond
+                              </button>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1470,18 +1861,50 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       {/* MODAL: REQUEST UPGRADE MODAL */}
       {showUpgradeModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-xs animate-in fade-in zoom-in-95">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto text-xs animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base font-bold text-slate-900">Request Subscription Upgrade</h3>
+                <div className="p-2 bg-emerald-100 rounded-xl text-emerald-800">
+                  <Sparkles className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Request Subscription Upgrade</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Submit payment transaction details for Super Admin verification &amp; approval
+                  </p>
+                </div>
               </div>
-              <button onClick={() => setShowUpgradeModal(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setShowUpgradeModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Read-Only Facility Identity Header */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              <div>
+                <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider block">Pharmacy Facility</span>
+                <span className="font-bold text-slate-900 truncate block text-xs">{activePharmacy.name}</span>
+                <span className="text-[10px] text-slate-500 font-mono">ID: {activePharmacy.id}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider block">Current Package</span>
+                <span className="font-bold text-slate-800 capitalize block text-xs">AfyaCare {currentPlanTier}</span>
+                <span className="text-[10px] text-emerald-600 font-semibold">Active &amp; Unaffected</span>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider block">Calculated Upgrade Fee</span>
+                <span className="font-black text-emerald-700 text-sm font-mono block">
+                  KES {getUpgradeCost(targetUpgradePlan, targetBillingCycle).toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-500 capitalize">{targetBillingCycle} Billing</span>
+              </div>
+            </div>
+
             <div className="space-y-4">
+              {/* 1. Target Package Selection */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1.5">Select Target Package</label>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -1489,16 +1912,19 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     onClick={() => setTargetUpgradePlan('standard')}
                     className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
                       targetUpgradePlan === 'standard'
-                        ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-500/20'
+                        ? 'border-emerald-600 bg-emerald-50/60 ring-2 ring-emerald-500/20'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="font-bold text-slate-900 text-xs">AfyaCare Standard</div>
-                    <div className="text-sm font-black text-emerald-700 mt-1 font-mono">
-                      KES {standardPrice.toLocaleString()} / mo
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 text-xs">AfyaCare Standard</span>
+                      {targetUpgradePlan === 'standard' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Chronic-care CRM, automated refill reminders, 10 staff seats, 5k patients.
+                    <div className="text-sm font-black text-emerald-700 mt-1 font-mono">
+                      KES {standardPrice.toLocaleString()} <span className="text-[10px] font-normal text-slate-500">/ mo</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                      10 Staff • 1 Branch • 5,000 Patients • Chronic disease registry &amp; automated refill pre-alerts.
                     </p>
                   </div>
 
@@ -1506,28 +1932,32 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     onClick={() => setTargetUpgradePlan('premium')}
                     className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
                       targetUpgradePlan === 'premium'
-                        ? 'border-blue-600 bg-blue-50/50 ring-2 ring-blue-500/20'
+                        ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/20'
                         : 'border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="font-bold text-slate-900 text-xs">AfyaCare Premium</div>
-                    <div className="text-sm font-black text-blue-700 mt-1 font-mono">
-                      KES {premiumPrice.toLocaleString()} / mo
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 text-xs">AfyaCare Premium</span>
+                      {targetUpgradePlan === 'premium' && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Multi-branch network, cloud voice IVR, unlimited staff seats, 25k patients.
+                    <div className="text-sm font-black text-blue-700 mt-1 font-mono">
+                      KES {premiumPrice.toLocaleString()} <span className="text-[10px] font-normal text-slate-500">/ mo</span>
+                    </div>
+                    <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                      50 Staff • 10 Branches • 25,000 Patients • Multi-branch consolidated stock, Cloud IVR voice, claims reconciliation.
                     </p>
                   </div>
                 </div>
               </div>
 
+              {/* 2. Billing Cycle */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1.5">Select Billing Cycle</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: 'monthly', name: 'Monthly', discount: 'Standard' },
-                    { id: 'quarterly', name: 'Quarterly', discount: '5% Off' },
-                    { id: 'annual', name: 'Annual', discount: '15% Off' },
+                    { id: 'monthly', name: 'Monthly', discount: 'Regular' },
+                    { id: 'quarterly', name: 'Quarterly', discount: '5% Discount' },
+                    { id: 'annual', name: 'Annual', discount: '15% Discount' },
                   ].map((cycle) => (
                     <button
                       key={cycle.id}
@@ -1546,68 +1976,466 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                 </div>
               </div>
 
+              {/* 3. Payment Channel Selector */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1.5">Choose Payment Channel</label>
+                <label className="block font-bold text-slate-700 mb-1.5">Select Payment Channel</label>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div
-                    onClick={() => setSelectedPaymentMethod('BANK_TRANSFER')}
-                    className={`p-3 rounded-xl border cursor-pointer ${
-                      selectedPaymentMethod === 'BANK_TRANSFER'
-                        ? 'border-blue-600 bg-blue-50 text-blue-950 font-bold'
-                        : 'border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <Building2 className="w-4 h-4 mb-1 text-blue-600" />
-                    <div>Bank Transfer</div>
-                    <span className="text-[10px] font-normal text-slate-500">Deposit Reference</span>
-                  </div>
-
-                  <div
                     onClick={() => setSelectedPaymentMethod('SASAPAY_MPESA')}
-                    className={`p-3 rounded-xl border cursor-pointer ${
+                    className={`p-3 rounded-xl border cursor-pointer transition-all ${
                       selectedPaymentMethod === 'SASAPAY_MPESA'
-                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
-                        : 'border-slate-200 text-slate-700'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold ring-1 ring-emerald-500/20'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <CreditCard className="w-4 h-4 mb-1 text-emerald-600" />
-                    <div>M-Pesa Paybill</div>
-                    <span className="text-[10px] font-normal text-slate-500">SasaPay STK Push</span>
+                    <div className="text-xs">Lipa na M-Pesa (Paybill)</div>
+                    <span className="text-[10px] font-normal text-slate-500">Official SasaPay Gateway</span>
+                  </div>
+
+                  <div
+                    onClick={() => setSelectedPaymentMethod('BANK_TRANSFER')}
+                    className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                      selectedPaymentMethod === 'BANK_TRANSFER'
+                        ? 'border-blue-600 bg-blue-50 text-blue-950 font-bold ring-1 ring-blue-500/20'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Building2 className="w-4 h-4 mb-1 text-blue-600" />
+                    <div className="text-xs">Bank Transfer / EFT</div>
+                    <span className="text-[10px] font-normal text-slate-500">Equity Bank Kenya</span>
                   </div>
                 </div>
               </div>
 
-              {selectedPaymentMethod === 'BANK_TRANSFER' && (
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                  <div className="font-semibold text-slate-800">Bank Payment Reference (Optional now, can submit later):</div>
-                  <input
-                    type="text"
-                    value={bankTxRef}
-                    onChange={(e) => setBankTxRef(e.target.value)}
-                    placeholder="e.g. Deposit Slip or EFT Ref (FT261028...)"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-mono"
-                  />
+              {/* 4. Payment Instructions Box */}
+              {selectedPaymentMethod === 'SASAPAY_MPESA' ? (
+                <div className="p-4 bg-emerald-50/80 border border-emerald-200 rounded-xl space-y-2.5 text-xs text-emerald-950">
+                  <div className="font-bold flex items-center justify-between text-emerald-900 border-b border-emerald-200/60 pb-1.5">
+                    <span className="flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-emerald-700" />
+                      Lipa Na M-Pesa Payment Instructions
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 font-mono font-bold">
+                      POWERED BY SASAPAY
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 font-mono">
+                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Business No</span>
+                      <div className="flex items-center justify-between mt-0.5">
+                        <strong className="text-xs text-slate-900">756756</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText('756756');
+                            showToast('Paybill 756756 copied!');
+                          }}
+                          className="text-emerald-700 hover:text-emerald-900"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Account No</span>
+                      <div className="flex items-center justify-between mt-0.5">
+                        <strong className="text-xs text-slate-900">500467</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText('500467');
+                            showToast('Account 500467 copied!');
+                          }}
+                          className="text-emerald-700 hover:text-emerald-900"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="bg-white p-2 rounded-lg border border-emerald-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Exact Amount</span>
+                      <strong className="text-xs text-emerald-700 mt-0.5 block">
+                        KES {getUpgradeCost(targetUpgradePlan, targetBillingCycle).toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-emerald-800 leading-relaxed font-sans">
+                    1. Go to <strong>M-Pesa</strong> &gt; <strong>Lipa Na M-Pesa</strong> &gt; <strong>Paybill</strong>.<br />
+                    2. Enter Business Number <strong>756756</strong> and Account Number <strong>500467</strong>.<br />
+                    3. Enter amount <strong>KES {getUpgradeCost(targetUpgradePlan, targetBillingCycle).toLocaleString()}</strong> and enter your M-Pesa PIN.<br />
+                    4. Paste the 10-character Safaricom confirmation code (e.g. <span className="font-mono">UJ091AYG5F</span>) into the field below.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 bg-blue-50/80 border border-blue-200 rounded-xl space-y-2.5 text-xs text-blue-950">
+                  <div className="font-bold flex items-center justify-between text-blue-900 border-b border-blue-200/60 pb-1.5">
+                    <span className="flex items-center gap-1.5">
+                      <Building2 className="w-4 h-4 text-blue-700" />
+                      Bank Transfer / Deposit Instructions
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-200 text-blue-900 font-mono font-bold">
+                      EQUITY BANK KENYA
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono">
+                    <div className="bg-white p-2 rounded-lg border border-blue-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Bank Name</span>
+                      <strong className="text-xs text-slate-900 mt-0.5 block font-sans">Equity Bank</strong>
+                    </div>
+                    <div className="bg-white p-2 rounded-lg border border-blue-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Account No</span>
+                      <div className="flex items-center justify-between mt-0.5">
+                        <strong className="text-xs text-slate-900">0180299834120</strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText('0180299834120');
+                            showToast('Bank Account copied!');
+                          }}
+                          className="text-blue-700 hover:text-blue-900"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="bg-white p-2 rounded-lg border border-blue-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Branch</span>
+                      <strong className="text-xs text-slate-900 mt-0.5 block font-sans">Upper Hill</strong>
+                    </div>
+                    <div className="bg-white p-2 rounded-lg border border-blue-200">
+                      <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Amount Due</span>
+                      <strong className="text-xs text-blue-700 mt-0.5 block">
+                        KES {getUpgradeCost(targetUpgradePlan, targetBillingCycle).toLocaleString()}
+                      </strong>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-blue-800 leading-relaxed font-sans">
+                    Transfer funds to <strong>AfyaConnect Health SaaS Ltd</strong> via EFT/RTGS or cash/cheque deposit, then enter the bank confirmation or deposit slip reference code below.
+                  </p>
                 </div>
               )}
 
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-950 text-[11px] leading-relaxed">
-                <strong>Super Admin Verification Notice:</strong> Upgrades are never auto-activated on click. Your request generates an official upgrade invoice and enters review. The Super Admin team will verify your payment evidence before activating the new plan.
+              {/* 5. Payment Details Submission Form */}
+              <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="font-bold text-slate-900 text-xs flex items-center justify-between">
+                  <span>Submit Payment Verification Details</span>
+                  <span className="text-[10px] text-emerald-600 font-semibold">* Required for Super Admin Review</span>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    {selectedPaymentMethod === 'SASAPAY_MPESA'
+                      ? 'M-Pesa Transaction Code / Confirmation Code *'
+                      : 'Bank Payment / EFT Reference ID *'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={upgradeTxRef}
+                    onChange={(e) => setUpgradeTxRef(e.target.value.toUpperCase())}
+                    placeholder={
+                      selectedPaymentMethod === 'SASAPAY_MPESA'
+                        ? 'e.g. UJ091AYG5F or SASAPAY-REF-912'
+                        : 'e.g. FT2610280912 or EQ-DEP-9812'
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs tracking-wider"
+                  />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">
+                    Must match the reference from your official payment confirmation.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Payment Date *</label>
+                    <input
+                      type="date"
+                      required
+                      value={upgradeTxDate}
+                      onChange={(e) => setUpgradeTxDate(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Amount Paid (KES) *</label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={`KES ${getUpgradeCost(targetUpgradePlan, targetBillingCycle).toLocaleString()}`}
+                      className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-slate-900 font-bold font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Payer Name</label>
+                    <input
+                      type="text"
+                      value={upgradePayerName}
+                      onChange={(e) => setUpgradePayerName(e.target.value)}
+                      placeholder={activePharmacy.name}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Payer Mobile / Contact</label>
+                    <input
+                      type="text"
+                      value={upgradePayerPhone}
+                      onChange={(e) => setUpgradePayerPhone(e.target.value)}
+                      placeholder={activePharmacy.phone || '07XXXXXXXX'}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Upload Proof / Receipt */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Upload Payment Slip / Receipt Screenshot (Optional)
+                  </label>
+                  {receiptFileBase64 ? (
+                    <div className="flex items-center justify-between p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg">
+                      <div className="flex items-center gap-2 truncate">
+                        <FileCheck2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span className="font-medium text-emerald-900 text-xs truncate">
+                          {receiptFileName || 'Proof Document Uploaded'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewReceiptUrl(receiptFileBase64)}
+                          className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold"
+                        >
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReceiptFileBase64(null);
+                            setReceiptFileName(null);
+                          }}
+                          className="text-[11px] text-red-600 hover:text-red-800 font-semibold"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-xl cursor-pointer bg-white transition-colors">
+                      <UploadCloud className="w-5 h-5 text-slate-400 mb-1" />
+                      <span className="text-xs font-semibold text-slate-700">Click to upload deposit slip or M-Pesa receipt</span>
+                      <span className="text-[10px] text-slate-400">PNG, JPG, or PDF up to 5MB</span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        onChange={(e) => handleReceiptFileSelect(e, false)}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Additional Notes / Reference Details</label>
+                  <textarea
+                    rows={2}
+                    value={upgradeEvidenceNotes}
+                    onChange={(e) => setUpgradeEvidenceNotes(e.target.value)}
+                    placeholder="e.g. Paid via M-Pesa agent / branch teller deposit slip FT..."
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Super Admin Explicit Approval Notice */}
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-[11px] leading-relaxed">
+                <div className="flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Super Admin Explicit Approval Policy:</strong> Submitting a transaction reference or payment proof does not automatically activate the upgrade. The request is sent directly to the Super Admin Payment Review Console. Your current <strong>{currentPlanTier.toUpperCase()}</strong> package limits and active features remain 100% operational until verified and approved.
+                  </div>
+                </div>
               </div>
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
               <button
+                type="button"
                 onClick={() => setShowUpgradeModal(false)}
-                className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800"
+                className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleExecuteUpgradeRequest}
-                disabled={actionLoading}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-colors cursor-pointer shadow-xs"
+                disabled={actionLoading || !upgradeTxRef.trim()}
+                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-colors cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
               >
-                {actionLoading ? 'Submitting Request...' : 'Submit Upgrade Request'}
+                <Sparkles className="w-4 h-4" />
+                <span>{actionLoading ? 'Submitting to Super Admin...' : 'Submit Upgrade for Approval'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RESPOND TO CLARIFICATION REQUEST (ACTION REQUIRED) */}
+      {activeClarificationSubmission && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-xs animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-purple-100 rounded-xl text-purple-800">
+                  <AlertTriangle className="w-5 h-5 text-purple-600" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Respond to Clarification Request</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Submission #{activeClarificationSubmission.id} • Target: AfyaCare {activeClarificationSubmission.target_plan.toUpperCase()}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setActiveClarificationSubmission(null)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-purple-950">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Super Admin Clarification Note:</div>
+                <div className="text-xs font-medium mt-1 leading-relaxed">
+                  {activeClarificationSubmission.action_required_notes || 'Please provide updated transaction reference or payment proof.'}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Updated Payment Reference / Transaction ID
+                </label>
+                <input
+                  type="text"
+                  value={clarificationNewRef}
+                  onChange={(e) => setClarificationNewRef(e.target.value.toUpperCase())}
+                  placeholder="e.g. UJ091AYG5F or FT261028..."
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Upload Updated Payment Proof Document (Optional)
+                </label>
+                {clarificationReceiptBase64 ? (
+                  <div className="flex items-center justify-between p-2.5 bg-purple-50 border border-purple-200 rounded-lg">
+                    <span className="font-medium text-purple-900 text-xs truncate">
+                      {clarificationReceiptName || 'Updated Proof Document Uploaded'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClarificationReceiptBase64(null);
+                        setClarificationReceiptName(null);
+                      }}
+                      className="text-[11px] text-red-600 font-semibold"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center p-3 border-2 border-dashed border-slate-300 hover:border-purple-500 rounded-xl cursor-pointer bg-white transition-colors">
+                    <UploadCloud className="w-5 h-5 text-slate-400 mb-1" />
+                    <span className="text-xs font-semibold text-slate-700">Select new payment slip or screenshot</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      onChange={(e) => handleReceiptFileSelect(e, true)}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Response Notes for Super Admin</label>
+                <textarea
+                  rows={3}
+                  value={clarificationResponseNotes}
+                  onChange={(e) => setClarificationResponseNotes(e.target.value)}
+                  placeholder="Explain transaction details or corrections made..."
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setActiveClarificationSubmission(null)}
+                className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRespondToClarification}
+                disabled={actionLoading}
+                className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                {actionLoading ? 'Resubmitting...' : 'Submit Clarification to Super Admin'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PROOF DOCUMENT PREVIEW MODAL */}
+      {previewReceiptUrl && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 shadow-2xl space-y-3 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <FileCheck2 className="w-5 h-5 text-emerald-600" />
+                <h3 className="text-sm font-bold text-slate-900">Payment Proof Document Preview</h3>
+              </div>
+              <button
+                onClick={() => setPreviewReceiptUrl(null)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[70vh] overflow-auto flex items-center justify-center bg-slate-100 rounded-xl p-2">
+              {previewReceiptUrl.startsWith('data:image') ? (
+                <img
+                  src={previewReceiptUrl}
+                  alt="Payment Receipt Preview"
+                  className="max-h-[65vh] max-w-full rounded-lg object-contain shadow-xs"
+                />
+              ) : (
+                <iframe
+                  src={previewReceiptUrl}
+                  title="Document Preview"
+                  className="w-full h-[60vh] rounded-lg border-0"
+                />
+              )}
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptUrl(null)}
+                className="px-4 py-2 bg-slate-900 text-white font-bold rounded-lg text-xs cursor-pointer hover:bg-slate-800"
+              >
+                Close Preview
               </button>
             </div>
           </div>

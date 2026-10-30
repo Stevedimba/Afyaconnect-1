@@ -64,6 +64,7 @@ import {
   SubscriptionExpiryReminder,
   PendingPackageUpgrade,
   ScheduledPackageDowngrade,
+  InAppNotification,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -1732,6 +1733,14 @@ export const api = {
       target_plan: SubscriptionTier;
       billing_cycle?: 'monthly' | 'quarterly' | 'annual';
       payment_method: 'SASAPAY_MPESA' | 'BANK_TRANSFER';
+      transaction_reference?: string;
+      transaction_date?: string;
+      amount_paid?: number;
+      payer_name?: string;
+      payer_phone?: string;
+      receipt_url?: string;
+      receipt_filename?: string;
+      evidence_notes?: string;
       bank_details?: {
         transaction_reference: string;
         transaction_date?: string;
@@ -1752,6 +1761,103 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPharmacyUpgradeHistory(pharmacyId: string): Promise<{
+    success: boolean;
+    submissions: PaymentSubmissionRecord[];
+  }> {
+    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/upgrade-history`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async requestAdditionalInfoOnSubmission(
+    id: string,
+    clarification_notes: string
+  ): Promise<{
+    success: boolean;
+    message: string;
+    submission: PaymentSubmissionRecord;
+  }> {
+    const res = await fetch(`/api/subscription/payment-submissions/${id}/request-info`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ clarification_notes }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async respondToPaymentSubmission(
+    id: string,
+    payload: {
+      transaction_reference?: string;
+      receipt_url?: string;
+      receipt_filename?: string;
+      notes?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    message: string;
+    submission: PaymentSubmissionRecord;
+  }> {
+    const res = await fetch(`/api/subscription/payment-submissions/${id}/respond`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getInAppNotifications(params?: { unread_only?: boolean }): Promise<{
+    success: boolean;
+    notifications: InAppNotification[];
+    unread_count: number;
+  }> {
+    const qs = params?.unread_only ? '?unread_only=true' : '';
+    const res = await fetch(`/api/in-app-notifications${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async markInAppNotificationRead(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/in-app-notifications/${id}/read`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async markAllInAppNotificationsRead(): Promise<{ success: boolean }> {
+    const res = await fetch('/api/in-app-notifications/read-all', {
+      method: 'POST',
+      headers: getHeaders(),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -1831,16 +1937,22 @@ export const api = {
     payment_method?: string;
     pharmacy_id?: string;
     search?: string;
+    target_plan?: string;
+    start_date?: string;
+    end_date?: string;
   }): Promise<{
     success: boolean;
     submissions: PaymentSubmissionRecord[];
-    counts: { total: number; pending_review: number; approved: number; rejected: number };
+    counts: { total: number; pending_review: number; approved: number; rejected: number; action_required?: number };
   }> {
     const sp = new URLSearchParams();
     if (params?.status) sp.set('status', params.status);
     if (params?.payment_method) sp.set('payment_method', params.payment_method);
     if (params?.pharmacy_id) sp.set('pharmacy_id', params.pharmacy_id);
     if (params?.search) sp.set('search', params.search);
+    if (params?.target_plan) sp.set('target_plan', params.target_plan);
+    if (params?.start_date) sp.set('start_date', params.start_date);
+    if (params?.end_date) sp.set('end_date', params.end_date);
     const qs = sp.toString() ? `?${sp.toString()}` : '';
     const res = await fetch(`/api/subscription/payment-submissions${qs}`, { headers: getHeaders() });
     if (!res.ok) {

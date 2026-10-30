@@ -40,13 +40,16 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [methodFilter, setMethodFilter] = useState<string>('ALL');
+  const [planFilter, setPlanFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Inspector & Action Modal State
   const [activeSubmission, setActiveSubmission] = useState<PaymentSubmissionRecord | null>(null);
-  const [actionType, setActionType] = useState<'APPROVE' | 'REJECT' | null>(null);
+  const [actionType, setActionType] = useState<'APPROVE' | 'REJECT' | 'REQUEST_INFO' | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
+  const [clarificationNotes, setClarificationNotes] = useState<string>('');
+  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
 
   // Payment Config Editor State
   const [showConfigEditor, setShowConfigEditor] = useState<boolean>(false);
@@ -56,7 +59,7 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
   useEffect(() => {
     loadSubmissions();
     loadPaymentConfig();
-  }, [statusFilter, methodFilter]);
+  }, [statusFilter, methodFilter, planFilter]);
 
   const loadSubmissions = async () => {
     setLoading(true);
@@ -64,6 +67,7 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
       const res = await api.getPaymentSubmissions({
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         payment_method: methodFilter !== 'ALL' ? methodFilter : undefined,
+        target_plan: planFilter !== 'ALL' ? planFilter : undefined,
         search: searchQuery.trim() || undefined,
       });
       setSubmissions(res.submissions || []);
@@ -123,6 +127,27 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
       if (onRefreshParent) onRefreshParent();
     } catch (err: any) {
       showToast(`Rejection failed: ${err.message}`, 'error');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRequestInfo = async (sub: PaymentSubmissionRecord) => {
+    if (!clarificationNotes || clarificationNotes.trim().length < 5) {
+      showToast('Please specify the information or document clarification needed (at least 5 characters).', 'error');
+      return;
+    }
+    setActionLoading(true);
+    try {
+      const res = await api.requestAdditionalInfoOnSubmission(sub.id, clarificationNotes.trim());
+      showToast(res.message || 'Clarification request dispatched to pharmacy admin.');
+      setActiveSubmission(null);
+      setActionType(null);
+      setClarificationNotes('');
+      await loadSubmissions();
+      if (onRefreshParent) onRefreshParent();
+    } catch (err: any) {
+      showToast(`Action failed: ${err.message}`, 'error');
     } finally {
       setActionLoading(false);
     }
@@ -490,9 +515,21 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold focus:outline-emerald-500"
           >
             <option value="ALL">All Statuses ({counts.total})</option>
-            <option value="PENDING_REVIEW">Pending Review ({counts.pending_review})</option>
-            <option value="APPROVED">Approved ({counts.approved})</option>
-            <option value="REJECTED">Rejected ({counts.rejected})</option>
+            <option value="PENDING_REVIEW">Awaiting Review ({submissions.filter((s) => s.status === 'PENDING_REVIEW' || s.status === 'PENDING_APPROVAL').length})</option>
+            <option value="ACTION_REQUIRED">Action Required ({submissions.filter((s) => s.status === 'ACTION_REQUIRED').length})</option>
+            <option value="APPROVED">Approved ({submissions.filter((s) => s.status === 'APPROVED').length})</option>
+            <option value="REJECTED">Rejected ({submissions.filter((s) => s.status === 'REJECTED').length})</option>
+          </select>
+
+          <select
+            value={planFilter}
+            onChange={(e) => setPlanFilter(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold focus:outline-emerald-500"
+          >
+            <option value="ALL">All Requested Plans</option>
+            <option value="basic">AfyaCare Basic</option>
+            <option value="standard">AfyaCare Standard</option>
+            <option value="premium">AfyaCare Premium</option>
           </select>
 
           <select
@@ -546,7 +583,8 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                 </tr>
               ) : (
                 submissions.map((sub) => {
-                  const isPending = sub.status === 'PENDING_REVIEW';
+                  const isPending = sub.status === 'PENDING_REVIEW' || sub.status === 'PENDING_APPROVAL';
+                  const isActionRequired = sub.status === 'ACTION_REQUIRED';
                   const isApproved = sub.status === 'APPROVED';
                   const isRejected = sub.status === 'REJECTED';
 
@@ -554,7 +592,7 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                     <tr
                       key={sub.id}
                       className={`hover:bg-slate-50/80 transition-colors ${
-                        isPending ? 'bg-amber-50/20' : ''
+                        isPending ? 'bg-amber-50/20' : isActionRequired ? 'bg-purple-50/20' : ''
                       }`}
                     >
                       <td className="p-3.5 text-slate-500 whitespace-nowrap">
@@ -619,6 +657,19 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                       <td className="p-3.5">
                         <div className="font-mono font-bold text-slate-900">{sub.transaction_reference}</div>
                         <div className="text-[10px] text-slate-500">Date: {sub.transaction_date}</div>
+                        {sub.receipt_url && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewReceiptUrl(sub.receipt_url || null);
+                            }}
+                            className="inline-flex items-center gap-1 mt-1 text-[10px] text-blue-600 hover:text-blue-800 font-semibold underline cursor-pointer"
+                          >
+                            <FileText className="w-3 h-3" />
+                            <span>View Proof Slip</span>
+                          </button>
+                        )}
                       </td>
 
                       <td className="p-3.5 text-slate-600">
@@ -631,6 +682,12 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
                             Awaiting Review
+                          </span>
+                        )}
+                        {isActionRequired && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-300">
+                            <AlertTriangle className="w-3 h-3 text-purple-600" />
+                            Action Required
                           </span>
                         )}
                         {isApproved && (
@@ -653,14 +710,15 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                             setActiveSubmission(sub);
                             setActionType(null);
                             setRejectionReason('');
+                            setClarificationNotes('');
                           }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                            isPending
+                            isPending || isActionRequired
                               ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
                               : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                           }`}
                         >
-                          {isPending ? 'Review & Action' : 'View Details'}
+                          {isPending || isActionRequired ? 'Review & Action' : 'View Details'}
                         </button>
                       </td>
                     </tr>
@@ -778,6 +836,37 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                   </div>
                 </div>
 
+                {activeSubmission.receipt_url && (
+                  <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <FileText className="w-5 h-5 text-blue-600 shrink-0" />
+                      <div>
+                        <div className="font-bold text-blue-950">Payment Proof Document Attached</div>
+                        <div className="text-[10px] text-blue-700">
+                          {activeSubmission.receipt_filename || 'Payment Slip / Transfer Evidence'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewReceiptUrl(activeSubmission.receipt_url || null)}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs cursor-pointer shadow-2xs"
+                    >
+                      View Document
+                    </button>
+                  </div>
+                )}
+
+                {activeSubmission.action_required_notes && (
+                  <div className="p-3.5 bg-purple-50 rounded-xl border border-purple-200">
+                    <div className="text-[10px] text-purple-700 font-bold uppercase tracking-wider flex items-center gap-1.5 mb-1">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Clarification Requested from Pharmacy Admin</span>
+                    </div>
+                    <p className="text-purple-950 font-medium leading-relaxed">{activeSubmission.action_required_notes}</p>
+                  </div>
+                )}
+
                 {activeSubmission.evidence_notes && (
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                     <div className="text-[10px] text-slate-500 font-medium uppercase mb-0.5">Evidence Notes / Comments</div>
@@ -787,23 +876,41 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
               </div>
 
               {/* Status & Review History */}
-              {activeSubmission.reviewed_at && (
-                <div className="p-3 bg-slate-100 rounded-xl border border-slate-200 space-y-1">
-                  <div className="text-[10px] text-slate-500 font-medium uppercase">Audit Trail</div>
-                  <div className="text-slate-800">
-                    Reviewed by <strong className="text-slate-900">{activeSubmission.reviewed_by_name}</strong> on{' '}
-                    {new Date(activeSubmission.reviewed_at).toLocaleString()}
-                  </div>
-                  {activeSubmission.rejection_reason && (
-                    <div className="text-red-700 mt-1 font-semibold">
-                      Rejection Reason: {activeSubmission.rejection_reason}
+              {(activeSubmission.reviewed_at || (activeSubmission.history && activeSubmission.history.length > 0)) && (
+                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                  <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Verification History &amp; Audit Trail</div>
+                  {activeSubmission.history && activeSubmission.history.length > 0 ? (
+                    <div className="space-y-1.5 border-l-2 border-slate-200 pl-3 ml-1">
+                      {activeSubmission.history.map((h, i) => (
+                        <div key={i} className="text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900">{h.status}</span>
+                            <span className="text-[10px] text-slate-400">
+                              {new Date(h.timestamp).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="text-slate-600 text-[11px]">
+                            {h.actor_name}: {h.notes}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-slate-800 text-xs">
+                      Reviewed by <strong className="text-slate-900">{activeSubmission.reviewed_by_name}</strong> on{' '}
+                      {new Date(activeSubmission.reviewed_at!).toLocaleString()}
+                      {activeSubmission.rejection_reason && (
+                        <div className="text-red-700 mt-1 font-semibold">
+                          Rejection Reason: {activeSubmission.rejection_reason}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Action Form: Approve or Reject */}
-              {activeSubmission.status === 'PENDING_REVIEW' && (
+              {/* Action Form: Approve, Request Info, or Reject */}
+              {(activeSubmission.status === 'PENDING_REVIEW' || activeSubmission.status === 'PENDING_APPROVAL' || activeSubmission.status === 'ACTION_REQUIRED') && (
                 <div className="space-y-4 pt-2 border-t border-slate-100">
                   {actionType === 'REJECT' ? (
                     <div className="p-4 bg-red-50 rounded-xl border border-red-200 space-y-3">
@@ -842,6 +949,43 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                         </button>
                       </div>
                     </div>
+                  ) : actionType === 'REQUEST_INFO' ? (
+                    <div className="p-4 bg-purple-50 rounded-xl border border-purple-200 space-y-3">
+                      <div className="flex items-center gap-2 text-purple-900 font-bold">
+                        <AlertTriangle className="w-4 h-4 text-purple-600" />
+                        Request Additional Information / Payment Evidence
+                      </div>
+                      <p className="text-purple-800 text-xs leading-relaxed">
+                        Notify the pharmacy admin that their payment submission requires clarification (e.g. illegible slip, missing bank stamp, or partial amount). The pharmacy admin will receive an in-app action request to update their submission.
+                      </p>
+                      <div>
+                        <label className="block text-slate-700 font-bold mb-1">
+                          Clarification Required *
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={clarificationNotes}
+                          onChange={(e) => setClarificationNotes(e.target.value)}
+                          placeholder="e.g. The uploaded receipt is cut off at the bottom. Please re-upload the complete bank deposit confirmation slip showing the transaction reference code and date."
+                          className="w-full px-3 py-2 bg-white border border-purple-200 rounded-lg text-slate-900 focus:outline-purple-500"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          onClick={() => setActionType(null)}
+                          className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                        >
+                          Back
+                        </button>
+                        <button
+                          onClick={() => handleRequestInfo(activeSubmission)}
+                          disabled={actionLoading}
+                          className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg cursor-pointer"
+                        >
+                          {actionLoading ? 'Sending...' : 'Send Clarification Request'}
+                        </button>
+                      </div>
+                    </div>
                   ) : actionType === 'APPROVE' ? (
                     <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 space-y-3">
                       <div className="flex items-center gap-2 text-emerald-900 font-bold">
@@ -856,7 +1000,7 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                         <li>Activate AfyaCare <strong>{activeSubmission.target_plan.toUpperCase()}</strong> entitlements</li>
                         <li>Update the billing renewal date for the new cycle</li>
                         <li>Mark Invoice {activeSubmission.invoice_number} as PAID</li>
-                        <li>Dispatch an SMS/email renewal receipt to the pharmacy admin</li>
+                        <li>Dispatch a persistent in-app notification and email confirmation to the pharmacy admin</li>
                       </ul>
                       <div className="flex items-center justify-end gap-2 pt-2">
                         <button
@@ -876,22 +1020,32 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 pt-2">
+                    <div className="flex items-center justify-between gap-2.5 pt-2 flex-wrap">
                       <button
                         onClick={() => setActionType('REJECT')}
-                        className="px-4 py-2.5 rounded-xl font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors flex items-center gap-2 cursor-pointer"
+                        className="px-3.5 py-2.5 rounded-xl font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <XCircle className="w-4 h-4" />
-                        <span>Reject Submission</span>
+                        <span>Reject</span>
                       </button>
 
-                      <button
-                        onClick={() => setActionType('APPROVE')}
-                        className="px-5 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-all flex items-center gap-2 cursor-pointer"
-                      >
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>Verify &amp; Approve Upgrade</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setActionType('REQUEST_INFO')}
+                          className="px-3.5 py-2.5 rounded-xl font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 transition-colors flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <AlertTriangle className="w-4 h-4" />
+                          <span>Request Info</span>
+                        </button>
+
+                        <button
+                          onClick={() => setActionType('APPROVE')}
+                          className="px-4 py-2.5 rounded-xl font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>Verify &amp; Approve</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -911,6 +1065,57 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                 className="px-4 py-1.5 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
               >
                 Close Inspector
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RECEIPT / PROOF PREVIEW MODAL */}
+      {previewReceiptUrl && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-blue-600" />
+                <h3 className="text-sm font-bold text-slate-900">Payment Proof Document Preview</h3>
+              </div>
+              <button
+                onClick={() => setPreviewReceiptUrl(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="max-h-[70vh] overflow-y-auto flex items-center justify-center bg-slate-50 rounded-xl p-3 border border-slate-200">
+              {previewReceiptUrl.startsWith('data:image/') || previewReceiptUrl.startsWith('http') ? (
+                <img
+                  src={previewReceiptUrl}
+                  alt="Payment Receipt Slip"
+                  className="max-h-[60vh] max-w-full rounded-lg object-contain shadow-xs"
+                />
+              ) : (
+                <div className="p-8 text-center space-y-3">
+                  <FileText className="w-12 h-12 text-slate-400 mx-auto" />
+                  <p className="text-slate-600 text-xs font-medium">Document attached as file</p>
+                  <a
+                    href={previewReceiptUrl}
+                    download="payment-proof"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white font-bold rounded-lg text-xs"
+                  >
+                    Download Proof Document
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end pt-2">
+              <button
+                onClick={() => setPreviewReceiptUrl(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
+              >
+                Close Preview
               </button>
             </div>
           </div>

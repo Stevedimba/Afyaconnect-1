@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Bell, AlertTriangle, Clock, CheckCircle2, Info, ChevronRight, PhoneCall, Check } from 'lucide-react';
 import { Role } from '../../types';
+import { api } from '../../services/api';
 
 export interface GlobalNotification {
   id: string;
@@ -12,6 +13,7 @@ export interface GlobalNotification {
   actionLabel?: string;
   onAction?: () => void;
   targetTab?: string;
+  isPersistentInApp?: boolean;
 }
 
 interface NotificationDrawerProps {
@@ -41,10 +43,27 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     setLoading(true);
     try {
       const notifs: GlobalNotification[] = [];
-      const [renewalAlerts, vitalAlerts] = await Promise.all([
-        (window as any).fetch ? fetch('/api/renewal-alerts').then((r) => r.ok ? r.json() : []).catch(() => []) : [],
-        (window as any).fetch ? fetch('/api/vital-alerts').then((r) => r.ok ? r.json() : []).catch(() => []) : [],
+      const [renewalAlerts, vitalAlerts, inAppRes] = await Promise.all([
+        fetch('/api/renewal-alerts').then((r) => r.ok ? r.json() : []).catch(() => []),
+        fetch('/api/vital-alerts').then((r) => r.ok ? r.json() : []).catch(() => []),
+        api.getInAppNotifications().catch(() => ({ success: true, notifications: [] })),
       ]);
+
+      if (inAppRes && Array.isArray(inAppRes.notifications)) {
+        inAppRes.notifications.forEach((item: any) => {
+          notifs.push({
+            id: item.id,
+            category: item.category || 'info',
+            title: item.title,
+            description: item.message,
+            timestamp: item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent',
+            read: item.read,
+            actionLabel: item.action_label || 'View Details',
+            targetTab: item.target_tab || 'subscriptions',
+            isPersistentInApp: true,
+          });
+        });
+      }
 
       if (Array.isArray(vitalAlerts)) {
         vitalAlerts.forEach((va: any) => {
@@ -95,10 +114,14 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAllRead = () => {
+    api.markAllInAppNotificationsRead().catch(() => {});
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const markItemRead = (id: string) => {
+    if (id.startsWith('notif-')) {
+      api.markInAppNotificationRead(id).catch(() => {});
+    }
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
   };
 

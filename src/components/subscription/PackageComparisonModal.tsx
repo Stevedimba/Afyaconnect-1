@@ -8,6 +8,10 @@ import {
   ArrowRight,
   ShieldCheck,
   Building2,
+  CreditCard,
+  Copy,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react';
 import { SubscriptionTier, PackageDefinition } from '../../types';
 import { api } from '../../services/api';
@@ -30,6 +34,15 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   const [updating, setUpdating] = useState<string | null>(null);
   const [packages, setPackages] = useState<Record<string, PackageDefinition> | null>(null);
 
+  // Upgrade Payment Submission State
+  const [selectedUpgradePlan, setSelectedUpgradePlan] = useState<SubscriptionTier | null>(null);
+  const [upgradeBillingCycle, setUpgradeBillingCycle] = useState<'monthly' | 'quarterly' | 'annual'>('monthly');
+  const [upgradePaymentMethod, setUpgradePaymentMethod] = useState<'SASAPAY_MPESA' | 'BANK_TRANSFER'>('SASAPAY_MPESA');
+  const [upgradeTxRef, setUpgradeTxRef] = useState<string>('');
+  const [upgradeTxDate, setUpgradeTxDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [upgradePayerPhone, setUpgradePayerPhone] = useState<string>('');
+  const [upgradePayerName, setUpgradePayerName] = useState<string>('');
+
   useEffect(() => {
     let active = true;
     if (isOpen) {
@@ -47,6 +60,14 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const getCostForPlan = (plan: SubscriptionTier, cycle: 'monthly' | 'quarterly' | 'annual') => {
+    const pkg = packages?.[plan];
+    const baseMonthly = pkg?.monthly_price_kes || (plan === 'premium' ? 7500 : plan === 'standard' ? 3500 : 1500);
+    if (cycle === 'annual') return pkg?.annual_price_kes || Math.round(baseMonthly * 12 * 0.85);
+    if (cycle === 'quarterly') return pkg?.quarterly_price_kes || Math.round(baseMonthly * 3 * 0.95);
+    return baseMonthly;
+  };
 
   const basicMonthly = packages?.basic ? `KES ${packages.basic.monthly_price_kes.toLocaleString()}` : 'KES 1,500';
   const standardMonthly = packages?.standard ? `KES ${packages.standard.monthly_price_kes.toLocaleString()}` : 'KES 3,500';
@@ -95,24 +116,44 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
         setUpdating(null);
       }
     } else {
-      if (!confirm(`Submit upgrade request for AfyaCare ${plan.toUpperCase()}?\nYour request will be queued for Super Admin payment verification.`)) {
-        return;
-      }
-      try {
-        setUpdating(plan);
-        const res = await api.requestSubscriptionUpgrade(pharmacyId, {
-          target_plan: plan,
-          billing_cycle: 'monthly',
-          payment_method: 'BANK_TRANSFER',
-        });
-        alert(res.message || `Upgrade request to AfyaCare ${plan.toUpperCase()} queued for Super Admin review. Please submit your payment reference in the Billing tab.`);
-        if (onPlanChanged) onPlanChanged(plan);
-        onClose();
-      } catch (e: any) {
-        alert(`Upgrade request error: ${e.message}`);
-      } finally {
-        setUpdating(null);
-      }
+      // For upgrades: open payment verification step
+      setSelectedUpgradePlan(plan);
+    }
+  };
+
+  const handleExecuteUpgradePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUpgradePlan) return;
+    if (!upgradeTxRef.trim()) {
+      alert('Please enter your M-Pesa transaction code or bank transfer reference.');
+      return;
+    }
+
+    const cost = getCostForPlan(selectedUpgradePlan, upgradeBillingCycle);
+
+    try {
+      setUpdating(selectedUpgradePlan);
+      const res = await api.requestSubscriptionUpgrade(pharmacyId, {
+        target_plan: selectedUpgradePlan,
+        billing_cycle: upgradeBillingCycle,
+        payment_method: upgradePaymentMethod,
+        transaction_reference: upgradeTxRef.trim().toUpperCase(),
+        transaction_date: upgradeTxDate,
+        amount_paid: cost,
+        payer_phone: upgradePayerPhone.trim() || undefined,
+        payer_name: upgradePayerName.trim() || undefined,
+      });
+
+      alert(
+        res.message ||
+        `Upgrade request to AfyaCare ${selectedUpgradePlan.toUpperCase()} submitted!\n\nStatus: PENDING_APPROVAL\nReference: ${upgradeTxRef.trim().toUpperCase()}\n\nYour request is queued for Super Admin payment audit. Your current package remains 100% active until approval.`
+      );
+      if (onPlanChanged) onPlanChanged(selectedUpgradePlan);
+      onClose();
+    } catch (e: any) {
+      alert(`Upgrade request failed: ${e.message}`);
+    } finally {
+      setUpdating(null);
     }
   };
 
@@ -242,18 +283,261 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
           </button>
         </div>
 
-        {/* Self-service direct approval banner */}
-        <div className="px-4 sm:px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 text-xs text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 shrink-0">
+        {/* SuperAdmin Approval & Verification Banner */}
+        <div className="px-4 sm:px-6 py-2.5 bg-amber-50/80 border-b border-amber-200 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 shrink-0">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
             <span>
-              <strong>Direct Self-Service Activation:</strong> Pharmacy Admins can switch packages directly with immediate effect. <strong>No SuperAdmin approval required</strong>.
+              <strong>Verified Billing &amp; Upgrade Workflow:</strong> Upgrades require external payment via official M-Pesa Paybill or Bank Transfer. Package activation requires explicit Super Admin payment verification.
             </span>
           </div>
-          <span className="self-start sm:self-auto text-[10px] font-mono font-bold uppercase bg-emerald-200/80 px-2 py-0.5 rounded text-emerald-900 shrink-0">
-            Immediate Effect
+          <span className="self-start sm:self-auto text-[10px] font-mono font-bold uppercase bg-amber-200/80 px-2 py-0.5 rounded text-amber-900 shrink-0">
+            Manual Verification
           </span>
         </div>
+
+        {/* Selected Upgrade Plan Payment Form Modal/Drawer */}
+        {selectedUpgradePlan && (
+          <div className="p-4 sm:p-6 bg-emerald-50/70 border-b border-emerald-200 shrink-0 animate-in fade-in">
+            <form onSubmit={handleExecuteUpgradePayment} className="space-y-4 max-w-2xl mx-auto">
+              <div className="flex items-center justify-between border-b border-emerald-200 pb-3">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-emerald-700" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Submit Upgrade Payment for AfyaCare {selectedUpgradePlan.toUpperCase()}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedUpgradePlan(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Billing Cycle Selector */}
+              <div>
+                <label className="block text-slate-700 font-bold text-xs mb-1.5">
+                  Select Billing Cycle:
+                </label>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setUpgradeBillingCycle('monthly')}
+                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                      upgradeBillingCycle === 'monthly'
+                        ? 'border-emerald-600 bg-white font-bold text-emerald-950 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                    }`}
+                  >
+                    <div>Monthly</div>
+                    <div className="font-mono text-xs font-bold text-emerald-700 mt-0.5">
+                      KES {getCostForPlan(selectedUpgradePlan, 'monthly').toLocaleString()}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setUpgradeBillingCycle('quarterly')}
+                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer relative ${
+                      upgradeBillingCycle === 'quarterly'
+                        ? 'border-emerald-600 bg-white font-bold text-emerald-950 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                    }`}
+                  >
+                    <span className="absolute -top-2 right-2 px-1.5 py-0.2 text-[9px] font-bold bg-amber-500 text-white rounded-full">
+                      5% OFF
+                    </span>
+                    <div>Quarterly</div>
+                    <div className="font-mono text-xs font-bold text-emerald-700 mt-0.5">
+                      KES {getCostForPlan(selectedUpgradePlan, 'quarterly').toLocaleString()}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setUpgradeBillingCycle('annual')}
+                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer relative ${
+                      upgradeBillingCycle === 'annual'
+                        ? 'border-emerald-600 bg-white font-bold text-emerald-950 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                    }`}
+                  >
+                    <span className="absolute -top-2 right-2 px-1.5 py-0.2 text-[9px] font-bold bg-emerald-600 text-white rounded-full">
+                      15% OFF
+                    </span>
+                    <div>Annual</div>
+                    <div className="font-mono text-xs font-bold text-emerald-700 mt-0.5">
+                      KES {getCostForPlan(selectedUpgradePlan, 'annual').toLocaleString()}
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Payment Method Selector */}
+              <div>
+                <label className="block text-slate-700 font-bold text-xs mb-1.5">
+                  Payment Channel:
+                </label>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setUpgradePaymentMethod('SASAPAY_MPESA')}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      upgradePaymentMethod === 'SASAPAY_MPESA'
+                        ? 'border-emerald-600 bg-white font-bold text-emerald-950 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    <div className="text-[10px] uppercase font-bold text-emerald-700">Mobile Money</div>
+                    <div>M-Pesa Paybill (Powered by SasaPay)</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setUpgradePaymentMethod('BANK_TRANSFER')}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      upgradePaymentMethod === 'BANK_TRANSFER'
+                        ? 'border-emerald-600 bg-white font-bold text-emerald-950 ring-2 ring-emerald-500/20'
+                        : 'border-slate-200 bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    <div className="text-[10px] uppercase font-bold text-emerald-700">Bank Transfer</div>
+                    <div>Equity Bank Kenya</div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Official Payment Coordinates */}
+              {upgradePaymentMethod === 'SASAPAY_MPESA' ? (
+                <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Paybill (Business No):</span>
+                    <span className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                      756756
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText('756756')}
+                        className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                        title="Copy"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Account No:</span>
+                    <span className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                      500467
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText('500467')}
+                        className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                        title="Copy"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600 pt-1.5 border-t border-slate-100">
+                    <span>Authoritative Amount to Pay:</span>
+                    <span className="font-mono font-bold text-emerald-800 text-sm">
+                      KES {getCostForPlan(selectedUpgradePlan, upgradeBillingCycle).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 bg-white rounded-xl border border-emerald-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Bank Name:</span>
+                    <span className="font-semibold text-slate-900">Equity Bank Kenya</span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Account Number:</span>
+                    <span className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                      0180299834120
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText('0180299834120')}
+                        className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                        title="Copy"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600 pt-1.5 border-t border-slate-100">
+                    <span>Authoritative Amount to Pay:</span>
+                    <span className="font-mono font-bold text-emerald-800 text-sm">
+                      KES {getCostForPlan(selectedUpgradePlan, upgradeBillingCycle).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Reference and details input */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-bold text-xs mb-1">
+                    Transaction Code / Reference <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={upgradePaymentMethod === 'SASAPAY_MPESA' ? 'e.g. QHJ8991XYZ' : 'e.g. FT262991000'}
+                    value={upgradeTxRef}
+                    onChange={(e) => setUpgradeTxRef(e.target.value.toUpperCase())}
+                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium text-xs mb-1">
+                    Payer Phone / Mobile
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="07XX XXX XXX"
+                    value={upgradePayerPhone}
+                    onChange={(e) => setUpgradePayerPhone(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Audit Policy Notice */}
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Super Admin Approval Required:</strong> Submitting this payment code creates an upgrade request in <code className="font-bold">PENDING_APPROVAL</code> status. Your existing operational quotas and features remain 100% active until Super Admin verifies the funds.
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedUpgradePlan(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updating !== null}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>
+                    {updating !== null
+                      ? 'Submitting to Super Admin...'
+                      : `Submit Payment Reference for Super Admin Approval`}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* Pricing Cards Row */}
         <div className="p-3.5 sm:p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 shrink-0 overflow-y-auto max-h-[35vh] sm:max-h-none">
