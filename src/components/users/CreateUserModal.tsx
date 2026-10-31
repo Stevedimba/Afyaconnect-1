@@ -381,6 +381,65 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               </div>
             </div>
 
+            {/* Plain-Language Role Permission Explainer Card */}
+            <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1.5 text-xs">
+              <div className="flex items-center gap-2 font-bold text-emerald-950">
+                <Shield className="w-3.5 h-3.5 text-emerald-700" />
+                <span>
+                  Role Clearance:{' '}
+                  {role === 'pharmacist'
+                    ? 'Clinical Pharmacist'
+                    : role === 'pharmTech'
+                    ? 'Pharmacy Technician'
+                    : role === 'assistant'
+                    ? 'Pharmacy Assistant'
+                    : role === 'admin'
+                    ? 'Pharmacy Administrator'
+                    : role === 'superadmin'
+                    ? 'Platform SuperAdmin'
+                    : 'Patient Portal User'}
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-900 leading-relaxed">
+                {role === 'pharmacist' && (
+                  <span>
+                    <strong>Allowed:</strong> Verify doctor prescriptions, dispense medication, review patient vitals and record clinical interventions.
+                    <br />
+                    <strong>Restricted:</strong> Cannot modify pharmacy billing, plan upgrades, or system settings.
+                  </span>
+                )}
+                {role === 'pharmTech' && (
+                  <span>
+                    <strong>Allowed:</strong> Full dispensing clearance, can review prescriptions, process counter sales (POS), and record medication refills.
+                    <br />
+                    <strong>Restricted:</strong> Cannot modify facility billing or manage administrator settings.
+                  </span>
+                )}
+                {role === 'assistant' && (
+                  <span>
+                    <strong>Allowed:</strong> Coordinate medication deliveries, record patient vitals, and handle routine reminder calls.
+                    <br />
+                    <strong>Restricted:</strong> Cannot verify prescription medications or alter drug pricing.
+                  </span>
+                )}
+                {role === 'admin' && (
+                  <span>
+                    <strong>Allowed:</strong> Full pharmacy operational control: staff accounts, branch management, inventory, reports, and subscription billing.
+                  </span>
+                )}
+                {role === 'superadmin' && (
+                  <span>
+                    <strong>Allowed:</strong> Multi-tenant system-wide governance, commercial approvals, and compliance oversight.
+                  </span>
+                )}
+                {role === 'patient' && (
+                  <span>
+                    <strong>Allowed:</strong> View personal chronic medication schedule, request refill deliveries, and log blood pressure/glucose vitals.
+                  </span>
+                )}
+              </p>
+            </div>
+
             {/* Generated Temporary Password */}
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
               <div className="flex items-center justify-between">

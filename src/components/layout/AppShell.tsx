@@ -32,6 +32,11 @@ import {
   FileCheck,
   ShoppingCart,
   Radio,
+  SlidersHorizontal,
+  ShoppingBag,
+  CheckSquare,
+  Image as ImageIcon,
+  AlertTriangle,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -169,50 +174,53 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'HOME',
           items: [
-            { id: 'dashboard', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+            { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
           ],
         },
         {
-          title: 'PATIENT CARE',
+          title: 'PATIENTS & CARE',
           items: [
             { id: 'patients:directory', label: 'Patients', icon: <Users className="w-4 h-4" /> },
             { id: 'patients:chronic', label: 'Chronic Care', icon: <HeartPulse className="w-4 h-4" /> },
-            { id: 'patients:followups', label: 'Follow-ups', icon: <Calendar className="w-4 h-4" /> },
+            { id: 'prescriptions', label: 'Prescriptions', icon: <FileText className="w-4 h-4" /> },
+            { id: 'patients:followups', label: 'Refills & Follow-ups', icon: <Calendar className="w-4 h-4" /> },
           ],
         },
         {
-          title: 'PHARMACY',
+          title: 'PHARMACY MANAGEMENT',
           items: [
-            { id: 'pharmacy:pos', label: 'Point of Sale (POS)', icon: <ShoppingCart className="w-4 h-4" /> },
-            { id: 'pharmacy:inventory', label: 'Inventory & Pricing', icon: <Pill className="w-4 h-4" /> },
-            { id: 'pharmacy:dispensing', label: 'Dispensing Oversight', icon: <Layers className="w-4 h-4" /> },
-            { id: 'pharmacy:expiry', label: 'Expiry & Stock Alerts', icon: <FileText className="w-4 h-4" /> },
+            { id: 'pharmacy:inventory', label: 'Medicines & Stock', icon: <Pill className="w-4 h-4" /> },
+            { id: 'pharmacy:stock_adjustments', label: 'Stock Adjustments', icon: <SlidersHorizontal className="w-4 h-4" /> },
+            { id: 'pharmacy:suppliers', label: 'Suppliers & Purchasing', icon: <ShoppingBag className="w-4 h-4" /> },
+            { id: 'pharmacy:pos', label: 'Point of Sale', icon: <ShoppingCart className="w-4 h-4" /> },
+            { id: 'pharmacy:expiry', label: 'Expiry & Low Stock', icon: <AlertTriangle className="w-4 h-4" /> },
           ],
         },
         {
-          title: 'OPERATIONS',
+          title: 'DAILY OPERATIONS',
           items: [
             { id: 'delivery', label: 'Deliveries', icon: <Truck className="w-4 h-4" /> },
-            { id: 'staff', label: 'Staff & Tasks', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'staff', label: 'Staff Management', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'tasks', label: 'Tasks', icon: <CheckSquare className="w-4 h-4" /> },
+            { id: 'communications', label: 'Messages & Notifications', icon: <MessageSquare className="w-4 h-4" /> },
+            { id: 'telephony', label: 'Calls & Phone Settings', icon: <PhoneCall className="w-4 h-4" /> },
           ],
         },
         {
-          title: 'COMMUNICATION',
-          items: [
-            { id: 'telephony', label: 'Telephony & Call Centre', icon: <PhoneCall className="w-4 h-4" /> },
-            { id: 'communications', label: 'Communications', icon: <MessageSquare className="w-4 h-4" /> },
-          ],
-        },
-        {
-          title: 'INSIGHTS',
+          title: 'BUSINESS MANAGEMENT',
           items: [
             { id: 'reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'branches', label: 'Branch Management', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'subscription', label: 'Subscription & Billing', icon: <CreditCard className="w-4 h-4" /> },
           ],
         },
         {
-          title: 'ADMIN',
+          title: 'SETTINGS',
           items: [
-            { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+            { id: 'settings', label: 'Pharmacy Profile', icon: <Settings className="w-4 h-4" /> },
+            { id: 'settings:access', label: 'Staff Access & Permissions', icon: <ShieldCheck className="w-4 h-4" /> },
+            { id: 'settings:branding', label: 'Logo & Branding', icon: <ImageIcon className="w-4 h-4" /> },
+            { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
           ],
         },
       ];
@@ -343,6 +351,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   const navSections = getNavSections();
 
   const handleNavClick = (tabId: string) => {
+    if (tabId === 'help') {
+      setHelpOpen(true);
+      setMobileSidebarOpen(false);
+      return;
+    }
     onTabChange(tabId);
     setMobileSidebarOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -431,9 +444,15 @@ export const AppShell: React.FC<AppShellProps> = ({
                       {environment === 'demonstration' ? 'DEMO' : 'PROD'}
                     </span>
                   </div>
-                  <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                    TLS 1.3 • <span className="text-emerald-700 font-semibold">1m Inactivity Lock Active</span>
-                  </span>
+                  {currentRole === 'superadmin' ? (
+                    <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
+                      TLS 1.3 • <span className="text-emerald-700 font-semibold">1m Inactivity Lock Active</span>
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-500 font-medium hidden sm:inline">
+                      Operating Status: <span className="text-emerald-700 font-semibold">Open · All Systems Normal</span>
+                    </span>
+                  )}
                 </div>
               </div>
 

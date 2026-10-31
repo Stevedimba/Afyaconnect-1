@@ -1,0 +1,504 @@
+import React, { useState } from 'react';
+import {
+  Pill,
+  X,
+  Plus,
+  CheckCircle2,
+  AlertCircle,
+  Tag,
+  DollarSign,
+  Calendar,
+  Layers,
+  Sparkles,
+  Info,
+  ShieldCheck,
+} from 'lucide-react';
+import { InventoryItem, InventoryItemType, InventoryDosageForm, InventoryCategory } from '../../types';
+import { api } from '../../services/api';
+
+interface AddMedicineModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSuccess: (newItem: InventoryItem) => void;
+}
+
+const CATEGORIES: InventoryCategory[] = [
+  'Cardiovascular',
+  'Endocrine',
+  'Respiratory',
+  'Anti-Infective',
+  'Analgesic',
+  'Renal',
+  'Vitamins & Minerals',
+  'Herbal & Botanical',
+  'Joint & Bone Health',
+  'Immunity & Antioxidants',
+  'Digestive & Probiotics',
+  'Nutritional & Protein',
+  'Other',
+];
+
+const DOSAGE_FORMS: InventoryDosageForm[] = [
+  'Tablet',
+  'Capsule',
+  'Softgel',
+  'Syrup',
+  'Liquid',
+  'Inhaler',
+  'Injection',
+  'Cream',
+  'Suspension',
+  'Powder',
+  'Effervescent Tablet',
+];
+
+export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
+  isOpen,
+  onClose,
+  onSuccess,
+}) => {
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
+  const [itemType, setItemType] = useState<InventoryItemType>('medication');
+  const [brandName, setBrandName] = useState('');
+  const [genericName, setGenericName] = useState('');
+  const [dosageForm, setDosageForm] = useState<InventoryDosageForm>('Tablet');
+  const [strength, setStrength] = useState('');
+  const [category, setCategory] = useState<InventoryCategory>('Cardiovascular');
+
+  const [currentStock, setCurrentStock] = useState<number>(50);
+  const [reorderLevel, setReorderLevel] = useState<number>(15);
+  const [unitPriceKes, setUnitPriceKes] = useState<number>(45);
+
+  const [batchNumber, setBatchNumber] = useState(`BATCH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
+  const [expiryDate, setExpiryDate] = useState(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 2);
+    return d.toISOString().split('T')[0];
+  });
+  const [storageCondition, setStorageCondition] = useState('Store below 25°C in dry place');
+  const [isPrescriptionRequired, setIsPrescriptionRequired] = useState(true);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleNextOrSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (activeStep === 1) {
+      if (!brandName.trim()) {
+        setError('Please enter the medicine brand name (e.g., Panadol, Co-Diovan).');
+        return;
+      }
+      if (!genericName.trim()) {
+        setError('Please enter the active ingredient / generic name (e.g., Paracetamol, Valsartan).');
+        return;
+      }
+      setActiveStep(2);
+      return;
+    }
+
+    if (activeStep === 2) {
+      if (currentStock < 0) {
+        setError('Stock quantity cannot be negative.');
+        return;
+      }
+      if (unitPriceKes <= 0) {
+        setError('Unit selling price must be greater than zero.');
+        return;
+      }
+      setActiveStep(3);
+      return;
+    }
+
+    // Step 3: Final submission
+    if (!batchNumber.trim()) {
+      setError('Please provide a batch number for tracking and audits.');
+      return;
+    }
+    if (!expiryDate) {
+      setError('Please select the medicine expiry date.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload: Partial<InventoryItem> = {
+        item_type: itemType,
+        brand_name: brandName.trim(),
+        generic_name: genericName.trim(),
+        dosage_form: dosageForm,
+        strength: strength.trim() || 'Standard Dose',
+        category,
+        current_stock: Number(currentStock),
+        reorder_level: Number(reorderLevel),
+        unit_price_kes: Number(unitPriceKes),
+        batch_number: batchNumber.trim(),
+        expiry_date: expiryDate,
+        storage_condition: storageCondition.trim(),
+        serving_size: dosageForm === 'Tablet' ? '1 tablet daily' : 'As directed by clinician',
+        dietary_flags: [],
+        is_prescription_required: itemType === 'medication' ? isPrescriptionRequired : false,
+      };
+
+      const newItem = await api.addInventoryItem(payload);
+      onSuccess(newItem);
+      onClose();
+    } catch (err: any) {
+      setError(err.message || 'Failed to add medicine to inventory');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+        {/* Header */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+              <Pill className="w-5 h-5 text-emerald-700" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Add Medicine or Product</h2>
+              <p className="text-xs text-slate-500">Step {activeStep} of 3 • Plain-English Dispensary Entry</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Step Indicator */}
+        <div className="grid grid-cols-3 border-b border-slate-200 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveStep(1)}
+            className={`py-2.5 px-3 text-center transition-colors cursor-pointer border-b-2 ${
+              activeStep === 1
+                ? 'border-emerald-600 text-emerald-700 bg-emerald-50/40'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            1. Medicine Info
+          </button>
+          <button
+            type="button"
+            onClick={() => brandName.trim() && genericName.trim() && setActiveStep(2)}
+            className={`py-2.5 px-3 text-center transition-colors cursor-pointer border-b-2 ${
+              activeStep === 2
+                ? 'border-emerald-600 text-emerald-700 bg-emerald-50/40'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            2. Stock & Price
+          </button>
+          <button
+            type="button"
+            onClick={() => brandName.trim() && genericName.trim() && setActiveStep(3)}
+            className={`py-2.5 px-3 text-center transition-colors cursor-pointer border-b-2 ${
+              activeStep === 3
+                ? 'border-emerald-600 text-emerald-700 bg-emerald-50/40'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            3. Batch & Expiry
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form onSubmit={handleNextOrSubmit} className="p-5 space-y-4 text-xs flex-1">
+          {error && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* STEP 1: Basic Medicine Information */}
+          {activeStep === 1 && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Product Classification</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemType('medication');
+                      setIsPrescriptionRequired(true);
+                    }}
+                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                      itemType === 'medication'
+                        ? 'border-emerald-500 bg-emerald-50/50 text-emerald-950 font-bold'
+                        : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    <div className="font-semibold text-xs">Prescription or OTC Medicine</div>
+                    <div className="text-[10px] text-slate-500">Antibiotics, antihypertensives, analgesics</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setItemType('supplement');
+                      setIsPrescriptionRequired(false);
+                    }}
+                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                      itemType === 'supplement'
+                        ? 'border-emerald-500 bg-emerald-50/50 text-emerald-950 font-bold'
+                        : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                    }`}
+                  >
+                    <div className="font-semibold text-xs">Wellness or Supplement</div>
+                    <div className="text-[10px] text-slate-500">Vitamins, minerals, herbal extracts</div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Brand Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Co-Diovan, Amoxil, Glucophage"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-medium"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Generic Name / Active Ingredient <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Valsartan + Hydrochlorothiazide, Amoxicillin"
+                  value={genericName}
+                  onChange={(e) => setGenericName(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Category</label>
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as InventoryCategory)}
+                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    {CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Dosage Form</label>
+                  <select
+                    value={dosageForm}
+                    onChange={(e) => setDosageForm(e.target.value as InventoryDosageForm)}
+                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    {DOSAGE_FORMS.map((form) => (
+                      <option key={form} value={form}>
+                        {form}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Strength</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 500mg, 160/12.5mg"
+                    value={strength}
+                    onChange={(e) => setStrength(e.target.value)}
+                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: Stock & Price */}
+          {activeStep === 2 && (
+            <div className="space-y-4">
+              <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 text-xs">
+                <span className="font-semibold text-emerald-950">Medicine Selected:</span>{' '}
+                <span className="text-emerald-800 font-mono font-bold">{brandName}</span> ({genericName})
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Opening Stock Quantity <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={currentStock}
+                    onChange={(e) => setCurrentStock(Math.max(0, parseInt(e.target.value) || 0))}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Number of units currently in stock.</p>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Low-Stock Alert Level <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={reorderLevel}
+                    onChange={(e) => setReorderLevel(Math.max(1, parseInt(e.target.value) || 1))}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
+                    required
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">Notify dashboard when stock drops to this level.</p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Unit Selling Price (KES) <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">KES</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="1"
+                    value={unitPriceKes}
+                    onChange={(e) => setUnitPriceKes(Math.max(0.5, parseFloat(e.target.value) || 1))}
+                    className="w-full pl-12 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    required
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">Counter retail price charged at Point of Sale (POS).</p>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: Batch & Expiry */}
+          {activeStep === 3 && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Batch / Lot Number <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={batchNumber}
+                    onChange={(e) => setBatchNumber(e.target.value)}
+                    placeholder="e.g. BATCH-2026-004"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Expiry Date <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Storage Instructions</label>
+                <input
+                  type="text"
+                  value={storageCondition}
+                  onChange={(e) => setStorageCondition(e.target.value)}
+                  placeholder="e.g. Store below 25°C in dry place, Protect from light"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800"
+                />
+              </div>
+
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-slate-900 text-xs">Prescription Required (POM)</div>
+                  <div className="text-[10px] text-slate-500">
+                    Require doctor prescription verification before dispensing
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isPrescriptionRequired}
+                    onChange={(e) => setIsPrescriptionRequired(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Footer Actions */}
+          <div className="flex items-center justify-between pt-4 border-t border-slate-200">
+            {activeStep > 1 ? (
+              <button
+                type="button"
+                onClick={() => setActiveStep((prev) => (prev - 1) as any)}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer"
+              >
+                Back
+              </button>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isSubmitting ? (
+                  <span>Saving...</span>
+                ) : activeStep < 3 ? (
+                  <span>Continue</span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Save Medicine to Stock</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
