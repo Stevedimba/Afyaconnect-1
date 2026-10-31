@@ -206,7 +206,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'INSIGHTS',
           items: [
-            { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
           ],
         },
         {

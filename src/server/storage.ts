@@ -46,6 +46,8 @@ import {
   PackageDefinition,
   InAppNotification,
   CourierPartner,
+  OperatingExpense,
+  ScheduledReportConfig,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -137,6 +139,8 @@ export interface DatabaseState {
   subscriptionPackages?: Record<string, PackageDefinition>;
   inAppNotifications?: InAppNotification[];
   couriers?: CourierPartner[];
+  operatingExpenses?: OperatingExpense[];
+  scheduledReports?: ScheduledReportConfig[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -272,6 +276,8 @@ class StorageManager {
       platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
       subscriptionNotificationLogs: [],
       inAppNotifications: [],
+      operatingExpenses: [],
+      scheduledReports: [],
     };
   }
 
@@ -327,6 +333,8 @@ class StorageManager {
       subscriptionNotificationLogs: [],
       inAppNotifications: [],
       couriers: JSON.parse(JSON.stringify(INITIAL_COURIERS)),
+      operatingExpenses: [],
+      scheduledReports: [],
     };
   }
 
@@ -352,6 +360,8 @@ class StorageManager {
         if (!this.state.subscriptionNotificationLogs) this.state.subscriptionNotificationLogs = [];
         if (!this.state.inAppNotifications) this.state.inAppNotifications = [];
         if (!this.state.couriers) this.state.couriers = [];
+        if (!this.state.operatingExpenses) this.state.operatingExpenses = [];
+        if (!this.state.scheduledReports) this.state.scheduledReports = [];
         if (!this.state.subscriptionPackages) {
           try {
             const pkgFile = path.resolve(DATA_DIR, 'subscription_packages.json');

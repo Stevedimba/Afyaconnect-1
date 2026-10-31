@@ -5214,5 +5214,86 @@
   },
   "payment_submissions": [],
   "inAppNotifications": [],
-  "couriers": []
+  "couriers": [],
+  "operatingExpenses": [],
+  "scheduledReports": [
+    {
+      "id": "sched-klinik_platform-1",
+      "pharmacy_id": "klinik_platform",
+      "report_type": "daily_sales",
+      "title": "Daily Sales & Cash Reconciliation Digest",
+      "frequency": "daily",
+      "delivery_channel": "in_app",
+      "is_enabled": true,
+      "recipients": [
+        "superadmin@afyaconnect.co.ke"
+      ],
+      "next_run_date": "Tomorrow at 20:00 EAT"
+    },
+    {
+      "id": "sched-klinik_platform-2",
+      "pharmacy_id": "klinik_platform",
+      "report_type": "weekly_performance",
+      "title": "Weekly Pharmacy Executive Performance Report",
+      "frequency": "weekly",
+      "delivery_channel": "download",
+      "is_enabled": true,
+      "recipients": [
+        "superadmin@afyaconnect.co.ke"
+      ],
+      "next_run_date": "Every Sunday at 21:00 EAT"
+    },
+    {
+      "id": "sched-klinik_platform-3",
+      "pharmacy_id": "klinik_platform",
+      "report_type": "weekly_stock",
+      "title": "Weekly Low Stock & FEFO Reorder Advisory",
+      "frequency": "weekly",
+      "delivery_channel": "in_app",
+      "is_enabled": true,
+      "recipients": [
+        "superadmin@afyaconnect.co.ke"
+      ],
+      "next_run_date": "Every Monday at 08:00 EAT"
+    },
+    {
+      "id": "sched-klinik_platform-4",
+      "pharmacy_id": "klinik_platform",
+      "report_type": "expiry_alert",
+      "title": "30-Day Medication Expiry Alert & Quarantine Notice",
+      "frequency": "weekly",
+      "delivery_channel": "in_app",
+      "is_enabled": true,
+      "recipients": [
+        "superadmin@afyaconnect.co.ke"
+      ],
+      "next_run_date": "Every Wednesday at 08:30 EAT"
+    },
+    {
+      "id": "sched-klinik_platform-5",
+      "pharmacy_id": "klinik_platform",
+      "report_type": "monthly_financial",
+      "title": "Monthly Profit & Loss / Statutory Statement",
+      "frequency": "monthly",
+      "delivery_channel": "download",
+      "is_enabled": true,
+      "recipients": [
+        "superadmin@afyaconnect.co.ke"
+      ],
+      "next_run_date": "1st of next month"
+    },
+    {
+      "id": "sched-klinik_platform-6",
+      "pharmacy_id": "klinik_platform",
+      "report_type": "monthly_staff",
+      "title": "Monthly Staff Dispensing & Productivity Audit",
+      "frequency": "monthly",
+      "delivery_channel": "download",
+      "is_enabled": false,
+      "recipients": [
+        "superadmin@afyaconnect.co.ke"
+      ],
+      "next_run_date": "1st of next month"
+    }
+  ]
 }

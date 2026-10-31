@@ -1877,4 +1877,231 @@ export interface ReconciliationSummary {
   last_reconciled_at: string;
 }
 
+// ==========================================
+// REPORTS & ANALYTICS MODULE TYPES
+// ==========================================
+
+export type ReportDatePeriod =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'this_month'
+  | 'last_month'
+  | 'quarter'
+  | 'year'
+  | 'custom';
+
+export type OperatingExpenseCategory =
+  | 'rent'
+  | 'utilities'
+  | 'salaries'
+  | 'packaging'
+  | 'maintenance'
+  | 'marketing'
+  | 'licenses'
+  | 'other';
+
+export interface OperatingExpense {
+  id: string;
+  pharmacy_id: string;
+  category: OperatingExpenseCategory;
+  description: string;
+  amount_kes: number;
+  date: string;
+  recorded_by_id: string;
+  recorded_by_name: string;
+  reference_receipt_no?: string;
+  created_at: string;
+}
+
+export type ScheduledReportType =
+  | 'daily_sales'
+  | 'weekly_performance'
+  | 'monthly_financial'
+  | 'weekly_stock'
+  | 'expiry_alert'
+  | 'monthly_staff';
+
+export interface ScheduledReportConfig {
+  id: string;
+  pharmacy_id: string;
+  report_type: ScheduledReportType;
+  title: string;
+  frequency: 'daily' | 'weekly' | 'monthly';
+  delivery_channel: 'in_app' | 'email' | 'download';
+  is_enabled: boolean;
+  recipients: string[];
+  last_generated_at?: string;
+  next_run_date?: string;
+}
+
+export interface KpiMetricWithDelta {
+  current: number;
+  previous: number;
+  delta_percentage: number;
+  trend: 'up' | 'down' | 'neutral';
+  is_positive: boolean;
+  formatted_current: string;
+  formatted_previous: string;
+  subtitle?: string;
+}
+
+export interface SalesByProductItem {
+  inventory_id: string;
+  product_name: string;
+  category: string;
+  quantity_sold: number;
+  unit_price_kes: number;
+  total_revenue_kes: number;
+  total_discount_kes: number;
+  net_revenue_kes: number;
+  transaction_count: number;
+}
+
+export interface SalesByCategoryItem {
+  category: string;
+  quantity_sold: number;
+  revenue_kes: number;
+  percentage: number;
+}
+
+export interface SalesByStaffItem {
+  staff_id: string;
+  staff_name: string;
+  role: string;
+  transaction_count: number;
+  total_sales_kes: number;
+  dispensed_prescriptions_count: number;
+  avg_basket_kes: number;
+}
+
+export interface SalesByPaymentMethodItem {
+  payment_method: string;
+  display_name: string;
+  transaction_count: number;
+  total_kes: number;
+  percentage: number;
+}
+
+export interface DailySalesTrendPoint {
+  date: string;
+  formatted_date: string;
+  sales_kes: number;
+  cogs_kes: number;
+  gross_profit_kes: number;
+  transactions_count: number;
+}
+
+export interface InventoryValuationSummary {
+  total_sku_count: number;
+  total_stock_units: number;
+  total_valuation_retail_kes: number;
+  total_valuation_cost_kes: number;
+  potential_gross_margin_kes: number;
+  low_stock_count: number;
+  out_of_stock_count: number;
+  expiring_30_days_count: number;
+  expiring_60_days_count: number;
+  expiring_90_days_count: number;
+  expired_count: number;
+  damaged_adjusted_count: number;
+}
+
+export interface ReportsAnalyticsData {
+  period: ReportDatePeriod;
+  period_label: string;
+  start_date: string;
+  end_date: string;
+  comparison_start_date: string;
+  comparison_end_date: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  branch_id?: string;
+  kpis: {
+    total_sales: KpiMetricWithDelta;
+    total_purchases: KpiMetricWithDelta;
+    gross_profit: KpiMetricWithDelta;
+    total_operating_expenses: KpiMetricWithDelta;
+    net_profit: KpiMetricWithDelta;
+    transactions_count: KpiMetricWithDelta;
+    total_patients: KpiMetricWithDelta;
+    low_stock_items: KpiMetricWithDelta;
+    expiring_medicines: KpiMetricWithDelta;
+    out_of_stock_medicines: KpiMetricWithDelta;
+    gross_margin_percentage: number;
+    net_margin_percentage: number | null;
+    has_expense_records: boolean;
+  };
+  sales_trends: DailySalesTrendPoint[];
+  sales_by_category: SalesByCategoryItem[];
+  sales_by_payment_method: SalesByPaymentMethodItem[];
+  sales_by_staff: SalesByStaffItem[];
+  top_selling_products: SalesByProductItem[];
+  slow_moving_products: SalesByProductItem[];
+  cancelled_or_refunded: {
+    count: number;
+    total_kes: number;
+    records: Array<{
+      id: string;
+      receipt_number: string;
+      reason?: string;
+      amount_kes: number;
+      created_at: string;
+      cashier_name: string;
+    }>;
+  };
+  inventory_valuation: InventoryValuationSummary;
+  prescriptions_summary: {
+    total_prescriptions: number;
+    verified_prescriptions: number;
+    dispensed_prescriptions: number;
+    pending_prescriptions: number;
+    fulfilment_rate_pct: number;
+    dispensing_by_pharmacist: Array<{
+      pharmacist_id: string;
+      pharmacist_name: string;
+      dispense_count: number;
+      quantity_dispensed: number;
+    }>;
+    dispensing_by_medicine: Array<{
+      medicine_name: string;
+      dispense_count: number;
+      total_quantity: number;
+    }>;
+  };
+  patients_summary: {
+    total_active_patients: number;
+    new_registrations_period: number;
+    returning_patients_period: number;
+    chronic_adherence_rate_pct: number;
+    refills_adherent: number;
+    refills_due: number;
+    refills_overdue: number;
+    condition_breakdown: Array<{
+      condition: string;
+      count: number;
+      percentage: number;
+    }>;
+  };
+  communications_summary: {
+    total_sms_sent: number;
+    total_whatsapp_sent: number;
+    total_voice_calls: number;
+    delivered_count: number;
+    failed_count: number;
+    success_rate_pct: number;
+    total_telecom_cost_kes: number;
+    refill_reminders_count: number;
+    provider_breakdown: Array<{
+      provider_name: string;
+      channel: string;
+      count: number;
+      cost_kes: number;
+    }>;
+  };
+  recent_sales_ledger: PosSale[];
+}
+
+
 

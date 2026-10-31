@@ -66,6 +66,7 @@ import { CreateUserModal } from '../users/CreateUserModal';
 import { EditUserModal } from '../users/EditUserModal';
 import { CourierModal } from '../courier/CourierModal';
 import { RoleReportsView } from '../reports/RoleReportsView';
+import { PharmacyReportsDashboard } from '../reports/PharmacyReportsDashboard';
 import { UserCredentialsSlipModal } from '../users/UserCredentialsSlipModal';
 import { TodayPharmacyCommandCentre } from './TodayPharmacyCommandCentre';
 import { StaffWorkloadWidget } from './StaffWorkloadWidget';
@@ -1522,10 +1523,9 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       {/* 6. REPORTS SECTION */}
       {/* ========================================================================= */}
       {isReportsSection && (
-        <RoleReportsView
-          role="admin"
-          patients={patients}
+        <PharmacyReportsDashboard
           pharmacy={activePharmacy}
+          patients={patients}
           onRefresh={onRefresh}
         />
       )}

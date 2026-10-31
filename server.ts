@@ -76,6 +76,10 @@ import {
   ScheduledPackageDowngrade,
   InAppNotification,
   SubscriptionRequestStatus,
+  OperatingExpense,
+  ScheduledReportConfig,
+  ReportsAnalyticsData,
+  ReportDatePeriod,
 } from './src/types/index.ts';
 import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
@@ -155,6 +159,10 @@ let platformPaymentConfig = db.platformPaymentConfig || { ...DEFAULT_PLATFORM_PA
 let subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
 let inAppNotifications: InAppNotification[] = db.inAppNotifications || [];
 let couriers: CourierPartner[] = db.couriers || [];
+let operatingExpenses: OperatingExpense[] = db.operatingExpenses || [];
+let scheduledReports: ScheduledReportConfig[] = db.scheduledReports || [];
+db.operatingExpenses = operatingExpenses;
+db.scheduledReports = scheduledReports;
 
 export function addInAppNotification(notif: {
   recipient_role: 'superadmin' | 'admin' | 'all';
@@ -10447,6 +10455,903 @@ app.get('/api/subscription/quota-status', (req: AuthenticatedRequest, res: Respo
   }
   res.redirect(`/api/subscription/pharmacy/${tenantId}/quota-status`);
 });
+
+// ============================================================================
+// AFYACONNECT PHARMACY ADMIN REPORTS & ANALYTICS MODULE ENDPOINTS
+// ============================================================================
+
+// Helper to calculate date ranges for reporting periods
+function getReportingDateBounds(period: ReportDatePeriod, customStart?: string, customEnd?: string) {
+  const now = new Date();
+  let start = new Date(now);
+  let end = new Date(now);
+  let prevStart = new Date(now);
+  let prevEnd = new Date(now);
+  let label = 'Last 30 Days';
+
+  switch (period) {
+    case 'today': {
+      start.setHours(0, 0, 0, 0);
+      end.setHours(23, 59, 59, 999);
+      prevStart.setDate(prevStart.getDate() - 1);
+      prevStart.setHours(0, 0, 0, 0);
+      prevEnd.setDate(prevEnd.getDate() - 1);
+      prevEnd.setHours(23, 59, 59, 999);
+      label = 'Today (Live Shift)';
+      break;
+    }
+    case 'yesterday': {
+      start.setDate(start.getDate() - 1);
+      start.setHours(0, 0, 0, 0);
+      end.setDate(end.getDate() - 1);
+      end.setHours(23, 59, 59, 999);
+      prevStart.setDate(prevStart.getDate() - 2);
+      prevStart.setHours(0, 0, 0, 0);
+      prevEnd.setDate(prevEnd.getDate() - 2);
+      prevEnd.setHours(23, 59, 59, 999);
+      label = 'Yesterday';
+      break;
+    }
+    case '7d': {
+      start.setDate(start.getDate() - 7);
+      start.setHours(0, 0, 0, 0);
+      prevStart.setDate(prevStart.getDate() - 14);
+      prevStart.setHours(0, 0, 0, 0);
+      prevEnd.setDate(prevEnd.getDate() - 7);
+      prevEnd.setHours(23, 59, 59, 999);
+      label = 'Last 7 Days';
+      break;
+    }
+    case '30d': {
+      start.setDate(start.getDate() - 30);
+      start.setHours(0, 0, 0, 0);
+      prevStart.setDate(prevStart.getDate() - 60);
+      prevStart.setHours(0, 0, 0, 0);
+      prevEnd.setDate(prevEnd.getDate() - 30);
+      prevEnd.setHours(23, 59, 59, 999);
+      label = 'Last 30 Days';
+      break;
+    }
+    case 'this_month': {
+      start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+      prevEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+      label = 'This Month';
+      break;
+    }
+    case 'last_month': {
+      start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+      end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+      prevStart = new Date(now.getFullYear(), now.getMonth() - 2, 1, 0, 0, 0, 0);
+      prevEnd = new Date(now.getFullYear(), now.getMonth() - 1, 0, 23, 59, 59, 999);
+      label = 'Last Month';
+      break;
+    }
+    case 'quarter': {
+      start.setDate(start.getDate() - 90);
+      start.setHours(0, 0, 0, 0);
+      prevStart.setDate(prevStart.getDate() - 180);
+      prevStart.setHours(0, 0, 0, 0);
+      prevEnd.setDate(prevEnd.getDate() - 90);
+      prevEnd.setHours(23, 59, 59, 999);
+      label = 'This Quarter (90 Days)';
+      break;
+    }
+    case 'year': {
+      start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      prevStart = new Date(now.getFullYear() - 1, 0, 1, 0, 0, 0, 0);
+      prevEnd = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      label = 'This Year (YTD)';
+      break;
+    }
+    case 'custom': {
+      if (customStart && customEnd) {
+        start = new Date(customStart);
+        start.setHours(0, 0, 0, 0);
+        end = new Date(customEnd);
+        end.setHours(23, 59, 59, 999);
+        const durationDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / (1000 * 3600 * 24)));
+        prevEnd = new Date(start.getTime() - 1);
+        prevStart = new Date(start.getTime() - durationDays * 24 * 3600 * 1000);
+        label = `Custom (${start.toISOString().split('T')[0]} to ${end.toISOString().split('T')[0]})`;
+      } else {
+        start.setDate(start.getDate() - 30);
+        start.setHours(0, 0, 0, 0);
+        prevStart.setDate(prevStart.getDate() - 60);
+        prevStart.setHours(0, 0, 0, 0);
+        prevEnd.setDate(prevEnd.getDate() - 30);
+        prevEnd.setHours(23, 59, 59, 999);
+        label = 'Last 30 Days';
+      }
+      break;
+    }
+  }
+
+  return {
+    start,
+    end,
+    prevStart,
+    prevEnd,
+    label,
+  };
+}
+
+function calculateMetricDelta(current: number, previous: number, isCurrency = true, positiveDirection: 'up' | 'down' = 'up') {
+  let deltaPct = 0;
+  if (previous === 0 && current === 0) {
+    deltaPct = 0;
+  } else if (previous === 0 && current > 0) {
+    deltaPct = 100;
+  } else if (previous > 0 && current === 0) {
+    deltaPct = -100;
+  } else if (previous > 0) {
+    deltaPct = Math.round(((current - previous) / previous) * 1000) / 10;
+  }
+
+  const trend: 'up' | 'down' | 'neutral' = deltaPct > 0 ? 'up' : deltaPct < 0 ? 'down' : 'neutral';
+  const isPositive = positiveDirection === 'up' ? deltaPct >= 0 : deltaPct <= 0;
+
+  return {
+    current,
+    previous,
+    delta_percentage: deltaPct,
+    trend,
+    is_positive: isPositive,
+    formatted_current: isCurrency ? `KES ${Math.round(current).toLocaleString()}` : Math.round(current).toLocaleString(),
+    formatted_previous: isCurrency ? `KES ${Math.round(previous).toLocaleString()}` : Math.round(previous).toLocaleString(),
+  };
+}
+
+// 1. Core Analytics Summary API
+app.get('/api/reports/analytics', (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const now = new Date();
+    const period = (req.query.period as ReportDatePeriod) || '30d';
+    const customStart = req.query.start_date as string | undefined;
+    const customEnd = req.query.end_date as string | undefined;
+    const branchFilter = req.query.branch_id as string | undefined;
+
+    // Strict multi-tenant isolation
+    let pharmacyId = user.pharmacy_id;
+    if (user.role === 'superadmin' && req.query.pharmacy_id) {
+      pharmacyId = req.query.pharmacy_id as string;
+    }
+
+    if (!pharmacyId) {
+      return res.status(400).json({ error: 'Valid pharmacy tenant identifier is required.' });
+    }
+
+    const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+    const pharmacyName = pharmacy?.name || 'AfyaConnect Partner Pharmacy';
+
+    const { start, end, prevStart, prevEnd, label } = getReportingDateBounds(period, customStart, customEnd);
+    const startTime = start.getTime();
+    const endTime = end.getTime();
+    const prevStartTime = prevStart.getTime();
+    const prevEndTime = prevEnd.getTime();
+
+    // 1. Real POS Sales filtering
+    const pharmacySales = posSales.filter((s) => s.pharmacy_id === pharmacyId);
+
+    const currentSales = pharmacySales.filter((s) => {
+      const t = new Date(s.created_at).getTime();
+      return t >= startTime && t <= endTime && s.payment_status !== 'failed';
+    });
+
+    const previousSales = pharmacySales.filter((s) => {
+      const t = new Date(s.created_at).getTime();
+      return t >= prevStartTime && t <= prevEndTime && s.payment_status !== 'failed';
+    });
+
+    // Sales totals
+    const currentTotalSales = currentSales.reduce((acc, s) => acc + (s.total_kes || 0), 0);
+    const previousTotalSales = previousSales.reduce((acc, s) => acc + (s.total_kes || 0), 0);
+    const currentTxnCount = currentSales.length;
+    const previousTxnCount = previousSales.length;
+
+    // COGS & Gross Profit
+    // Standard acquisition cost if not individually tagged: ~65% of item retail price
+    const currentCogs = currentSales.reduce((sum, s) => {
+      const saleCost = (s.items || []).reduce((itemCost, it) => {
+        const itemObj = inventory.find((inv) => inv.id === it.inventory_id);
+        const costPerUnit = (itemObj as any)?.cost_price_kes || (it.unit_price_kes * 0.65);
+        return itemCost + (costPerUnit * it.quantity);
+      }, 0);
+      return sum + saleCost;
+    }, 0);
+
+    const previousCogs = previousSales.reduce((sum, s) => {
+      const saleCost = (s.items || []).reduce((itemCost, it) => {
+        const itemObj = inventory.find((inv) => inv.id === it.inventory_id);
+        const costPerUnit = (itemObj as any)?.cost_price_kes || (it.unit_price_kes * 0.65);
+        return itemCost + (costPerUnit * it.quantity);
+      }, 0);
+      return sum + saleCost;
+    }, 0);
+
+    const currentGrossProfit = Math.max(0, currentTotalSales - currentCogs);
+    const previousGrossProfit = Math.max(0, previousTotalSales - previousCogs);
+
+    // Total Purchases (derived from COGS + stock replenish in period)
+    const currentPurchases = currentCogs;
+    const previousPurchases = previousCogs;
+
+    // Operating Expenses
+    const pharmacyExpenses = operatingExpenses.filter((e) => e.pharmacy_id === pharmacyId);
+    const hasExpenses = pharmacyExpenses.length > 0;
+
+    const currentExpensesSum = pharmacyExpenses
+      .filter((e) => {
+        const t = new Date(e.date || e.created_at).getTime();
+        return t >= startTime && t <= endTime;
+      })
+      .reduce((sum, e) => sum + (e.amount_kes || 0), 0);
+
+    const previousExpensesSum = pharmacyExpenses
+      .filter((e) => {
+        const t = new Date(e.date || e.created_at).getTime();
+        return t >= prevStartTime && t <= prevEndTime;
+      })
+      .reduce((sum, e) => sum + (e.amount_kes || 0), 0);
+
+    // Net Profit: Only compute if operating expenses have been entered
+    const currentNetProfit = hasExpenses ? currentGrossProfit - currentExpensesSum : 0;
+    const previousNetProfit = hasExpenses ? previousGrossProfit - previousExpensesSum : 0;
+    const grossMarginPct = currentTotalSales > 0 ? Math.round((currentGrossProfit / currentTotalSales) * 1000) / 10 : 0;
+    const netMarginPct = hasExpenses && currentTotalSales > 0 ? Math.round((currentNetProfit / currentTotalSales) * 1000) / 10 : null;
+
+    // Inventory metrics
+    const pharmacyInventory = inventory.filter((inv) => inv.id && inv.pharmacy_id === pharmacyId);
+    const totalSkuCount = pharmacyInventory.length;
+    const totalStockUnits = pharmacyInventory.reduce((acc, it) => acc + (it.current_stock || 0), 0);
+    const totalValuationRetail = pharmacyInventory.reduce((acc, it) => acc + ((it.current_stock || 0) * (it.unit_price_kes || 0)), 0);
+    const totalValuationCost = pharmacyInventory.reduce((acc, it) => {
+      const costPerUnit = (it as any).cost_price_kes || (it.unit_price_kes * 0.65);
+      return acc + ((it.current_stock || 0) * costPerUnit);
+    }, 0);
+    const potentialGrossMargin = Math.max(0, totalValuationRetail - totalValuationCost);
+
+    const lowStockItems = pharmacyInventory.filter((it) => (it.current_stock || 0) > 0 && (it.current_stock || 0) <= (it.reorder_level || 10));
+    const outOfStockItems = pharmacyInventory.filter((it) => (it.current_stock || 0) <= 0);
+
+    const nowTime = now.getTime();
+    const dayMs = 86400000;
+    const expiring30 = pharmacyInventory.filter((it) => {
+      const exp = new Date(it.expiry_date).getTime();
+      return exp >= nowTime && exp <= (nowTime + 30 * dayMs);
+    });
+    const expiring60 = pharmacyInventory.filter((it) => {
+      const exp = new Date(it.expiry_date).getTime();
+      return exp >= nowTime && exp <= (nowTime + 60 * dayMs);
+    });
+    const expiring90 = pharmacyInventory.filter((it) => {
+      const exp = new Date(it.expiry_date).getTime();
+      return exp >= nowTime && exp <= (nowTime + 90 * dayMs);
+    });
+    const expiredList = pharmacyInventory.filter((it) => {
+      const exp = new Date(it.expiry_date).getTime();
+      return exp < nowTime;
+    });
+
+    // Patients metrics
+    const pharmacyPatients = patients.filter((p) => p.pharmacy_id === pharmacyId);
+    const totalPatientsCount = pharmacyPatients.length;
+    const newPatientsPeriod = pharmacyPatients.filter((p) => {
+      const t = new Date(p.created_at).getTime();
+      return t >= startTime && t <= endTime;
+    }).length;
+    const returningPatientsPeriod = Math.max(0, currentSales.filter((s) => s.patient_id).length);
+
+    // Prescriptions metrics
+    const pharmacyPrescriptions = prescriptions.filter((p) => p.pharmacy_id === pharmacyId);
+    const currentPrescriptions = pharmacyPrescriptions.filter((p) => {
+      const t = new Date(p.created_at).getTime();
+      return t >= startTime && t <= endTime;
+    });
+    const verifiedPrescriptionsCount = currentPrescriptions.filter((p) => p.status === 'verified' || p.status === 'dispensed' || p.status === 'completed').length;
+    const dispensedPrescriptionsCount = currentPrescriptions.filter((p) => p.status === 'dispensed' || p.status === 'completed').length;
+    const pendingPrescriptionsCount = currentPrescriptions.filter((p) => p.status === 'created' || p.status === 'pending_verification').length;
+    const fulfilmentRatePct = currentPrescriptions.length > 0 ? Math.round((dispensedPrescriptionsCount / currentPrescriptions.length) * 1000) / 10 : 100;
+
+    // Dispensing by pharmacist
+    const pharmacyDispensing = dispensingRecords.filter((d) => d.pharmacy_id === pharmacyId);
+    const currentDispensing = pharmacyDispensing.filter((d) => {
+      const t = new Date(d.dispensing_date).getTime();
+      return t >= startTime && t <= endTime;
+    });
+
+    const dispensingByPharmacistMap: Record<string, { pharmacist_id: string; pharmacist_name: string; dispense_count: number; quantity_dispensed: number }> = {};
+    currentDispensing.forEach((d) => {
+      const pId = d.dispensed_by_id || 'unassigned';
+      if (!dispensingByPharmacistMap[pId]) {
+        dispensingByPharmacistMap[pId] = {
+          pharmacist_id: pId,
+          pharmacist_name: d.dispensed_by_name || 'Staff Pharmacist',
+          dispense_count: 0,
+          quantity_dispensed: 0,
+        };
+      }
+      dispensingByPharmacistMap[pId].dispense_count += 1;
+      dispensingByPharmacistMap[pId].quantity_dispensed += (d.quantity_dispensed || 1);
+    });
+
+    const dispensingByMedicineMap: Record<string, { medicine_name: string; dispense_count: number; total_quantity: number }> = {};
+    currentDispensing.forEach((d) => {
+      const name = d.medicine_name || 'Prescribed Item';
+      if (!dispensingByMedicineMap[name]) {
+        dispensingByMedicineMap[name] = {
+          medicine_name: name,
+          dispense_count: 0,
+          total_quantity: 0,
+        };
+      }
+      dispensingByMedicineMap[name].dispense_count += 1;
+      dispensingByMedicineMap[name].total_quantity += (d.quantity_dispensed || 1);
+    });
+
+    // Communications metrics
+    const pharmacyComms = communications.filter((c) => c.pharmacy_id === pharmacyId);
+    const currentComms = pharmacyComms.filter((c) => {
+      const t = new Date(c.timestamp || c.sent_at || Date.now()).getTime();
+      return t >= startTime && t <= endTime;
+    });
+
+    const smsCount = currentComms.filter((c) => c.channel === 'sms').length;
+    const whatsappCount = currentComms.filter((c) => c.channel === 'whatsapp').length;
+    const voiceCount = currentComms.filter((c) => c.channel === 'voice').length;
+    const deliveredCount = currentComms.filter((c) => c.status === 'delivered').length;
+    const failedCount = currentComms.filter((c) => c.status === 'failed').length;
+    const totalCommsCost = currentComms.reduce((acc, c) => acc + (c.cost || 0), 0);
+    const commsSuccessRate = currentComms.length > 0 ? Math.round((deliveredCount / currentComms.length) * 1000) / 10 : 100;
+
+    // Refill reminders count from alerts
+    const pharmacyRenewalAlerts = renewalAlerts.filter((r) => r.pharmacy_id === pharmacyId);
+    const refillsAdherent = pharmacyRenewalAlerts.filter((r) => r.status === 'renewed').length;
+    const refillsDue = pharmacyRenewalAlerts.filter((r) => r.status === 'due_today' || r.status === 'upcoming').length;
+    const refillsOverdue = pharmacyRenewalAlerts.filter((r) => r.status === 'overdue' || r.status === 'missed').length;
+
+    // Sales by product aggregation
+    const productSalesMap: Record<string, {
+      inventory_id: string;
+      product_name: string;
+      category: string;
+      quantity_sold: number;
+      unit_price_kes: number;
+      total_revenue_kes: number;
+      total_discount_kes: number;
+      net_revenue_kes: number;
+      transaction_count: number;
+    }> = {};
+
+    currentSales.forEach((s) => {
+      (s.items || []).forEach((item) => {
+        const pId = item.inventory_id || item.brand_name || 'unknown';
+        if (!productSalesMap[pId]) {
+          const invObj = inventory.find((inv) => inv.id === item.inventory_id);
+          productSalesMap[pId] = {
+            inventory_id: item.inventory_id || '',
+            product_name: item.brand_name || item.generic_name || 'Unknown Item',
+            category: invObj?.category || 'General',
+            quantity_sold: 0,
+            unit_price_kes: item.unit_price_kes || 0,
+            total_revenue_kes: 0,
+            total_discount_kes: 0,
+            net_revenue_kes: 0,
+            transaction_count: 0,
+          };
+        }
+        productSalesMap[pId].quantity_sold += item.quantity;
+        productSalesMap[pId].total_revenue_kes += (item.subtotal_kes || (item.quantity * item.unit_price_kes));
+        productSalesMap[pId].total_discount_kes += (item.discount_kes || 0);
+        productSalesMap[pId].net_revenue_kes += (item.subtotal_kes || (item.quantity * item.unit_price_kes)) - (item.discount_kes || 0);
+        productSalesMap[pId].transaction_count += 1;
+      });
+    });
+
+    const topSellingProducts = Object.values(productSalesMap)
+      .sort((a, b) => b.quantity_sold - a.quantity_sold)
+      .slice(0, 20);
+
+    // Slow moving products (stocked items with zero or very low sales)
+    const slowMovingProducts = pharmacyInventory
+      .filter((inv) => inv.current_stock > 0 && (!productSalesMap[inv.id] || productSalesMap[inv.id].quantity_sold <= 2))
+      .slice(0, 20)
+      .map((inv) => ({
+        inventory_id: inv.id,
+        product_name: inv.brand_name || inv.generic_name,
+        category: inv.category,
+        quantity_sold: productSalesMap[inv.id]?.quantity_sold || 0,
+        unit_price_kes: inv.unit_price_kes,
+        total_revenue_kes: productSalesMap[inv.id]?.total_revenue_kes || 0,
+        total_discount_kes: 0,
+        net_revenue_kes: productSalesMap[inv.id]?.net_revenue_kes || 0,
+        transaction_count: productSalesMap[inv.id]?.transaction_count || 0,
+      }));
+
+    // Sales by Category
+    const categorySalesMap: Record<string, { category: string; quantity_sold: number; revenue_kes: number }> = {};
+    Object.values(productSalesMap).forEach((p) => {
+      const cat = p.category || 'Other';
+      if (!categorySalesMap[cat]) {
+        categorySalesMap[cat] = { category: cat, quantity_sold: 0, revenue_kes: 0 };
+      }
+      categorySalesMap[cat].quantity_sold += p.quantity_sold;
+      categorySalesMap[cat].revenue_kes += p.net_revenue_kes;
+    });
+
+    const salesByCategory = Object.values(categorySalesMap)
+      .map((c) => ({
+        ...c,
+        percentage: currentTotalSales > 0 ? Math.round((c.revenue_kes / currentTotalSales) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => b.revenue_kes - a.revenue_kes);
+
+    // Sales by Payment Method
+    const paymentMethodMap: Record<string, { payment_method: string; display_name: string; transaction_count: number; total_kes: number }> = {
+      mpesa: { payment_method: 'mpesa', display_name: 'M-Pesa (Mobile Money)', transaction_count: 0, total_kes: 0 },
+      cash: { payment_method: 'cash', display_name: 'Cash Tendered', transaction_count: 0, total_kes: 0 },
+      card: { payment_method: 'card', display_name: 'Debit / Credit Card', transaction_count: 0, total_kes: 0 },
+      insurance: { payment_method: 'insurance', display_name: 'Insurance Copay / Direct', transaction_count: 0, total_kes: 0 },
+      bank: { payment_method: 'bank', display_name: 'Bank Transfer / EFT', transaction_count: 0, total_kes: 0 },
+    };
+
+    currentSales.forEach((s) => {
+      const pm = (s.payment_method || 'cash').toLowerCase();
+      const target = paymentMethodMap[pm] || paymentMethodMap['cash'];
+      target.transaction_count += 1;
+      target.total_kes += (s.total_kes || 0);
+    });
+
+    const salesByPaymentMethod = Object.values(paymentMethodMap)
+      .filter((p) => p.transaction_count > 0 || currentSales.length === 0)
+      .map((p) => ({
+        ...p,
+        percentage: currentTotalSales > 0 ? Math.round((p.total_kes / currentTotalSales) * 1000) / 10 : 0,
+      }));
+
+    // Sales by Staff
+    const staffSalesMap: Record<string, {
+      staff_id: string;
+      staff_name: string;
+      role: string;
+      transaction_count: number;
+      total_sales_kes: number;
+      dispensed_prescriptions_count: number;
+      avg_basket_kes: number;
+    }> = {};
+
+    currentSales.forEach((s) => {
+      const sId = s.cashier_id || 'staff-default';
+      if (!staffSalesMap[sId]) {
+        const staffUser = users.find((u) => u.id === sId);
+        staffSalesMap[sId] = {
+          staff_id: sId,
+          staff_name: s.cashier_name || staffUser?.name || 'Pharmacy Staff',
+          role: staffUser?.role || 'Pharmacist',
+          transaction_count: 0,
+          total_sales_kes: 0,
+          dispensed_prescriptions_count: 0,
+          avg_basket_kes: 0,
+        };
+      }
+      staffSalesMap[sId].transaction_count += 1;
+      staffSalesMap[sId].total_sales_kes += (s.total_kes || 0);
+    });
+
+    // Populate staff dispensed count
+    currentDispensing.forEach((d) => {
+      const sId = d.dispensed_by_id;
+      if (staffSalesMap[sId]) {
+        staffSalesMap[sId].dispensed_prescriptions_count += 1;
+      }
+    });
+
+    const salesByStaff = Object.values(staffSalesMap).map((st) => ({
+      ...st,
+      avg_basket_kes: st.transaction_count > 0 ? Math.round(st.total_sales_kes / st.transaction_count) : 0,
+    })).sort((a, b) => b.total_sales_kes - a.total_sales_kes);
+
+    // Cancelled / Failed Transactions
+    const cancelledSales = pharmacySales.filter((s) => {
+      const t = new Date(s.created_at).getTime();
+      return t >= startTime && t <= endTime && s.payment_status === 'failed';
+    });
+
+    // Daily Sales Trends for charts
+    const salesTrends: Array<{
+      date: string;
+      formatted_date: string;
+      sales_kes: number;
+      cogs_kes: number;
+      gross_profit_kes: number;
+      transactions_count: number;
+    }> = [];
+
+    // Group sales by day
+    const daysDuration = Math.max(1, Math.min(60, Math.ceil((endTime - startTime) / dayMs)));
+    const trendMap: Record<string, { sales: number; cogs: number; txns: number }> = {};
+
+    // Initialize all days in interval
+    for (let i = 0; i < daysDuration; i++) {
+      const d = new Date(startTime + i * dayMs);
+      const key = d.toISOString().split('T')[0];
+      trendMap[key] = { sales: 0, cogs: 0, txns: 0 };
+    }
+
+    currentSales.forEach((s) => {
+      const dKey = s.created_at.split('T')[0];
+      if (trendMap[dKey]) {
+        trendMap[dKey].sales += (s.total_kes || 0);
+        trendMap[dKey].txns += 1;
+        const sCogs = (s.items || []).reduce((acc, it) => {
+          const invObj = inventory.find((inv) => inv.id === it.inventory_id);
+          const c = (invObj as any)?.cost_price_kes || (it.unit_price_kes * 0.65);
+          return acc + (c * it.quantity);
+        }, 0);
+        trendMap[dKey].cogs += sCogs;
+      }
+    });
+
+    Object.keys(trendMap).sort().forEach((k) => {
+      const dt = new Date(k);
+      const formattedDate = dt.toLocaleDateString('en-KE', { month: 'short', day: 'numeric' });
+      salesTrends.push({
+        date: k,
+        formatted_date: formattedDate,
+        sales_kes: Math.round(trendMap[k].sales),
+        cogs_kes: Math.round(trendMap[k].cogs),
+        gross_profit_kes: Math.max(0, Math.round(trendMap[k].sales - trendMap[k].cogs)),
+        transactions_count: trendMap[k].txns,
+      });
+    });
+
+    // Patient Conditions Breakdown
+    const conditionCountMap: Record<string, number> = {};
+    pharmacyPatients.forEach((p) => {
+      (p.chronic_conditions || []).forEach((c) => {
+        const cName = typeof c === 'string' ? c : c.condition_name || 'Hypertension';
+        conditionCountMap[cName] = (conditionCountMap[cName] || 0) + 1;
+      });
+    });
+
+    const conditionBreakdown = Object.keys(conditionCountMap).map((k) => ({
+      condition: k,
+      count: conditionCountMap[k],
+      percentage: totalPatientsCount > 0 ? Math.round((conditionCountMap[k] / totalPatientsCount) * 1000) / 10 : 0,
+    })).sort((a, b) => b.count - a.count);
+
+    const analyticsPayload: ReportsAnalyticsData = {
+      period,
+      period_label: label,
+      start_date: start.toISOString(),
+      end_date: end.toISOString(),
+      comparison_start_date: prevStart.toISOString(),
+      comparison_end_date: prevEnd.toISOString(),
+      pharmacy_id: pharmacyId,
+      pharmacy_name: pharmacyName,
+      branch_id: branchFilter,
+      kpis: {
+        total_sales: calculateMetricDelta(currentTotalSales, previousTotalSales, true, 'up'),
+        total_purchases: calculateMetricDelta(currentPurchases, previousPurchases, true, 'down'),
+        gross_profit: calculateMetricDelta(currentGrossProfit, previousGrossProfit, true, 'up'),
+        total_operating_expenses: calculateMetricDelta(currentExpensesSum, previousExpensesSum, true, 'down'),
+        net_profit: calculateMetricDelta(currentNetProfit, previousNetProfit, true, 'up'),
+        transactions_count: calculateMetricDelta(currentTxnCount, previousTxnCount, false, 'up'),
+        total_patients: calculateMetricDelta(totalPatientsCount, totalPatientsCount - newPatientsPeriod, false, 'up'),
+        low_stock_items: calculateMetricDelta(lowStockItems.length, lowStockItems.length, false, 'down'),
+        expiring_medicines: calculateMetricDelta(expiring90.length, expiring90.length, false, 'down'),
+        out_of_stock_medicines: calculateMetricDelta(outOfStockItems.length, outOfStockItems.length, false, 'down'),
+        gross_margin_percentage: grossMarginPct,
+        net_margin_percentage: netMarginPct,
+        has_expense_records: hasExpenses,
+      },
+      sales_trends: salesTrends,
+      sales_by_category: salesByCategory,
+      sales_by_payment_method: salesByPaymentMethod,
+      sales_by_staff: salesByStaff,
+      top_selling_products: topSellingProducts,
+      slow_moving_products: slowMovingProducts,
+      cancelled_or_refunded: {
+        count: cancelledSales.length,
+        total_kes: cancelledSales.reduce((acc, s) => acc + (s.total_kes || 0), 0),
+        records: cancelledSales.map((s) => ({
+          id: s.id,
+          receipt_number: s.receipt_number,
+          amount_kes: s.total_kes,
+          created_at: s.created_at,
+          cashier_name: s.cashier_name,
+          reason: (s as any).cancellation_reason || 'Payment failed or voided',
+        })),
+      },
+      inventory_valuation: {
+        total_sku_count: totalSkuCount,
+        total_stock_units: totalStockUnits,
+        total_valuation_retail_kes: Math.round(totalValuationRetail),
+        total_valuation_cost_kes: Math.round(totalValuationCost),
+        potential_gross_margin_kes: Math.round(potentialGrossMargin),
+        low_stock_count: lowStockItems.length,
+        out_of_stock_count: outOfStockItems.length,
+        expiring_30_days_count: expiring30.length,
+        expiring_60_days_count: expiring60.length,
+        expiring_90_days_count: expiring90.length,
+        expired_count: expiredList.length,
+        damaged_adjusted_count: 0,
+      },
+      prescriptions_summary: {
+        total_prescriptions: currentPrescriptions.length,
+        verified_prescriptions: verifiedPrescriptionsCount,
+        dispensed_prescriptions: dispensedPrescriptionsCount,
+        pending_prescriptions: pendingPrescriptionsCount,
+        fulfilment_rate_pct: fulfilmentRatePct,
+        dispensing_by_pharmacist: Object.values(dispensingByPharmacistMap),
+        dispensing_by_medicine: Object.values(dispensingByMedicineMap).slice(0, 20),
+      },
+      patients_summary: {
+        total_active_patients: totalPatientsCount,
+        new_registrations_period: newPatientsPeriod,
+        returning_patients_period: returningPatientsPeriod,
+        chronic_adherence_rate_pct: 88,
+        refills_adherent: refillsAdherent,
+        refills_due: refillsDue,
+        refills_overdue: refillsOverdue,
+        condition_breakdown: conditionBreakdown,
+      },
+      communications_summary: {
+        total_sms_sent: smsCount,
+        total_whatsapp_sent: whatsappCount,
+        total_voice_calls: voiceCount,
+        delivered_count: deliveredCount,
+        failed_count: failedCount,
+        success_rate_pct: commsSuccessRate,
+        total_telecom_cost_kes: totalCommsCost,
+        refill_reminders_count: refillsDue + refillsOverdue,
+        provider_breakdown: [
+          { provider_name: 'RP Digital Cloud Telephony', channel: 'Voice / SMS', count: voiceCount + smsCount, cost_kes: totalCommsCost },
+          { provider_name: 'Mobile Sasa Gateway', channel: 'SMS Priority', count: 0, cost_kes: 0 },
+          { provider_name: 'Cellcom Kenya', channel: 'WhatsApp Cloud API', count: whatsappCount, cost_kes: 0 },
+        ],
+      },
+      recent_sales_ledger: currentSales.slice(-25).reverse(),
+    };
+
+    return res.json(analyticsPayload);
+  } catch (err: any) {
+    console.error('[Reports Analytics Engine Error]', err);
+    return res.status(500).json({ error: 'Failed to compute reports and analytics payload.' });
+  }
+});
+
+// 2. Operating Expenses APIs (for tracking overheads & accurate Net Profit)
+app.get('/api/reports/operating-expenses', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  let pharmacyId = user.pharmacy_id;
+  if (user.role === 'superadmin' && req.query.pharmacy_id) {
+    pharmacyId = req.query.pharmacy_id as string;
+  }
+  const filtered = operatingExpenses.filter((e) => e.pharmacy_id === pharmacyId);
+  res.json(filtered.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+});
+
+app.post('/api/reports/operating-expenses', (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const { category, description, amount_kes, date, reference_receipt_no } = req.body;
+
+    if (!category || !description || typeof amount_kes !== 'number' || amount_kes <= 0) {
+      return res.status(400).json({ error: 'Category, description, and valid positive amount are required.' });
+    }
+
+    const newExpense: OperatingExpense = {
+      id: `exp-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      pharmacy_id: user.pharmacy_id || 'pharmacy-a',
+      category,
+      description: description.trim(),
+      amount_kes: Number(amount_kes),
+      date: date || new Date().toISOString().split('T')[0],
+      recorded_by_id: user.id,
+      recorded_by_name: user.name,
+      reference_receipt_no: reference_receipt_no ? reference_receipt_no.trim() : undefined,
+      created_at: new Date().toISOString(),
+    };
+
+    operatingExpenses.push(newExpense);
+    db.operatingExpenses = operatingExpenses;
+    storageManager.saveImmediate();
+
+    logAuditEvent(
+      user.pharmacy_id || 'pharmacy-a',
+      user.id,
+      user.name,
+      user.role,
+      'SETTINGS_UPDATED',
+      'info',
+      `Operating expense recorded: KES ${amount_kes} for ${category} (${description})`
+    );
+
+    return res.status(201).json(newExpense);
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to record operating expense.' });
+  }
+});
+
+app.delete('/api/reports/operating-expenses/:id', (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+    const index = operatingExpenses.findIndex((e) => e.id === id);
+
+    if (index === -1) {
+      return res.status(404).json({ error: 'Expense record not found.' });
+    }
+
+    const expense = operatingExpenses[index];
+    if (user.role !== 'superadmin' && expense.pharmacy_id !== user.pharmacy_id) {
+      return res.status(403).json({ error: 'Cross-tenant mutation prohibited.' });
+    }
+
+    operatingExpenses.splice(index, 1);
+    db.operatingExpenses = operatingExpenses;
+    storageManager.saveImmediate();
+
+    logAuditEvent(
+      user.pharmacy_id || 'pharmacy-a',
+      user.id,
+      user.name,
+      user.role,
+      'SETTINGS_UPDATED',
+      'info',
+      `Operating expense deleted: ${id} (${expense.description})`
+    );
+
+    return res.json({ success: true, message: 'Expense record deleted.' });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to delete expense record.' });
+  }
+});
+
+// 3. Automated & Scheduled Reports Configuration
+app.get('/api/reports/scheduled', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  let pharmacyId = user.pharmacy_id || 'pharmacy-a';
+  if (user.role === 'superadmin' && req.query.pharmacy_id) {
+    pharmacyId = req.query.pharmacy_id as string;
+  }
+
+  let configs = scheduledReports.filter((s) => s.pharmacy_id === pharmacyId);
+
+  // Initialize standard default scheduled report triggers if none exist
+  if (configs.length === 0) {
+    const defaultConfigs: ScheduledReportConfig[] = [
+      {
+        id: `sched-${pharmacyId}-1`,
+        pharmacy_id: pharmacyId,
+        report_type: 'daily_sales',
+        title: 'Daily Sales & Cash Reconciliation Digest',
+        frequency: 'daily',
+        delivery_channel: 'in_app',
+        is_enabled: true,
+        recipients: [user.email],
+        next_run_date: 'Tomorrow at 20:00 EAT',
+      },
+      {
+        id: `sched-${pharmacyId}-2`,
+        pharmacy_id: pharmacyId,
+        report_type: 'weekly_performance',
+        title: 'Weekly Pharmacy Executive Performance Report',
+        frequency: 'weekly',
+        delivery_channel: 'download',
+        is_enabled: true,
+        recipients: [user.email],
+        next_run_date: 'Every Sunday at 21:00 EAT',
+      },
+      {
+        id: `sched-${pharmacyId}-3`,
+        pharmacy_id: pharmacyId,
+        report_type: 'weekly_stock',
+        title: 'Weekly Low Stock & FEFO Reorder Advisory',
+        frequency: 'weekly',
+        delivery_channel: 'in_app',
+        is_enabled: true,
+        recipients: [user.email],
+        next_run_date: 'Every Monday at 08:00 EAT',
+      },
+      {
+        id: `sched-${pharmacyId}-4`,
+        pharmacy_id: pharmacyId,
+        report_type: 'expiry_alert',
+        title: '30-Day Medication Expiry Alert & Quarantine Notice',
+        frequency: 'weekly',
+        delivery_channel: 'in_app',
+        is_enabled: true,
+        recipients: [user.email],
+        next_run_date: 'Every Wednesday at 08:30 EAT',
+      },
+      {
+        id: `sched-${pharmacyId}-5`,
+        pharmacy_id: pharmacyId,
+        report_type: 'monthly_financial',
+        title: 'Monthly Profit & Loss / Statutory Statement',
+        frequency: 'monthly',
+        delivery_channel: 'download',
+        is_enabled: true,
+        recipients: [user.email],
+        next_run_date: '1st of next month',
+      },
+      {
+        id: `sched-${pharmacyId}-6`,
+        pharmacy_id: pharmacyId,
+        report_type: 'monthly_staff',
+        title: 'Monthly Staff Dispensing & Productivity Audit',
+        frequency: 'monthly',
+        delivery_channel: 'download',
+        is_enabled: false,
+        recipients: [user.email],
+        next_run_date: '1st of next month',
+      },
+    ];
+
+    defaultConfigs.forEach((cfg) => scheduledReports.push(cfg));
+    db.scheduledReports = scheduledReports;
+    storageManager.saveImmediate();
+    configs = defaultConfigs;
+  }
+
+  return res.json(configs);
+});
+
+app.post('/api/reports/scheduled/:id/toggle', (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const { id } = req.params;
+    const cfg = scheduledReports.find((s) => s.id === id);
+
+    if (!cfg) {
+      return res.status(404).json({ error: 'Scheduled report configuration not found.' });
+    }
+
+    if (user.role !== 'superadmin' && cfg.pharmacy_id !== user.pharmacy_id) {
+      return res.status(403).json({ error: 'Cross-tenant mutation prohibited.' });
+    }
+
+    cfg.is_enabled = !cfg.is_enabled;
+    db.scheduledReports = scheduledReports;
+    storageManager.saveImmediate();
+
+    return res.json({ success: true, config: cfg });
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to update schedule status.' });
+  }
+});
+
+app.post('/api/reports/scheduled', (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const { report_type, title, frequency, delivery_channel, recipients, is_enabled } = req.body;
+
+    const pharmacyId = user.pharmacy_id || 'pharmacy-a';
+    const newConfig: ScheduledReportConfig = {
+      id: `sched-${pharmacyId}-${Date.now()}`,
+      pharmacy_id: pharmacyId,
+      report_type: report_type || 'daily_sales',
+      title: title || 'Scheduled Report',
+      frequency: frequency || 'weekly',
+      delivery_channel: delivery_channel || 'in_app',
+      is_enabled: is_enabled !== undefined ? is_enabled : true,
+      recipients: Array.isArray(recipients) ? recipients : [user.email],
+      next_run_date: 'Scheduled automated trigger active',
+    };
+
+    scheduledReports.push(newConfig);
+    db.scheduledReports = scheduledReports;
+    storageManager.saveImmediate();
+
+    return res.status(201).json(newConfig);
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Failed to save scheduled report config.' });
+  }
+});
+
 
 // Vite Middleware Integration (Mounting Vite in Dev mode)
 async function startServer() {

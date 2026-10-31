@@ -66,6 +66,10 @@ import {
   PendingPackageUpgrade,
   ScheduledPackageDowngrade,
   InAppNotification,
+  OperatingExpense,
+  ScheduledReportConfig,
+  ReportsAnalyticsData,
+  ReportDatePeriod,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -2460,6 +2464,97 @@ export const api = {
         'Content-Type': 'application/json',
         ...(headers || {}),
       },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // Reports & Analytics APIs
+  async getReportsAnalytics(params: {
+    period?: ReportDatePeriod;
+    start_date?: string;
+    end_date?: string;
+    branch_id?: string;
+    pharmacy_id?: string;
+  } = {}): Promise<ReportsAnalyticsData> {
+    const query = new URLSearchParams();
+    if (params.period) query.append('period', params.period);
+    if (params.start_date) query.append('start_date', params.start_date);
+    if (params.end_date) query.append('end_date', params.end_date);
+    if (params.branch_id) query.append('branch_id', params.branch_id);
+    if (params.pharmacy_id) query.append('pharmacy_id', params.pharmacy_id);
+
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    const res = await fetch(`/api/reports/analytics${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getOperatingExpenses(pharmacy_id?: string): Promise<OperatingExpense[]> {
+    const query = pharmacy_id ? `?pharmacy_id=${encodeURIComponent(pharmacy_id)}` : '';
+    const res = await fetch(`/api/reports/operating-expenses${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async createOperatingExpense(payload: {
+    category: string;
+    description: string;
+    amount_kes: number;
+    date?: string;
+    reference_receipt_no?: string;
+  }): Promise<OperatingExpense> {
+    const res = await fetch('/api/reports/operating-expenses', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async deleteOperatingExpense(id: string): Promise<boolean> {
+    const res = await fetch(`/api/reports/operating-expenses/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    return res.ok;
+  },
+
+  async getScheduledReports(pharmacy_id?: string): Promise<ScheduledReportConfig[]> {
+    const query = pharmacy_id ? `?pharmacy_id=${encodeURIComponent(pharmacy_id)}` : '';
+    const res = await fetch(`/api/reports/scheduled${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    return res.json();
+  },
+
+  async toggleScheduledReport(id: string): Promise<ScheduledReportConfig> {
+    const res = await fetch(`/api/reports/scheduled/${id}/toggle`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.config;
+  },
+
+  async createScheduledReport(payload: Partial<ScheduledReportConfig>): Promise<ScheduledReportConfig> {
+    const res = await fetch('/api/reports/scheduled', {
+      method: 'POST',
+      headers: getHeaders(),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
