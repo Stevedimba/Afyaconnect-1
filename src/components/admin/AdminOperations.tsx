@@ -40,6 +40,10 @@ import {
   ShoppingCart,
   MapPin,
   Zap,
+  Phone,
+  Mail,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import {
   PatientRecord,
@@ -51,6 +55,7 @@ import {
   PharmacyTenant,
   SubscriptionTier,
   DeliveryTask,
+  CourierPartner,
   PharmacyQuotaStatus,
   PharmacyBranch,
 } from '../../types';
@@ -59,6 +64,7 @@ import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
 import { AddBranchModal } from '../pharmacy/AddBranchModal';
 import { CreateUserModal } from '../users/CreateUserModal';
 import { EditUserModal } from '../users/EditUserModal';
+import { CourierModal } from '../courier/CourierModal';
 import { RoleReportsView } from '../reports/RoleReportsView';
 import { UserCredentialsSlipModal } from '../users/UserCredentialsSlipModal';
 import { TodayPharmacyCommandCentre } from './TodayPharmacyCommandCentre';
@@ -133,8 +139,19 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
   // Delivery & Dispatch Operations State
   const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
+  const [couriers, setCouriers] = useState<CourierPartner[]>([]);
+  const [deliverySubTab, setDeliverySubTab] = useState<'deliveries' | 'couriers'>('deliveries');
   const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'pending' | 'out_for_delivery' | 'delivered'>('all');
+  const [courierSearchQuery, setCourierSearchQuery] = useState('');
+  const [courierTypeFilter, setCourierTypeFilter] = useState<string>('all');
+  const [courierStatusFilter, setCourierStatusFilter] = useState<string>('all');
   const [showScheduleDeliveryModal, setShowScheduleDeliveryModal] = useState(false);
+  const [showCourierModal, setShowCourierModal] = useState(false);
+  const [selectedCourierForEdit, setSelectedCourierForEdit] = useState<CourierPartner | null>(null);
+  const [courierSuspendPrompt, setCourierSuspendPrompt] = useState<{ courier: CourierPartner; action: 'suspend' | 'activate' } | null>(null);
+  const [courierSuspendReason, setCourierSuspendReason] = useState('');
+  const [isProcessingCourierStatus, setIsProcessingCourierStatus] = useState(false);
+  const [courierFeedback, setCourierFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [deliverySuccessMsg, setDeliverySuccessMsg] = useState<string | null>(null);
   const [newDeliveryForm, setNewDeliveryForm] = useState({
     patient_id: '',
@@ -142,22 +159,23 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     delivery_address: '',
     delivery_window: 'After 10:00 AM',
     contact_phone: '',
+    courier_id: '',
     notes: '',
   });
 
   const handleOpenAddBranch = () => {
     const isPremium = activePharmacy?.subscription_plan === 'premium';
-    if (!isPremium) {
-      setShowAddBranchModal(true);
-      return;
-    }
-
     const branchQuota = quotaStatus?.quotas?.branches;
     const currentBranches = activePharmacy?.branches?.length || 1;
-    const branchLimit = branchQuota?.limit ?? 10;
+    const branchLimit = branchQuota?.limit ?? (isPremium ? 10 : 1);
 
-    if (branchLimit > 0 && currentBranches >= branchLimit) {
-      setQuotaTriggeredAction('Provision New Physical Branch (Maximum 10-Branch Cap Reached)');
+    // Multi-branch requires AfyaCare Premium. If not on Premium, or if Premium has reached 10-branch limit:
+    if (!isPremium || (branchLimit > 0 && currentBranches >= branchLimit)) {
+      setQuotaTriggeredAction(
+        isPremium
+          ? 'Provision New Satellite Branch (Maximum 10-Branch Cap Reached)'
+          : 'Provision New Satellite Branch (Multi-Branch Management Requires AfyaCare Premium)'
+      );
       setShowQuotaExceededModal(true);
       return;
     }
@@ -182,8 +200,11 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
   const handleOpenCreateStaff = () => {
     const staffQuota = quotaStatus?.quotas?.staff_users;
-    if (staffQuota && staffQuota.limit > 0 && staffQuota.current >= staffQuota.limit) {
-      setQuotaTriggeredAction('Provision New Staff User Account');
+    const currentStaffCount = users.filter((u) => u.pharmacy_id === activePharmacy?.id).length;
+    const staffLimit = staffQuota?.limit ?? (activePharmacy?.subscription_plan === 'basic' ? 3 : activePharmacy?.subscription_plan === 'standard' ? 10 : -1);
+
+    if (staffLimit !== -1 && staffLimit > 0 && (currentStaffCount >= staffLimit || (staffQuota && staffQuota.current >= staffLimit))) {
+      setQuotaTriggeredAction('Provision New Staff User Account (Staff Seat Limit Reached)');
       setShowQuotaExceededModal(true);
       return;
     }
@@ -194,7 +215,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const handleOpenAddPatient = () => {
     const patientQuota = quotaStatus?.quotas?.patient_records;
     if (patientQuota && patientQuota.limit > 0 && patientQuota.current >= patientQuota.limit) {
-      setQuotaTriggeredAction('Register New Patient Record');
+      setQuotaTriggeredAction('Register New Patient Record (Patient Record Limit Reached)');
       setShowQuotaExceededModal(true);
       return;
     }
@@ -232,7 +253,8 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
   const loadAdminData = async () => {
     try {
-      const [uList, sList, rList, iList, aList, dList, qStatus] = await Promise.all([
+      const activePharmId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+      const [uList, sList, rList, iList, aList, dList, qStatus, cList] = await Promise.all([
         api.getUsers(),
         api.getSponsors(),
         api.getRenewalAlerts(),
@@ -243,6 +265,10 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           console.warn('[AdminOperations] Could not fetch quota status:', err);
           return null;
         }),
+        api.getCouriers(activePharmId).catch((err) => {
+          console.warn('[AdminOperations] Could not fetch couriers:', err);
+          return [];
+        }),
       ]);
       setUsers(uList);
       setSponsors(sList);
@@ -250,16 +276,13 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       setInventory(iList);
       setAuditLogs(aList);
       setDeliveryTasks(dList || []);
+      setCouriers(cList || []);
 
       if (qStatus) {
         setQuotaStatus(qStatus);
-        // If facility has exceeded allowable quotas and hasn't seen pop notification in this session, trigger modal
-        const sessionKey = `afyacare_quota_notified_${qStatus.pharmacy_id}_${qStatus.current_plan}`;
-        const alreadyNotified = sessionStorage.getItem(sessionKey);
-        if (qStatus.has_exceeded_quota && !alreadyNotified) {
-          setShowQuotaExceededModal(true);
-          sessionStorage.setItem(sessionKey, 'true');
-        }
+        // NOTE: Quota notification modal is deliberately NOT triggered on load/login.
+        // It is only triggered on-demand when the administrator attempts to provision
+        // an entity that exceeds the allowable quota cap (e.g., adding user, branch, or feature).
       }
     } catch (e) {
       console.error(e);
@@ -271,6 +294,10 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       await api.updateDeliveryStatus(id, newStatus);
       const updated = await api.getDeliveryTasks();
       setDeliveryTasks(updated);
+      // Also reload couriers to keep delivery count metrics in sync
+      const activePharmId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+      const updatedCouriers = await api.getCouriers(activePharmId).catch(() => []);
+      setCouriers(updatedCouriers);
       setDeliverySuccessMsg(`Delivery task status updated to ${newStatus.replace('_', ' ')}.`);
       setTimeout(() => setDeliverySuccessMsg(null), 3500);
     } catch (e: any) {
@@ -278,13 +305,17 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     }
   };
 
-  const handleScheduleDelivery = (e: React.FormEvent) => {
+  const handleScheduleDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetPt = patients.find((p) => p.id === (newDeliveryForm.patient_id || patients[0]?.id)) || patients[0];
-    const newTask: DeliveryTask = {
-      id: `del-${Date.now()}`,
-      task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
-      pharmacy_id: activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876',
+    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+
+    // Find assigned courier from list, or pick the first active courier or fallback assistant
+    const assignedCourier = couriers.find((c) => c.id === newDeliveryForm.courier_id) ||
+      couriers.find((c) => c.status === 'active');
+
+    const newTaskPayload: Partial<DeliveryTask> = {
+      pharmacy_id: pharmacyId,
       patient_id: targetPt?.id || 'patient-001',
       patient_name: targetPt?.name || 'Patient Handover',
       patient_number: targetPt?.patient_number || 'AFYA-PT-1008',
@@ -300,25 +331,125 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       recipient_name: targetPt?.name || 'Recipient',
       delivery_address: newDeliveryForm.delivery_address || targetPt?.address || 'Plainsview Estate, Nairobi',
       contact_phone: newDeliveryForm.contact_phone || targetPt?.phone || '+254 712 345 678',
-      assigned_to_id: 'user-assistant-a',
-      assigned_to_name: 'Kevin Mutua (Field Courier)',
+      assigned_to_id: assignedCourier ? assignedCourier.id : 'user-assistant-a',
+      assigned_to_name: assignedCourier ? `${assignedCourier.name} (${assignedCourier.vehicle_type || 'Courier'})` : 'Kevin Mutua (Field Courier)',
+      courier_id: assignedCourier?.id,
+      courier_name: assignedCourier?.name,
+      courier_phone: assignedCourier?.phone,
       status: 'pending',
       scheduled_date: new Date().toISOString().split('T')[0],
       delivery_notes: newDeliveryForm.notes || 'Handle with care. Tamper-proof seal verified.',
       doorstep_instructions: 'Contactless handover. Verify patient identification before unsealing.',
     };
-    setDeliveryTasks([newTask, ...deliveryTasks]);
-    setShowScheduleDeliveryModal(false);
-    setNewDeliveryForm({
-      patient_id: '',
-      medication_summary: '',
-      delivery_address: '',
-      delivery_window: 'After 10:00 AM',
-      contact_phone: '',
-      notes: '',
-    });
-    setDeliverySuccessMsg(`Delivery task ${newTask.task_code} scheduled successfully.`);
-    setTimeout(() => setDeliverySuccessMsg(null), 3500);
+
+    try {
+      const res = await api.createDeliveryTask(newTaskPayload);
+      if (res.success && res.task) {
+        setDeliveryTasks([res.task, ...deliveryTasks]);
+      } else {
+        const fallbackTask: DeliveryTask = {
+          id: `del-${Date.now()}`,
+          task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
+          ...(newTaskPayload as any),
+        };
+        setDeliveryTasks([fallbackTask, ...deliveryTasks]);
+      }
+      setShowScheduleDeliveryModal(false);
+      setNewDeliveryForm({
+        patient_id: '',
+        medication_summary: '',
+        delivery_address: '',
+        delivery_window: 'After 10:00 AM',
+        contact_phone: '',
+        courier_id: '',
+        notes: '',
+      });
+      setDeliverySuccessMsg(`Delivery task scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'field courier'}.`);
+      setTimeout(() => setDeliverySuccessMsg(null), 3500);
+    } catch (err: any) {
+      alert(err.message || 'Failed to schedule delivery');
+    }
+  };
+
+  const handleOpenCourierModal = (courierToEdit?: CourierPartner) => {
+    setSelectedCourierForEdit(courierToEdit || null);
+    setShowCourierModal(true);
+  };
+
+  const handleInitiateCourierStatusToggle = (courier: CourierPartner) => {
+    if (courier.status === 'active') {
+      setCourierSuspendPrompt({ courier, action: 'suspend' });
+      setCourierSuspendReason('Temporary operational rotation / documentation review');
+    } else {
+      setCourierSuspendPrompt({ courier, action: 'activate' });
+      setCourierSuspendReason('');
+    }
+  };
+
+  const handleConfirmCourierStatusChange = async () => {
+    if (!courierSuspendPrompt) return;
+    const { courier, action } = courierSuspendPrompt;
+    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+
+    setIsProcessingCourierStatus(true);
+    try {
+      const res = await api.setCourierStatus(
+        pharmacyId,
+        courier.id,
+        action === 'suspend' ? 'suspended' : 'active',
+        action === 'suspend' ? courierSuspendReason : undefined
+      );
+
+      if (res.success) {
+        setCouriers((prev) =>
+          prev.map((c) => (c.id === courier.id ? res.courier : c))
+        );
+        setCourierFeedback({
+          type: 'success',
+          message: `Courier ${courier.name} has been ${action === 'suspend' ? 'suspended' : 'reactivated'} successfully.`,
+        });
+        setTimeout(() => setCourierFeedback(null), 4000);
+        setCourierSuspendPrompt(null);
+      } else {
+        throw new Error(res.message || 'Status update failed');
+      }
+    } catch (err: any) {
+      setCourierFeedback({
+        type: 'error',
+        message: err.message || 'Failed to update courier operational status.',
+      });
+      setTimeout(() => setCourierFeedback(null), 5000);
+    } finally {
+      setIsProcessingCourierStatus(false);
+    }
+  };
+
+  const handleDeleteCourier = async (courier: CourierPartner) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to remove courier partner "${courier.name}"? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+    try {
+      const res = await api.deleteCourier(pharmacyId, courier.id);
+      if (res.success) {
+        setCouriers((prev) => prev.filter((c) => c.id !== courier.id));
+        setCourierFeedback({
+          type: 'success',
+          message: `Courier ${courier.name} has been removed from your fleet directory.`,
+        });
+        setTimeout(() => setCourierFeedback(null), 4000);
+      } else {
+        throw new Error(res.message || 'Failed to remove courier');
+      }
+    } catch (err: any) {
+      setCourierFeedback({
+        type: 'error',
+        message: err.message || 'Could not delete courier partner.',
+      });
+      setTimeout(() => setCourierFeedback(null), 5000);
+    }
   };
 
   const handleToggleUserStatus = async (user: UserSession) => {
@@ -1731,6 +1862,23 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             </div>
           )}
 
+          {courierFeedback && (
+            <div
+              className={`p-3 border text-xs rounded-lg flex items-center gap-2 ${
+                courierFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {courierFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{courierFeedback.message}</span>
+            </div>
+          )}
+
           {/* Top Control Bar: Header & Primary Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
             <div>
@@ -1745,196 +1893,587 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               </p>
             </div>
 
-            <button
-              onClick={() => setShowScheduleDeliveryModal(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer self-start sm:self-auto shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Schedule New Delivery</span>
-            </button>
-          </div>
-
-          {/* 4 Summary Performance Metrics */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
-              <div className="text-xs font-medium text-slate-500 flex items-center justify-between">
-                <span>Total Scheduled</span>
-                <Truck className="w-4 h-4 text-slate-400" />
-              </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {deliveryTasks.length}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1">Active delivery workload</div>
-            </div>
-
-            <div className="p-4 bg-white rounded-xl border border-amber-200 shadow-xs bg-amber-50/20">
-              <div className="text-xs font-medium text-amber-800 flex items-center justify-between">
-                <span>Pending Dispatch</span>
-                <Clock className="w-4 h-4 text-amber-600" />
-              </div>
-              <div className="text-2xl font-bold font-mono text-amber-700 mt-2">
-                {deliveryTasks.filter((t) => t.status === 'pending').length}
-              </div>
-              <div className="text-[11px] text-amber-600 mt-1">Awaiting rider checkout</div>
-            </div>
-
-            <div className="p-4 bg-white rounded-xl border border-blue-200 shadow-xs bg-blue-50/20">
-              <div className="text-xs font-medium text-blue-800 flex items-center justify-between">
-                <span>Out for Delivery</span>
-                <Truck className="w-4 h-4 text-blue-600" />
-              </div>
-              <div className="text-2xl font-bold font-mono text-blue-700 mt-2">
-                {deliveryTasks.filter((t) => t.status === 'out_for_delivery').length}
-              </div>
-              <div className="text-[11px] text-blue-600 mt-1">In transit on route</div>
-            </div>
-
-            <div className="p-4 bg-white rounded-xl border border-emerald-200 shadow-xs bg-emerald-50/20">
-              <div className="text-xs font-medium text-emerald-800 flex items-center justify-between">
-                <span>Completed Handover</span>
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              </div>
-              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
-                {deliveryTasks.filter((t) => t.status === 'delivered').length}
-              </div>
-              <div className="text-[11px] text-emerald-600 mt-1">Handed over to patient</div>
+            <div className="flex items-center gap-2">
+              {deliverySubTab === 'deliveries' ? (
+                <button
+                  onClick={() => setShowScheduleDeliveryModal(true)}
+                  className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Schedule New Delivery</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleOpenCourierModal()}
+                  className="flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Register Courier Partner</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Deliveries Table with Filter Tabs */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-              <div className="flex items-center gap-2">
-                {(['all', 'pending', 'out_for_delivery', 'delivered'] as const).map((filter) => {
-                  const count =
-                    filter === 'all'
-                      ? deliveryTasks.length
-                      : deliveryTasks.filter((t) => t.status === filter).length;
-                  const label =
-                    filter === 'all'
-                      ? 'All Deliveries'
-                      : filter === 'pending'
-                      ? 'Pending Dispatch'
-                      : filter === 'out_for_delivery'
-                      ? 'Out for Delivery'
-                      : 'Completed';
-                  return (
-                    <button
-                      key={filter}
-                      onClick={() => setDeliveryFilter(filter)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                        deliveryFilter === filter
-                          ? 'bg-slate-900 text-white font-semibold'
-                          : 'text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {label} ({count})
-                    </button>
-                  );
-                })}
-              </div>
+          {/* Sub-Tabs: Deliveries vs Couriers */}
+          <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 pt-1 rounded-t-xl border-x">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setDeliverySubTab('deliveries')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  deliverySubTab === 'deliveries'
+                    ? 'border-slate-900 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Truck className="w-4 h-4" />
+                <span>Deliveries &amp; Dispatch Queue</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700">
+                  {deliveryTasks.length}
+                </span>
+              </button>
 
-              <span className="text-[11px] text-slate-500 font-mono">
-                Tamper-Evident Seal Tracking Active
-              </span>
+              <button
+                onClick={() => setDeliverySubTab('couriers')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  deliverySubTab === 'couriers'
+                    ? 'border-emerald-600 text-emerald-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>Courier Fleet Partners</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-100 text-emerald-800 font-semibold">
+                  {couriers.length} registered
+                </span>
+              </button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
-                  <tr>
-                    <th className="px-4 py-3">Task &amp; Recipient</th>
-                    <th className="px-4 py-3">Medication Summary</th>
-                    <th className="px-4 py-3">Delivery Address</th>
-                    <th className="px-4 py-3">Courier / Assistant</th>
-                    <th className="px-4 py-3">Window &amp; Status</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {deliveryTasks
-                    .filter((t) => deliveryFilter === 'all' || t.status === deliveryFilter)
-                    .map((task) => (
-                      <tr key={task.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-900">{task.patient_name}</div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
-                            <span className="font-bold text-slate-700">{task?.task_code || task?.id || '—'}</span>
-                            <span>·</span>
-                            <span>{task?.patient_number || '—'}</span>
-                          </div>
-                        </td>
+            <span className="text-[11px] text-slate-400 font-mono hidden md:inline-block">
+              Tenant Logistics: {activePharmacy?.name || 'AfyaConnect'}
+            </span>
+          </div>
 
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-slate-800">{task.medication_summary}</div>
-                          <div className="text-[10px] text-slate-500 mt-0.5">
-                            {task.supply_days}-day supply ({task.item_count} items)
-                          </div>
-                        </td>
+          {/* TAB 1: DELIVERIES QUEUE */}
+          {deliverySubTab === 'deliveries' && (
+            <div className="space-y-6">
+              {/* 4 Summary Performance Metrics */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                  <div className="text-xs font-medium text-slate-500 flex items-center justify-between">
+                    <span>Total Scheduled</span>
+                    <Truck className="w-4 h-4 text-slate-400" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                    {deliveryTasks.length}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">Active delivery workload</div>
+                </div>
 
-                        <td className="px-4 py-3">
-                          <div className="text-slate-800 line-clamp-1">{task.delivery_address}</div>
-                          <div className="text-[10px] text-slate-500 font-mono">{task.contact_phone}</div>
-                        </td>
+                <div className="p-4 bg-white rounded-xl border border-amber-200 shadow-xs bg-amber-50/20">
+                  <div className="text-xs font-medium text-amber-800 flex items-center justify-between">
+                    <span>Pending Dispatch</span>
+                    <Clock className="w-4 h-4 text-amber-600" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-amber-700 mt-2">
+                    {deliveryTasks.filter((t) => t.status === 'pending').length}
+                  </div>
+                  <div className="text-[11px] text-amber-600 mt-1">Awaiting rider checkout</div>
+                </div>
 
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-slate-900">{task.assigned_to_name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{task.assigned_to_id}</div>
-                        </td>
+                <div className="p-4 bg-white rounded-xl border border-blue-200 shadow-xs bg-blue-50/20">
+                  <div className="text-xs font-medium text-blue-800 flex items-center justify-between">
+                    <span>Out for Delivery</span>
+                    <Truck className="w-4 h-4 text-blue-600" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-blue-700 mt-2">
+                    {deliveryTasks.filter((t) => t.status === 'out_for_delivery').length}
+                  </div>
+                  <div className="text-[11px] text-blue-600 mt-1">In transit on route</div>
+                </div>
 
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col gap-1">
-                            <span className="text-[11px] font-mono text-slate-600">
-                              {task.delivery_window || task.due_time}
-                            </span>
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase self-start ${
-                                task.status === 'delivered'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : task.status === 'out_for_delivery'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {task.status.replace(/_/g, ' ')}
-                            </span>
-                          </div>
-                        </td>
+                <div className="p-4 bg-white rounded-xl border border-emerald-200 shadow-xs bg-emerald-50/20">
+                  <div className="text-xs font-medium text-emerald-800 flex items-center justify-between">
+                    <span>Completed Handover</span>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
+                    {deliveryTasks.filter((t) => t.status === 'delivered').length}
+                  </div>
+                  <div className="text-[11px] text-emerald-600 mt-1">Handed over to patient</div>
+                </div>
+              </div>
 
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {task.status === 'pending' && (
-                              <button
-                                onClick={() => handleUpdateDeliveryStatus(task.id, 'out_for_delivery')}
-                                className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1"
-                              >
-                                <Truck className="w-3 h-3" />
-                                <span>Dispatch</span>
-                              </button>
-                            )}
-                            {task.status === 'out_for_delivery' && (
-                              <button
-                                onClick={() => handleUpdateDeliveryStatus(task.id, 'delivered')}
-                                className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-700 transition-colors cursor-pointer flex items-center gap-1"
-                              >
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>Confirm</span>
-                              </button>
-                            )}
-                            {task.status === 'delivered' && (
-                              <span className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Handover Verified
-                              </span>
-                            )}
-                          </div>
-                        </td>
+              {/* Deliveries Table with Filter Tabs */}
+              <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                  <div className="flex items-center gap-2">
+                    {(['all', 'pending', 'out_for_delivery', 'delivered'] as const).map((filter) => {
+                      const count =
+                        filter === 'all'
+                          ? deliveryTasks.length
+                          : deliveryTasks.filter((t) => t.status === filter).length;
+                      const label =
+                        filter === 'all'
+                          ? 'All Deliveries'
+                          : filter === 'pending'
+                          ? 'Pending Dispatch'
+                          : filter === 'out_for_delivery'
+                          ? 'Out for Delivery'
+                          : 'Completed';
+                      return (
+                        <button
+                          key={filter}
+                          onClick={() => setDeliveryFilter(filter)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                            deliveryFilter === filter
+                              ? 'bg-slate-900 text-white font-semibold'
+                              : 'text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {label} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    Tamper-Evident Seal Tracking Active
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                      <tr>
+                        <th className="px-4 py-3">Task &amp; Recipient</th>
+                        <th className="px-4 py-3">Medication Summary</th>
+                        <th className="px-4 py-3">Delivery Address</th>
+                        <th className="px-4 py-3">Assigned Courier Partner</th>
+                        <th className="px-4 py-3">Window &amp; Status</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
-                    ))}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {deliveryTasks
+                        .filter((t) => deliveryFilter === 'all' || t.status === deliveryFilter)
+                        .map((task) => (
+                          <tr key={task.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-slate-900">{task.patient_name}</div>
+                              <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
+                                <span className="font-bold text-slate-700">{task?.task_code || task?.id || '—'}</span>
+                                <span>·</span>
+                                <span>{task?.patient_number || '—'}</span>
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-slate-800">{task.medication_summary}</div>
+                              <div className="text-[10px] text-slate-500 mt-0.5">
+                                {task.supply_days}-day supply ({task.item_count} items)
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3">
+                              <div className="text-slate-800 line-clamp-1">{task.delivery_address}</div>
+                              <div className="text-[10px] text-slate-500 font-mono">{task.contact_phone}</div>
+                            </td>
+
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-slate-900 flex items-center gap-1.5">
+                                <Truck className="w-3.5 h-3.5 text-slate-400" />
+                                <span>{task.courier_name || task.assigned_to_name}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                {task.courier_phone || task.assigned_to_id}
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3">
+                              <div className="flex flex-col gap-1">
+                                <span className="text-[11px] font-mono text-slate-600">
+                                  {task.delivery_window || task.due_time}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase self-start ${
+                                    task.status === 'delivered'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : task.status === 'out_for_delivery'
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {task.status.replace(/_/g, ' ')}
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {task.status === 'pending' && (
+                                  <button
+                                    onClick={() => handleUpdateDeliveryStatus(task.id, 'out_for_delivery')}
+                                    className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1"
+                                  >
+                                    <Truck className="w-3 h-3" />
+                                    <span>Dispatch</span>
+                                  </button>
+                                )}
+                                {task.status === 'out_for_delivery' && (
+                                  <button
+                                    onClick={() => handleUpdateDeliveryStatus(task.id, 'delivered')}
+                                    className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-700 transition-colors cursor-pointer flex items-center gap-1"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Confirm</span>
+                                  </button>
+                                )}
+                                {task.status === 'delivered' && (
+                                  <span className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Handover Verified
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* TAB 2: COURIER FLEET PARTNERS */}
+          {deliverySubTab === 'couriers' && (() => {
+            const totalCouriers = couriers.length;
+            const activeCouriersCount = couriers.filter((c) => c.status === 'active').length;
+            const suspendedCouriersCount = couriers.filter((c) => c.status === 'suspended').length;
+            const inHouseCount = couriers.filter((c) => c.courier_type === 'in_house_rider' || c.courier_type === 'pharmacy_assistant').length;
+            const thirdPartyCount = couriers.filter((c) => c.courier_type === 'third_party_logistics').length;
+
+            const filteredCouriers = couriers.filter((c) => {
+              const q = courierSearchQuery.trim().toLowerCase();
+              const matchesQuery =
+                !q ||
+                c.name.toLowerCase().includes(q) ||
+                c.phone.includes(q) ||
+                (c.email && c.email.toLowerCase().includes(q)) ||
+                (c.vehicle_plate && c.vehicle_plate.toLowerCase().includes(q)) ||
+                (c.coverage_zones && c.coverage_zones.some((z) => z.toLowerCase().includes(q)));
+
+              const matchesType = courierTypeFilter === 'all' || c.courier_type === courierTypeFilter;
+              const matchesStatus = courierStatusFilter === 'all' || c.status === courierStatusFilter;
+
+              return matchesQuery && matchesType && matchesStatus;
+            });
+
+            return (
+              <div className="space-y-6">
+                {/* 4 Fleet Overview Metrics */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                    <div className="text-xs font-medium text-slate-500 flex items-center justify-between">
+                      <span>Total Fleet Partners</span>
+                      <Users className="w-4 h-4 text-slate-400" />
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                      {totalCouriers}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">Riders &amp; logistics agencies</div>
+                  </div>
+
+                  <div className="p-4 bg-white rounded-xl border border-emerald-200 shadow-xs bg-emerald-50/20">
+                    <div className="text-xs font-medium text-emerald-800 flex items-center justify-between">
+                      <span>Active &amp; Available</span>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
+                      {activeCouriersCount}
+                    </div>
+                    <div className="text-[11px] text-emerald-600 mt-1">Eligible for dispatch</div>
+                  </div>
+
+                  <div className="p-4 bg-white rounded-xl border border-blue-200 shadow-xs bg-blue-50/20">
+                    <div className="text-xs font-medium text-blue-800 flex items-center justify-between">
+                      <span>In-House Fleet</span>
+                      <Truck className="w-4 h-4 text-blue-600" />
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-blue-700 mt-2">
+                      {inHouseCount}
+                    </div>
+                    <div className="text-[11px] text-blue-600 mt-1">
+                      {thirdPartyCount} third-party (3PL)
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-white rounded-xl border border-rose-200 shadow-xs bg-rose-50/20">
+                    <div className="text-xs font-medium text-rose-800 flex items-center justify-between">
+                      <span>Suspended Fleet</span>
+                      <AlertCircle className="w-4 h-4 text-rose-600" />
+                    </div>
+                    <div className="text-2xl font-bold font-mono text-rose-700 mt-2">
+                      {suspendedCouriersCount}
+                    </div>
+                    <div className="text-[11px] text-rose-600 mt-1">Blocked from dispatch</div>
+                  </div>
+                </div>
+
+                {/* Fleet Management Table Card */}
+                <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                  {/* Search & Filter Toolbar */}
+                  <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
+                    <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+                      {/* Search */}
+                      <div className="relative w-full sm:w-64">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          placeholder="Search courier, phone, plate, zone..."
+                          value={courierSearchQuery}
+                          onChange={(e) => setCourierSearchQuery(e.target.value)}
+                          className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900"
+                        />
+                      </div>
+
+                      {/* Type Filter */}
+                      <select
+                        value={courierTypeFilter}
+                        onChange={(e) => setCourierTypeFilter(e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                      >
+                        <option value="all">All Models</option>
+                        <option value="in_house_rider">In-House Rider</option>
+                        <option value="pharmacy_assistant">Pharmacy Assistant</option>
+                        <option value="third_party_logistics">3PL Logistics Agency</option>
+                      </select>
+
+                      {/* Status Filter */}
+                      <select
+                        value={courierStatusFilter}
+                        onChange={(e) => setCourierStatusFilter(e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                      >
+                        <option value="all">All Statuses</option>
+                        <option value="active">Active Only</option>
+                        <option value="suspended">Suspended Only</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-500 font-mono">
+                        Showing {filteredCouriers.length} of {totalCouriers} partners
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Couriers Table */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
+                        <tr>
+                          <th className="px-4 py-3">Courier Partner &amp; Model</th>
+                          <th className="px-4 py-3">Contact Information</th>
+                          <th className="px-4 py-3">Vehicle &amp; Reg Plate</th>
+                          <th className="px-4 py-3">Coverage Operational Zones</th>
+                          <th className="px-4 py-3">Branch Base</th>
+                          <th className="px-4 py-3 text-center">Deliveries</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredCouriers.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                              <Truck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                              <p className="font-semibold text-slate-700">No Courier Partners Found</p>
+                              <p className="text-[11px] text-slate-400 mt-0.5">
+                                {courierSearchQuery || courierTypeFilter !== 'all' || courierStatusFilter !== 'all'
+                                  ? 'No couriers match the selected filters. Try clearing your search.'
+                                  : 'No couriers registered yet. Click "Register Courier Partner" to onboard your first rider.'}
+                              </p>
+                              <button
+                                onClick={() => handleOpenCourierModal()}
+                                className="mt-4 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Register First Courier Partner</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredCouriers.map((c) => {
+                            const isSuspended = c.status === 'suspended';
+                            const typeLabel =
+                              c.courier_type === 'in_house_rider'
+                                ? 'In-House Rider'
+                                : c.courier_type === 'pharmacy_assistant'
+                                ? 'Pharmacy Assistant'
+                                : '3PL Logistics';
+                            const typeColor =
+                              c.courier_type === 'in_house_rider'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : c.courier_type === 'pharmacy_assistant'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200';
+
+                            return (
+                              <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
+                                {/* Name and Type */}
+                                <td className="px-4 py-3">
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <span>{c.name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold border ${typeColor}`}
+                                    >
+                                      {typeLabel}
+                                    </span>
+                                    {c.national_id && (
+                                      <span className="text-[10px] text-slate-400 font-mono">
+                                        ID: {c.national_id}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+
+                                {/* Phone & Email */}
+                                <td className="px-4 py-3">
+                                  <a
+                                    href={`tel:${c.phone}`}
+                                    className="font-mono text-slate-900 hover:text-emerald-600 font-medium flex items-center gap-1 transition-colors"
+                                  >
+                                    <Phone className="w-3 h-3 text-emerald-600" />
+                                    <span>{c.phone}</span>
+                                  </a>
+                                  {c.email && (
+                                    <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[150px]">
+                                      {c.email}
+                                    </div>
+                                  )}
+                                </td>
+
+                                {/* Vehicle Mode & Plate */}
+                                <td className="px-4 py-3">
+                                  <div className="text-slate-800 capitalize font-medium">
+                                    {c.vehicle_type || 'Motorcycle'}
+                                  </div>
+                                  {c.vehicle_plate ? (
+                                    <span className="inline-block px-1.5 py-0.5 bg-slate-100 rounded text-[10px] font-mono font-bold text-slate-700 mt-0.5 border border-slate-200">
+                                      {c.vehicle_plate}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">—</span>
+                                  )}
+                                </td>
+
+                                {/* Operational Coverage Zones */}
+                                <td className="px-4 py-3">
+                                  {c.coverage_zones && c.coverage_zones.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1 max-w-xs">
+                                      {c.coverage_zones.slice(0, 3).map((z, idx) => (
+                                        <span
+                                          key={idx}
+                                          className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px]"
+                                        >
+                                          {z}
+                                        </span>
+                                      ))}
+                                      {c.coverage_zones.length > 3 && (
+                                        <span className="text-[10px] text-slate-400">
+                                          +{c.coverage_zones.length - 3} more
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">Full Metropolitan Area</span>
+                                  )}
+                                </td>
+
+                                {/* Branch Assignment */}
+                                <td className="px-4 py-3 text-slate-700 text-xs">
+                                  {c.assigned_branch_name || 'All Branches'}
+                                </td>
+
+                                {/* Deliveries Completed */}
+                                <td className="px-4 py-3 text-center">
+                                  <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded text-xs">
+                                    {c.total_deliveries || 0}
+                                  </span>
+                                </td>
+
+                                {/* Operational Status */}
+                                <td className="px-4 py-3">
+                                  {isSuspended ? (
+                                    <div>
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                                        <AlertCircle className="w-3 h-3 text-rose-600" />
+                                        <span>Suspended</span>
+                                      </span>
+                                      {c.suspension_reason && (
+                                        <div className="text-[10px] text-rose-600 mt-1 line-clamp-1 max-w-[140px]" title={c.suspension_reason}>
+                                          {c.suspension_reason}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                      <span>Active Fleet</span>
+                                    </span>
+                                  )}
+                                </td>
+
+                                {/* Action Buttons */}
+                                <td className="px-4 py-3 text-right">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {/* Edit Courier */}
+                                    <button
+                                      onClick={() => handleOpenCourierModal(c)}
+                                      title="Edit Courier Partner Details"
+                                      className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3 text-slate-500" />
+                                      <span>Edit</span>
+                                    </button>
+
+                                    {/* Suspend / Reactivate */}
+                                    <button
+                                      onClick={() => handleInitiateCourierStatusToggle(c)}
+                                      title={isSuspended ? 'Reactivate Courier' : 'Suspend Courier'}
+                                      className={`px-2.5 py-1 text-[11px] font-medium rounded-lg transition-colors cursor-pointer border ${
+                                        isSuspended
+                                          ? 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                                          : 'text-rose-700 bg-rose-50 border-rose-200 hover:bg-rose-100'
+                                      }`}
+                                    >
+                                      {isSuspended ? 'Activate' : 'Suspend'}
+                                    </button>
+
+                                    {/* Delete Courier */}
+                                    <button
+                                      onClick={() => handleDeleteCourier(c)}
+                                      title="Delete Courier Partner"
+                                      className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -2459,10 +2998,23 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Assigned Courier</label>
-                  <select className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
-                    <option value="user-assistant-a">Kevin Mutua (Field Courier / Assistant)</option>
-                    <option value="courier-express">SpeedyLogistics Medical Courier</option>
+                  <label className="block text-slate-700 font-semibold mb-1">Assigned Courier Partner</label>
+                  <select
+                    value={newDeliveryForm.courier_id}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, courier_id: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">Select an active fleet courier...</option>
+                    {couriers.map((c) => (
+                      <option key={c.id} value={c.id} disabled={c.status === 'suspended'}>
+                        {c.name} ({c.courier_type === 'in_house_rider' ? 'In-House Rider' : c.courier_type === 'third_party_logistics' ? '3PL Agency' : 'Assistant'}) - {c.phone} {c.status === 'suspended' ? '[SUSPENDED]' : ''}
+                      </option>
+                    ))}
+                    {couriers.length === 0 && (
+                      <option value="user-assistant-a">Kevin Mutua (Field Courier / Assistant)</option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -2499,6 +3051,116 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Courier Partner Add & Edit Modal */}
+      <CourierModal
+        isOpen={showCourierModal}
+        onClose={() => {
+          setShowCourierModal(false);
+          setSelectedCourierForEdit(null);
+        }}
+        onSaved={(savedCourier) => {
+          loadAdminData();
+          setCourierFeedback({
+            type: 'success',
+            message: `Courier "${savedCourier.name}" has been ${
+              selectedCourierForEdit ? 'updated' : 'registered'
+            } successfully.`,
+          });
+          setTimeout(() => setCourierFeedback(null), 4000);
+        }}
+        courier={selectedCourierForEdit}
+        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876'}
+        branches={activePharmacy?.branches || []}
+      />
+
+      {/* Courier Suspend / Reactivate Confirmation Modal */}
+      {courierSuspendPrompt && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-slate-700" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  {courierSuspendPrompt.action === 'suspend'
+                    ? 'Suspend Courier Fleet Partner'
+                    : 'Reactivate Courier Partner'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setCourierSuspendPrompt(null)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-slate-600 leading-relaxed">
+                {courierSuspendPrompt.action === 'suspend' ? (
+                  <>
+                    Are you sure you want to suspend{' '}
+                    <strong className="text-slate-900">{courierSuspendPrompt.courier.name}</strong>?
+                    Suspended couriers are immediately blocked from receiving new dispatch deliveries.
+                  </>
+                ) : (
+                  <>
+                    Reactivate{' '}
+                    <strong className="text-slate-900">{courierSuspendPrompt.courier.name}</strong>?
+                    They will immediately become available in the courier dispatch selector for scheduled orders.
+                  </>
+                )}
+              </p>
+
+              {courierSuspendPrompt.action === 'suspend' && (
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Mandatory Suspension Reason <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. License renewal in progress, conduct review, vehicle repair"
+                    value={courierSuspendReason}
+                    onChange={(e) => setCourierSuspendReason(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                    required
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setCourierSuspendPrompt(null)}
+                  disabled={isProcessingCourierStatus}
+                  className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    isProcessingCourierStatus ||
+                    (courierSuspendPrompt.action === 'suspend' && !courierSuspendReason.trim())
+                  }
+                  onClick={handleConfirmCourierStatusChange}
+                  className={`px-4 py-1.5 font-semibold text-white rounded-lg transition-colors cursor-pointer shadow-xs disabled:opacity-50 ${
+                    courierSuspendPrompt.action === 'suspend'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  {isProcessingCourierStatus
+                    ? 'Processing...'
+                    : courierSuspendPrompt.action === 'suspend'
+                    ? 'Confirm Suspension'
+                    : 'Confirm Reactivation'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

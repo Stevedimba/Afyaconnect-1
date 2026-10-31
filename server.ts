@@ -23,6 +23,8 @@ import {
   RenewalAlert,
   CommunicationEvent,
   AuditLog,
+  DeliveryTask,
+  CourierPartner,
   Sponsor,
   Payer,
   Caregiver,
@@ -152,6 +154,7 @@ let paymentSubmissions = db.paymentSubmissions || [];
 let platformPaymentConfig = db.platformPaymentConfig || { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
 let subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
 let inAppNotifications: InAppNotification[] = db.inAppNotifications || [];
+let couriers: CourierPartner[] = db.couriers || [];
 
 export function addInAppNotification(notif: {
   recipient_role: 'superadmin' | 'admin' | 'all';
@@ -221,6 +224,7 @@ export function syncDatabaseReferences() {
   platformPaymentConfig = db.platformPaymentConfig || { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
   subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
   inAppNotifications = db.inAppNotifications || [];
+  couriers = db.couriers || [];
 
   // Synchronize subscription packages from database
   if (db.subscriptionPackages && Object.keys(db.subscriptionPackages).length > 0) {
@@ -6655,7 +6659,17 @@ app.patch('/api/delivery-tasks/:id/status', (req: AuthenticatedRequest, res: Res
   task.status = req.body.status;
   if (req.body.status === 'delivered') {
     task.delivered_at = new Date().toISOString();
+    // If assigned to a courier, increment their delivery count
+    if (task.courier_id) {
+      const matchedCourier = couriers.find((c) => c.id === task.courier_id);
+      if (matchedCourier) {
+        matchedCourier.total_deliveries = (matchedCourier.total_deliveries || 0) + 1;
+        matchedCourier.updated_at = new Date().toISOString();
+      }
+    }
   }
+
+  storageManager.saveImmediate();
 
   logAuditEvent(
     task.pharmacy_id,
@@ -6668,6 +6682,325 @@ app.patch('/api/delivery-tasks/:id/status', (req: AuthenticatedRequest, res: Res
   );
 
   res.json(task);
+});
+
+// Schedule new delivery task
+app.post('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const {
+    pharmacy_id,
+    patient_id,
+    patient_name,
+    patient_number,
+    prescription_id,
+    medication_summary,
+    delivery_address,
+    delivery_window,
+    contact_phone,
+    assigned_to_id,
+    assigned_to_name,
+    courier_id,
+    courier_name,
+    courier_phone,
+    notes,
+    priority = 'normal',
+  } = req.body;
+
+  const targetPharmacyId = pharmacy_id || user.pharmacy_id || 'pharmacy-a';
+  if (user.role !== 'superadmin' && user.pharmacy_id !== targetPharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot schedule delivery for another pharmacy.' });
+  }
+
+  if (!patient_id || !delivery_address) {
+    return res.status(400).json({ error: 'Patient ID and delivery destination address are required.' });
+  }
+
+  const newTask: DeliveryTask = {
+    id: `del-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
+    pharmacy_id: targetPharmacyId,
+    patient_id,
+    patient_name: patient_name || 'Patient',
+    patient_number: patient_number || '',
+    prescription_id: prescription_id || '',
+    medication_summary: medication_summary || 'Prescribed Chronic Medications',
+    delivery_address,
+    delivery_window: delivery_window || 'Morning (08:00 AM - 11:00 AM)',
+    recipient_name: patient_name || 'Patient',
+    contact_phone: contact_phone || '',
+    assigned_to_id: assigned_to_id || user.id,
+    assigned_to_name: assigned_to_name || user.name,
+    courier_id: courier_id || undefined,
+    courier_name: courier_name || undefined,
+    courier_phone: courier_phone || undefined,
+    task_type: 'delivery',
+    priority: priority || 'normal',
+    status: 'pending',
+    scheduled_date: new Date().toISOString().slice(0, 10),
+    delivery_notes: notes || '',
+  };
+
+  deliveryTasks.unshift(newTask);
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    targetPharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'PATIENT_EDITED',
+    'info',
+    `Scheduled medication delivery ${newTask.task_code} for ${newTask.patient_name} via ${newTask.courier_name || 'in-house courier'}`
+  );
+
+  res.status(201).json({ success: true, task: newTask });
+});
+
+// ==========================================
+// 8B. COURIER LOGISTICS & DISPATCH MANAGEMENT
+// ==========================================
+
+// Get all couriers for pharmacy
+app.get('/api/pharmacies/:id/couriers', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot access couriers of another pharmacy.' });
+  }
+
+  const list = couriers.filter((c) => c.pharmacy_id === pharmacyId);
+  res.json({ success: true, couriers: list });
+});
+
+// Add new courier
+app.post('/api/pharmacies/:id/couriers', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators can register new courier partners.' });
+  }
+  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot add courier for another facility.' });
+  }
+
+  const {
+    name,
+    courier_type = 'in_house_rider',
+    phone,
+    email,
+    vehicle_type = 'motorcycle',
+    vehicle_plate,
+    national_id,
+    coverage_zones,
+    assigned_branch_id,
+    assigned_branch_name,
+    notes,
+    status = 'active',
+  } = req.body;
+
+  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+    return res.status(400).json({ error: 'Courier name is required (minimum 2 characters).' });
+  }
+  if (!phone || typeof phone !== 'string' || phone.trim().length < 7) {
+    return res.status(400).json({ error: 'A valid courier contact telephone number is required.' });
+  }
+
+  const newCourier: CourierPartner = {
+    id: `courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    pharmacy_id: pharmacyId,
+    name: name.trim(),
+    courier_type,
+    phone: phone.trim(),
+    email: email?.trim() || undefined,
+    vehicle_type,
+    vehicle_plate: vehicle_plate?.trim().toUpperCase() || undefined,
+    national_id: national_id?.trim() || undefined,
+    coverage_zones: Array.isArray(coverage_zones) ? coverage_zones : coverage_zones ? [coverage_zones] : ['All Zones'],
+    assigned_branch_id: assigned_branch_id || undefined,
+    assigned_branch_name: assigned_branch_name || undefined,
+    status: status === 'suspended' ? 'suspended' : 'active',
+    total_deliveries: 0,
+    notes: notes?.trim() || undefined,
+    created_at: new Date().toISOString(),
+  };
+
+  couriers.push(newCourier);
+  db.couriers = couriers;
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'COURIER_REGISTERED',
+    'info',
+    `Registered new courier partner "${newCourier.name}" (${newCourier.courier_type}) with phone ${newCourier.phone}`
+  );
+
+  res.status(201).json({ success: true, courier: newCourier, message: `Courier partner "${newCourier.name}" successfully registered.` });
+});
+
+// Update courier details
+app.put('/api/pharmacies/:id/couriers/:courierId', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const courierId = req.params.courierId;
+
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators can update courier partners.' });
+  }
+  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot update courier for another facility.' });
+  }
+
+  const courier = couriers.find((c) => c.id === courierId && c.pharmacy_id === pharmacyId);
+  if (!courier) {
+    return res.status(404).json({ error: 'Courier partner record not found.' });
+  }
+
+  const {
+    name,
+    courier_type,
+    phone,
+    email,
+    vehicle_type,
+    vehicle_plate,
+    national_id,
+    coverage_zones,
+    assigned_branch_id,
+    assigned_branch_name,
+    notes,
+    status,
+  } = req.body;
+
+  if (name) courier.name = name.trim();
+  if (courier_type) courier.courier_type = courier_type;
+  if (phone) courier.phone = phone.trim();
+  if (email !== undefined) courier.email = email ? email.trim() : undefined;
+  if (vehicle_type) courier.vehicle_type = vehicle_type;
+  if (vehicle_plate !== undefined) courier.vehicle_plate = vehicle_plate ? vehicle_plate.trim().toUpperCase() : undefined;
+  if (national_id !== undefined) courier.national_id = national_id ? national_id.trim() : undefined;
+  if (coverage_zones) courier.coverage_zones = Array.isArray(coverage_zones) ? coverage_zones : [coverage_zones];
+  if (assigned_branch_id !== undefined) courier.assigned_branch_id = assigned_branch_id || undefined;
+  if (assigned_branch_name !== undefined) courier.assigned_branch_name = assigned_branch_name || undefined;
+  if (notes !== undefined) courier.notes = notes ? notes.trim() : undefined;
+  if (status) courier.status = status;
+  courier.updated_at = new Date().toISOString();
+
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'COURIER_UPDATED',
+    'info',
+    `Updated details for courier partner "${courier.name}"`
+  );
+
+  res.json({ success: true, courier, message: `Courier partner "${courier.name}" details updated successfully.` });
+});
+
+// Suspend or Activate courier
+app.patch('/api/pharmacies/:id/couriers/:courierId/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const courierId = req.params.courierId;
+
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators can suspend or activate couriers.' });
+  }
+  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot alter courier status for another facility.' });
+  }
+
+  const courier = couriers.find((c) => c.id === courierId && c.pharmacy_id === pharmacyId);
+  if (!courier) {
+    return res.status(404).json({ error: 'Courier partner record not found.' });
+  }
+
+  const { status, reason } = req.body;
+  if (status !== 'active' && status !== 'suspended' && status !== 'inactive') {
+    return res.status(400).json({ error: 'Invalid status. Permitted values: active, suspended, inactive.' });
+  }
+
+  courier.status = status;
+  courier.updated_at = new Date().toISOString();
+
+  if (status === 'suspended') {
+    courier.suspended_at = new Date().toISOString();
+    courier.suspension_reason = reason?.trim() || 'Suspended by pharmacy administration';
+    logAuditEvent(
+      pharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'COURIER_SUSPENDED',
+      'warning',
+      `Suspended courier partner "${courier.name}". Reason: ${courier.suspension_reason}`
+    );
+  } else {
+    courier.suspended_at = undefined;
+    courier.suspension_reason = undefined;
+    logAuditEvent(
+      pharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'COURIER_ACTIVATED',
+      'info',
+      `Re-activated courier partner "${courier.name}" for active dispatch operations`
+    );
+  }
+
+  storageManager.saveImmediate();
+
+  res.json({
+    success: true,
+    courier,
+    message: status === 'suspended'
+      ? `Courier partner "${courier.name}" has been suspended from dispatch operations.`
+      : `Courier partner "${courier.name}" has been re-activated for dispatch.`,
+  });
+});
+
+// Delete / Archive courier
+app.delete('/api/pharmacies/:id/couriers/:courierId', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const pharmacyId = req.params.id;
+  const courierId = req.params.courierId;
+
+  if (user.role !== 'superadmin' && user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Only Pharmacy Administrators can remove couriers.' });
+  }
+  if (user.role === 'admin' && user.pharmacy_id !== pharmacyId) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot remove courier for another facility.' });
+  }
+
+  const index = couriers.findIndex((c) => c.id === courierId && c.pharmacy_id === pharmacyId);
+  if (index === -1) {
+    return res.status(404).json({ error: 'Courier partner record not found.' });
+  }
+
+  const removed = couriers.splice(index, 1)[0];
+  db.couriers = couriers;
+  storageManager.saveImmediate();
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'COURIER_DELETED',
+    'warning',
+    `Removed courier partner "${removed.name}" from logistics directory`
+  );
+
+  res.json({ success: true, message: `Courier partner "${removed.name}" removed successfully.` });
 });
 
 app.get('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
@@ -7966,6 +8299,18 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
   // MFA Policy Enforcement from RBAC matrix:
   // SuperAdmin, Administrator, Pharmacist, PharmTech: Required (Always true)
   // Assistant, Patient: Recommended (Optional or defaults to true)
+  // Staff account quota check for non-superadmin
+  if (user.role === 'admin' && targetPharmacyId) {
+    const limitCheck = entitlementEngine.checkUsageLimit(targetPharmacyId, 'staff_users');
+    if (!limitCheck.allowed) {
+      return res.status(403).json({
+        error: 'STAFF_QUOTA_EXCEEDED',
+        message: limitCheck.message || 'Staff account quota cap reached for your current subscription plan. Upgrade required to add more users.',
+      });
+    }
+  }
+
+  // MFA Policy Enforcement from RBAC matrix:
   const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech';
   const finalMfaEnabled = isMfaRequired ? true : (mfa_enabled !== false);
 

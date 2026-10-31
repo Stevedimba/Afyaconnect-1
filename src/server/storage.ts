@@ -45,6 +45,7 @@ import {
   SubscriptionExpiryReminder,
   PackageDefinition,
   InAppNotification,
+  CourierPartner,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -61,6 +62,7 @@ import {
   INITIAL_CAREGIVERS,
   INITIAL_CARE_CIRCLES,
   INITIAL_DELIVERY_TASKS,
+  INITIAL_COURIERS,
   INITIAL_AUDIT_LOGS,
   INITIAL_REFILL_REQUESTS,
   INITIAL_VITAL_ALERTS,
@@ -134,6 +136,7 @@ export interface DatabaseState {
   subscriptionNotificationLogs: SubscriptionExpiryReminder[];
   subscriptionPackages?: Record<string, PackageDefinition>;
   inAppNotifications?: InAppNotification[];
+  couriers?: CourierPartner[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -225,6 +228,7 @@ class StorageManager {
       caregivers: [], // 0 dummy caregivers
       careCircles: [], // 0 dummy care circles
       deliveryTasks: [], // 0 dummy deliveries
+      couriers: [], // 0 dummy couriers in production
       auditLogs: [
         {
           id: `audit-bootstrap-${Date.now()}`,
@@ -322,6 +326,7 @@ class StorageManager {
       platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
       subscriptionNotificationLogs: [],
       inAppNotifications: [],
+      couriers: JSON.parse(JSON.stringify(INITIAL_COURIERS)),
     };
   }
 
@@ -346,6 +351,7 @@ class StorageManager {
         if (!this.state.platformPaymentConfig) this.state.platformPaymentConfig = { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
         if (!this.state.subscriptionNotificationLogs) this.state.subscriptionNotificationLogs = [];
         if (!this.state.inAppNotifications) this.state.inAppNotifications = [];
+        if (!this.state.couriers) this.state.couriers = [];
         if (!this.state.subscriptionPackages) {
           try {
             const pkgFile = path.resolve(DATA_DIR, 'subscription_packages.json');

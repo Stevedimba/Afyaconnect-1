@@ -14,6 +14,7 @@ import {
   Caregiver,
   PatientCareCircle,
   DeliveryTask,
+  CourierPartner,
   AuditLog,
   PerformanceMetricsData,
   RegulatoryPostureControl,
@@ -938,11 +939,68 @@ export const api = {
     return res.json();
   },
 
-  async updateDeliveryStatus(id: string, status: DeliveryTask['status']): Promise<DeliveryTask> {
-    const res = await fetch(`/api/delivery-tasks/${id}/status`, {
+  async createDeliveryTask(payload: Partial<DeliveryTask>): Promise<{ success: boolean; task: DeliveryTask }> {
+    const res = await fetch('/api/delivery-tasks', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateDeliveryStatus(taskId: string, status: DeliveryTask['status']): Promise<{ success: boolean; task: DeliveryTask }> {
+    const res = await fetch(`/api/delivery-tasks/${taskId}/status`, {
       method: 'PATCH',
       headers: getHeaders(),
       body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  // Courier Partners & Fleet Logistics Management
+  async getCouriers(pharmacyId: string): Promise<CourierPartner[]> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.couriers || [];
+  },
+
+  async createCourier(pharmacyId: string, payload: Partial<CourierPartner>): Promise<{ success: boolean; courier: CourierPartner; message: string }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updateCourier(pharmacyId: string, courierId: string, payload: Partial<CourierPartner>): Promise<{ success: boolean; courier: CourierPartner; message: string }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers/${courierId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async setCourierStatus(pharmacyId: string, courierId: string, status: 'active' | 'suspended', reason?: string): Promise<{ success: boolean; courier: CourierPartner; message: string }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers/${courierId}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status, reason }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async deleteCourier(pharmacyId: string, courierId: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/couriers/${courierId}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
     });
     if (!res.ok) throw new Error(await res.text());
     return res.json();

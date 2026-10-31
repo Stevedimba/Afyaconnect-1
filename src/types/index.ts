@@ -1175,6 +1175,28 @@ export interface PatientCareCircle {
   created_at: string;
 }
 
+export interface CourierPartner {
+  id: string;
+  pharmacy_id: string;
+  name: string;
+  courier_type: 'in_house_rider' | 'third_party_logistics' | 'pharmacy_assistant';
+  phone: string;
+  email?: string;
+  vehicle_type?: 'motorcycle' | 'bicycle' | 'van' | 'car' | 'foot';
+  vehicle_plate?: string;
+  national_id?: string;
+  coverage_zones?: string[];
+  assigned_branch_id?: string;
+  assigned_branch_name?: string;
+  status: 'active' | 'suspended' | 'inactive';
+  suspension_reason?: string;
+  suspended_at?: string;
+  total_deliveries?: number;
+  notes?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface DeliveryTask {
   id: string;
   task_code?: string; // e.g. '#AC-10482'
@@ -1192,6 +1214,9 @@ export interface DeliveryTask {
   contact_phone: string;
   assigned_to_id: string;
   assigned_to_name: string;
+  courier_id?: string;
+  courier_name?: string;
+  courier_phone?: string;
   task_type?: 'delivery' | 'reminder' | 'vitals' | 'followup';
   priority?: 'urgent' | 'high' | 'normal' | 'low';
   is_overdue?: boolean;
@@ -1261,7 +1286,12 @@ export interface AuditLog {
     | 'INVOICE_GENERATED'
     | 'PAYMENT_RECEIVED'
     | 'INVENTORY_RESTOCKED'
-    | 'COMMUNICATION_TRIGGERED';
+    | 'COMMUNICATION_TRIGGERED'
+    | 'COURIER_REGISTERED'
+    | 'COURIER_UPDATED'
+    | 'COURIER_SUSPENDED'
+    | 'COURIER_ACTIVATED'
+    | 'COURIER_DELETED';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;

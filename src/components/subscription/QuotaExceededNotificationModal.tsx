@@ -16,6 +16,8 @@ import {
   ChevronRight,
   Clock,
   Layers,
+  CreditCard,
+  Copy,
 } from 'lucide-react';
 import { PharmacyQuotaStatus, SubscriptionTier } from '../../types';
 import { api } from '../../services/api';
@@ -42,6 +44,10 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
   const [upgrading, setUpgrading] = useState(false);
   const [upgradeError, setUpgradeError] = useState<string | null>(null);
   const [upgradeSuccess, setUpgradeSuccess] = useState(false);
+  const [showPaymentForm, setShowPaymentForm] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'SASAPAY_MPESA' | 'BANK_TRANSFER'>('SASAPAY_MPESA');
+  const [txRef, setTxRef] = useState('');
+  const [payerPhone, setPayerPhone] = useState('');
 
   if (!isOpen || !quotaStatus) return null;
 
@@ -50,6 +56,7 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
   const recommended = quotaStatus.recommended_upgrade;
   const targetPlan = recommended.target_plan;
   const targetPkg = recommended.target_package;
+  const targetPriceKes = targetPkg?.monthly_price_kes || (targetPlan === 'standard' ? 3500 : 7500);
 
   const exceeded = quotaStatus.exceeded_metrics || [];
   const warnings = quotaStatus.warning_metrics || [];
@@ -74,15 +81,28 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
   };
 
   const handleInstantUpgrade = async () => {
+    if (!showPaymentForm) {
+      setShowPaymentForm(true);
+      return;
+    }
+
+    if (!txRef.trim()) {
+      setUpgradeError('Please enter your M-Pesa transaction code or bank transfer reference.');
+      return;
+    }
+
     try {
       setUpgrading(true);
       setUpgradeError(null);
       const effectivePharmacyId = pharmacyId || quotaStatus.pharmacy_id;
 
-      await api.requestSubscriptionUpgrade(effectivePharmacyId, {
+      const res = await api.requestSubscriptionUpgrade(effectivePharmacyId, {
         target_plan: targetPlan,
         billing_cycle: 'monthly',
-        payment_method: 'BANK_TRANSFER',
+        payment_method: paymentMethod,
+        transaction_reference: txRef.trim().toUpperCase(),
+        amount_paid: targetPriceKes,
+        payer_phone: payerPhone.trim() || undefined,
       });
 
       setUpgradeSuccess(true);
@@ -92,7 +112,7 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
       setTimeout(() => {
         setUpgradeSuccess(false);
         onClose();
-      }, 2000);
+      }, 2500);
     } catch (err: any) {
       setUpgradeError(err.message || 'Upgrade request failed. Please check network connectivity.');
     } finally {
@@ -269,6 +289,146 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
             </div>
           )}
 
+          {/* Payment Reference Form */}
+          {showPaymentForm && (
+            <div className="p-4 bg-emerald-50/70 border border-emerald-300 rounded-xl space-y-3 animate-in fade-in">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-emerald-950 text-xs flex items-center gap-1.5">
+                  <CreditCard className="w-4 h-4 text-emerald-700" />
+                  Subscription Upgrade Payment Details
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentForm(false)}
+                  className="text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Channel Selector */}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('SASAPAY_MPESA')}
+                  className={`p-2 rounded-lg border text-left cursor-pointer transition-all ${
+                    paymentMethod === 'SASAPAY_MPESA'
+                      ? 'bg-white border-emerald-500 ring-1 ring-emerald-500 font-bold text-emerald-900'
+                      : 'bg-emerald-100/40 border-emerald-200 text-slate-700'
+                  }`}
+                >
+                  <div className="text-[10px] uppercase font-bold text-emerald-700">Mobile Money</div>
+                  <div>M-Pesa Paybill</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('BANK_TRANSFER')}
+                  className={`p-2 rounded-lg border text-left cursor-pointer transition-all ${
+                    paymentMethod === 'BANK_TRANSFER'
+                      ? 'bg-white border-emerald-500 ring-1 ring-emerald-500 font-bold text-emerald-900'
+                      : 'bg-emerald-100/40 border-emerald-200 text-slate-700'
+                  }`}
+                >
+                  <div className="text-[10px] uppercase font-bold text-emerald-700">Bank Transfer</div>
+                  <div>Equity Bank</div>
+                </button>
+              </div>
+
+              {/* Payment Details */}
+              {paymentMethod === 'SASAPAY_MPESA' ? (
+                <div className="p-2.5 bg-white rounded-lg border border-emerald-200 space-y-1 text-[11px]">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Paybill (Business No):</span>
+                    <span className="font-mono font-bold text-slate-900 flex items-center gap-1">
+                      756756
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText('756756')}
+                        className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Account No:</span>
+                    <span className="font-mono font-bold text-slate-900 flex items-center gap-1">
+                      500467
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText('500467')}
+                        className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600 pt-1 border-t border-slate-100">
+                    <span>Amount Due:</span>
+                    <span className="font-mono font-bold text-emerald-800">
+                      KES {targetPriceKes.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-2.5 bg-white rounded-lg border border-emerald-200 space-y-1 text-[11px]">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Bank Name:</span>
+                    <span className="font-semibold text-slate-900">Equity Bank Kenya</span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Account Number:</span>
+                    <span className="font-mono font-bold text-slate-900 flex items-center gap-1">
+                      0180299834120
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard.writeText('0180299834120')}
+                        className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600 pt-1 border-t border-slate-100">
+                    <span>Amount Due:</span>
+                    <span className="font-mono font-bold text-emerald-800">
+                      KES {targetPriceKes.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Reference Input */}
+              <div className="space-y-1.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-0.5">
+                    Transaction Code / Bank Reference <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={paymentMethod === 'SASAPAY_MPESA' ? 'e.g. QHJ8991XYZ' : 'e.g. FT262991000'}
+                    value={txRef}
+                    onChange={(e) => setTxRef(e.target.value.toUpperCase())}
+                    className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                    Payer Contact (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="07XX XXX XXX"
+                    value={payerPhone}
+                    onChange={(e) => setPayerPhone(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Action Triggers */}
           <div className="space-y-2 pt-1">
             <button
@@ -280,7 +440,9 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
               <span>
                 {upgrading
                   ? 'Submitting Upgrade Request...'
-                  : `Request Upgrade to AfyaCare ${targetPlan.toUpperCase()} (KES ${(targetPkg?.monthly_price_kes || (targetPlan === 'standard' ? 3500 : 7500)).toLocaleString()}/mo)`}
+                  : showPaymentForm
+                  ? `Confirm & Submit Payment Code (KES ${targetPriceKes.toLocaleString()})`
+                  : `Request Upgrade to AfyaCare ${targetPlan.toUpperCase()} (KES ${targetPriceKes.toLocaleString()}/mo)`}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
