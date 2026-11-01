@@ -1,0 +1,495 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Pill,
+  Search,
+  ShoppingCart,
+  Trash2,
+  Plus,
+  Minus,
+  CheckCircle2,
+  AlertCircle,
+  Truck,
+  Building2,
+  Phone,
+  CreditCard,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { PharmacyTenant, InventoryItem, CustomerProfile, UserSession } from '../../types';
+import { api } from '../../services/api';
+
+interface CustomerOtcOrderingViewProps {
+  customer: CustomerProfile | null;
+  currentUser: UserSession;
+  selectedPharmacy: PharmacyTenant | null;
+  allPharmacies: PharmacyTenant[];
+  onSelectPharmacy: (pharmacy: PharmacyTenant) => void;
+  onNavigate: (tabId: string) => void;
+}
+
+interface CartItem {
+  inventory: InventoryItem;
+  quantity: number;
+}
+
+export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = ({
+  customer,
+  currentUser,
+  selectedPharmacy,
+  allPharmacies,
+  onSelectPharmacy,
+  onNavigate,
+}) => {
+  const [activePharmacy, setActivePharmacy] = useState<PharmacyTenant | null>(
+    selectedPharmacy || allPharmacies[0] || null
+  );
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [deliveryType, setDeliveryType] = useState<'delivery' | 'pickup'>('delivery');
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    customer?.physical_address || `${customer?.town || 'Westlands'}, ${customer?.county || 'Nairobi'}`
+  );
+  const [mpesaPhone, setMpesaPhone] = useState(customer?.phone || '+254 7');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [orderSuccess, setOrderSuccess] = useState<any>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (selectedPharmacy) {
+      setActivePharmacy(selectedPharmacy);
+    }
+  }, [selectedPharmacy]);
+
+  useEffect(() => {
+    if (activePharmacy) {
+      loadInventory(activePharmacy.id);
+    }
+  }, [activePharmacy]);
+
+  const loadInventory = async (pharmacyId: string) => {
+    try {
+      const items = await api.getCustomerPharmacyInventory(pharmacyId);
+      setInventory(items);
+    } catch (err) {
+      console.error('Failed to load pharmacy inventory:', err);
+    }
+  };
+
+  const addToCart = (item: InventoryItem) => {
+    setCart((prev) => {
+      const existing = prev.find((c) => c.inventory.id === item.id);
+      if (existing) {
+        return prev.map((c) =>
+          c.inventory.id === item.id ? { ...c, quantity: c.quantity + 1 } : c
+        );
+      }
+      return [...prev, { inventory: item, quantity: 1 }];
+    });
+  };
+
+  const updateQuantity = (itemId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((c) => {
+          if (c.inventory.id === itemId) {
+            const newQty = c.quantity + delta;
+            return newQty > 0 ? { ...c, quantity: newQty } : null;
+          }
+          return c;
+        })
+        .filter(Boolean) as CartItem[]
+    );
+  };
+
+  const removeFromCart = (itemId: string) => {
+    setCart((prev) => prev.filter((c) => c.inventory.id !== itemId));
+  };
+
+  const subtotal = cart.reduce(
+    (sum, item) => sum + (item.inventory.price ?? item.inventory.unit_price_kes ?? 0) * item.quantity,
+    0
+  );
+  const deliveryFee = deliveryType === 'delivery' ? activePharmacy?.delivery_fee || 150 : 0;
+  const totalAmount = subtotal + deliveryFee;
+
+  const handleCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePharmacy) return;
+    if (cart.length === 0) {
+      setErrorMessage('Your cart is empty');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const order = await api.createCustomerOrder({
+        customer_id: currentUser.id,
+        pharmacy_id: activePharmacy.id,
+        order_type: 'otc',
+        items: cart.map((c) => {
+          const price = c.inventory.price ?? c.inventory.unit_price_kes ?? 0;
+          return {
+            medicine_name: c.inventory.name || c.inventory.brand_name || 'Medicine',
+            quantity: c.quantity,
+            unit_price: price,
+            total_price: price * c.quantity,
+            requires_prescription: c.inventory.requires_prescription ?? c.inventory.is_prescription_required ?? false,
+          };
+        }),
+        delivery_type: deliveryType,
+        delivery_address: deliveryType === 'delivery' ? deliveryAddress : undefined,
+        delivery_fee: deliveryFee,
+        total_amount: totalAmount,
+        notes: `Customer OTC order via web portal. Delivery contact: ${mpesaPhone}`,
+      });
+
+      // Trigger M-Pesa payment STK simulation
+      const paymentRes = await api.payCustomerOrder(order.id, mpesaPhone);
+      setOrderSuccess({ ...order, mpesa_receipt: paymentRes.order.mpesa_receipt });
+      setCart([]);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to complete order checkout');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const categories = [
+    'All',
+    'Pain & Fever',
+    'Cough & Cold',
+    'Antibiotics',
+    'Chronic Care',
+    'Vitamins & Supplements',
+    'First Aid',
+  ];
+
+  const filteredItems = inventory.filter((item) => {
+    const itemName = item.name || item.brand_name || '';
+    const itemCat = item.category || '';
+    const matchesSearch =
+      itemName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      itemCat.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory =
+      selectedCategory === 'All' ||
+      itemCat.toLowerCase().includes(selectedCategory.toLowerCase());
+    return matchesSearch && matchesCategory;
+  });
+
+  return (
+    <div className="space-y-6">
+      {/* Top Header & Pharmacy Selector */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <Pill className="w-5 h-5 text-emerald-600" />
+            Order Medicines &amp; Healthcare Products
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Browse verified live dispensary stock, OTC essentials, and fast home delivery in Kenya.
+          </p>
+        </div>
+
+        {/* Pharmacy Dropdown */}
+        <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 p-2 rounded-xl">
+          <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">Ordering From:</span>
+          <select
+            value={activePharmacy?.id || ''}
+            onChange={(e) => {
+              const ph = allPharmacies.find((p) => p.id === e.target.value);
+              if (ph) {
+                setActivePharmacy(ph);
+                onSelectPharmacy(ph);
+              }
+            }}
+            className="text-xs font-bold text-slate-900 bg-transparent focus:outline-none cursor-pointer"
+          >
+            {allPharmacies.map((ph) => (
+              <option key={ph.id} value={ph.id}>
+                {ph.name} ({ph.county || 'Nairobi'})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {orderSuccess && (
+        <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-3 animate-in fade-in">
+          <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+            <span>Order #{orderSuccess.order_number} Confirmed &amp; Paid!</span>
+          </div>
+          <p className="text-xs text-emerald-800">
+            M-Pesa payment of <strong>KES {orderSuccess.total_amount.toLocaleString()}</strong> verified.
+            {orderSuccess.mpesa_receipt && ` (Receipt: ${orderSuccess.mpesa_receipt})`}
+            The pharmacy dispensary is preparing your items.
+          </p>
+          <div className="flex gap-3 pt-2">
+            <button
+              onClick={() => onNavigate('orders')}
+              className="py-2 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Track Order Status
+            </button>
+            <button
+              onClick={() => setOrderSuccess(null)}
+              className="py-2 px-4 bg-white border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              Continue Shopping
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Grid: Products Catalog (8 cols) + Cart & Checkout Drawer (4 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Products Column */}
+        <div className="lg:col-span-8 space-y-4">
+          {/* Search & Category Pills */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search medication name, generic name, paracetamol, amoxicillin..."
+                className="w-full pl-10 pr-3.5 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    selectedCategory === cat
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Product Items Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+            {filteredItems.map((item) => {
+              const inCart = cart.find((c) => c.inventory.id === item.id);
+
+              return (
+                <div
+                  key={item.id}
+                  className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between hover:border-slate-300 transition-all"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-1 mb-2">
+                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {item.category}
+                      </span>
+                      {item.requires_prescription && (
+                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                          Rx Required
+                        </span>
+                      )}
+                    </div>
+
+                    <h4 className="font-bold text-slate-900 text-xs line-clamp-1">
+                      {item.name || item.brand_name}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{item.strength || item.form || item.dosage_form || 'Standard'}</p>
+
+                    <div className="mt-2 text-xs font-extrabold text-slate-900">
+                      KES {(item.price ?? item.unit_price_kes ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-[11px] text-emerald-600 font-medium">In Stock</span>
+                    {inCart ? (
+                      <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1">
+                        <button
+                          onClick={() => updateQuantity(item.id, -1)}
+                          className="w-5 h-5 rounded bg-white text-slate-700 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="text-xs font-bold px-1.5">{inCart.quantity}</span>
+                        <button
+                          onClick={() => updateQuantity(item.id, 1)}
+                          className="w-5 h-5 rounded bg-white text-slate-700 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => addToCart(item)}
+                        className="py-1 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs"
+                      >
+                        Add to Cart
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Shopping Cart & Checkout Drawer (4 cols) */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs sticky top-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <ShoppingCart className="w-4 h-4 text-emerald-600" />
+                <h3 className="font-bold text-slate-900 text-sm">Your Order</h3>
+              </div>
+              <span className="text-xs font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                {cart.reduce((sum, c) => sum + c.quantity, 0)} items
+              </span>
+            </div>
+
+            {cart.length === 0 ? (
+              <div className="py-8 text-center text-slate-400 text-xs">
+                Your basket is empty. Select medicines from the catalog to build your order.
+              </div>
+            ) : (
+              <div className="space-y-4 pt-3">
+                {/* Cart Items List */}
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {cart.map((c) => (
+                    <div
+                      key={c.inventory.id}
+                      className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs"
+                    >
+                      <div className="max-w-[150px]">
+                        <div className="font-semibold text-slate-900 truncate">
+                          {c.inventory.name || c.inventory.brand_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {c.quantity} × KES {c.inventory.price ?? c.inventory.unit_price_kes ?? 0}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-900">
+                          KES {(((c.inventory.price ?? c.inventory.unit_price_kes ?? 0)) * c.quantity).toLocaleString()}
+                        </span>
+                        <button
+                          onClick={() => removeFromCart(c.inventory.id)}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Delivery Options */}
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <label className="block text-xs font-bold text-slate-800">Fulfillment Method</label>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryType('delivery')}
+                      className={`p-2 rounded-lg border text-center font-semibold cursor-pointer ${
+                        deliveryType === 'delivery'
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                          : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <Truck className="w-3.5 h-3.5 mx-auto mb-1 text-emerald-600" />
+                      Home Delivery (+KES {activePharmacy?.delivery_fee || 150})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryType('pickup')}
+                      className={`p-2 rounded-lg border text-center font-semibold cursor-pointer ${
+                        deliveryType === 'pickup'
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                          : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <Building2 className="w-3.5 h-3.5 mx-auto mb-1 text-slate-600" />
+                      Pharmacy Pickup (Free)
+                    </button>
+                  </div>
+
+                  {deliveryType === 'delivery' && (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Delivery Address in Kenya
+                      </label>
+                      <input
+                        type="text"
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                        placeholder="Estate, House/Apartment No, Road..."
+                        className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:border-emerald-600 focus:outline-none"
+                        required
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      M-Pesa Checkout Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={mpesaPhone}
+                      onChange={(e) => setMpesaPhone(e.target.value)}
+                      placeholder="+254 712 345 678"
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* Price Breakdown */}
+                <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Medicines Subtotal</span>
+                    <span>KES {subtotal.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Delivery Fee</span>
+                    <span>KES {deliveryFee.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-900 font-bold text-sm pt-1 border-t border-slate-100">
+                    <span>Total Payable</span>
+                    <span className="text-emerald-700">KES {totalAmount.toLocaleString()}</span>
+                  </div>
+                </div>
+
+                {errorMessage && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs">
+                    {errorMessage}
+                  </div>
+                )}
+
+                <button
+                  onClick={handleCheckout}
+                  disabled={isSubmitting}
+                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer text-xs"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>{isSubmitting ? 'Pushing STK...' : `Pay KES ${totalAmount.toLocaleString()} via M-Pesa`}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

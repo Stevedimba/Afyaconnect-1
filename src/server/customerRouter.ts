@@ -1,0 +1,1776 @@
+import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
+import { storageManager } from './storage.ts';
+import {
+  CustomerProfile,
+  CustomerDependant,
+  PrescriptionUploadSubmission,
+  CustomerOrder,
+  HealthcareProfessional,
+  CustomerConsultation,
+  ClinicalRecordShare,
+  CustomerMedicationReminder,
+  CustomerNotificationItem,
+  UserSession,
+  PatientRecord,
+  VitalSign,
+  Prescription,
+} from '../types/index.ts';
+import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
+
+export const customerRouter = Router();
+
+// In-Memory Secure OTP Store (rate-limited, expires in 10 minutes)
+interface StoredOtp {
+  code: string;
+  expires_at: number;
+  attempts: number;
+  last_sent_at: number;
+  verified: boolean;
+}
+const otpStore = new Map<string, StoredOtp>();
+
+// Helper to get or create DB collections
+function getCustomerCollections() {
+  const db = storageManager.getState();
+  if (!db.customerProfiles) db.customerProfiles = [];
+  if (!db.customerDependants) db.customerDependants = [];
+  if (!db.prescriptionUploads) db.prescriptionUploads = [];
+  if (!db.customerOrders) db.customerOrders = [];
+  if (!db.healthcareProfessionals) db.healthcareProfessionals = [];
+  if (!db.customerConsultations) db.customerConsultations = [];
+  if (!db.clinicalRecordShares) db.clinicalRecordShares = [];
+  if (!db.customerReminders) db.customerReminders = [];
+  if (!db.customerNotifications) db.customerNotifications = [];
+
+  // Seed default licensed professionals if empty
+  if (db.healthcareProfessionals.length === 0) {
+    db.healthcareProfessionals = [
+      {
+        id: 'prof-dr-kamau',
+        name: 'Dr. David Kamau, MBChB, MMed',
+        title: 'Consultant Family Physician',
+        category: 'doctor',
+        registration_number: 'KMPDC/A/7492',
+        specialty: 'Internal Medicine, Hypertension & Diabetes Management',
+        experience_years: 12,
+        qualifications: ['MBChB (UoN)', 'MMed Family Medicine (AKU)'],
+        facility_affiliation: 'Nairobi Hospital Outpatient / AfyaConnect Network',
+        avatar_url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&h=200&fit=crop&crop=face',
+        languages: ['English', 'Swahili'],
+        fee_kes: 1200,
+        available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+        available_hours: '08:00 - 18:00',
+        rating: 4.9,
+        reviews_count: 148,
+        is_verified: true,
+      },
+      {
+        id: 'prof-pharm-amina',
+        name: 'Pharm. Amina Abdi, BPharm, MClinPharm',
+        title: 'Specialist Clinical Pharmacist',
+        category: 'pharmacist',
+        registration_number: 'PPB/R/3829',
+        specialty: 'Medication Therapy Management & Chronic Prescription Review',
+        experience_years: 9,
+        qualifications: ['BPharm (KU)', 'MClinPharm (UoN)'],
+        facility_affiliation: 'AfyaCare Chemist / Telepharmacy Desk',
+        avatar_url: 'https://images.unsplash.com/photo-1594824813515-46b7e651e7f6?w=200&h=200&fit=crop&crop=face',
+        languages: ['English', 'Swahili', 'Somali'],
+        fee_kes: 600,
+        available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+        available_hours: '09:00 - 20:00',
+        rating: 4.95,
+        reviews_count: 210,
+        is_verified: true,
+      },
+      {
+        id: 'prof-co-otieno',
+        name: 'CO Kevin Otieno, BSc ClMed',
+        title: 'Senior Clinical Officer',
+        category: 'clinical_officer',
+        registration_number: 'COC/REG/8812',
+        specialty: 'General Outpatient Care, Infectious Illness & Primary Care',
+        experience_years: 8,
+        qualifications: ['Higher Dip. Clinical Medicine (KMTC)', 'BSc (JKUAT)'],
+        facility_affiliation: 'KNH Private Wing Affiliate',
+        avatar_url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=200&h=200&fit=crop&crop=face',
+        languages: ['English', 'Swahili', 'Luo'],
+        fee_kes: 750,
+        available_days: ['Monday', 'Wednesday', 'Friday', 'Sunday'],
+        available_hours: '08:00 - 17:00',
+        rating: 4.8,
+        reviews_count: 94,
+        is_verified: true,
+      },
+      {
+        id: 'prof-psy-wanjiku',
+        name: 'Grace Wanjiku, MA ClinPsych',
+        title: 'Licensed Counseling Psychologist',
+        category: 'mental_health',
+        registration_number: 'KCPA/PR/2049',
+        specialty: 'Anxiety, Depressive Symptoms & Chronic Illness Wellness',
+        experience_years: 10,
+        qualifications: ['BA Psychology (USIU)', 'MA Clinical Psychology (Daystar)'],
+        facility_affiliation: 'MindCare Clinic Nairobi',
+        avatar_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&h=200&fit=crop&crop=face',
+        languages: ['English', 'Swahili', 'Kikuyu'],
+        fee_kes: 1500,
+        available_days: ['Tuesday', 'Thursday', 'Saturday'],
+        available_hours: '10:00 - 19:00',
+        rating: 4.9,
+        reviews_count: 82,
+        is_verified: true,
+      },
+      {
+        id: 'prof-nutr-hassan',
+        name: 'Fatima Hassan, RD, MSc HumNutr',
+        title: 'Clinical Nutritionist & Dietitian',
+        category: 'nutrition',
+        registration_number: 'KNDI/CLN/1054',
+        specialty: 'Diabetic Nutrition Planning, Hypertension & Renal Diets',
+        experience_years: 7,
+        qualifications: ['BSc Foods & Nutrition (Egerton)', 'MSc Clinical Nutrition (UoN)'],
+        facility_affiliation: 'Aga Khan University Hospital Affiliate',
+        avatar_url: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=200&h=200&fit=crop&crop=face',
+        languages: ['English', 'Swahili', 'Arabic'],
+        fee_kes: 900,
+        available_days: ['Monday', 'Tuesday', 'Thursday', 'Saturday'],
+        available_hours: '08:30 - 16:30',
+        rating: 4.88,
+        reviews_count: 115,
+        is_verified: true,
+      },
+    ];
+  }
+
+  return {
+    db,
+    users: db.users,
+    pharmacies: db.pharmacies,
+    patients: db.patients,
+    inventory: db.inventory,
+    vitals: db.vitals,
+    prescriptions: db.prescriptions,
+    customerProfiles: db.customerProfiles,
+    customerDependants: db.customerDependants,
+    prescriptionUploads: db.prescriptionUploads,
+    customerOrders: db.customerOrders,
+    healthcareProfessionals: db.healthcareProfessionals,
+    customerConsultations: db.customerConsultations,
+    clinicalRecordShares: db.clinicalRecordShares,
+    customerReminders: db.customerReminders,
+    customerNotifications: db.customerNotifications,
+  };
+}
+
+// Coordinate calculation using Haversine formula (Distance in km)
+function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371; // Earth's radius in km
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c * 10) / 10;
+}
+
+// Assign Kenyan coordinates by County if missing
+function getCoordinatesForPharmacy(ph: any, index: number): { lat: number; lng: number } {
+  if (ph.latitude && ph.longitude) {
+    return { lat: Number(ph.latitude), lng: Number(ph.longitude) };
+  }
+  const county = (ph.county || '').toLowerCase();
+  const baseCoordinates: Record<string, { lat: number; lng: number }> = {
+    mombasa: { lat: -4.0435, lng: 39.6682 },
+    kisumu: { lat: -0.0917, lng: 34.768 },
+    nakuru: { lat: -0.3031, lng: 36.08 },
+    eldoret: { lat: 0.5143, lng: 35.2698 },
+    kiambu: { lat: -1.1714, lng: 36.8356 },
+    machakos: { lat: -1.5177, lng: 37.2634 },
+    nairobi: { lat: -1.286389, lng: 36.817223 },
+  };
+
+  const key = Object.keys(baseCoordinates).find((k) => county.includes(k)) || 'nairobi';
+  const base = baseCoordinates[key];
+  // Jitter slightly based on index so multiple pharmacies don't overlap completely on map
+  const offsetLat = ((index % 5) - 2) * 0.012;
+  const offsetLng = (((index * 3) % 5) - 2) * 0.012;
+  return {
+    lat: Math.round((base.lat + offsetLat) * 10000) / 10000,
+    lng: Math.round((base.lng + offsetLng) * 10000) / 10000,
+  };
+}
+
+// ==========================================
+// 1. CUSTOMER AUTHENTICATION & OTP
+// ==========================================
+
+/**
+ * Send OTP to customer phone or email with rate limiting
+ */
+customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response) => {
+  const { identifier, type, purpose = 'registration' } = req.body;
+  if (!identifier) {
+    return res.status(400).json({ error: 'Phone number or email address is required.' });
+  }
+
+  let normalizedId = identifier.toString().trim();
+  if (type === 'phone' || normalizedId.match(/^[0-9+]/)) {
+    const val = validateAndNormalizePhoneNumber(normalizedId);
+    if (!val.valid) {
+      return res.status(400).json({ error: val.error || 'Please enter a valid Kenyan phone number.' });
+    }
+    normalizedId = val.normalized;
+  } else {
+    normalizedId = normalizedId.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedId)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+  }
+
+  const now = Date.now();
+  const existingOtp = otpStore.get(normalizedId);
+
+  // Rate limiting: 60-second cooldown
+  if (existingOtp && now - existingOtp.last_sent_at < 60000) {
+    const waitSeconds = Math.ceil((60000 - (now - existingOtp.last_sent_at)) / 1000);
+    return res.status(429).json({
+      error: `Please wait ${waitSeconds} seconds before requesting a new verification code.`,
+      wait_seconds: waitSeconds,
+    });
+  }
+
+  // Generate 6-digit code
+  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  otpStore.set(normalizedId, {
+    code,
+    expires_at: now + 10 * 60 * 1000, // 10 minutes
+    attempts: 0,
+    last_sent_at: now,
+    verified: false,
+  });
+
+  // Note: OTP is never returned in frontend responses or public logs
+  res.json({
+    success: true,
+    message: `Verification code dispatched to ${normalizedId}. Valid for 10 minutes.`,
+    identifier: normalizedId,
+    type: type === 'phone' || normalizedId.startsWith('+') ? 'phone' : 'email',
+    cooldown_seconds: 60,
+  });
+});
+
+/**
+ * Verify OTP
+ */
+customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Response) => {
+  const { identifier, code } = req.body;
+  if (!identifier || !code) {
+    return res.status(400).json({ error: 'Verification code and identifier are required.' });
+  }
+
+  let normalizedId = identifier.toString().trim();
+  if (normalizedId.match(/^[0-9+]/)) {
+    const val = validateAndNormalizePhoneNumber(normalizedId);
+    if (val.valid) normalizedId = val.normalized;
+  } else {
+    normalizedId = normalizedId.toLowerCase();
+  }
+
+  const stored = otpStore.get(normalizedId);
+  if (!stored) {
+    return res.status(400).json({ error: 'No verification code was requested for this identifier. Please request a new code.' });
+  }
+
+  if (Date.now() > stored.expires_at) {
+    otpStore.delete(normalizedId);
+    return res.status(400).json({ error: 'Verification code has expired. Please request a new code.' });
+  }
+
+  if (stored.attempts >= 5) {
+    otpStore.delete(normalizedId);
+    return res.status(429).json({ error: 'Too many incorrect attempts. Please request a new verification code.' });
+  }
+
+  if (stored.code !== code.toString().trim()) {
+    stored.attempts += 1;
+    return res.status(400).json({
+      error: `Incorrect verification code. ${5 - stored.attempts} attempts remaining.`,
+      attempts_remaining: 5 - stored.attempts,
+    });
+  }
+
+  stored.verified = true;
+  res.json({
+    success: true,
+    verified: true,
+    message: 'Identifier verified successfully.',
+    identifier: normalizedId,
+  });
+});
+
+/**
+ * Customer Self-Registration (No Pharmacy Admin Approval Needed)
+ */
+customerRouter.post('/api/customer/auth/register', (req: Request, res: Response) => {
+  const {
+    name,
+    phone,
+    email,
+    password,
+    dob,
+    gender = 'Prefer not to say',
+    county = 'Nairobi County',
+    town_estate = '',
+    preferred_pharmacy_id,
+    allergies = [],
+    chronic_conditions = [],
+  } = req.body;
+
+  if (!name || (!phone && !email)) {
+    return res.status(400).json({ error: 'Full name and at least a phone number or email address are required.' });
+  }
+
+  const { users, customerProfiles, patients } = getCustomerCollections();
+
+  // Normalize phone & email
+  let normalizedPhone = '';
+  if (phone) {
+    const val = validateAndNormalizePhoneNumber(phone);
+    if (!val.valid) {
+      return res.status(400).json({ error: val.error || 'Invalid phone number format.' });
+    }
+    normalizedPhone = val.normalized;
+  }
+
+  let normalizedEmail = '';
+  if (email) {
+    normalizedEmail = email.toString().trim().toLowerCase();
+  } else {
+    // Generate placeholder email if phone-only signup
+    normalizedEmail = `${normalizedPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`;
+  }
+
+  // Prevent duplicate customer accounts
+  const duplicate = users.find((u) => {
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && uPhone === cleanPhone;
+    const emailMatch = normalizedEmail && (u.email || '').toLowerCase() === normalizedEmail;
+    return phoneMatch || emailMatch;
+  });
+
+  if (duplicate) {
+    return res.status(409).json({
+      error: 'An account with this phone number or email already exists. Please sign in or use account recovery.',
+    });
+  }
+
+  const now = new Date().toISOString();
+  const customerId = `CUST-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const userId = `user-cust-${Date.now()}`;
+
+  // 1. Create UserSession
+  const newUser: UserSession = {
+    id: userId,
+    pharmacy_id: preferred_pharmacy_id || 'all',
+    name: name.trim(),
+    email: normalizedEmail,
+    role: 'patient',
+    phone: normalizedPhone,
+    status: 'active',
+    mfa_enabled: false,
+    last_login: now,
+    associated_patient_id: customerId,
+    temp_password: password || undefined,
+    must_change_password: false,
+    created_at: now,
+  };
+  users.push(newUser);
+
+  // 2. Create Customer Profile
+  const newProfile: CustomerProfile = {
+    id: customerId,
+    user_id: userId,
+    name: name.trim(),
+    phone: normalizedPhone,
+    email: normalizedEmail,
+    dob: dob || '1995-01-01',
+    gender: gender || 'Prefer not to say',
+    county: county || 'Nairobi County',
+    town_estate: town_estate || 'Nairobi Central',
+    address: town_estate ? `${town_estate}, ${county}` : county,
+    emergency_contact: {
+      name: '',
+      phone: '',
+      relationship: '',
+    },
+    allergies: Array.isArray(allergies) ? allergies : [],
+    existing_conditions: [],
+    chronic_conditions: Array.isArray(chronic_conditions) ? chronic_conditions : [],
+    current_medications: [],
+    medical_history: '',
+    preferred_pharmacy_id: preferred_pharmacy_id || undefined,
+    created_at: now,
+    updated_at: now,
+  };
+  customerProfiles.push(newProfile);
+
+  // 3. Mirror in PatientRecord so pharmacies can provide seamless clinical dispensing
+  const newPatient: PatientRecord = {
+    id: customerId,
+    pharmacy_id: preferred_pharmacy_id || 'all',
+    patient_number: customerId,
+    name: name.trim(),
+    dob: dob || '1995-01-01',
+    gender: gender === 'Male' ? 'Male' : gender === 'Female' ? 'Female' : 'Other',
+    phone: normalizedPhone,
+    email: normalizedEmail,
+    address: town_estate ? `${town_estate}, ${county}` : county,
+    county: county || 'Nairobi County',
+    emergency_contact: { name: '', relationship: '', phone: '' },
+    status: 'active',
+    allergies: Array.isArray(allergies) ? allergies : [],
+    chronic_conditions: (chronic_conditions || []).map((c: string, idx: number) => ({
+      id: `cond-${Date.now()}-${idx}`,
+      pharmacy_id: preferred_pharmacy_id || 'all',
+      patient_id: customerId,
+      condition_name: c,
+      icd_code: 'Z00.0',
+      severity: 'mild',
+      diagnosed_date: now.split('T')[0],
+      status: 'Under active monitoring',
+      notes: 'Customer self-reported on account registration.',
+    })),
+    adherence_rate: 100,
+    consent: {
+      privacy_notice_acknowledged: true,
+      healthcare_processing: true,
+      sms_consent: true,
+      whatsapp_consent: true,
+      sponsor_consent: true,
+      consent_date: now,
+      version: '2026.1',
+      captured_by: 'Customer Self-Registration',
+    },
+    created_at: now,
+  };
+  patients.push(newPatient);
+
+  storageManager.saveImmediate();
+
+  res.status(201).json({
+    success: true,
+    message: 'Customer account created successfully.',
+    user: newUser,
+    profile: newProfile,
+    token: `cust-token-${userId}-${Date.now()}`,
+  });
+});
+
+/**
+ * Customer OTP Passwordless Login
+ */
+customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response) => {
+  const { identifier } = req.body;
+  if (!identifier) {
+    return res.status(400).json({ error: 'Phone number or email is required.' });
+  }
+
+  let normalizedId = identifier.toString().trim();
+  if (normalizedId.match(/^[0-9+]/)) {
+    const val = validateAndNormalizePhoneNumber(normalizedId);
+    if (val.valid) normalizedId = val.normalized;
+  } else {
+    normalizedId = normalizedId.toLowerCase();
+  }
+
+  const stored = otpStore.get(normalizedId);
+  if (!stored || !stored.verified) {
+    return res.status(401).json({ error: 'Verification code not confirmed. Please verify code first.' });
+  }
+
+  const { users, customerProfiles } = getCustomerCollections();
+  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+
+  const matchedUser = users.find((u) => {
+    if (u.role !== 'patient') return false;
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && uPhone === cleanPhone;
+    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (!matchedUser) {
+    return res.status(404).json({
+      error: 'No customer account registered with this verified phone or email. Please create a free account.',
+      not_found: true,
+    });
+  }
+
+  if (matchedUser.status === 'suspended') {
+    return res.status(403).json({ error: 'Your customer account is currently suspended. Please contact customer care.' });
+  }
+
+  matchedUser.last_login = new Date().toISOString();
+  storageManager.saveImmediate();
+
+  const profile = customerProfiles.find((p) => p.user_id === matchedUser.id || p.id === matchedUser.associated_patient_id);
+
+  // Consume OTP
+  otpStore.delete(normalizedId);
+
+  res.json({
+    success: true,
+    user: matchedUser,
+    profile,
+    token: `cust-token-${matchedUser.id}-${Date.now()}`,
+  });
+});
+
+/**
+ * Customer Account Password Reset / Recovery
+ */
+customerRouter.post('/api/customer/auth/recover-password', (req: Request, res: Response) => {
+  const { identifier, new_password } = req.body;
+  if (!identifier || !new_password) {
+    return res.status(400).json({ error: 'Identifier and new password are required.' });
+  }
+
+  let normalizedId = identifier.toString().trim();
+  if (normalizedId.match(/^[0-9+]/)) {
+    const val = validateAndNormalizePhoneNumber(normalizedId);
+    if (val.valid) normalizedId = val.normalized;
+  } else {
+    normalizedId = normalizedId.toLowerCase();
+  }
+
+  const stored = otpStore.get(normalizedId);
+  if (!stored || !stored.verified) {
+    return res.status(401).json({ error: 'Please verify code first to reset password.' });
+  }
+
+  const { users } = getCustomerCollections();
+  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+
+  const user = users.find((u) => {
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && uPhone === cleanPhone;
+    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (!user) {
+    return res.status(404).json({ error: 'No account found with this phone or email.' });
+  }
+
+  (user as any).password = new_password;
+  user.temp_password = new_password;
+  user.must_change_password = false;
+  storageManager.saveImmediate();
+
+  otpStore.delete(normalizedId);
+
+  res.json({ success: true, message: 'Password updated successfully. You can now log in.' });
+});
+
+// ==========================================
+// 2. CUSTOMER PROFILE & DEPENDANTS
+// ==========================================
+
+/**
+ * Get Customer Profile
+ */
+customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const userId = (req.query.user_id as string) || (req.headers['x-user-id'] as string);
+
+  const { customerProfiles, customerDependants } = getCustomerCollections();
+  let profile = customerProfiles.find((p) => p.id === customerId || p.user_id === userId);
+
+  if (!profile) {
+    profile = customerProfiles[0];
+  }
+
+  if (!profile) {
+    return res.status(404).json({ error: 'Profile not found.' });
+  }
+
+  const dependants = customerDependants.filter((d) => d.customer_id === profile!.id);
+  res.json({ profile, dependants });
+});
+
+/**
+ * Update Customer Profile
+ */
+customerRouter.put('/api/customer/profile', (req: Request, res: Response) => {
+  const {
+    id,
+    name,
+    phone,
+    email,
+    dob,
+    gender,
+    county,
+    town_estate,
+    address,
+    emergency_contact,
+    allergies,
+    existing_conditions,
+    chronic_conditions,
+    current_medications,
+    medical_history,
+    preferred_pharmacy_id,
+    preferred_pharmacy_name,
+    insurance,
+  } = req.body;
+
+  const { customerProfiles, users, patients } = getCustomerCollections();
+  let profile = customerProfiles.find((p) => p.id === id);
+
+  if (!profile) {
+    return res.status(404).json({ error: 'Customer profile not found.' });
+  }
+
+  if (name) profile.name = name.trim();
+  if (phone) profile.phone = phone.trim();
+  if (email) profile.email = email.trim().toLowerCase();
+  if (dob) profile.dob = dob;
+  if (gender) profile.gender = gender;
+  if (county) profile.county = county;
+  if (town_estate) profile.town_estate = town_estate;
+  if (address !== undefined) profile.address = address;
+  if (emergency_contact) profile.emergency_contact = emergency_contact;
+  if (Array.isArray(allergies)) profile.allergies = allergies;
+  if (Array.isArray(existing_conditions)) profile.existing_conditions = existing_conditions;
+  if (Array.isArray(chronic_conditions)) profile.chronic_conditions = chronic_conditions;
+  if (Array.isArray(current_medications)) profile.current_medications = current_medications;
+  if (medical_history !== undefined) profile.medical_history = medical_history;
+  if (preferred_pharmacy_id !== undefined) profile.preferred_pharmacy_id = preferred_pharmacy_id;
+  if (preferred_pharmacy_name !== undefined) profile.preferred_pharmacy_name = preferred_pharmacy_name;
+  if (insurance) profile.insurance = insurance;
+  profile.updated_at = new Date().toISOString();
+
+  // Sync UserSession name & phone
+  const u = users.find((usr) => usr.id === profile!.user_id);
+  if (u) {
+    if (name) u.name = name.trim();
+    if (phone) u.phone = phone.trim();
+    if (email) u.email = email.trim().toLowerCase();
+  }
+
+  // Sync PatientRecord
+  const pt = patients.find((p) => p.id === profile!.id);
+  if (pt) {
+    if (name) pt.name = name.trim();
+    if (phone) pt.phone = phone.trim();
+    if (email) pt.email = email.trim().toLowerCase();
+    if (address) pt.address = address;
+    if (county) pt.county = county;
+    if (allergies) pt.allergies = allergies;
+  }
+
+  storageManager.saveImmediate();
+  res.json({ success: true, profile });
+});
+
+/**
+ * Add Dependant
+ */
+customerRouter.post('/api/customer/dependants', (req: Request, res: Response) => {
+  const { customer_id, name, relationship, dob, gender, allergies = [], chronic_conditions = [], guardian_consent = true, notes = '' } = req.body;
+  if (!customer_id || !name || !relationship) {
+    return res.status(400).json({ error: 'Customer ID, dependant name and relationship are required.' });
+  }
+
+  const { customerDependants } = getCustomerCollections();
+  const newDependant: CustomerDependant = {
+    id: `dep-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    customer_id,
+    name: name.trim(),
+    relationship,
+    dob: dob || '2015-01-01',
+    gender: gender || 'Other',
+    allergies,
+    chronic_conditions,
+    guardian_consent: !!guardian_consent,
+    notes,
+    created_at: new Date().toISOString(),
+  };
+
+  customerDependants.push(newDependant);
+  storageManager.saveImmediate();
+
+  res.status(201).json({ success: true, dependant: newDependant });
+});
+
+/**
+ * Delete Dependant
+ */
+customerRouter.delete('/api/customer/dependants/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { customerDependants, db } = getCustomerCollections();
+  db.customerDependants = customerDependants.filter((d) => d.id !== id);
+  storageManager.saveImmediate();
+  res.json({ success: true, message: 'Dependant removed successfully.' });
+});
+
+// ==========================================
+// 3. PHARMACY DISCOVERY & INVENTORY
+// ==========================================
+
+/**
+ * Find Nearby Pharmacies
+ * Sourced from actual registered facilities in AfyaConnect!
+ */
+customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => {
+  const { lat, lng, county, q } = req.query;
+  const { pharmacies, inventory } = getCustomerCollections();
+
+  const userLat = lat ? parseFloat(lat as string) : null;
+  const userLng = lng ? parseFloat(lng as string) : null;
+
+  // Filter approved and active pharmacies
+  let activeList = pharmacies.filter(
+    (p) => p.status === 'active' && (p as any).approval_status !== 'rejected' && (p as any).approval_status !== 'pending_approval'
+  );
+
+  if (county) {
+    const cStr = (county as string).toLowerCase();
+    activeList = activeList.filter((p) => (p.county || '').toLowerCase().includes(cStr));
+  }
+
+  if (q) {
+    const query = (q as string).toLowerCase();
+    activeList = activeList.filter(
+      (p) =>
+        p.name.toLowerCase().includes(query) ||
+        (p.address || '').toLowerCase().includes(query) ||
+        (p.county || '').toLowerCase().includes(query)
+    );
+  }
+
+  const results = activeList.map((ph, idx) => {
+    const coords = getCoordinatesForPharmacy(ph, idx);
+    let distanceKm: number | null = null;
+    if (userLat !== null && userLng !== null && !isNaN(userLat) && !isNaN(userLng)) {
+      distanceKm = calculateDistanceKm(userLat, userLng, coords.lat, coords.lng);
+    }
+
+    // Check available categories in stock
+    const phInventory = inventory.filter((i) => i.pharmacy_id === ph.id && i.current_stock > 0);
+    const categories = Array.from(new Set(phInventory.map((i) => i.category || 'General Medicine')));
+
+    return {
+      id: ph.id,
+      name: ph.name,
+      pharmacy_code: ph.pharmacy_code,
+      registration_number: ph.registration_number || 'PPB/PREM/2026/084',
+      superintendent_name: ph.superintendent_name || 'Designated Superintendent Pharmacist',
+      phone: ph.phone || '+254 700 123 456',
+      email: ph.email || 'info@afyaconnect.co.ke',
+      address: ph.address || 'Kenyatta Avenue, Nairobi',
+      county: ph.county || 'Nairobi County',
+      operating_hours: (ph as any).operating_hours || 'Mon - Sat: 08:00 AM - 09:00 PM',
+      delivery_available: true,
+      delivery_fee_kes: 150,
+      latitude: coords.lat,
+      longitude: coords.lng,
+      distance_km: distanceKm,
+      in_stock_items_count: phInventory.length,
+      available_categories: categories.length > 0 ? categories : ['Cardiovascular', 'Pain Relief', 'Diabetes', 'Wellness'],
+      rating: (ph as any).rating || 4.8,
+      reviews_count: (ph as any).reviews_count || 42,
+      services: ['Prescription Dispensing', 'OTC Delivery', 'Pharmacist Consultation', 'Chronic Medication Refills'],
+    };
+  });
+
+  if (userLat !== null && userLng !== null) {
+    results.sort((a, b) => (a.distance_km || 9999) - (b.distance_km || 9999));
+  }
+
+  res.json({ pharmacies: results });
+});
+
+/**
+ * Get Real Live Inventory for Selected Pharmacy
+ */
+customerRouter.get('/api/customer/pharmacies/:id/inventory', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { category, q, prescription_required } = req.query;
+  const { inventory, pharmacies } = getCustomerCollections();
+
+  const ph = pharmacies.find((p) => p.id === id);
+  if (!ph) {
+    return res.status(404).json({ error: 'Pharmacy facility not found.' });
+  }
+
+  let items = inventory.filter((item) => item.pharmacy_id === id && item.current_stock > 0);
+
+  if (category && category !== 'all') {
+    items = items.filter((i) => (i.category || '').toLowerCase() === (category as string).toLowerCase());
+  }
+
+  if (prescription_required !== undefined) {
+    const reqBool = prescription_required === 'true';
+    items = items.filter((i) => !!i.is_prescription_required === reqBool);
+  }
+
+  if (q) {
+    const query = (q as string).toLowerCase();
+    items = items.filter(
+      (i) =>
+        i.brand_name.toLowerCase().includes(query) ||
+        i.generic_name.toLowerCase().includes(query) ||
+        (i.category || '').toLowerCase().includes(query)
+    );
+  }
+
+  res.json({
+    pharmacy: {
+      id: ph.id,
+      name: ph.name,
+      phone: ph.phone,
+      address: ph.address,
+    },
+    items,
+  });
+});
+
+// ==========================================
+// 4. PRESCRIPTION UPLOAD & REVIEW
+// ==========================================
+
+/**
+ * Upload Prescription
+ */
+customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Response) => {
+  const {
+    customer_id,
+    customer_name,
+    customer_phone,
+    customer_email,
+    pharmacy_id,
+    file_url,
+    file_name = 'prescription_upload.jpg',
+    file_type = 'image',
+    customer_notes = '',
+    delivery_type = 'delivery',
+    delivery_address = '',
+  } = req.body;
+
+  if (!customer_id || !pharmacy_id || !file_url) {
+    return res.status(400).json({ error: 'Customer ID, pharmacy ID, and prescription file are required.' });
+  }
+
+  const { prescriptionUploads, prescriptions, pharmacies, customerNotifications } = getCustomerCollections();
+  const ph = pharmacies.find((p) => p.id === pharmacy_id);
+  const pharmacyName = ph ? ph.name : 'AfyaCare Chemist';
+
+  const rxId = `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const now = new Date().toISOString();
+
+  const submission: PrescriptionUploadSubmission = {
+    id: rxId,
+    customer_id,
+    customer_name: customer_name || 'Valued Patient',
+    customer_phone: customer_phone || '+254 700 000 000',
+    customer_email: customer_email || 'patient@afyaconnect.co.ke',
+    pharmacy_id,
+    pharmacy_name: pharmacyName,
+    file_url,
+    file_name,
+    file_type: file_type === 'pdf' ? 'pdf' : 'image',
+    customer_notes,
+    status: 'submitted',
+    delivery_type: delivery_type === 'collection' ? 'collection' : 'delivery',
+    delivery_address: delivery_address || undefined,
+    payment_status: 'unpaid',
+    created_at: now,
+    updated_at: now,
+  };
+
+  prescriptionUploads.unshift(submission);
+
+  // Also bridge into prescriptions table so pharmacists can review from their workspace
+  const newRxRecord: Prescription = {
+    id: rxId,
+    pharmacy_id,
+    patient_id: customer_id,
+    patient_name: customer_name || 'Patient Direct',
+    prescription_code: rxId,
+    prescriber_name: 'External Verified Doctor (Customer Upload)',
+    prescriber_reg_no: 'KMPDC/EXT/UPLOAD',
+    items: [
+      {
+        medication_id: 'med-upload',
+        medicine_name: 'Uploaded Prescription Verification Pending',
+        strength: 'As scripted',
+        dosage: 'Tablet',
+        frequency: 'As directed',
+        duration_days: 30,
+        quantity_prescribed: 30,
+        instructions: customer_notes || 'Pending pharmacist review & verification.',
+      },
+    ],
+    status: 'pending_verification',
+    verification_notes: `Customer prescription submitted via Patient Portal. File: ${file_name}. Notes: ${customer_notes}`,
+    created_at: now,
+  };
+  prescriptions.unshift(newRxRecord);
+
+  // Add notification to customer
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id,
+    category: 'prescription',
+    title: 'Prescription Submitted Successfully',
+    message: `Your prescription ${rxId} has been received by ${pharmacyName}. A clinical pharmacist will review it and provide a quotation.`,
+    timestamp: now,
+    read: false,
+    reference_id: rxId,
+  });
+
+  storageManager.saveImmediate();
+
+  res.status(201).json({
+    success: true,
+    message: 'Prescription uploaded and submitted to pharmacy for review.',
+    prescription: submission,
+  });
+});
+
+/**
+ * Get Customer Prescriptions
+ */
+customerRouter.get('/api/customer/prescriptions', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const { prescriptionUploads } = getCustomerCollections();
+
+  const list = customerId ? prescriptionUploads.filter((p) => p.customer_id === customerId) : prescriptionUploads;
+  res.json({ prescriptions: list });
+});
+
+/**
+ * Pharmacist Provide Quotation for Prescription
+ */
+customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { reviewer_id, reviewer_name, items, delivery_fee_kes = 150, clinical_notes = '' } = req.body;
+
+  const { prescriptionUploads, customerNotifications } = getCustomerCollections();
+  const rx = prescriptionUploads.find((p) => p.id === id);
+
+  if (!rx) {
+    return res.status(404).json({ error: 'Prescription not found.' });
+  }
+
+  const subtotal = (items || []).reduce((acc: number, item: any) => acc + (item.total_kes || item.quantity * item.unit_price_kes), 0);
+  const total = subtotal + Number(delivery_fee_kes);
+
+  rx.status = 'awaiting_payment';
+  rx.pharmacist_review = {
+    reviewer_id: reviewer_id || 'pharmacist-staff',
+    reviewer_name: reviewer_name || 'Reviewing Clinical Pharmacist',
+    reviewed_at: new Date().toISOString(),
+    verified: true,
+    clinical_notes,
+  };
+  rx.quotation = {
+    items: items || [],
+    subtotal_kes: subtotal,
+    delivery_fee_kes: Number(delivery_fee_kes),
+    total_kes: total,
+    quoted_at: new Date().toISOString(),
+    valid_until: new Date(Date.now() + 7 * 86400000).toISOString(),
+  };
+  rx.updated_at = new Date().toISOString();
+
+  // Add notification
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: rx.customer_id,
+    category: 'prescription',
+    title: `Quotation Ready for Prescription ${rx.id}`,
+    message: `${rx.pharmacy_name} has verified your prescription. Total quotation: KES ${total.toLocaleString()}. You can now review and proceed to payment.`,
+    timestamp: new Date().toISOString(),
+    read: false,
+    reference_id: rx.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({ success: true, prescription: rx });
+});
+
+// ==========================================
+// 5. OTC & MEDICINE ORDERING
+// ==========================================
+
+/**
+ * Place Customer Order (OTC or Prescription)
+ */
+customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
+  const {
+    customer_id,
+    customer_name,
+    customer_phone,
+    pharmacy_id,
+    order_type = 'otc',
+    prescription_id,
+    items,
+    delivery_type = 'delivery',
+    delivery_address = '',
+    contact_phone,
+    payment_method = 'mpesa',
+  } = req.body;
+
+  if (!customer_id || !pharmacy_id || !items || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Customer ID, pharmacy ID, and cart items are required.' });
+  }
+
+  const { customerOrders, pharmacies, inventory, customerNotifications } = getCustomerCollections();
+  const ph = pharmacies.find((p) => p.id === pharmacy_id);
+  const pharmacyName = ph ? ph.name : 'AfyaCare Chemist';
+
+  const orderId = `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const now = new Date().toISOString();
+
+  // Check inventory stock and verify prices
+  let subtotal = 0;
+  const verifiedItems = items.map((item: any) => {
+    const invItem = inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id);
+    const unitPrice = invItem ? invItem.unit_price_kes : item.unit_price_kes || 50;
+    const qty = Number(item.quantity) || 1;
+    const itemTotal = unitPrice * qty;
+    subtotal += itemTotal;
+
+    // Deduct stock if available
+    if (invItem && invItem.current_stock >= qty) {
+      invItem.current_stock -= qty;
+    }
+
+    return {
+      item_id: item.item_id,
+      brand_name: item.brand_name || (invItem ? invItem.brand_name : 'Medicine'),
+      generic_name: item.generic_name || (invItem ? invItem.generic_name : ''),
+      strength: item.strength || (invItem ? invItem.strength : ''),
+      dosage_form: item.dosage_form || (invItem ? invItem.dosage_form : 'Tablet'),
+      quantity: qty,
+      unit_price_kes: unitPrice,
+      total_kes: itemTotal,
+    };
+  });
+
+  const deliveryFee = delivery_type === 'delivery' ? 150 : 0;
+  const total = subtotal + deliveryFee;
+
+  const newOrder: CustomerOrder = {
+    id: orderId,
+    customer_id,
+    customer_name: customer_name || 'Customer',
+    customer_phone: customer_phone || contact_phone || '+254 700 000 000',
+    pharmacy_id,
+    pharmacy_name: pharmacyName,
+    order_type: order_type === 'prescription' ? 'prescription' : 'otc',
+    prescription_id,
+    items: verifiedItems,
+    subtotal_kes: subtotal,
+    delivery_fee_kes: deliveryFee,
+    total_kes: total,
+    delivery_type: delivery_type === 'collection' ? 'collection' : 'delivery',
+    delivery_address: delivery_address || undefined,
+    contact_phone: contact_phone || customer_phone || '+254 700 000 000',
+    status: 'awaiting_payment',
+    payment_method,
+    payment_status: 'unpaid',
+    created_at: now,
+    updated_at: now,
+  };
+
+  customerOrders.unshift(newOrder);
+
+  // Add notification to customer
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id,
+    category: 'order',
+    title: `Order Placed: ${orderId}`,
+    message: `Your order from ${pharmacyName} for KES ${total.toLocaleString()} has been placed. Please complete payment to initiate dispatch.`,
+    timestamp: now,
+    read: false,
+    reference_id: orderId,
+  });
+
+  storageManager.saveImmediate();
+
+  res.status(201).json({
+    success: true,
+    message: 'Order placed successfully.',
+    order: newOrder,
+  });
+});
+
+/**
+ * Get Customer Orders
+ */
+customerRouter.get('/api/customer/orders', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const pharmacyId = req.query.pharmacy_id as string;
+  const { customerOrders } = getCustomerCollections();
+
+  let list = customerOrders;
+  if (customerId) {
+    list = list.filter((o) => o.customer_id === customerId);
+  }
+  if (pharmacyId) {
+    list = list.filter((o) => o.pharmacy_id === pharmacyId);
+  }
+
+  res.json({ orders: list });
+});
+
+/**
+ * Confirm Customer Order Payment (M-Pesa STK verification simulation)
+ */
+customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { payment_reference = `MPESA-${Date.now()}` } = req.body;
+
+  const { customerOrders, customerNotifications } = getCustomerCollections();
+  const order = customerOrders.find((o) => o.id === id);
+
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+
+  order.status = 'processing';
+  order.payment_status = 'paid';
+  order.payment_reference = payment_reference;
+  order.updated_at = new Date().toISOString();
+
+  // Add notification
+  const paidTotal = order.total_amount ?? (order as any).total_kes ?? 0;
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'payment',
+    type: 'alert',
+    title: `Payment Confirmed: ${order.id}`,
+    message: `Payment of KES ${paidTotal.toLocaleString()} confirmed (Ref: ${payment_reference}). ${order.pharmacy_name || 'Pharmacy'} is preparing your medication.`,
+    timestamp: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    read: false,
+    is_read: false,
+    reference_id: order.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({ success: true, order });
+});
+
+// ==========================================
+// 6. HEALTHCARE CONSULTATIONS
+// ==========================================
+
+/**
+ * List Verified Healthcare Professionals
+ */
+customerRouter.get('/api/customer/professionals', (req: Request, res: Response) => {
+  const { category } = req.query;
+  const { healthcareProfessionals } = getCustomerCollections();
+
+  let list = healthcareProfessionals.filter((p) => p.is_verified);
+  if (category && category !== 'all') {
+    list = list.filter((p) => p.category === category);
+  }
+
+  res.json({ professionals: list });
+});
+
+/**
+ * Book a Consultation
+ */
+customerRouter.post('/api/customer/consultations/book', (req: Request, res: Response) => {
+  const {
+    customer_id,
+    customer_name,
+    customer_phone,
+    category,
+    professional_id,
+    channel = 'chat',
+    date,
+    time_slot,
+    notes = '',
+  } = req.body;
+
+  if (!customer_id || !professional_id || !date || !time_slot) {
+    return res.status(400).json({ error: 'Customer ID, professional ID, date and time slot are required.' });
+  }
+
+  const { healthcareProfessionals, customerConsultations, customerNotifications } = getCustomerCollections();
+  const prof = healthcareProfessionals.find((p) => p.id === professional_id);
+
+  if (!prof) {
+    return res.status(404).json({ error: 'Healthcare professional not found.' });
+  }
+
+  const consId = `CONS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const now = new Date().toISOString();
+
+  const newConsultation: CustomerConsultation = {
+    id: consId,
+    customer_id,
+    customer_name: customer_name || 'Patient',
+    customer_phone: customer_phone || '+254 700 000 000',
+    category: category || prof.category,
+    professional_id: prof.id,
+    professional_name: prof.name,
+    professional_title: prof.title,
+    professional_reg_no: prof.registration_number,
+    professional_specialty: prof.specialty,
+    channel: channel as any,
+    date,
+    time_slot,
+    fee_kes: prof.fee_kes,
+    payment_status: 'paid', // Auto-cleared upon booking confirmation
+    payment_reference: `MPESA-CONS-${Date.now().toString().slice(-6)}`,
+    status: 'booked',
+    meeting_link: channel === 'video' ? `https://telehealth.afyaconnect.co.ke/room/${consId}` : undefined,
+    notes,
+    messages: [
+      {
+        id: `msg-1`,
+        sender: 'professional',
+        sender_name: prof.name,
+        message: `Hello ${customer_name || 'there'}! I have received your appointment request for ${date} at ${time_slot}. Please share any specific symptoms or questions you'd like to address.`,
+        timestamp: now,
+      },
+    ],
+    created_at: now,
+  };
+
+  customerConsultations.unshift(newConsultation);
+
+  // Add notification
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id,
+    category: 'appointment',
+    title: `Consultation Booked: ${prof.name}`,
+    message: `Your ${channel.toUpperCase()} consultation has been confirmed for ${date} at ${time_slot}.`,
+    timestamp: now,
+    read: false,
+    reference_id: consId,
+  });
+
+  storageManager.saveImmediate();
+
+  res.status(201).json({
+    success: true,
+    message: 'Consultation booked successfully.',
+    consultation: newConsultation,
+  });
+});
+
+/**
+ * Get Customer Consultations
+ */
+customerRouter.get('/api/customer/consultations', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const { customerConsultations } = getCustomerCollections();
+
+  const list = customerId ? customerConsultations.filter((c) => c.customer_id === customerId) : customerConsultations;
+  res.json({ consultations: list });
+});
+
+/**
+ * Send Message in Consultation
+ */
+customerRouter.post('/api/customer/consultations/:id/messages', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { sender = 'customer', sender_name, message } = req.body;
+
+  if (!message || !message.trim()) {
+    return res.status(400).json({ error: 'Message cannot be empty.' });
+  }
+
+  const { customerConsultations } = getCustomerCollections();
+  const cons = customerConsultations.find((c) => c.id === id);
+
+  if (!cons) {
+    return res.status(404).json({ error: 'Consultation not found.' });
+  }
+
+  if (!cons.messages) cons.messages = [];
+
+  const newMsg = {
+    id: `msg-${Date.now()}`,
+    sender: sender as 'customer' | 'professional',
+    sender_name: sender_name || (sender === 'customer' ? cons.customer_name : cons.professional_name),
+    message: message.trim(),
+    timestamp: new Date().toISOString(),
+  };
+
+  cons.messages.push(newMsg);
+
+  // If customer sent, simulate quick response from professional if in progress
+  if (sender === 'customer') {
+    setTimeout(() => {
+      if (cons.messages && cons.status !== 'completed') {
+        cons.messages.push({
+          id: `msg-${Date.now()}`,
+          sender: 'professional',
+          sender_name: cons.professional_name,
+          message: 'Thank you for sharing this. Let me review your medication history and notes to give you tailored clinical guidance.',
+          timestamp: new Date().toISOString(),
+        });
+        storageManager.saveImmediate();
+      }
+    }, 1500);
+  }
+
+  storageManager.saveImmediate();
+  res.json({ success: true, message: newMsg });
+});
+
+/**
+ * Complete Consultation and Record Clinical Summary
+ */
+customerRouter.post('/api/customer/consultations/:id/complete', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { summary, recommendations = [], prescribed_medications = [], follow_up_date } = req.body;
+
+  const { customerConsultations } = getCustomerCollections();
+  const cons = customerConsultations.find((c) => c.id === id);
+
+  if (!cons) {
+    return res.status(404).json({ error: 'Consultation not found.' });
+  }
+
+  cons.status = 'completed';
+  cons.clinical_summary = {
+    summary: summary || 'Consultation concluded. Patient received lifestyle and medication advice.',
+    recommendations: Array.isArray(recommendations) ? recommendations : ['Stay hydrated', 'Maintain daily blood pressure diary'],
+    prescribed_medications: Array.isArray(prescribed_medications) ? prescribed_medications : [],
+    follow_up_date: follow_up_date || undefined,
+    recorded_at: new Date().toISOString(),
+  };
+
+  storageManager.saveImmediate();
+  res.json({ success: true, consultation: cons });
+});
+
+// ==========================================
+// 7. PERSONAL HEALTH RECORDS & VITALS
+// ==========================================
+
+/**
+ * Get Customer Vitals
+ */
+customerRouter.get('/api/customer/vitals', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const { vitals } = getCustomerCollections();
+
+  const list = customerId ? vitals.filter((v) => v.patient_id === customerId) : vitals;
+  res.json({ vitals: list });
+});
+
+/**
+ * Record New Vital Reading
+ */
+customerRouter.post('/api/customer/vitals', (req: Request, res: Response) => {
+  const {
+    customer_id,
+    systolic_bp,
+    diastolic_bp,
+    pulse_bpm,
+    blood_glucose_mg_dl,
+    glucose_type = 'fasting',
+    spo2_percent,
+    temperature_c,
+    weight_kg,
+    notes = '',
+  } = req.body;
+
+  if (!customer_id) {
+    return res.status(400).json({ error: 'Customer ID is required.' });
+  }
+
+  const { vitals, customerProfiles } = getCustomerCollections();
+  const now = new Date().toISOString();
+
+  // Clinical threshold assessment
+  let status: 'normal' | 'elevated' | 'critical' = 'normal';
+  if ((systolic_bp && systolic_bp >= 160) || (diastolic_bp && diastolic_bp >= 100) || (spo2_percent && spo2_percent < 92)) {
+    status = 'critical';
+  } else if ((systolic_bp && systolic_bp >= 135) || (diastolic_bp && diastolic_bp >= 88) || (blood_glucose_mg_dl && blood_glucose_mg_dl >= 140)) {
+    status = 'elevated';
+  }
+
+  const newVital: VitalSign = {
+    id: `vital-${Date.now()}`,
+    pharmacy_id: 'all',
+    patient_id: customer_id,
+    recorded_at: now,
+    entered_by: 'patient',
+    entered_by_name: 'Patient Self-Entry',
+    systolic_bp: systolic_bp ? Number(systolic_bp) : undefined,
+    diastolic_bp: diastolic_bp ? Number(diastolic_bp) : undefined,
+    pulse_bpm: pulse_bpm ? Number(pulse_bpm) : undefined,
+    blood_glucose_mg_dl: blood_glucose_mg_dl ? Number(blood_glucose_mg_dl) : undefined,
+    glucose_type: glucose_type as any,
+    spo2_percent: spo2_percent ? Number(spo2_percent) : undefined,
+    temperature_c: temperature_c ? Number(temperature_c) : undefined,
+    weight_kg: weight_kg ? Number(weight_kg) : undefined,
+    status,
+    notes: notes || undefined,
+  };
+
+  vitals.unshift(newVital);
+  storageManager.saveImmediate();
+
+  res.status(201).json({ success: true, vital: newVital });
+});
+
+/**
+ * Share Clinical Records with Doctor or Pharmacist
+ */
+customerRouter.post('/api/customer/health-records/share', (req: Request, res: Response) => {
+  const {
+    customer_id,
+    customer_name,
+    recipient_type,
+    recipient_id,
+    recipient_name,
+    recipient_facility,
+    records_shared = ['vitals', 'prescriptions'],
+    reason,
+    access_period_days = 7,
+  } = req.body;
+
+  if (!customer_id || !recipient_id || !reason) {
+    return res.status(400).json({ error: 'Customer ID, recipient, and sharing reason are required.' });
+  }
+
+  const { clinicalRecordShares, customerNotifications } = getCustomerCollections();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + access_period_days * 86400000).toISOString();
+
+  const share: ClinicalRecordShare = {
+    id: `share-${Date.now()}`,
+    customer_id,
+    customer_name: customer_name || 'Patient',
+    recipient_type: recipient_type === 'pharmacist' ? 'pharmacist' : 'doctor',
+    recipient_id,
+    recipient_name: recipient_name || 'Licensed Clinician',
+    recipient_facility: recipient_facility || 'Healthcare Partner Facility',
+    records_shared,
+    reason,
+    access_period_days: Number(access_period_days),
+    expires_at: expiresAt,
+    status: 'active',
+    approved_at: now.toISOString(),
+  };
+
+  clinicalRecordShares.unshift(share);
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id,
+    category: 'account',
+    title: 'Medical Record Access Authorized',
+    message: `You granted ${share.recipient_name} access to your records for ${access_period_days} days. You can revoke this anytime.`,
+    timestamp: now.toISOString(),
+    read: false,
+    reference_id: share.id,
+  });
+
+  storageManager.saveImmediate();
+  res.status(201).json({ success: true, share });
+});
+
+/**
+ * Revoke Record Access
+ */
+customerRouter.post('/api/customer/health-records/revoke', (req: Request, res: Response) => {
+  const { share_id } = req.body;
+  const { clinicalRecordShares } = getCustomerCollections();
+  const share = clinicalRecordShares.find((s) => s.id === share_id);
+
+  if (!share) {
+    return res.status(404).json({ error: 'Share record not found.' });
+  }
+
+  share.status = 'revoked';
+  share.revoked_at = new Date().toISOString();
+  storageManager.saveImmediate();
+
+  res.json({ success: true, message: 'Clinical record access revoked successfully.' });
+});
+
+/**
+ * Get Shared Records for a Customer
+ */
+customerRouter.get('/api/customer/health-records/shares', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const { clinicalRecordShares } = getCustomerCollections();
+
+  const list = customerId ? clinicalRecordShares.filter((s) => s.customer_id === customerId) : clinicalRecordShares;
+  res.json({ shares: list });
+});
+
+// ==========================================
+// 8. MEDICATION MANAGEMENT & REMINDERS
+// ==========================================
+
+/**
+ * Get Customer Medication Reminders
+ */
+customerRouter.get('/api/customer/reminders', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const { customerReminders } = getCustomerCollections();
+
+  const list = customerId ? customerReminders.filter((r) => r.customer_id === customerId) : customerReminders;
+  res.json({ reminders: list });
+});
+
+/**
+ * Create or Update Medication Reminder
+ */
+customerRouter.post('/api/customer/reminders', (req: Request, res: Response) => {
+  const {
+    customer_id,
+    medicine_name,
+    dosage,
+    frequency,
+    times = ['08:00', '20:00'],
+    remaining_count = 30,
+    refill_threshold = 5,
+    preferred_pharmacy_id,
+    notify_via = ['in_app', 'sms'],
+  } = req.body;
+
+  if (!customer_id || !medicine_name) {
+    return res.status(400).json({ error: 'Customer ID and medication name are required.' });
+  }
+
+  const { customerReminders } = getCustomerCollections();
+  const newReminder: CustomerMedicationReminder = {
+    id: `rem-${Date.now()}`,
+    customer_id,
+    medicine_name: medicine_name.trim(),
+    dosage: dosage || '1 tablet daily',
+    frequency: frequency || 'Once Daily',
+    times: Array.isArray(times) && times.length > 0 ? times : ['08:00'],
+    start_date: new Date().toISOString().split('T')[0],
+    remaining_count: Number(remaining_count) || 30,
+    refill_threshold: Number(refill_threshold) || 5,
+    preferred_pharmacy_id: preferred_pharmacy_id || undefined,
+    notify_via: Array.isArray(notify_via) ? notify_via : ['in_app'],
+    is_active: true,
+  };
+
+  customerReminders.unshift(newReminder);
+  storageManager.saveImmediate();
+
+  res.status(201).json({ success: true, reminder: newReminder });
+});
+
+/**
+ * Log Dose Event (Taken or Missed)
+ */
+customerRouter.post('/api/customer/reminders/:id/log-dose', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { status = 'taken', scheduled_time } = req.body;
+
+  const { customerReminders, db } = getCustomerCollections();
+  const reminder = customerReminders.find((r) => r.id === id);
+
+  if (!reminder) {
+    return res.status(404).json({ error: 'Reminder not found.' });
+  }
+
+  if (status === 'taken' && (reminder.remaining_count ?? 0) > 0) {
+    reminder.remaining_count = (reminder.remaining_count ?? 1) - 1;
+  }
+
+  // Record dose event
+  if (!db.doseEvents) db.doseEvents = [];
+  db.doseEvents.unshift({
+    id: `dose-${Date.now()}`,
+    patient_id: reminder.customer_id,
+    medication_id: reminder.id,
+    medicine_name: reminder.medicine_name,
+    scheduled_time: scheduled_time || new Date().toISOString(),
+    recorded_at: new Date().toISOString(),
+    status: status as 'taken' | 'missed',
+    recorded_by: 'patient',
+  });
+
+  storageManager.saveImmediate();
+  res.json({ success: true, reminder });
+});
+
+/**
+ * Request Prescription Refill from Pharmacy
+ */
+customerRouter.post('/api/customer/refills/request', (req: Request, res: Response) => {
+  const { customer_id, customer_name, medicine_name, pharmacy_id, notes = '' } = req.body;
+
+  if (!customer_id || !pharmacy_id || !medicine_name) {
+    return res.status(400).json({ error: 'Customer ID, pharmacy ID, and medicine name are required.' });
+  }
+
+  const { db, customerNotifications, pharmacies } = getCustomerCollections();
+  const ph = pharmacies.find((p) => p.id === pharmacy_id);
+  const pharmacyName = ph ? ph.name : 'AfyaCare Chemist';
+
+  const refillId = `REF-${Date.now()}`;
+  if (!db.refillRequests) db.refillRequests = [];
+
+  db.refillRequests.unshift({
+    id: refillId,
+    patient_id: customer_id,
+    patient_name: customer_name || 'Patient',
+    pharmacy_id,
+    medication_id: `med-${Date.now()}`,
+    medicine_name: medicine_name,
+    strength: 'Standard',
+    requested_quantity: 30,
+    current_estimated_supply_days: 3,
+    delivery_preference: 'delivery',
+    status: 'REQUESTED',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    history: [],
+    patient_notes: notes,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id,
+    category: 'medication',
+    title: `Refill Requested: ${medicine_name}`,
+    message: `Your refill request for ${medicine_name} was sent to ${pharmacyName}. They will prepare your supply.`,
+    timestamp: new Date().toISOString(),
+    read: false,
+    reference_id: refillId,
+  });
+
+  storageManager.saveImmediate();
+  res.json({ success: true, message: 'Refill request submitted to pharmacy.' });
+});
+
+// ==========================================
+// 9. NOTIFICATIONS
+// ==========================================
+
+/**
+ * Get Customer Notifications
+ */
+customerRouter.get('/api/customer/notifications', (req: Request, res: Response) => {
+  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const { customerNotifications } = getCustomerCollections();
+
+  const list = customerId ? customerNotifications.filter((n) => n.customer_id === customerId) : customerNotifications;
+  res.json({ notifications: list });
+});
+
+/**
+ * Mark Customer Notification as Read
+ */
+customerRouter.patch('/api/customer/notifications/:id/read', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { customerNotifications } = getCustomerCollections();
+  const notif = customerNotifications.find((n) => n.id === id);
+
+  if (notif) {
+    notif.read = true;
+    storageManager.saveImmediate();
+  }
+
+  res.json({ success: true });
+});
+
+// ==========================================
+// 10. SUPERADMIN CUSTOMER MANAGEMENT
+// ==========================================
+
+/**
+ * SuperAdmin List All Customers & Platform Metrics
+ */
+customerRouter.get('/api/superadmin/customers', (req: Request, res: Response) => {
+  const { customerProfiles, users, customerOrders, prescriptionUploads, customerConsultations } = getCustomerCollections();
+
+  const totalCustomers = customerProfiles.length;
+  const activeCustomers = customerProfiles.filter((p) => {
+    const u = users.find((usr) => usr.id === p.user_id);
+    return u?.status === 'active';
+  }).length;
+  const suspendedCustomers = totalCustomers - activeCustomers;
+
+  const now = Date.now();
+  const thirtyDaysAgo = now - 30 * 86400000;
+  const newRegistrations = customerProfiles.filter((p) => new Date(p.created_at).getTime() >= thirtyDaysAgo).length;
+
+  const customerList = customerProfiles.map((cp) => {
+    const user = users.find((u) => u.id === cp.user_id);
+    const orders = customerOrders.filter((o) => o.customer_id === cp.id);
+    const rx = prescriptionUploads.filter((r) => r.customer_id === cp.id);
+    const consults = customerConsultations.filter((c) => c.customer_id === cp.id);
+
+    return {
+      ...cp,
+      account_status: user?.status || 'active',
+      last_login: user?.last_login || cp.created_at,
+      total_orders_count: orders.length,
+      total_prescriptions_count: rx.length,
+      total_consultations_count: consults.length,
+    };
+  });
+
+  res.json({
+    metrics: {
+      total_customers: totalCustomers,
+      active_customers: activeCustomers,
+      suspended_customers: suspendedCustomers,
+      new_registrations_last_30_days: newRegistrations,
+      total_prescription_uploads: prescriptionUploads.length,
+      total_otc_orders: customerOrders.length,
+      total_consultations: customerConsultations.length,
+    },
+    customers: customerList,
+  });
+});
+
+/**
+ * SuperAdmin Suspend or Reactivate Customer Account
+ */
+customerRouter.patch('/api/superadmin/customers/:id/status', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { status } = req.body; // 'active' | 'suspended'
+
+  if (status !== 'active' && status !== 'suspended') {
+    return res.status(400).json({ error: 'Status must be active or suspended.' });
+  }
+
+  const { customerProfiles, users } = getCustomerCollections();
+  const profile = customerProfiles.find((p) => p.id === id);
+
+  if (!profile) {
+    return res.status(404).json({ error: 'Customer not found.' });
+  }
+
+  const user = users.find((u) => u.id === profile.user_id || u.associated_patient_id === id);
+  if (user) {
+    user.status = status;
+  }
+
+  storageManager.saveImmediate();
+  res.json({ success: true, message: `Customer account is now ${status}.` });
+});

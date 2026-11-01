@@ -48,6 +48,15 @@ import {
   CourierPartner,
   OperatingExpense,
   ScheduledReportConfig,
+  CustomerProfile,
+  CustomerDependant,
+  PrescriptionUploadSubmission,
+  CustomerOrder,
+  HealthcareProfessional,
+  CustomerConsultation,
+  ClinicalRecordShare,
+  CustomerMedicationReminder,
+  CustomerNotificationItem,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -141,6 +150,15 @@ export interface DatabaseState {
   couriers?: CourierPartner[];
   operatingExpenses?: OperatingExpense[];
   scheduledReports?: ScheduledReportConfig[];
+  customerProfiles?: CustomerProfile[];
+  customerDependants?: CustomerDependant[];
+  prescriptionUploads?: PrescriptionUploadSubmission[];
+  customerOrders?: CustomerOrder[];
+  healthcareProfessionals?: HealthcareProfessional[];
+  customerConsultations?: CustomerConsultation[];
+  clinicalRecordShares?: ClinicalRecordShare[];
+  customerReminders?: CustomerMedicationReminder[];
+  customerNotifications?: CustomerNotificationItem[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -278,6 +296,15 @@ class StorageManager {
       inAppNotifications: [],
       operatingExpenses: [],
       scheduledReports: [],
+      customerProfiles: [],
+      customerDependants: [],
+      prescriptionUploads: [],
+      customerOrders: [],
+      healthcareProfessionals: [],
+      customerConsultations: [],
+      clinicalRecordShares: [],
+      customerReminders: [],
+      customerNotifications: [],
     };
   }
 
@@ -362,6 +389,15 @@ class StorageManager {
         if (!this.state.couriers) this.state.couriers = [];
         if (!this.state.operatingExpenses) this.state.operatingExpenses = [];
         if (!this.state.scheduledReports) this.state.scheduledReports = [];
+        if (!this.state.customerProfiles) this.state.customerProfiles = [];
+        if (!this.state.customerDependants) this.state.customerDependants = [];
+        if (!this.state.prescriptionUploads) this.state.prescriptionUploads = [];
+        if (!this.state.customerOrders) this.state.customerOrders = [];
+        if (!this.state.healthcareProfessionals) this.state.healthcareProfessionals = [];
+        if (!this.state.customerConsultations) this.state.customerConsultations = [];
+        if (!this.state.clinicalRecordShares) this.state.clinicalRecordShares = [];
+        if (!this.state.customerReminders) this.state.customerReminders = [];
+        if (!this.state.customerNotifications) this.state.customerNotifications = [];
         if (!this.state.subscriptionPackages) {
           try {
             const pkgFile = path.resolve(DATA_DIR, 'subscription_packages.json');

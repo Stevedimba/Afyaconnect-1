@@ -18,6 +18,7 @@ import { FirstLoginPasswordModal } from './components/auth/FirstLoginPasswordMod
 import { InactivityWarningModal } from './components/auth/InactivityWarningModal';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
+import { CustomerPortalDashboard } from './components/customer/CustomerPortalDashboard';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
@@ -167,7 +168,7 @@ export default function App() {
     } else if (user.role === 'assistant') {
       setActiveTab('deliveries');
     } else if (user.role === 'patient') {
-      setActiveTab('my-health');
+      setActiveTab('home');
     }
 
     setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
@@ -338,6 +339,35 @@ export default function App() {
             <span>{notification}</span>
           </div>
         )}
+      </>
+    );
+  }
+
+  // CUSTOMER / PATIENT PORTAL ENVIRONMENT (SHARED PRODUCTION URL)
+  if (currentUser.role === 'patient') {
+    return (
+      <>
+        <CustomerPortalDashboard
+          currentUser={currentUser}
+          allPharmacies={pharmacies}
+          onLogout={handleLogout}
+          initialTab={['dashboard', 'tenants', 'my-health'].includes(activeTab) ? 'home' : activeTab}
+        />
+        {notification && (
+          <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>{notification}</span>
+          </div>
+        )}
+        <InactivityWarningModal
+          isOpen={inactivityWarningSeconds !== null}
+          remainingSeconds={inactivityWarningSeconds ?? 15}
+          onStayLoggedIn={() => {
+            lastActivityRef.current = Date.now();
+            setInactivityWarningSeconds(null);
+          }}
+          onLogout={handleLogout}
+        />
       </>
     );
   }

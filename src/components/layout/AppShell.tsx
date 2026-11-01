@@ -261,6 +261,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           items: [
             { id: 'tenants', label: 'Facilities & Tenants', icon: <Building2 className="w-4 h-4" /> },
             { id: 'onboarding', label: 'Onboarding Engine', icon: <Users className="w-4 h-4" /> },
+            { id: 'customers', label: 'Customer Accounts', icon: <HeartPulse className="w-4 h-4" /> },
           ],
         },
         {

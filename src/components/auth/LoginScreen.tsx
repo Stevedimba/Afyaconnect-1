@@ -11,10 +11,19 @@ import {
   Lock,
   AlertTriangle,
   RotateCcw,
+  UserCheck,
+  HeartPulse,
+  Pill,
+  Smartphone,
+  ChevronRight,
+  Stethoscope,
+  Sparkles,
+  MapPin,
 } from 'lucide-react';
 import { UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
 import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
+import { CustomerAuthModal } from './CustomerAuthModal';
 
 interface LoginScreenProps {
   onLogin: (user: UserSession) => void;
@@ -27,6 +36,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   inactivityLoggedOut = false,
   logoutNotice = null,
 }) => {
+  // Active door view: 'selector' | 'facility' | 'customer'
+  const [activePortalDoor, setActivePortalDoor] = useState<'selector' | 'facility' | 'customer'>('selector');
+
+  // Facility Login state
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -36,7 +49,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [rejectedPharmacy, setRejectedPharmacy] = useState<PharmacyTenant | null>(null);
   const [rejectionFeedback, setRejectionFeedback] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Customer Auth Modal state
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [customerModalMode, setCustomerModalMode] = useState<'login-password' | 'login-otp' | 'register' | 'forgot-password'>('login-password');
+
+  const handleFacilitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setLoginError(null);
@@ -48,6 +65,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         email: emailInput,
         password: passwordInput,
       });
+
+      // If a patient attempts to log in via facility form, direct them or login safely
       onLogin(response.user);
     } catch (err: any) {
       if (err.approval_status === 'rejected' || err.can_resubmit) {
@@ -64,121 +83,244 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
+  const openCustomerAuth = (mode: 'login-password' | 'login-otp' | 'register' | 'forgot-password') => {
+    setCustomerModalMode(mode);
+    setIsCustomerModalOpen(true);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 sm:p-6 lg:p-8">
-      <div className="max-w-4xl w-full grid grid-cols-1 lg:grid-cols-12 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
-        {/* Left Column: Quiet Brand & Platform Overview (5 cols) */}
-        <div className="lg:col-span-5 bg-gradient-to-b from-slate-900 to-slate-950 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-lg shadow-sm">
-                A
-              </div>
-              <div>
-                <h1 className="text-xl font-bold tracking-tight text-white">AfyaConnect</h1>
-                <p className="text-xs text-slate-400">Clinical Pharmacy &amp; Wellness</p>
-              </div>
-            </div>
-
-            <p className="text-sm text-slate-300 mt-6 leading-relaxed">
-              Operating infrastructure for community pharmacies, chronic disease management, and verified SasaPay patient payments.
-            </p>
-
-            <div className="mt-8 space-y-4 text-xs text-slate-300">
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-medium text-slate-200">Patient Data Protection</span>
-                  <p className="text-slate-400 text-[11px] mt-0.5">Compliant with Kenya ODPC and Pharmacy &amp; Poisons Board regulations.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <Lock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-medium text-slate-200">Isolated Multi-Tenant Security</span>
-                  <p className="text-slate-400 text-[11px] mt-0.5">Role-based controls keeping tenant records strictly segregated.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <Building2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-medium text-slate-200">Integrated Dispensary &amp; Billing</span>
-                  <p className="text-slate-400 text-[11px] mt-0.5">Automated invoice creation and real-time mobile money settlement.</p>
-                </div>
-              </div>
-            </div>
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
+      {/* Top Bar Brand */}
+      <header className="max-w-6xl w-full mx-auto flex items-center justify-between pb-6 border-b border-slate-800/80">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-lg shadow-sm">
+            A
           </div>
-
-          <div className="pt-8 mt-8 border-t border-slate-800/80 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>© 2026 Klinik Telehealth Ltd</span>
-            <span>Healthcare Cloud</span>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-white">AfyaConnect</h1>
+              <span className="text-[10px] font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800/50 px-2 py-0.5 rounded-full">
+                Kenya Unified Health
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">Integrated Clinical Pharmacy &amp; Patient Portal</p>
           </div>
         </div>
 
-        {/* Right Column: Clean, Uncluttered Sign In Form (7 cols) */}
-        <div className="lg:col-span-7 bg-white text-slate-900 p-8 sm:p-10 flex flex-col justify-center">
-          <div className="max-w-md w-full mx-auto space-y-6">
-            {/* Header */}
+        <div className="hidden sm:flex items-center gap-4 text-xs text-slate-400">
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            Kenya ODPC &amp; PPB Compliant
+          </span>
+          <span className="w-1 h-1 rounded-full bg-slate-700" />
+          <span>SasaPay &amp; M-Pesa Integrated</span>
+        </div>
+      </header>
+
+      {/* Main Container */}
+      <main className="max-w-5xl w-full mx-auto my-auto py-8">
+        {/* Inactivity Alert / Notice */}
+        {inactivityLoggedOut && (
+          <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-200 flex items-start gap-3">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign in to your facility</h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Enter your staff credentials to access your pharmacy workspace.
+              <span className="font-semibold text-amber-100">Session Expired</span>
+              <p className="text-[11px] text-amber-300/80 mt-0.5">
+                Your session was securely logged off due to inactivity to protect sensitive health data. Please select your portal to continue.
               </p>
             </div>
+          </div>
+        )}
 
-            {/* Inactivity Logged Out Alert */}
-            {inactivityLoggedOut && (
-              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-3">
-                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-amber-950">Session expired</span>
-                  <p className="text-[11px] text-amber-800 mt-0.5">
-                    Your session was logged off due to inactivity to protect sensitive patient data. Please sign in again.
-                  </p>
+        {logoutNotice && !inactivityLoggedOut && (
+          <div className="mb-6 p-3.5 bg-slate-900 border border-slate-800 rounded-xl text-xs text-slate-300 flex items-center gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{logoutNotice}</span>
+          </div>
+        )}
+
+        {/* HERO INTRO */}
+        <div className="text-center mb-8">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+            Welcome to AfyaConnect
+          </h2>
+          <p className="text-sm text-slate-400 max-w-xl mx-auto mt-2">
+            One unified healthcare cloud. Select your portal below to access dispensary operations or your personal health workspace.
+          </p>
+        </div>
+
+        {/* TWO-DOOR ACCESS CARDS (Shared Production URL) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* OPTION A: Facility / Pharmacy Portal */}
+          <div className="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-200 shadow-xl relative group">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="w-12 h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+                  <Building2 className="w-6 h-6" />
                 </div>
+                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-slate-800 text-slate-300 rounded-full border border-slate-700">
+                  Option A
+                </span>
               </div>
-            )}
 
-            {logoutNotice && !inactivityLoggedOut && (
-              <div className="p-3 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-700 flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{logoutNotice}</span>
+              <div>
+                <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition-colors">
+                  Facility / Pharmacy Login
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  For pharmacy owners, administrators, clinical pharmacists, dispensary technicians, and facility assistants.
+                </p>
               </div>
-            )}
 
-            {/* Application Rejected / Needs Correction Banner */}
+              <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
+                <li className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span>Existing email/username &amp; password authentication</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span>Isolated multi-tenant pharmacy workspace &amp; POS</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                  <span>Role-based redirection (SuperAdmin, Admin, Pharmacist)</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="pt-6 mt-6 border-t border-slate-800 space-y-3">
+              <button
+                type="button"
+                onClick={() => setActivePortalDoor(activePortalDoor === 'facility' ? 'selector' : 'facility')}
+                className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm"
+              >
+                <span>Continue as a Pharmacy / Facility</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+                <span>New pharmacy facility?</span>
+                <button
+                  type="button"
+                  onClick={() => setIsSelfSignUpOpen(true)}
+                  className="text-blue-400 hover:text-blue-300 font-semibold hover:underline cursor-pointer"
+                >
+                  Register facility →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* OPTION B: Customer / Patient Portal */}
+          <div className="bg-gradient-to-b from-slate-900 to-emerald-950/40 border border-emerald-800/40 hover:border-emerald-700 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-200 shadow-xl relative group">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <HeartPulse className="w-6 h-6" />
+                </div>
+                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-emerald-950 text-emerald-400 rounded-full border border-emerald-800">
+                  Option B
+                </span>
+              </div>
+
+              <div>
+                <h3 className="text-lg font-bold text-white group-hover:text-emerald-400 transition-colors">
+                  Customer / Patient Portal
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  For individual customers and patients seeking prescription medicines, doctor consultations, and health services.
+                </p>
+              </div>
+
+              <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
+                <li className="flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Login with Kenyan Phone (+254) or Email + OTP</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Pill className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Prescription uploads, quotation reviews &amp; OTC medicine cart</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Stethoscope className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Virtual consultations, personal vitals &amp; pharmacy locator</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="pt-6 mt-6 border-t border-slate-800 space-y-3">
+              <button
+                type="button"
+                onClick={() => openCustomerAuth('login-password')}
+                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm"
+              >
+                <span>Continue as a Customer</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => openCustomerAuth('register')}
+                  className="w-full py-2 px-3 border border-emerald-600/50 hover:bg-emerald-900/30 text-emerald-300 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>New to AfyaConnect? Create a Free Account</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* INLINE FACILITY SIGN IN FORM (When Option A is opened) */}
+        {activePortalDoor === 'facility' && (
+          <div className="mt-8 bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl border border-slate-200 max-w-lg mx-auto animate-in fade-in slide-in-from-top-4 duration-300">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Sign in to Pharmacy Facility</h3>
+                <p className="text-xs text-slate-500">Enter your facility staff credentials.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePortalDoor('selector')}
+                className="text-xs text-slate-500 hover:text-slate-800 hover:underline"
+              >
+                Cancel
+              </button>
+            </div>
+
+            {/* Application Rejected Banner */}
             {rejectedPharmacy && (
-              <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-xl space-y-2.5 text-xs animate-in fade-in shadow-xs">
+              <div className="my-4 p-4 bg-rose-50 border-2 border-rose-300 rounded-xl space-y-2 text-xs">
                 <div className="flex items-center gap-2 font-bold text-rose-950">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>Action Required: Application Needs Correction</span>
+                  <span>Action Required: Facility Needs Correction</span>
                 </div>
-                <p className="text-slate-700 text-xs leading-relaxed">
-                  Your application for <strong>{rejectedPharmacy.name}</strong> was reviewed by AfyaConnect SuperAdmin and requires updates:
+                <p className="text-slate-700 text-xs">
+                  Your application for <strong>{rejectedPharmacy.name}</strong> requires updates:
                 </p>
-                <div className="p-2.5 bg-white rounded-lg border border-rose-200 text-rose-950 font-mono text-[11px] leading-relaxed whitespace-pre-wrap shadow-inner">
+                <div className="p-2.5 bg-white rounded-lg border border-rose-200 text-rose-950 font-mono text-[11px]">
                   {rejectionFeedback || rejectedPharmacy.rejection_reason}
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsSelfSignUpOpen(true)}
-                  className="w-full py-2.5 px-4 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                  className="w-full py-2 px-3 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Correct Documents &amp; Resubmit Application</span>
+                  <span>Correct Documents &amp; Resubmit</span>
                 </button>
               </div>
             )}
 
             {loginError && (
-              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
+              <div className="my-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span className="leading-snug">{loginError}</span>
+                <span>{loginError}</span>
               </div>
             )}
 
-            {/* Clean Form */}
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleFacilitySubmit} className="space-y-4 mt-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Email or Username
@@ -189,8 +331,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     type="text"
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
-                    placeholder="name@pharmacy.co.ke"
-                    className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none placeholder:text-slate-400 transition-colors"
+                    placeholder="pharmacist@pharmacy.co.ke"
+                    className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
                     required
                     autoComplete="username"
                   />
@@ -207,8 +349,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     type={showPassword ? 'text' : 'password'}
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none placeholder:text-slate-400 transition-colors"
+                    placeholder="Enter staff password"
+                    className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
                     required
                     autoComplete="current-password"
                   />
@@ -216,7 +358,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -226,32 +367,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full mt-2 py-2.5 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-medium rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm"
+                className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-medium rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm"
               >
-                <span>{isSubmitting ? 'Authenticating...' : 'Sign In'}</span>
+                <span>{isSubmitting ? 'Authenticating Staff...' : 'Sign In to Facility Workspace'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
-
-            {/* Self Sign-Up for New Pharmacies - Clean, Uncluttered Entry */}
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-500">New pharmacy facility?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setRejectedPharmacy(null);
-                  setRejectionFeedback(null);
-                  setIsSelfSignUpOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer hover:underline"
-              >
-                <span>Register facility</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
           </div>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="max-w-6xl w-full mx-auto pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
+        <div>© 2026 Klinik Telehealth Ltd • AfyaConnect Platform</div>
+        <div className="flex items-center gap-4 text-[11px]">
+          <span>Single Production URL Architecture</span>
+          <span>Role Clearance Separation</span>
+          <span>Kenya ODPC Certified</span>
         </div>
-      </div>
+      </footer>
 
       {/* Pharmacy Self Sign-Up Wizard Modal */}
       <PharmacySelfSignUpModal
@@ -265,6 +399,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         }}
         onSuccess={(user) => {
           setIsSelfSignUpOpen(false);
+          onLogin(user);
+        }}
+      />
+
+      {/* Customer / Patient Auth Modal */}
+      <CustomerAuthModal
+        isOpen={isCustomerModalOpen}
+        initialMode={customerModalMode}
+        onClose={() => setIsCustomerModalOpen(false)}
+        onSuccess={(user) => {
+          setIsCustomerModalOpen(false);
           onLogin(user);
         }}
       />

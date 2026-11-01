@@ -57,6 +57,7 @@ import { SubscriptionPackageManagement } from './SubscriptionPackageManagement';
 import { RoleReportsView } from '../reports/RoleReportsView';
 import { ResetAdminPasswordModal } from './ResetAdminPasswordModal';
 import { PharmacyReviewApprovalModal } from './PharmacyReviewApprovalModal';
+import { CustomerManagementView } from './CustomerManagementView';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -332,6 +333,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           onRefreshParent={onRefresh}
           initialSubTab="packages"
         />
+      ) : effectiveTab === 'customers' ? (
+        <CustomerManagementView />
       ) : effectiveTab === 'onboarding' ? (
         <OnboardingEngineView onRefreshParent={onRefresh} />
       ) : effectiveTab === 'security' ? (

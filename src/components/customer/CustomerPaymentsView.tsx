@@ -1,0 +1,154 @@
+import React, { useState, useEffect } from 'react';
+import {
+  CreditCard,
+  CheckCircle2,
+  Clock,
+  Download,
+  Search,
+  ShieldCheck,
+  FileText,
+} from 'lucide-react';
+import { CustomerOrder, CustomerConsultation, UserSession } from '../../types';
+import { api } from '../../services/api';
+
+interface CustomerPaymentsViewProps {
+  currentUser: UserSession;
+  onNavigate: (tabId: string) => void;
+}
+
+export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
+  currentUser,
+  onNavigate,
+}) => {
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [consultations, setConsultations] = useState<CustomerConsultation[]>([]);
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    loadPayments();
+  }, [currentUser.id]);
+
+  const loadPayments = async () => {
+    try {
+      const [ordList, consultList] = await Promise.all([
+        api.getCustomerOrders(currentUser.id).catch(() => []),
+        api.getCustomerConsultations(currentUser.id).catch(() => []),
+      ]);
+      setOrders(ordList);
+      setConsultations(consultList);
+    } catch (err) {
+      console.error('Failed to load payments:', err);
+    }
+  };
+
+  // Combine transactions
+  const transactions = [
+    ...orders.map((o) => ({
+      id: o.id,
+      ref: o.mpesa_receipt || o.order_number || o.id,
+      title: `Medicine Order #${o.order_number || o.id.slice(0, 8)}`,
+      type: 'Pharmacy Order',
+      amount: o.total_amount ?? 0,
+      status: o.payment_status === 'paid' ? 'Completed' : 'Pending',
+      date: o.created_at,
+    })),
+    ...consultations.map((c) => ({
+      id: c.id,
+      ref: `SASAPAY-${c.id.slice(0, 8).toUpperCase()}`,
+      title: `Consultation with ${c.professional_name}`,
+      type: 'Doctor Fee',
+      amount: c.fee_amount ?? 0,
+      status: 'Completed',
+      date: c.created_at,
+    })),
+  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+  const filtered = transactions.filter(
+    (t) =>
+      t.title.toLowerCase().includes(search.toLowerCase()) ||
+      t.ref.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const totalSpent = transactions
+    .filter((t) => t.status === 'Completed')
+    .reduce((sum, t) => sum + (t.amount || 0), 0);
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-emerald-600" />
+            My Payment Records &amp; M-Pesa Receipts
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Official SasaPay &amp; Safaricom M-Pesa transaction statements for medicines and medical consultations.
+          </p>
+        </div>
+
+        <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex items-center gap-3">
+          <span className="text-xs text-slate-500">Total Settled:</span>
+          <span className="text-sm font-extrabold text-emerald-700">
+            KES {totalSpent.toLocaleString()}
+          </span>
+        </div>
+      </div>
+
+      {/* Transactions Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search receipt code, order number..."
+            className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs w-64 focus:outline-none focus:border-emerald-600"
+          />
+          <span className="text-xs text-slate-400">{filtered.length} entries</span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold border-b border-slate-200">
+              <tr>
+                <th className="py-3 px-4">Receipt / Reference</th>
+                <th className="py-3 px-4">Description</th>
+                <th className="py-3 px-4">Type</th>
+                <th className="py-3 px-4">Amount (KES)</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Date</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                    No transactions found.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((t) => (
+                  <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{t.ref}</td>
+                    <td className="py-3 px-4 font-semibold text-slate-900">{t.title}</td>
+                    <td className="py-3 px-4 text-slate-500">{t.type}</td>
+                    <td className="py-3 px-4 font-extrabold text-slate-900">KES {t.amount.toLocaleString()}</td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        t.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-slate-500">{new Date(t.date).toLocaleDateString()}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

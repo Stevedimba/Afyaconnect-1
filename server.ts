@@ -83,6 +83,7 @@ import {
 } from './src/types/index.ts';
 import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
+import { customerRouter } from './src/server/customerRouter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,6 +112,8 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+app.use(customerRouter);
 
 // Enterprise Store backed by StorageManager (Tenant isolated per Environment)
 let db = storageManager.getState();
@@ -351,14 +354,18 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     const uId = (u.id || '').toLowerCase();
     const uName = (u.name || '').toLowerCase();
     const uPrefix = uEmail.split('@')[0] || '';
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const cleanInput = normalizedInput.replace(/[^0-9]/g, '');
+    const phoneMatch = cleanInput.length >= 9 && uPhone && (uPhone === cleanInput || uPhone.endsWith(cleanInput) || cleanInput.endsWith(uPhone));
 
-    // Production credential matching: exact email, employee ID, or username
+    // Production credential matching: exact email, employee ID, username, or phone
     if (storageManager.isProduction()) {
       return (
         uEmail === normalizedInput ||
         uEmpId === normalizedInput ||
         uId === normalizedInput ||
-        uPrefix === normalizedInput
+        uPrefix === normalizedInput ||
+        phoneMatch
       );
     }
 
@@ -479,8 +486,8 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     return res.status(403).json({ error: 'Account suspended. Please contact your supervising pharmacy administrator.' });
   }
 
-  // Check pharmacy facility status for non-superadmin users
-  if (matchedUser.role !== 'superadmin' && matchedUser.pharmacy_id) {
+  // Check pharmacy facility status for facility/staff accounts (exclude superadmin and customer patient accounts)
+  if (matchedUser.role !== 'superadmin' && matchedUser.role !== 'patient' && matchedUser.pharmacy_id && matchedUser.pharmacy_id !== 'all') {
     const userPharmacy = pharmacies.find((p) => p.id === matchedUser.pharmacy_id);
     if (userPharmacy) {
       if ((userPharmacy as any).approval_status === 'rejected') {

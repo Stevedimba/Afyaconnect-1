@@ -70,6 +70,15 @@ import {
   ScheduledReportConfig,
   ReportsAnalyticsData,
   ReportDatePeriod,
+  CustomerProfile,
+  CustomerDependant,
+  PrescriptionUploadSubmission,
+  CustomerOrder,
+  HealthcareProfessional,
+  CustomerConsultation,
+  ClinicalRecordShare,
+  CustomerMedicationReminder,
+  CustomerNotificationItem,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -2556,6 +2565,424 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // ==========================================
+  // CUSTOMER / PATIENT PORTAL API METHODS
+  // ==========================================
+
+  async sendCustomerOtp(identifier: string, type: 'phone' | 'email', purpose?: string): Promise<{ success: boolean; message: string; cooldown_seconds: number }> {
+    const res = await fetch('/api/customer/auth/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, type, purpose }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async verifyCustomerOtp(identifier: string, code: string): Promise<{ success: boolean; verified: boolean; message: string }> {
+    const res = await fetch('/api/customer/auth/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, code }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async registerCustomer(payload: any): Promise<{ success: boolean; user: UserSession; profile: CustomerProfile; token: string }> {
+    const res = await fetch('/api/customer/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async loginCustomerWithOtp(identifier: string): Promise<{ success: boolean; user: UserSession; profile?: CustomerProfile; token: string }> {
+    const res = await fetch('/api/customer/auth/login-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async recoverCustomerPassword(identifier: string, new_password: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch('/api/customer/auth/recover-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, new_password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCustomerProfile(customerId?: string): Promise<{ profile: CustomerProfile; dependants: CustomerDependant[] }> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/profile${query}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateCustomerProfile(payload: Partial<CustomerProfile>): Promise<CustomerProfile> {
+    const res = await fetch('/api/customer/profile', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.profile;
+  },
+
+  async addCustomerDependant(payload: Partial<CustomerDependant>): Promise<CustomerDependant> {
+    const res = await fetch('/api/customer/dependants', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.dependant;
+  },
+
+  async getCustomerDependants(customerId?: string): Promise<CustomerDependant[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/dependants${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.dependants || [];
+  },
+
+  async deleteCustomerDependant(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/customer/dependants/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCustomerPharmacies(lat?: number, lng?: number): Promise<PharmacyTenant[]> {
+    const query = new URLSearchParams();
+    if (lat !== undefined) query.set('lat', lat.toString());
+    if (lng !== undefined) query.set('lng', lng.toString());
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`/api/customer/pharmacies${qs}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.pharmacies || [];
+  },
+
+  async getCustomerPharmacyInventory(pharmacyId: string, params?: { category?: string; q?: string; prescription_required?: boolean }): Promise<InventoryItem[]> {
+    const query = new URLSearchParams();
+    if (params?.category) query.set('category', params.category);
+    if (params?.q) query.set('q', params.q);
+    if (params?.prescription_required !== undefined) query.set('prescription_required', params.prescription_required ? 'true' : 'false');
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`/api/customer/pharmacies/${pharmacyId}/inventory${qs}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.items || [];
+  },
+
+  async uploadCustomerPrescription(payload: any): Promise<PrescriptionUploadSubmission> {
+    const res = await fetch('/api/customer/prescriptions/upload', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.prescription;
+  },
+
+  async getCustomerPrescriptions(customerId?: string): Promise<PrescriptionUploadSubmission[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/prescriptions${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.prescriptions || [];
+  },
+
+  async quoteCustomerPrescription(id: string, payload: any): Promise<{ success: boolean; prescription: PrescriptionUploadSubmission }> {
+    const res = await fetch(`/api/customer/prescriptions/${id}/quote`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async createCustomerOrder(payload: any): Promise<CustomerOrder> {
+    const res = await fetch('/api/customer/orders', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.order;
+  },
+
+  async getCustomerOrders(customerId?: string, pharmacyId?: string): Promise<CustomerOrder[]> {
+    const query = new URLSearchParams();
+    if (customerId) query.set('customer_id', customerId);
+    if (pharmacyId) query.set('pharmacy_id', pharmacyId);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`/api/customer/orders${qs}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.orders || [];
+  },
+
+  async payCustomerOrder(id: string, payment_reference?: string): Promise<{ success: boolean; order: CustomerOrder }> {
+    const res = await fetch(`/api/customer/orders/${id}/pay`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ payment_reference }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCustomerProfessionals(category?: string): Promise<HealthcareProfessional[]> {
+    const query = category ? `?category=${encodeURIComponent(category)}` : '';
+    const res = await fetch(`/api/customer/professionals${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.professionals || [];
+  },
+
+  async bookCustomerConsultation(payload: any): Promise<CustomerConsultation> {
+    const res = await fetch('/api/customer/consultations/book', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.consultation;
+  },
+
+  async getCustomerConsultations(customerId?: string): Promise<CustomerConsultation[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/consultations${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.consultations || [];
+  },
+
+  async sendConsultationMessage(consultationId: string, senderId: string, senderName: string, text: string): Promise<CustomerConsultation> {
+    const res = await fetch(`/api/customer/consultations/${consultationId}/messages`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ sender: 'customer', message: text, sender_name: senderName }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.consultation || data;
+  },
+
+  async completeConsultation(consultationId: string, payload: any): Promise<{ success: boolean; consultation: CustomerConsultation }> {
+    const res = await fetch(`/api/customer/consultations/${consultationId}/complete`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCustomerVitals(customerId?: string): Promise<VitalSign[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/vitals${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.vitals || [];
+  },
+
+  async logCustomerVital(payload: any): Promise<VitalSign> {
+    const res = await fetch('/api/customer/vitals', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.vital;
+  },
+
+  async createCustomerRecordShare(payload: any): Promise<ClinicalRecordShare> {
+    const res = await fetch('/api/customer/health-records/share', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.share;
+  },
+
+  async revokeCustomerRecordShare(share_id: string): Promise<{ success: boolean }> {
+    const res = await fetch('/api/customer/health-records/revoke', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ share_id }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCustomerRecordShares(customerId?: string): Promise<ClinicalRecordShare[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/health-records/shares${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.shares || [];
+  },
+
+  async getCustomerReminders(customerId?: string): Promise<CustomerMedicationReminder[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/reminders${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.reminders || [];
+  },
+
+  async addCustomerReminder(payload: any): Promise<{ success: boolean; reminder: CustomerMedicationReminder }> {
+    const res = await fetch('/api/customer/reminders', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async logCustomerDose(reminderId: string, timestamp: string, taken: boolean): Promise<void> {
+    await fetch(`/api/customer/reminders/${reminderId}/log-dose`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ status: taken ? 'taken' : 'missed', timestamp }),
+    });
+  },
+
+  async requestCustomerRefill(payload: any): Promise<{ success: boolean; message: string }> {
+    const res = await fetch('/api/customer/refills/request', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCustomerNotifications(customerId?: string): Promise<CustomerNotificationItem[]> {
+    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+    const res = await fetch(`/api/customer/notifications${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.notifications || [];
+  },
+
+  async markCustomerNotificationRead(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/customer/notifications/${id}/read`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    return res.ok ? res.json() : { success: false };
+  },
+
+  async getSuperadminCustomers(): Promise<CustomerProfile[]> {
+    const res = await fetch('/api/superadmin/customers', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.customers || [];
+  },
+
+  async updateCustomerStatus(id: string, status: 'active' | 'suspended'): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/superadmin/customers/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));

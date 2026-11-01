@@ -599,6 +599,13 @@ export interface PharmacyTenant {
   rejection_history?: Array<{ reason: string; rejected_at: string; rejected_by: string }>;
   resubmitted_at?: string;
   pasted_payment_confirmation?: string;
+  operating_hours?: string;
+  delivery_available?: boolean;
+  delivery_fee?: number;
+  distance_km?: number;
+  contact_phone?: string;
+  latitude?: number;
+  longitude?: number;
   created_at: string;
   updated_at: string;
 }
@@ -928,6 +935,10 @@ export interface InventoryItem {
   serving_size?: string;
   dietary_flags?: string[];
   is_prescription_required?: boolean;
+  name?: string;
+  price?: number;
+  form?: string;
+  requires_prescription?: boolean;
 }
 
 export interface PosCartItem {
@@ -2103,5 +2114,308 @@ export interface ReportsAnalyticsData {
   recent_sales_ledger: PosSale[];
 }
 
+// ==========================================
+// CUSTOMER / PATIENT PORTAL INTERFACES
+// ==========================================
 
+export interface CustomerProfile {
+  id: string; // e.g. CUST-2026-XXXX
+  user_id: string;
+  name: string;
+  full_name?: string;
+  customer_id?: string;
+  phone: string;
+  email: string;
+  dob: string;
+  gender: 'Female' | 'Male' | 'Other' | 'Prefer not to say' | 'female' | 'male' | 'other';
+  national_id?: string;
+  county: string;
+  town_estate: string;
+  town?: string;
+  address?: string;
+  physical_address?: string;
+  emergency_contact: {
+    name: string;
+    phone: string;
+    relationship: string;
+  };
+  emergency_contact_name?: string;
+  emergency_contact_phone?: string;
+  allergies: string[];
+  existing_conditions: string[];
+  chronic_conditions: string[];
+  current_medications: string[];
+  medical_history: string;
+  preferred_pharmacy_id?: string;
+  preferred_pharmacy_name?: string;
+  insurance_provider?: string;
+  insurance_number?: string;
+  sha_number?: string;
+  insurance?: {
+    insurer: string;
+    policy_number: string;
+    sha_membership_number?: string;
+  };
+  account_status?: 'active' | 'suspended';
+  created_at: string;
+  updated_at: string;
+}
 
+export interface CustomerDependant {
+  id: string;
+  customer_id: string;
+  name: string;
+  full_name?: string;
+  relationship: 'Child' | 'Elderly Dependant' | 'Spouse' | 'Parent' | 'Other' | 'child' | 'elderly_parent' | 'spouse' | 'other';
+  dob: string;
+  gender: string;
+  allergies?: string[];
+  chronic_conditions?: string[];
+  guardian_consent: boolean;
+  notes?: string;
+  created_at: string;
+}
+
+export interface PrescriptionUploadSubmission {
+  id: string; // e.g. RX-2026-XXXX
+  prescription_number?: string;
+  customer_id: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string;
+  dependant_id?: string;
+  dependant_name?: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  file_url: string;
+  file_name: string;
+  file_type: 'image' | 'pdf';
+  customer_notes?: string;
+  status:
+    | 'submitted'
+    | 'awaiting_review'
+    | 'under_review'
+    | 'awaiting_quotation'
+    | 'quoted'
+    | 'awaiting_payment'
+    | 'approved'
+    | 'paid'
+    | 'processing'
+    | 'ready_for_collection'
+    | 'out_for_delivery'
+    | 'dispensed'
+    | 'delivered'
+    | 'completed'
+    | 'rejected'
+    | 'cancelled';
+  pharmacist_notes?: string;
+  quoted_price?: number;
+  quoted_items?: Array<{ name: string; quantity: number; price: number }>;
+  pharmacist_review?: {
+    reviewer_id: string;
+    reviewer_name: string;
+    reviewed_at: string;
+    verified: boolean;
+    clinical_notes?: string;
+  };
+  quotation?: {
+    items: Array<{
+      name: string;
+      quantity: number;
+      unit_price_kes: number;
+      total_kes: number;
+      requires_prescription: boolean;
+    }>;
+    subtotal_kes: number;
+    delivery_fee_kes: number;
+    total_kes: number;
+    quoted_at: string;
+    valid_until: string;
+  };
+  delivery_type: 'delivery' | 'collection';
+  delivery_address?: string;
+  payment_reference?: string;
+  payment_status: 'unpaid' | 'paid' | 'refunded';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomerOrder {
+  id: string; // e.g. ORD-2026-XXXX
+  order_number?: string;
+  total_amount?: number;
+  mpesa_receipt?: string;
+  customer_id: string;
+  customer_name?: string;
+  customer_phone?: string;
+  pharmacy_id: string;
+  pharmacy_name?: string;
+  order_type: 'otc' | 'prescription';
+  prescription_id?: string;
+  items: Array<{
+    item_id?: string;
+    medicine_name?: string;
+    brand_name?: string;
+    generic_name?: string;
+    strength?: string;
+    dosage_form?: string;
+    quantity: number;
+    unit_price?: number;
+    unit_price_kes?: number;
+    total_price?: number;
+    total_kes?: number;
+    requires_prescription?: boolean;
+  }>;
+  subtotal_kes?: number;
+  delivery_fee?: number;
+  delivery_fee_kes?: number;
+  total_kes?: number;
+  delivery_type: 'delivery' | 'collection' | 'pickup';
+  delivery_address?: string;
+  contact_phone?: string;
+  notes?: string;
+  status:
+    | 'submitted'
+    | 'pending'
+    | 'awaiting_payment'
+    | 'paid'
+    | 'processing'
+    | 'ready_for_pickup'
+    | 'ready_for_collection'
+    | 'out_for_delivery'
+    | 'dispatched'
+    | 'delivered'
+    | 'completed'
+    | 'cancelled';
+  payment_method?: 'mpesa' | 'card' | 'cash_on_delivery';
+  payment_reference?: string;
+  payment_status: 'unpaid' | 'paid' | 'pending' | 'refunded';
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface HealthcareProfessional {
+  id: string;
+  name: string;
+  title?: string;
+  category?: 'doctor' | 'pharmacist' | 'clinical_officer' | 'mental_health' | 'nutrition';
+  registration_number?: string;
+  license_number?: string;
+  specialty: string;
+  experience_years?: number;
+  years_experience?: number;
+  qualifications?: string[];
+  facility_affiliation?: string;
+  avatar_url?: string;
+  languages: string[];
+  fee_kes?: number;
+  consultation_fee?: number;
+  available_days?: string[];
+  available_hours?: string;
+  rating: number;
+  reviews_count?: number;
+  is_verified?: boolean;
+  bio?: string;
+}
+
+export interface CustomerConsultation {
+  id: string; // e.g. CONS-2026-XXXX
+  customer_id: string;
+  customer_name: string;
+  customer_phone?: string;
+  category?: 'doctor' | 'pharmacist' | 'clinical_officer' | 'mental_health' | 'nutrition';
+  professional_id: string;
+  professional_name: string;
+  professional_title?: string;
+  professional_reg_no?: string;
+  professional_specialty?: string;
+  specialty?: string;
+  channel?: 'chat' | 'phone' | 'video';
+  modality?: 'chat' | 'phone' | 'video';
+  date?: string;
+  scheduled_date?: string;
+  time_slot?: string;
+  scheduled_time?: string;
+  fee_kes?: number;
+  fee_amount?: number;
+  chief_complaint?: string;
+  payment_status?: 'unpaid' | 'paid' | 'waived';
+  payment_reference?: string;
+  status: 'booked' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+  meeting_link?: string;
+  notes?: string;
+  clinical_summary?: {
+    summary: string;
+    recommendations: string[];
+    prescribed_medications?: string[];
+    follow_up_date?: string;
+    recorded_at: string;
+  };
+  messages: Array<{
+    id: string;
+    sender?: 'customer' | 'professional';
+    sender_id?: string;
+    sender_name: string;
+    message?: string;
+    text?: string;
+    timestamp: string;
+  }>;
+  created_at: string;
+}
+
+export interface ClinicalRecordShare {
+  id: string;
+  customer_id: string;
+  customer_name?: string;
+  recipient_type?: 'doctor' | 'pharmacist' | 'hospital';
+  recipient_role?: 'doctor' | 'pharmacist' | 'hospital';
+  recipient_id?: string;
+  recipient_name: string;
+  recipient_facility?: string;
+  records_shared?: Array<'vitals' | 'prescriptions' | 'consultations' | 'medications' | 'lab_reports'>;
+  shared_sections?: string[];
+  access_token?: string;
+  reason?: string;
+  access_period_days?: number;
+  duration_days?: number;
+  expires_at: string;
+  status: 'active' | 'revoked' | 'expired';
+  approved_at?: string;
+  revoked_at?: string;
+  created_at?: string;
+}
+
+export interface CustomerMedicationReminder {
+  id: string;
+  customer_id: string;
+  medicine_name: string;
+  medication_name?: string;
+  dosage: string;
+  frequency: string;
+  times?: string[];
+  timing_of_day?: string[];
+  start_date?: string;
+  end_date?: string;
+  remaining_count?: number;
+  refill_threshold?: number;
+  preferred_pharmacy_id?: string;
+  notify_via?: Array<'in_app' | 'sms' | 'whatsapp' | 'email'>;
+  is_active: boolean;
+  dose_history?: Array<{ timestamp: string; taken: boolean }>;
+}
+
+export interface CustomerNotificationItem {
+  id: string;
+  customer_id: string;
+  category?: 'order' | 'prescription' | 'appointment' | 'medication' | 'payment' | 'account' | 'info';
+  type?: 'order' | 'prescription' | 'consultation' | 'reminder' | 'alert' | string;
+  title: string;
+  message: string;
+  timestamp?: string;
+  created_at?: string;
+  read?: boolean;
+  is_read?: boolean;
+  action_url?: string;
+  link_tab?: string;
+  reference_id?: string;
+}

@@ -1,0 +1,839 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Mail,
+  Phone,
+  Lock,
+  User,
+  ShieldCheck,
+  ArrowRight,
+  RotateCcw,
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  MapPin,
+  Calendar,
+} from 'lucide-react';
+import { api } from '../../services/api';
+import { UserSession } from '../../types';
+
+interface CustomerAuthModalProps {
+  isOpen: boolean;
+  initialMode?: 'login-password' | 'login-otp' | 'register' | 'forgot-password';
+  onClose: () => void;
+  onSuccess: (user: UserSession) => void;
+}
+
+export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
+  isOpen,
+  initialMode = 'login-password',
+  onClose,
+  onSuccess,
+}) => {
+  const [mode, setMode] = useState<'login-password' | 'login-otp' | 'register' | 'forgot-password'>(initialMode);
+  const [method, setMethod] = useState<'phone' | 'email'>('phone');
+
+  // Input states
+  const [phone, setPhone] = useState('+254 7');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [dob, setDob] = useState('1990-01-01');
+  const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
+  const [county, setCounty] = useState('Nairobi');
+  const [town, setTown] = useState('Westlands');
+  const [nationalId, setNationalId] = useState('');
+
+  // OTP flow state
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCountdown, setOtpCountdown] = useState(0);
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Status & errors
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  // Sync mode when initialMode changes upon opening
+  React.useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setErrorMessage(null);
+      setSuccessNotice(null);
+      setOtpSent(false);
+      setOtpCode('');
+    }
+  }, [isOpen, initialMode]);
+
+  // Countdown timer for OTP resend
+  React.useEffect(() => {
+    if (otpCountdown > 0) {
+      const timer = setTimeout(() => setOtpCountdown(otpCountdown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [otpCountdown]);
+
+  if (!isOpen) return null;
+
+  const getIdentifier = () => {
+    return method === 'phone' ? phone.trim().replace(/\s+/g, '') : email.trim().toLowerCase();
+  };
+
+  const handleSendOtp = async (purpose: 'registration' | 'login' | 'recovery') => {
+    const identifier = getIdentifier();
+    if (!identifier || (method === 'phone' && identifier.length < 10)) {
+      setErrorMessage('Please enter a valid Kenyan phone number (e.g. +254712345678) or email');
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.sendCustomerOtp(identifier, purpose);
+      setOtpSent(true);
+      setOtpCountdown(60);
+      setSuccessNotice(`Verification code sent to ${identifier}. Valid for 5 minutes.`);
+      // If server returned dev code in demo environment, auto-populate or hint
+      if (res.devOtp) {
+        setSuccessNotice(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to dispatch verification code');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLoginWithPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const identifier = getIdentifier();
+    if (!identifier || !password) {
+      setErrorMessage('Please enter your phone number or email and password');
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await api.login({
+        email: identifier,
+        password: password,
+      });
+      if (response.user.role !== 'patient') {
+        setErrorMessage('This login portal is exclusively for Customers & Patients. Please use the Facility Login option.');
+        return;
+      }
+      onSuccess(response.user);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Invalid credentials. Please verify your details or use OTP login.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLoginWithOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const identifier = getIdentifier();
+    if (!otpSent) {
+      await handleSendOtp('login');
+      return;
+    }
+
+    if (!otpCode || otpCode.length < 6) {
+      setErrorMessage('Please enter the 6-digit verification code');
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await api.loginCustomerWithOtp(identifier, otpCode);
+      onSuccess(response.user);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Invalid or expired verification code');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const identifier = getIdentifier();
+
+    if (!otpSent) {
+      if (!fullName.trim()) {
+        setErrorMessage('Please enter your full official name');
+        return;
+      }
+      if (!password || password.length < 6) {
+        setErrorMessage('Please choose a secure password (minimum 6 characters)');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMessage('Passwords do not match');
+        return;
+      }
+      await handleSendOtp('registration');
+      return;
+    }
+
+    if (!otpCode || otpCode.length < 6) {
+      setErrorMessage('Please enter the 6-digit verification code sent to your phone/email');
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await api.registerCustomer({
+        identifier,
+        otpCode,
+        fullName: fullName.trim(),
+        password,
+        phone: method === 'phone' ? identifier : phone.trim(),
+        email: method === 'email' ? identifier : email.trim(),
+        county,
+        town,
+        dob,
+        gender,
+        nationalId: nationalId.trim() || undefined,
+      });
+      onSuccess(response.user);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Registration failed. Please check your verification code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRecoverPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const identifier = getIdentifier();
+
+    if (!otpSent) {
+      await handleSendOtp('recovery');
+      return;
+    }
+
+    if (!otpCode || otpCode.length < 6) {
+      setErrorMessage('Please enter the 6-digit verification code');
+      return;
+    }
+
+    if (!password || password.length < 6) {
+      setErrorMessage('Please provide a new password (min 6 characters)');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMessage('Passwords do not match');
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const response = await api.recoverCustomerPassword(identifier, otpCode, password);
+      onSuccess(response.user);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Password reset failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
+        {/* Top Header */}
+        <div className="bg-gradient-to-r from-emerald-600 to-teal-700 p-6 text-white relative">
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex items-center gap-2 mb-2 text-emerald-100 text-xs font-semibold uppercase tracking-wider">
+            <ShieldCheck className="w-4 h-4 text-emerald-300" />
+            <span>AfyaConnect Patient &amp; Customer Portal</span>
+          </div>
+          <h2 className="text-xl font-bold tracking-tight">
+            {mode === 'register' && 'Create Your Personal Health Account'}
+            {mode === 'login-password' && 'Welcome Back to AfyaConnect'}
+            {mode === 'login-otp' && 'Fast Sign In with One-Time Code'}
+            {mode === 'forgot-password' && 'Reset Customer Password'}
+          </h2>
+          <p className="text-xs text-emerald-50 mt-1">
+            Access prescriptions, medicine orders, doctors, vitals tracking, and verified local pharmacies.
+          </p>
+
+          {/* Mode Switcher Tabs */}
+          <div className="mt-4 flex gap-1.5 p-1 bg-emerald-950/30 rounded-xl text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login-password');
+                setErrorMessage(null);
+                setOtpSent(false);
+              }}
+              className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer text-center ${
+                mode === 'login-password' || mode === 'login-otp'
+                  ? 'bg-white text-emerald-900 font-bold shadow-xs'
+                  : 'text-white/80 hover:text-white'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setErrorMessage(null);
+                setOtpSent(false);
+              }}
+              className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer text-center ${
+                mode === 'register'
+                  ? 'bg-white text-emerald-900 font-bold shadow-xs'
+                  : 'text-white/80 hover:text-white'
+              }`}
+            >
+              Register Free
+            </button>
+          </div>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+          {/* Channel selector (Phone vs Email) */}
+          <div className="flex items-center gap-2 pb-1 border-b border-slate-100 text-xs">
+            <span className="text-slate-500 font-medium">Sign in using:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('phone');
+                setErrorMessage(null);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                method === 'phone'
+                  ? 'bg-emerald-100 text-emerald-800 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <Phone className="w-3.5 h-3.5" />
+                Phone (+254)
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('email');
+                setErrorMessage(null);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                method === 'email'
+                  ? 'bg-emerald-100 text-emerald-800 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5" />
+                Email Address
+              </span>
+            </button>
+          </div>
+
+          {/* Feedback & Alerts */}
+          {errorMessage && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {successNotice && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>{successNotice}</span>
+            </div>
+          )}
+
+          {/* MODE: LOGIN WITH PASSWORD */}
+          {mode === 'login-password' && (
+            <form onSubmit={handleLoginWithPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {method === 'phone' ? 'Mobile Phone Number (+254)' : 'Email Address'}
+                </label>
+                <div className="relative">
+                  {method === 'phone' ? (
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  ) : (
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  )}
+                  {method === 'phone' ? (
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+254 712 345 678"
+                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none"
+                      required
+                      autoComplete="tel"
+                    />
+                  ) : (
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@domain.co.ke"
+                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none"
+                      required
+                      autoComplete="email"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">Password</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot-password');
+                      setErrorMessage(null);
+                      setOtpSent(false);
+                    }}
+                    className="text-xs text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter customer password"
+                    className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none"
+                    required
+                    autoComplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+              >
+                <span>{loading ? 'Signing In...' : 'Sign In as Customer'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login-otp');
+                    setErrorMessage(null);
+                    setOtpSent(false);
+                  }}
+                  className="text-xs text-slate-600 hover:text-emerald-700 font-medium hover:underline cursor-pointer"
+                >
+                  Or sign in with One-Time Code (OTP) without password →
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* MODE: LOGIN WITH OTP */}
+          {mode === 'login-otp' && (
+            <form onSubmit={handleLoginWithOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {method === 'phone' ? 'Mobile Phone Number' : 'Email Address'}
+                </label>
+                <div className="relative">
+                  {method === 'phone' ? (
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  ) : (
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  )}
+                  {method === 'phone' ? (
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+254 712 345 678"
+                      disabled={otpSent}
+                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none disabled:bg-slate-50"
+                      required
+                    />
+                  ) : (
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@domain.co.ke"
+                      disabled={otpSent}
+                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none disabled:bg-slate-50"
+                      required
+                    />
+                  )}
+                </div>
+              </div>
+
+              {otpSent && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">Enter 6-Digit OTP</label>
+                    <button
+                      type="button"
+                      disabled={otpCountdown > 0 || loading}
+                      onClick={() => handleSendOtp('login')}
+                      className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {otpCountdown > 0 ? `Resend code in ${otpCountdown}s` : 'Resend Code'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                    placeholder="000000"
+                    className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    autoFocus
+                    required
+                  />
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+              >
+                <span>{loading ? 'Verifying...' : otpSent ? 'Verify & Sign In' : 'Send Verification Code'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setMode('login-password')}
+                  className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                >
+                  ← Back to Password Login
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* MODE: REGISTER NEW CUSTOMER ACCOUNT */}
+          {mode === 'register' && (
+            <form onSubmit={handleRegister} className="space-y-3.5">
+              {!otpSent ? (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Full Legal Name <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                      <input
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="e.g. Wanjiku Mwangi"
+                        className="w-full pl-10 pr-3.5 py-2 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:outline-none"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Mobile Phone (+254) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+254 712 345 678"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email Address (Optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="wanjiku@domain.co.ke"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Date of Birth</label>
+                      <input
+                        type="date"
+                        value={dob}
+                        onChange={(e) => setDob(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Gender</label>
+                      <select
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value as any)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none bg-white"
+                      >
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Prefer not to say</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">County</label>
+                      <input
+                        type="text"
+                        value={county}
+                        onChange={(e) => setCounty(e.target.value)}
+                        placeholder="Nairobi, Mombasa..."
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Town / Estate</label>
+                      <input
+                        type="text"
+                        value={town}
+                        onChange={(e) => setTown(e.target.value)}
+                        placeholder="Westlands, Kilimani..."
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Password (min 6 chars)</label>
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-2">
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                    >
+                      <span>{loading ? 'Sending OTP...' : 'Send Verification OTP'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <div className="text-center p-4 bg-emerald-50 rounded-xl border border-emerald-100">
+                    <p className="text-xs text-emerald-800">
+                      We have dispatched a 6-digit verification code to <strong>{getIdentifier()}</strong>.
+                    </p>
+                    <p className="text-[11px] text-emerald-600 mt-1">
+                      Enter the code below to finalize your patient account creation.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">6-Digit Verification Code</label>
+                      <button
+                        type="button"
+                        disabled={otpCountdown > 0 || loading}
+                        onClick={() => handleSendOtp('registration')}
+                        className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : 'Resend Code'}
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      autoFocus
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                  >
+                    <span>{loading ? 'Creating Account...' : 'Verify & Launch Customer Dashboard'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => setOtpSent(false)}
+                      className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                    >
+                      ← Edit details
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+          )}
+
+          {/* MODE: FORGOT PASSWORD RECOVERY */}
+          {mode === 'forgot-password' && (
+            <form onSubmit={handleRecoverPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {method === 'phone' ? 'Registered Phone Number' : 'Registered Email Address'}
+                </label>
+                <input
+                  type={method === 'phone' ? 'tel' : 'email'}
+                  value={method === 'phone' ? phone : email}
+                  onChange={(e) => (method === 'phone' ? setPhone(e.target.value) : setEmail(e.target.value))}
+                  placeholder={method === 'phone' ? '+254 712 345 678' : 'you@domain.co.ke'}
+                  disabled={otpSent}
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:outline-none disabled:bg-slate-50"
+                  required
+                />
+              </div>
+
+              {otpSent && (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">Enter 6-Digit Code</label>
+                      <button
+                        type="button"
+                        disabled={otpCountdown > 0 || loading}
+                        onClick={() => handleSendOtp('recovery')}
+                        className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : 'Resend Code'}
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        required
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+              >
+                <span>{loading ? 'Processing...' : otpSent ? 'Update Password & Sign In' : 'Send Reset Code'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setMode('login-password')}
+                  className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                >
+                  ← Back to Sign In
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Privacy & Regulatory Trust Notice */}
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+            <span>ODPC &amp; PPB Kenya Compliant</span>
+            <span>256-Bit TLS Encryption</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
