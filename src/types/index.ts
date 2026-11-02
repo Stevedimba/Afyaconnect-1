@@ -599,6 +599,13 @@ export interface PharmacyTenant {
   rejection_history?: Array<{ reason: string; rejected_at: string; rejected_by: string }>;
   resubmitted_at?: string;
   pasted_payment_confirmation?: string;
+  sub_county?: string;
+  town_estate?: string;
+  landmark?: string;
+  building_street?: string;
+  plus_code?: string;
+  delivery_radius_km?: number;
+  is_24_hours?: boolean;
   operating_hours?: string;
   delivery_available?: boolean;
   delivery_fee?: number;
@@ -2374,7 +2381,9 @@ export interface ClinicalRecordShare {
   recipient_facility?: string;
   records_shared?: Array<'vitals' | 'prescriptions' | 'consultations' | 'medications' | 'lab_reports'>;
   shared_sections?: string[];
+  sections_included?: string[];
   access_token?: string;
+  passcode?: string;
   reason?: string;
   access_period_days?: number;
   duration_days?: number;

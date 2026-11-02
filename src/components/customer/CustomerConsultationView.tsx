@@ -206,7 +206,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                     Verified
                   </span>
                   <div className="text-xs font-extrabold text-slate-900 mt-1">
-                    KES {doc.consultation_fee.toLocaleString()}
+                    KES {(doc.consultation_fee ?? doc.fee_kes ?? 0).toLocaleString()}
                   </div>
                 </div>
               </div>
@@ -234,7 +234,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Calendar className="w-3.5 h-3.5" />
-              <span>Book Appointment (KES {doc.consultation_fee.toLocaleString()})</span>
+              <span>Book Appointment (KES {(doc.consultation_fee ?? doc.fee_kes ?? 0).toLocaleString()})</span>
             </button>
           </div>
         ))}
@@ -258,7 +258,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                   <div className="text-xs font-bold text-slate-900">{c.professional_name}</div>
                   <div className="text-[11px] text-indigo-700 font-medium">{c.specialty}</div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    {c.scheduled_date} at {c.scheduled_time} • {c.modality.toUpperCase()}
+                    {c.scheduled_date} at {c.scheduled_time} • {(c.modality || 'video').toUpperCase()}
                   </div>
                 </div>
 
@@ -374,7 +374,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
               <div className="p-3 bg-indigo-50 rounded-xl text-xs flex justify-between items-center text-indigo-900 font-bold">
                 <span>Total Consultation Fee:</span>
-                <span>KES {activeBookingDoctor.consultation_fee.toLocaleString()}</span>
+                <span>KES {(activeBookingDoctor.consultation_fee ?? activeBookingDoctor.fee_kes ?? 0).toLocaleString()}</span>
               </div>
 
               <button

@@ -105,7 +105,7 @@ export const CustomerNotificationsView: React.FC<CustomerNotificationsViewProps>
               <div className="flex-1 space-y-1">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-900">{n.title}</h4>
-                  <span className="text-[10px] text-slate-400">{new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="text-[10px] text-slate-400">{new Date(n.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
               </div>

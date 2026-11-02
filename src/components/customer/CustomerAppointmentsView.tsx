@@ -121,7 +121,7 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
                     {app.modality === 'video' && <Video className="w-3.5 h-3.5 text-indigo-600" />}
                     {app.modality === 'phone' && <Phone className="w-3.5 h-3.5 text-indigo-600" />}
                     {app.modality === 'chat' && <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />}
-                    {app.modality.toUpperCase()}
+                    {(app.modality || 'video').toUpperCase()}
                   </span>
                 </div>
 

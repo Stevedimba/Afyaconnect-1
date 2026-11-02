@@ -2577,7 +2577,7 @@ export const api = {
   // CUSTOMER / PATIENT PORTAL API METHODS
   // ==========================================
 
-  async sendCustomerOtp(identifier: string, type: 'phone' | 'email', purpose?: string): Promise<{ success: boolean; message: string; cooldown_seconds: number }> {
+  async sendCustomerOtp(identifier: string, type: 'phone' | 'email', purpose?: string): Promise<{ success: boolean; message: string; cooldown_seconds: number; devOtp?: string }> {
     const res = await fetch('/api/customer/auth/send-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2616,7 +2616,10 @@ export const api = {
     return res.json();
   },
 
-  async loginCustomerWithOtp(identifier: string): Promise<{ success: boolean; user: UserSession; profile?: CustomerProfile; token: string }> {
+  async loginCustomerWithOtp(identifier: string, code?: string): Promise<{ success: boolean; user: UserSession; profile?: CustomerProfile; token: string }> {
+    if (code) {
+      await api.verifyCustomerOtp(identifier, code);
+    }
     const res = await fetch('/api/customer/auth/login-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2629,11 +2632,16 @@ export const api = {
     return res.json();
   },
 
-  async recoverCustomerPassword(identifier: string, new_password: string): Promise<{ success: boolean; message: string }> {
+  async recoverCustomerPassword(identifier: string, codeOrPassword: string, new_password?: string): Promise<{ success: boolean; message: string; user?: UserSession }> {
+    let passwordToSet = codeOrPassword;
+    if (new_password) {
+      await api.verifyCustomerOtp(identifier, codeOrPassword);
+      passwordToSet = new_password;
+    }
     const res = await fetch('/api/customer/auth/recover-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, new_password }),
+      body: JSON.stringify({ identifier, new_password: passwordToSet }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));

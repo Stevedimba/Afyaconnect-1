@@ -116,7 +116,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                     <span className="text-slate-400 text-[11px]">{new Date(ord.created_at).toLocaleDateString()}</span>
-                    <span className="font-extrabold text-slate-900">KES {ord.total_amount.toLocaleString()}</span>
+                    <span className="font-extrabold text-slate-900">KES {(ord.total_amount ?? (ord as any).total_kes ?? 0).toLocaleString()}</span>
                   </div>
                 </div>
               );
@@ -197,7 +197,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                           {item.quantity} units × KES {item.unit_price}
                         </div>
                       </div>
-                      <span className="font-bold text-slate-900">KES {(item.total_price ?? (item.unit_price * item.quantity) ?? 0).toLocaleString()}</span>
+                      <span className="font-bold text-slate-900">KES {(item.total_price ?? ((item.unit_price || 0) * item.quantity)).toLocaleString()}</span>
                     </div>
                   ))}
                 </div>

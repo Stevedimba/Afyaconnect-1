@@ -84,7 +84,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
       setReminders((prev) =>
         prev.map((r) =>
           r.id === reminderId
-            ? { ...r, dose_history: [...r.dose_history, { timestamp: new Date().toISOString(), taken: true }] }
+            ? { ...r, dose_history: [...(r.dose_history || []), { timestamp: new Date().toISOString(), taken: true }] }
             : r
         )
       );
@@ -307,7 +307,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
               ) : (
                 <div className="space-y-2.5">
                   {reminders.slice(0, 3).map((r) => {
-                    const todayDoses = r.dose_history.filter((d) =>
+                    const todayDoses = (r.dose_history || []).filter((d) =>
                       d.timestamp.startsWith(new Date().toISOString().split('T')[0])
                     );
                     const takenToday = todayDoses.length > 0;
@@ -320,7 +320,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                         <div>
                           <div className="font-semibold text-xs text-slate-900">{r.medication_name}</div>
                           <div className="text-[11px] text-slate-500">
-                            {r.dosage} • {r.frequency} • {r.timing_of_day.join(', ')}
+                            {r.dosage} • {r.frequency} • {(r.timing_of_day || ['Morning']).join(', ')}
                           </div>
                         </div>
 
@@ -373,7 +373,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                       <div>
                         <div className="text-xs font-bold text-slate-900">{c.professional_name}</div>
                         <div className="text-[11px] text-indigo-800 font-medium">
-                          {c.specialty} • {c.modality.toUpperCase()}
+                          {c.specialty} • {(c.modality || 'video').toUpperCase()}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {c.scheduled_date} at {c.scheduled_time}

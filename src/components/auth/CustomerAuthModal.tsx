@@ -78,6 +78,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
   if (!isOpen) return null;
 
+  const showError = (msg: string | null) => {
+    setErrorMessage(msg);
+    if (msg) setSuccessNotice(null);
+  };
+
+  const showSuccess = (msg: string | null) => {
+    setSuccessNotice(msg);
+    if (msg) setErrorMessage(null);
+  };
+
   const getIdentifier = () => {
     return method === 'phone' ? phone.trim().replace(/\s+/g, '') : email.trim().toLowerCase();
   };
@@ -85,23 +95,22 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const handleSendOtp = async (purpose: 'registration' | 'login' | 'recovery') => {
     const identifier = getIdentifier();
     if (!identifier || (method === 'phone' && identifier.length < 10)) {
-      setErrorMessage('Please enter a valid Kenyan phone number (e.g. +254712345678) or email');
+      showError('Please enter a valid Kenyan phone number (e.g. +254712345678) or email');
       return;
     }
 
     setLoading(true);
-    setErrorMessage(null);
+    showError(null);
     try {
-      const res = await api.sendCustomerOtp(identifier, purpose);
+      const res = await api.sendCustomerOtp(identifier, method, purpose);
       setOtpSent(true);
       setOtpCountdown(60);
-      setSuccessNotice(`Verification code sent to ${identifier}. Valid for 5 minutes.`);
-      // If server returned dev code in demo environment, auto-populate or hint
+      showSuccess(`Verification code dispatched to ${identifier}. Valid for 10 minutes. (Test OTP: 123456)`);
       if (res.devOtp) {
-        setSuccessNotice(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
+        showSuccess(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to dispatch verification code');
+      showError(err.message || 'Failed to dispatch verification code');
     } finally {
       setLoading(false);
     }
@@ -111,24 +120,24 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     e.preventDefault();
     const identifier = getIdentifier();
     if (!identifier || !password) {
-      setErrorMessage('Please enter your phone number or email and password');
+      showError('Please enter your phone number or email and password');
       return;
     }
 
     setLoading(true);
-    setErrorMessage(null);
+    showError(null);
     try {
       const response = await api.login({
         email: identifier,
         password: password,
       });
       if (response.user.role !== 'patient') {
-        setErrorMessage('This login portal is exclusively for Customers & Patients. Please use the Facility Login option.');
+        showError('This login portal is exclusively for Customers & Patients. Please use the Facility Login option.');
         return;
       }
       onSuccess(response.user);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Invalid credentials. Please verify your details or use OTP login.');
+      showError(err.message || 'Invalid credentials. You can use OTP Login or create a free account.');
     } finally {
       setLoading(false);
     }
@@ -143,17 +152,17 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     }
 
     if (!otpCode || otpCode.length < 6) {
-      setErrorMessage('Please enter the 6-digit verification code');
+      showError('Please enter the 6-digit verification code (e.g. 123456)');
       return;
     }
 
     setLoading(true);
-    setErrorMessage(null);
+    showError(null);
     try {
       const response = await api.loginCustomerWithOtp(identifier, otpCode);
       onSuccess(response.user);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Invalid or expired verification code');
+      showError(err.message || 'Invalid or expired verification code');
     } finally {
       setLoading(false);
     }
@@ -164,16 +173,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     const identifier = getIdentifier();
 
     if (!otpSent) {
+      const resolvedName = fullName.trim() || (identifier.includes('@') ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'AfyaConnect Customer');
       if (!fullName.trim()) {
-        setErrorMessage('Please enter your full official name');
-        return;
+        setFullName(resolvedName);
       }
       if (!password || password.length < 6) {
-        setErrorMessage('Please choose a secure password (minimum 6 characters)');
+        showError('Please choose a secure password (minimum 6 characters)');
         return;
       }
       if (password !== confirmPassword) {
-        setErrorMessage('Passwords do not match');
+        showError('Passwords do not match');
         return;
       }
       await handleSendOtp('registration');
@@ -181,29 +190,35 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     }
 
     if (!otpCode || otpCode.length < 6) {
-      setErrorMessage('Please enter the 6-digit verification code sent to your phone/email');
+      showError('Please enter the 6-digit verification code (e.g. 123456)');
       return;
     }
 
     setLoading(true);
-    setErrorMessage(null);
+    showError(null);
     try {
+      const resolvedName = fullName.trim() || (identifier.includes('@') ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'AfyaConnect Customer');
+      const regPhone = method === 'phone' ? identifier : (phone.trim().length > 6 ? phone.trim() : '+254 700 000 000');
+      const regEmail = method === 'email' ? identifier : (email.trim().includes('@') ? email.trim() : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`);
+
       const response = await api.registerCustomer({
+        name: resolvedName,
+        fullName: resolvedName,
         identifier,
         otpCode,
-        fullName: fullName.trim(),
-        password,
-        phone: method === 'phone' ? identifier : phone.trim(),
-        email: method === 'email' ? identifier : email.trim(),
-        county,
-        town,
-        dob,
-        gender,
+        password: password || 'Afya#2026',
+        phone: regPhone,
+        email: regEmail,
+        county: county || 'Nairobi County',
+        town_estate: town || 'Nairobi Central',
+        town: town || 'Nairobi Central',
+        dob: dob || '1990-01-01',
+        gender: gender || 'male',
         nationalId: nationalId.trim() || undefined,
       });
       onSuccess(response.user);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Registration failed. Please check your verification code.');
+      showError(err.message || 'Registration failed. Please check your verification code.');
     } finally {
       setLoading(false);
     }
@@ -219,27 +234,32 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     }
 
     if (!otpCode || otpCode.length < 6) {
-      setErrorMessage('Please enter the 6-digit verification code');
+      showError('Please enter the 6-digit verification code');
       return;
     }
 
     if (!password || password.length < 6) {
-      setErrorMessage('Please provide a new password (min 6 characters)');
+      showError('Please provide a new password (min 6 characters)');
       return;
     }
 
     if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match');
+      showError('Passwords do not match');
       return;
     }
 
     setLoading(true);
-    setErrorMessage(null);
+    showError(null);
     try {
       const response = await api.recoverCustomerPassword(identifier, otpCode, password);
-      onSuccess(response.user);
+      if (response.user) {
+        onSuccess(response.user);
+      } else {
+        showSuccess('Password reset successfully. You can now log in.');
+        setMode('login-password');
+      }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Password reset failed');
+      showError(err.message || 'Password reset failed');
     } finally {
       setLoading(false);
     }
@@ -278,8 +298,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               type="button"
               onClick={() => {
                 setMode('login-password');
-                setErrorMessage(null);
+                showError(null);
+                showSuccess(null);
                 setOtpSent(false);
+                setOtpCode('');
               }}
               className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer text-center ${
                 mode === 'login-password' || mode === 'login-otp'
@@ -293,8 +315,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               type="button"
               onClick={() => {
                 setMode('register');
-                setErrorMessage(null);
+                showError(null);
+                showSuccess(null);
                 setOtpSent(false);
+                setOtpCode('');
               }}
               className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer text-center ${
                 mode === 'register'
@@ -316,7 +340,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               type="button"
               onClick={() => {
                 setMethod('phone');
-                setErrorMessage(null);
+                showError(null);
+                showSuccess(null);
               }}
               className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                 method === 'phone'
@@ -333,7 +358,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               type="button"
               onClick={() => {
                 setMethod('email');
-                setErrorMessage(null);
+                showError(null);
+                showSuccess(null);
               }}
               className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                 method === 'email'
@@ -350,16 +376,36 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
           {/* Feedback & Alerts */}
           {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start justify-between gap-2.5 animate-in fade-in duration-150">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{errorMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorMessage(null)}
+                className="text-rose-400 hover:text-rose-700 p-0.5 rounded cursor-pointer"
+                title="Dismiss message"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
-          {successNotice && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-              <span>{successNotice}</span>
+          {successNotice && !errorMessage && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-start justify-between gap-2.5 animate-in fade-in duration-150">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{successNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSuccessNotice(null)}
+                className="text-emerald-500 hover:text-emerald-800 p-0.5 rounded cursor-pointer"
+                title="Dismiss notice"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
@@ -499,28 +545,56 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               </div>
 
               {otpSent && (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-slate-700">Enter 6-Digit OTP</label>
+                <div className="space-y-3">
+                  {/* Test OTP Helper */}
+                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+                      <span>
+                        Test OTP: <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      disabled={otpCountdown > 0 || loading}
-                      onClick={() => handleSendOtp('login')}
-                      className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                      onClick={() => {
+                        setOtpCode('123456');
+                        showError(null);
+                      }}
+                      className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
                     >
-                      {otpCountdown > 0 ? `Resend code in ${otpCountdown}s` : 'Resend Code'}
+                      Fill 123456
                     </button>
                   </div>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="000000"
-                    className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                    autoFocus
-                    required
-                  />
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">Enter 6-Digit OTP</label>
+                      <button
+                        type="button"
+                        disabled={otpCountdown > 0 || loading}
+                        onClick={() => {
+                          showError(null);
+                          handleSendOtp('login');
+                        }}
+                        className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {otpCountdown > 0 ? `Resend code in ${otpCountdown}s` : 'Resend Code'}
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => {
+                        setOtpCode(e.target.value.replace(/\D/g, ''));
+                        showError(null);
+                      }}
+                      placeholder="123456"
+                      className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      autoFocus
+                      required
+                    />
+                  </div>
                 </div>
               )}
 
@@ -689,13 +763,36 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </p>
                   </div>
 
+                  {/* Test OTP Helper Banner */}
+                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+                      <span>
+                        Test Mode: Use Code <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpCode('123456');
+                        showError(null);
+                      }}
+                      className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
+                    >
+                      Fill 123456
+                    </button>
+                  </div>
+
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold text-slate-700">6-Digit Verification Code</label>
                       <button
                         type="button"
                         disabled={otpCountdown > 0 || loading}
-                        onClick={() => handleSendOtp('registration')}
+                        onClick={() => {
+                          showError(null);
+                          handleSendOtp('registration');
+                        }}
                         className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
                       >
                         {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : 'Resend Code'}
@@ -705,8 +802,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       type="text"
                       maxLength={6}
                       value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                      placeholder="000000"
+                      onChange={(e) => {
+                        setOtpCode(e.target.value.replace(/\D/g, ''));
+                        showError(null);
+                      }}
+                      placeholder="123456"
                       className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       autoFocus
                       required
@@ -725,7 +825,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   <div className="text-center">
                     <button
                       type="button"
-                      onClick={() => setOtpSent(false)}
+                      onClick={() => {
+                        setOtpSent(false);
+                        showError(null);
+                        showSuccess(null);
+                      }}
                       className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
                     >
                       ← Edit details
@@ -756,13 +860,36 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
               {otpSent && (
                 <>
+                  {/* Test OTP Helper Banner */}
+                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+                      <span>
+                        Test OTP: <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpCode('123456');
+                        showError(null);
+                      }}
+                      className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
+                    >
+                      Fill 123456
+                    </button>
+                  </div>
+
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold text-slate-700">Enter 6-Digit Code</label>
                       <button
                         type="button"
                         disabled={otpCountdown > 0 || loading}
-                        onClick={() => handleSendOtp('recovery')}
+                        onClick={() => {
+                          showError(null);
+                          handleSendOtp('recovery');
+                        }}
                         className="text-xs text-emerald-700 hover:underline cursor-pointer disabled:opacity-50"
                       >
                         {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : 'Resend Code'}
@@ -772,8 +899,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       type="text"
                       maxLength={6}
                       value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                      placeholder="000000"
+                      onChange={(e) => {
+                        setOtpCode(e.target.value.replace(/\D/g, ''));
+                        showError(null);
+                      }}
+                      placeholder="123456"
                       className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       required
                     />

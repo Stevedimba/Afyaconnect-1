@@ -263,15 +263,15 @@ Valid for clinical consultations and verified dispensary cross-referencing.
                   </div>
 
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Shared: {share.shared_sections.join(', ')}
+                    Shared: {(share.shared_sections || share.sections_included || []).join(', ')}
                   </p>
 
                   <div className="mt-2 flex items-center gap-2">
                     <span className="text-[11px] font-mono bg-white px-2 py-1 rounded border border-slate-300 text-slate-700">
-                      Token: {share.access_token}
+                      Token: {share.access_token || share.passcode || 'TOKEN'}
                     </span>
                     <button
-                      onClick={() => copyToClipboard(share.access_token, share.id)}
+                      onClick={() => copyToClipboard(share.access_token || share.passcode || '', share.id)}
                       className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <Copy className="w-3 h-3" />

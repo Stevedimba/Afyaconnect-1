@@ -30,6 +30,11 @@ import {
   RotateCcw,
   Edit3,
   FileCheck2,
+  Navigation,
+  Compass,
+  Crosshair,
+  Truck,
+  Info,
 } from 'lucide-react';
 import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig } from '../../types';
 import { api } from '../../services/api';
@@ -54,6 +59,38 @@ const KENYA_COUNTIES = [
   'Garissa County',
   'Embu County',
 ];
+
+const KENYA_SUB_COUNTIES: Record<string, string[]> = {
+  'Nairobi County': [
+    'Westlands', 'Dagoretti North', 'Dagoretti South', 'Lang\'ata', 'Kibra',
+    'Roysambu', 'Kasarani', 'Ruaraka', 'Embakasi South', 'Embakasi North',
+    'Embakasi Central', 'Embakasi East', 'Embakasi West', 'Makadara', 'Kamukunji', 'Starehe', 'Mathare'
+  ],
+  'Mombasa County': [
+    'Nyali', 'Mvita', 'Kisauni', 'Likoni', 'Changamwe', 'Jomvu'
+  ],
+  'Kisumu County': [
+    'Kisumu Central', 'Kisumu East', 'Kisumu West', 'Seme', 'Nyando', 'Muhoroni', 'Nyakach'
+  ],
+  'Nakuru County': [
+    'Nakuru East', 'Nakuru West', 'Naivasha', 'Gilgil', 'Rongai', 'Subukia', 'Njoro', 'Molo'
+  ],
+  'Kiambu County': [
+    'Thika Town', 'Ruiru', 'Juja', 'Kiambu Town', 'Kikuyu', 'Limuru', 'Githunguri', 'Kabete'
+  ],
+  'Uasin Gishu County': [
+    'Kapseret', 'Ainabkoi', 'Kesses', 'Soy', 'Turbo', 'Moiben'
+  ],
+  'Machakos County': [
+    'Machakos Town', 'Mavoko (Athi River)', 'Kangundo', 'Matungulu', 'Kathiani', 'Yatta'
+  ],
+  'Kajiado County': [
+    'Kajiado North (Rongai/Ngong)', 'Kajiado Central', 'Kajiado East (Kitengela)', 'Kajiado West'
+  ],
+  'Kilifi County': [
+    'Kilifi North', 'Kilifi South', 'Malindi', 'Magarini', 'Kaloleni', 'Rabai', 'Ganze'
+  ]
+};
 
 interface UploadedKycFile {
   doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
@@ -84,15 +121,73 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Step 1: Pharmacy Facility Information
+  // Step 1: Pharmacy Facility Information & Geolocation Identifiers
   const [pharmacyName, setPharmacyName] = useState('');
   const [regNumber, setRegNumber] = useState('');
   const [superintendentName, setSuperintendentName] = useState('');
   const [superintendentRegNumber, setSuperintendentRegNumber] = useState('');
   const [county, setCounty] = useState('Nairobi County');
+  const [subCounty, setSubCounty] = useState('Westlands');
+  const [townEstate, setTownEstate] = useState('Westlands');
+  const [buildingStreet, setBuildingStreet] = useState('');
+  const [landmark, setLandmark] = useState('');
   const [address, setAddress] = useState('');
+  const [latitude, setLatitude] = useState<number | string>(-1.2618);
+  const [longitude, setLongitude] = useState<number | string>(36.8041);
+  const [plusCode, setPlusCode] = useState('');
+  const [deliveryRadiusKm, setDeliveryRadiusKm] = useState<number>(10);
+  const [is24Hours, setIs24Hours] = useState<boolean>(false);
+  const [deliveryAvailable, setDeliveryAvailable] = useState<boolean>(true);
+  const [deliveryFeeKes, setDeliveryFeeKes] = useState<number>(150);
+  const [isDetectingGps, setIsDetectingGps] = useState<boolean>(false);
+  const [gpsStatusMsg, setGpsStatusMsg] = useState<string | null>(null);
+
   const [facilityPhone, setFacilityPhone] = useState('+254 7');
   const [facilityEmail, setFacilityEmail] = useState('');
+
+  // Location Presets for Kenyan Commercial Hubs
+  const PRESET_LOCATIONS = [
+    { label: 'Nairobi - Westlands', lat: -1.2618, lng: 36.8041, county: 'Nairobi County', sub: 'Westlands', estate: 'Westlands Commercial Area' },
+    { label: 'Nairobi - Kilimani', lat: -1.2974, lng: 36.7865, county: 'Nairobi County', sub: 'Dagoretti North', estate: 'Kilimani / Hurlingham' },
+    { label: 'Nairobi - CBD', lat: -1.2864, lng: 36.8172, county: 'Nairobi County', sub: 'Starehe', estate: 'Central Business District' },
+    { label: 'Mombasa - Nyali', lat: -4.0326, lng: 39.7042, county: 'Mombasa County', sub: 'Nyali', estate: 'Nyali Links / Cinemax' },
+    { label: 'Kisumu - CBD', lat: -0.0917, lng: 34.768, county: 'Kisumu County', sub: 'Kisumu Central', estate: 'Milimani / Oginga Odinga St' },
+    { label: 'Nakuru - Town', lat: -0.3031, lng: 36.08, county: 'Nakuru County', sub: 'Nakuru East', estate: 'Kenyatta Avenue' },
+    { label: 'Eldoret - CBD', lat: 0.5143, lng: 35.2698, county: 'Uasin Gishu County', sub: 'Kapseret', estate: 'Uganda Road' },
+  ];
+
+  const handleAutoDetectGps = () => {
+    if (!navigator.geolocation) {
+      setGpsStatusMsg('Geolocation is not supported by your current browser.');
+      return;
+    }
+    setIsDetectingGps(true);
+    setGpsStatusMsg('Acquiring precise GPS coordinates...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Math.round(pos.coords.latitude * 100000) / 100000;
+        const lng = Math.round(pos.coords.longitude * 100000) / 100000;
+        setLatitude(lat);
+        setLongitude(lng);
+        setIsDetectingGps(false);
+        setGpsStatusMsg(`✓ Live GPS detected: ${lat}, ${lng} (±${Math.round(pos.coords.accuracy)}m)`);
+      },
+      (err) => {
+        setIsDetectingGps(false);
+        setGpsStatusMsg(`Unable to acquire GPS: ${err.message}. You can enter coordinates manually or use a preset pin.`);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
+  const handleApplyPreset = (p: typeof PRESET_LOCATIONS[0]) => {
+    setCounty(p.county);
+    setSubCounty(p.sub);
+    setTownEstate(p.estate);
+    setLatitude(p.lat);
+    setLongitude(p.lng);
+    setGpsStatusMsg(`Applied ${p.label} coordinates (${p.lat}, ${p.lng})`);
+  };
 
   // Step 2: Administrator & Supervising User Account
   const [adminName, setAdminName] = useState('');
@@ -152,6 +247,17 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       setSuperintendentRegNumber(initialPharmacy.superintendent_reg_number || '');
       setCounty(initialPharmacy.county || 'Nairobi County');
       setAddress(initialPharmacy.address || '');
+      if (initialPharmacy.sub_county) setSubCounty(initialPharmacy.sub_county);
+      if (initialPharmacy.town_estate) setTownEstate(initialPharmacy.town_estate);
+      if (initialPharmacy.building_street) setBuildingStreet(initialPharmacy.building_street);
+      if (initialPharmacy.landmark) setLandmark(initialPharmacy.landmark);
+      if (initialPharmacy.latitude) setLatitude(initialPharmacy.latitude);
+      if (initialPharmacy.longitude) setLongitude(initialPharmacy.longitude);
+      if (initialPharmacy.plus_code) setPlusCode(initialPharmacy.plus_code);
+      if (initialPharmacy.delivery_radius_km) setDeliveryRadiusKm(initialPharmacy.delivery_radius_km);
+      if (initialPharmacy.is_24_hours !== undefined) setIs24Hours(initialPharmacy.is_24_hours);
+      if (initialPharmacy.delivery_available !== undefined) setDeliveryAvailable(initialPharmacy.delivery_available);
+      if (initialPharmacy.delivery_fee) setDeliveryFeeKes(initialPharmacy.delivery_fee);
       setFacilityPhone(initialPharmacy.phone || '+254 7');
       setFacilityEmail(initialPharmacy.email || '');
       if (initialPharmacy.subscription_plan) {
@@ -280,7 +386,18 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setSuperintendentName('Dr. Sarah Muthoni Mwangi');
     setSuperintendentRegNumber(`PS/${randomSuffix + 7000}/2026`);
     setCounty('Nairobi County');
-    setAddress('Kimathi Street, Corner House, Ground Floor');
+    setSubCounty('Westlands');
+    setTownEstate('Westlands Commercial Area');
+    setBuildingStreet('Mpaka Plaza, 1st Floor, Mpaka Road');
+    setLandmark('Opposite Sarit Centre, next to TotalEnergies');
+    setAddress('Mpaka Plaza, 1st Floor, Mpaka Road, Westlands');
+    setLatitude(-1.2618);
+    setLongitude(36.8041);
+    setPlusCode('877C+4M Nairobi');
+    setDeliveryRadiusKm(15);
+    setIs24Hours(true);
+    setDeliveryAvailable(true);
+    setDeliveryFeeKes(150);
     setFacilityPhone('+254 712 345 678');
     setFacilityEmail(`info@goodlife${randomSuffix}.co.ke`);
 
@@ -517,8 +634,19 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         registration_number: regNumber.trim() || `PPB/RET/2026/${Math.floor(1000 + Math.random() * 9000)}`,
         phone: facilityPhone.trim() || '+254 700 000 000',
         email: facilityEmail.trim() || adminEmail.trim() || 'info@pharmacy.co.ke',
-        address: address.trim() || 'Main Dispensary, Kenya',
+        address: [buildingStreet.trim(), landmark.trim(), townEstate.trim(), subCounty.trim(), address.trim()].filter(Boolean).join(', ') || address.trim() || 'Main Dispensary, Kenya',
         county: county || 'Nairobi County',
+        sub_county: subCounty.trim(),
+        town_estate: townEstate.trim(),
+        building_street: buildingStreet.trim(),
+        landmark: landmark.trim(),
+        plus_code: plusCode.trim(),
+        latitude: Number(latitude) || -1.2618,
+        longitude: Number(longitude) || 36.8041,
+        delivery_radius_km: Number(deliveryRadiusKm) || 10,
+        is_24_hours: is24Hours,
+        delivery_available: deliveryAvailable,
+        delivery_fee: Number(deliveryFeeKes) || 150,
         superintendent_name: superintendentName.trim() || 'Dr. Registered Superintendent',
         superintendent_reg_number: superintendentRegNumber.trim() || 'PS/2026/VALID',
         subscription_plan: selectedPlan,
@@ -729,8 +857,19 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         registration_number: regNumber.trim(),
         phone: facilityPhone.trim(),
         email: facilityEmail.trim() || adminEmail.trim(),
-        address: address.trim() || 'Main Dispensary, Kenya',
+        address: [buildingStreet.trim(), landmark.trim(), townEstate.trim(), subCounty.trim(), address.trim()].filter(Boolean).join(', ') || address.trim() || 'Main Dispensary, Kenya',
         county,
+        sub_county: subCounty.trim(),
+        town_estate: townEstate.trim(),
+        building_street: buildingStreet.trim(),
+        landmark: landmark.trim(),
+        plus_code: plusCode.trim(),
+        latitude: Number(latitude) || -1.2618,
+        longitude: Number(longitude) || 36.8041,
+        delivery_radius_km: Number(deliveryRadiusKm) || 10,
+        is_24_hours: is24Hours,
+        delivery_available: deliveryAvailable,
+        delivery_fee: Number(deliveryFeeKes) || 150,
         superintendent_name: superintendentName.trim(),
         superintendent_reg_number: superintendentRegNumber.trim(),
         subscription_plan: selectedPlan,
@@ -965,37 +1104,6 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
-                    County <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={county}
-                    onChange={(e) => setCounty(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
-                  >
-                    {KENYA_COUNTIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-800 mb-1">
-                    Physical Dispensary Address <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Building, Street, Landmark"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-800 mb-1">
                     Official Facility Phone <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -1009,6 +1117,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       required
                     />
                   </div>
+                  <p className="text-[10px] text-slate-400 mt-1">Direct contact line for patient inquiries and deliveries.</p>
                 </div>
 
                 <div>
@@ -1024,6 +1133,294 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       placeholder="info@pharmacy.co.ke"
                       className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                     />
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">Official inbox for digital prescriptions and notices.</p>
+                </div>
+              </div>
+
+              {/* Comprehensive Geolocation & Location Identifiers Section */}
+              <div className="mt-4 pt-4 border-t border-slate-200 space-y-4">
+                <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-3.5">
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-1.5 bg-emerald-600 text-white rounded-lg shrink-0 mt-0.5">
+                      <Compass className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                        <span>Precise Physical Location &amp; Customer Geolocation Identifiers</span>
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full">
+                          Enables Patient "Near Me" Search
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                        In Kenya, customers and delivery couriers rely on prominent landmarks, estates, and GPS coordinates to find your dispensary. Fill in these identifiers to optimize patient discovery.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      County <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      value={county}
+                      onChange={(e) => {
+                        const newCounty = e.target.value;
+                        setCounty(newCounty);
+                        if (KENYA_SUB_COUNTIES[newCounty] && KENYA_SUB_COUNTIES[newCounty].length > 0) {
+                          setSubCounty(KENYA_SUB_COUNTIES[newCounty][0]);
+                        }
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
+                    >
+                      {KENYA_COUNTIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      Sub-County / Constituency <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      list="sub-county-suggestions"
+                      value={subCounty}
+                      onChange={(e) => setSubCounty(e.target.value)}
+                      placeholder="e.g. Westlands, Nyali, Kisumu Central"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
+                      required
+                    />
+                    <datalist id="sub-county-suggestions">
+                      {(KENYA_SUB_COUNTIES[county] || []).map((sc) => (
+                        <option key={sc} value={sc} />
+                      ))}
+                    </datalist>
+                    <p className="text-[10px] text-slate-400 mt-1">Constituency or municipal zone.</p>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      Town / Estate / Neighborhood <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={townEstate}
+                      onChange={(e) => setTownEstate(e.target.value)}
+                      placeholder="e.g. Kilimani, Parklands, Nyali Links"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      required
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">Specific residential or commercial neighborhood.</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      Building, Street &amp; Floor <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={buildingStreet}
+                      onChange={(e) => {
+                        setBuildingStreet(e.target.value);
+                        if (!address) setAddress(e.target.value);
+                      }}
+                      placeholder="e.g. Sarit Centre, Ground Floor, Mpaka Road"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      required
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">Building name, floor / door number, and street / avenue name.</p>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      Prominent Landmark / Navigation Cue <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <Compass className="w-4 h-4 text-emerald-600 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        value={landmark}
+                        onChange={(e) => setLandmark(e.target.value)}
+                        placeholder="e.g. Opposite Sarit Centre, next to TotalEnergies Petrol Station"
+                        className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                        required
+                      />
+                    </div>
+                    <p className="text-[10px] text-emerald-700 font-medium mt-1">
+                      ★ Highlighted to patients in search cards for easy physical navigation.
+                    </p>
+                  </div>
+                </div>
+
+                {/* GPS Coordinates & Auto-Geolocate Module */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-emerald-600" />
+                      <span className="font-bold text-slate-900 text-xs">Exact GPS Coordinates &amp; Map Pin</span>
+                      <span className="text-[10px] text-slate-500">(Auto-calculates patient distance)</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAutoDetectGps}
+                      disabled={isDetectingGps}
+                      className="py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto shadow-2xs"
+                    >
+                      <Crosshair className={`w-3.5 h-3.5 ${isDetectingGps ? 'animate-spin' : ''}`} />
+                      <span>{isDetectingGps ? 'Detecting GPS...' : 'Auto-Detect Current GPS Coordinates'}</span>
+                    </button>
+                  </div>
+
+                  {gpsStatusMsg && (
+                    <div className="text-[11px] p-2 rounded bg-emerald-100/70 border border-emerald-300/80 text-emerald-900 flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{gpsStatusMsg}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">Latitude</label>
+                      <input
+                        type="number"
+                        step="0.00001"
+                        value={latitude}
+                        onChange={(e) => setLatitude(e.target.value)}
+                        placeholder="-1.2618"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 font-mono focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">Longitude</label>
+                      <input
+                        type="number"
+                        step="0.00001"
+                        value={longitude}
+                        onChange={(e) => setLongitude(e.target.value)}
+                        placeholder="36.8041"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 font-mono focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-0.5">
+                        Google Plus Code / Digital Code
+                      </label>
+                      <input
+                        type="text"
+                        value={plusCode}
+                        onChange={(e) => setPlusCode(e.target.value)}
+                        placeholder="e.g. 877C+4M Nairobi"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Preset Locations */}
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                      Quick City Presets (Click to autofill coordinates &amp; zone):
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRESET_LOCATIONS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => handleApplyPreset(preset)}
+                          className="text-[10px] px-2 py-1 bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 rounded-md transition-colors cursor-pointer"
+                        >
+                          📍 {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Patient Delivery & Operating Hours Parameters */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 pt-1">
+                  <div className="border border-slate-200 rounded-xl p-3 bg-white space-y-1.5">
+                    <label className="block font-semibold text-slate-800 text-xs">
+                      Delivery Coverage Radius
+                    </label>
+                    <select
+                      value={deliveryRadiusKm}
+                      onChange={(e) => setDeliveryRadiusKm(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 focus:ring-1 focus:ring-emerald-500"
+                    >
+                      <option value={5}>Within 5 km (Immediate Neighborhood)</option>
+                      <option value={10}>Within 10 km (Standard City Radius)</option>
+                      <option value={15}>Within 15 km (Extended Suburban)</option>
+                      <option value={25}>Within 25 km (Metropolitan Area)</option>
+                      <option value={50}>Within 50 km (County-wide Delivery)</option>
+                    </select>
+                    <p className="text-[10px] text-slate-400">Controls which patients can order doorstep dispatch.</p>
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl p-3 bg-white flex flex-col justify-between">
+                    <div>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={is24Hours}
+                          onChange={(e) => setIs24Hours(e.target.checked)}
+                          className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+                        />
+                        <span className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>24/7 Hours Open / Night Chemist</span>
+                        </span>
+                      </label>
+                      <p className="text-[10px] text-slate-500 mt-1 pl-6">
+                        Flags your pharmacy as an emergency 24-hour dispensing facility in patient search.
+                      </p>
+                    </div>
+                    {is24Hours && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded self-start mt-2">
+                        ✓ Marked as 24-Hour Emergency Dispenser
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl p-3 bg-white space-y-1.5">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={deliveryAvailable}
+                        onChange={(e) => setDeliveryAvailable(e.target.checked)}
+                        className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+                      />
+                      <span className="font-bold text-slate-900 text-xs flex items-center gap-1">
+                        <Truck className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Doorstep Delivery Service</span>
+                      </span>
+                    </label>
+
+                    {deliveryAvailable && (
+                      <div className="pt-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-600">Base Delivery Fee:</span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-semibold text-slate-500">KES</span>
+                            <input
+                              type="number"
+                              value={deliveryFeeKes}
+                              onChange={(e) => setDeliveryFeeKes(Number(e.target.value))}
+                              className="w-20 px-2 py-1 border border-slate-300 rounded text-xs text-slate-900 font-bold focus:ring-1 focus:ring-emerald-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
