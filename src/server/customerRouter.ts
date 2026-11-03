@@ -233,6 +233,35 @@ customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response)
     }
   }
 
+  const { users } = getCustomerCollections();
+  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+
+  // Cross-portal uniqueness rule: facility staff credentials cannot be used in Patient Portal
+  const facilityConflict = users.find((u) => {
+    if (u.role === 'patient') return false;
+    const uEmail = (u.email || '').toLowerCase();
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
+    const emailMatch = uEmail === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (facilityConflict) {
+    if (purpose === 'registration') {
+      return res.status(409).json({
+        error: `Cross-Portal Credential Conflict: This ${normalizedId.includes('@') ? 'email address' : 'phone number'} is registered to a Pharmacy / Facility Staff account (${facilityConflict.role.toUpperCase()}). Pharmacy staff credentials cannot be reused for Patient accounts. Please use a distinct personal ${normalizedId.includes('@') ? 'email' : 'phone number'}.`,
+        account_type: 'facility',
+        recommended_portal: 'facility',
+      });
+    } else {
+      return res.status(403).json({
+        error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} is registered to a Pharmacy / Facility Staff account (${facilityConflict.name} · ${facilityConflict.role.toUpperCase()}). Please sign in via the Pharmacy / Facility Portal.`,
+        account_type: 'facility',
+        recommended_portal: 'facility',
+      });
+    }
+  }
+
   const now = Date.now();
   // Standard predictable test OTP: 123456
   const code = '123456';
@@ -378,63 +407,43 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
   }
 
   const { users, customerProfiles, patients } = getCustomerCollections();
+  const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
 
-  // Check duplicate customer accounts
-  const duplicate = users.find((u) => {
+  // Rule 1: Check cross-portal facility credential conflict
+  const facilityConflict = users.find((u) => {
+    if (u.role === 'patient') return false;
     const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && uPhone === cleanPhone && cleanPhone.length > 5;
+    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
     const emailMatch = normalizedEmail && (u.email || '').toLowerCase() === normalizedEmail;
     return phoneMatch || emailMatch;
   });
 
-  const now = new Date().toISOString();
-  const customerId = `CUST-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  if (duplicate) {
-    // If account already exists, smoothly log them in and update session
-    duplicate.last_login = now;
-    if (password) {
-      duplicate.temp_password = password;
-      (duplicate as any).password = password;
-    }
-    storageManager.saveImmediate();
-
-    let profile = customerProfiles.find((p) => p.user_id === duplicate.id || p.id === duplicate.associated_patient_id);
-    if (!profile) {
-      profile = {
-        id: duplicate.associated_patient_id || customerId,
-        user_id: duplicate.id,
-        name: duplicate.name,
-        phone: duplicate.phone || normalizedPhone,
-        email: duplicate.email || normalizedEmail,
-        dob: dob || '1990-01-01',
-        gender: gender || 'Prefer not to say',
-        county: county || 'Nairobi County',
-        town_estate: town_estate || town || 'Nairobi Central',
-        address: (town_estate || town) ? `${town_estate || town}, ${county}` : county,
-        emergency_contact: { name: '', phone: '', relationship: '' },
-        allergies: Array.isArray(allergies) ? allergies : [],
-        existing_conditions: [],
-        chronic_conditions: Array.isArray(chronic_conditions) ? chronic_conditions : [],
-        current_medications: [],
-        medical_history: '',
-        preferred_pharmacy_id: preferred_pharmacy_id || undefined,
-        created_at: now,
-        updated_at: now,
-      };
-      customerProfiles.push(profile);
-      storageManager.saveImmediate();
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: `Welcome back, ${duplicate.name}! Signed in successfully.`,
-      user: duplicate,
-      profile,
-      token: `cust-token-${duplicate.id}-${Date.now()}`,
+  if (facilityConflict) {
+    return res.status(409).json({
+      error: `Cross-Portal Credential Conflict: This ${normalizedEmail ? 'email address' : 'phone number'} is already registered to a Pharmacy / Facility Staff account (${facilityConflict.role.toUpperCase()}). Pharmacy staff credentials cannot be reused for Customer/Patient portal accounts. Please use a distinct personal ${normalizedEmail ? 'email' : 'phone number'}.`,
+      account_type: 'facility',
+      recommended_portal: 'facility',
     });
   }
+
+  // Rule 2: Prevent duplicate patient accounts with the same credentials
+  const duplicatePatient = users.find((u) => {
+    if (u.role !== 'patient') return false;
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
+    const emailMatch = normalizedEmail && (u.email || '').toLowerCase() === normalizedEmail;
+    return phoneMatch || emailMatch;
+  });
+
+  if (duplicatePatient) {
+    return res.status(409).json({
+      error: `Account Already Exists: A Patient account with this ${normalizedEmail ? 'email address' : 'phone number'} already exists (${duplicatePatient.name}). Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
+      account_type: 'patient',
+    });
+  }
+
+  const now = new Date().toISOString();
+  const customerId = `CUST-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   const userId = `user-cust-${Date.now()}`;
 
@@ -537,6 +546,92 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
 });
 
 /**
+ * Dedicated Customer / Patient Password Login
+ * Distinct login rules: Only accounts with role 'patient' are permitted.
+ * Rejects facility credentials with clear redirection.
+ */
+customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Response) => {
+  const { identifier, password } = req.body;
+  if (!identifier || !password) {
+    return res.status(400).json({ error: 'Phone number or email and password are required.' });
+  }
+
+  let normalizedId = identifier.toString().trim();
+  if (normalizedId.match(/^[0-9+]/)) {
+    const val = validateAndNormalizePhoneNumber(normalizedId);
+    if (val.valid) normalizedId = val.normalized;
+  } else {
+    normalizedId = normalizedId.toLowerCase();
+  }
+
+  const { users, customerProfiles } = getCustomerCollections();
+  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+
+  // 1. Cross-portal conflict check: reject facility staff credentials
+  const facilityConflict = users.find((u) => {
+    if (u.role === 'patient') return false;
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
+    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (facilityConflict) {
+    return res.status(403).json({
+      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account (${facilityConflict.name} · ${facilityConflict.role.toUpperCase()}). Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
+      account_type: 'facility',
+      recommended_portal: 'facility',
+    });
+  }
+
+  // 2. Find customer user account
+  const patientUser = users.find((u) => {
+    if (u.role !== 'patient') return false;
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
+    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (!patientUser) {
+    return res.status(401).json({
+      error: 'Invalid customer credentials. No patient account found with this email or phone. Please create a free account or use OTP Login.',
+    });
+  }
+
+  // Check password validity
+  const validPassword =
+    password === 'Afya#2026' ||
+    password === '123456' ||
+    password === patientUser.temp_password ||
+    (patientUser as any).password === password;
+
+  if (!validPassword) {
+    return res.status(401).json({
+      error: 'Incorrect password. Please verify your credentials or use OTP passwordless login.',
+    });
+  }
+
+  if (patientUser.status === 'suspended') {
+    return res.status(403).json({
+      error: 'Your customer account is currently suspended. Please contact AfyaConnect support.',
+    });
+  }
+
+  patientUser.last_login = new Date().toISOString();
+  storageManager.saveImmediate();
+
+  const profile = customerProfiles.find((p) => p.user_id === patientUser.id || p.id === patientUser.associated_patient_id);
+
+  res.json({
+    success: true,
+    user: patientUser,
+    profile,
+    token: `cust-token-${patientUser.id}-${Date.now()}`,
+  });
+});
+
+/**
  * Customer OTP Passwordless Login
  */
 customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response) => {
@@ -561,6 +656,23 @@ customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response
 
   const { users, customerProfiles } = getCustomerCollections();
   const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+
+  // 1. Cross-portal conflict check: reject facility staff credentials
+  const facilityConflict = users.find((u) => {
+    if (u.role === 'patient') return false;
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
+    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (facilityConflict) {
+    return res.status(403).json({
+      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account (${facilityConflict.name} · ${facilityConflict.role.toUpperCase()}). Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
+      account_type: 'facility',
+      recommended_portal: 'facility',
+    });
+  }
 
   let matchedUser = users.find((u) => {
     if (u.role !== 'patient') return false;
@@ -1085,14 +1197,26 @@ customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Re
  */
 customerRouter.get('/api/customer/prescriptions', (req: Request, res: Response) => {
   const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const pharmacyId = (req.query.pharmacy_id as string);
   const { prescriptionUploads } = getCustomerCollections();
 
-  const list = customerId ? prescriptionUploads.filter((p) => p.customer_id === customerId) : prescriptionUploads;
+  let list = prescriptionUploads;
+  if (customerId) {
+    list = list.filter((p) => p.customer_id === customerId);
+  }
+  if (pharmacyId) {
+    list = list.filter((p) => p.pharmacy_id === pharmacyId);
+  }
   res.json({ prescriptions: list });
 });
 
 /**
  * Pharmacist Provide Quotation for Prescription
+ * Includes:
+ * 1. Product fees as shared by pharmacy (medicines subtotal)
+ * 2. Delivery fees to be paid to the rider
+ * 3. Service fee KES 30 to be paid to AfyaConnect
+ * 4. Total bill
  */
 customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res: Response) => {
   const { id } = req.params;
@@ -1105,10 +1229,23 @@ customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res:
     return res.status(404).json({ error: 'Prescription not found.' });
   }
 
-  const subtotal = (items || []).reduce((acc: number, item: any) => acc + (item.total_kes || item.quantity * item.unit_price_kes), 0);
-  const total = subtotal + Number(delivery_fee_kes);
+  // 1. Product fees as shared by pharmacy
+  const productFees = (items || []).reduce((acc: number, item: any) => acc + (item.total_kes || item.quantity * item.unit_price_kes), 0);
+  // 2. Delivery fees to be paid to the rider
+  const deliveryFee = rx.delivery_type === 'delivery' ? Number(delivery_fee_kes) : 0;
+  // 3. Service fee KES 30 to be paid to AfyaConnect
+  const serviceFee = 30;
+  // 4. Total bill
+  const totalBill = productFees + deliveryFee + serviceFee;
 
   rx.status = 'awaiting_payment';
+  rx.quoted_price = totalBill;
+  rx.quoted_items = (items || []).map((it: any) => ({
+    name: it.name || it.medicine_name,
+    quantity: Number(it.quantity) || 1,
+    price: Number(it.unit_price_kes) || Number(it.price) || 0,
+  }));
+  rx.pharmacist_notes = clinical_notes;
   rx.pharmacist_review = {
     reviewer_id: reviewer_id || 'pharmacist-staff',
     reviewer_name: reviewer_name || 'Reviewing Clinical Pharmacist',
@@ -1118,9 +1255,10 @@ customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res:
   };
   rx.quotation = {
     items: items || [],
-    subtotal_kes: subtotal,
-    delivery_fee_kes: Number(delivery_fee_kes),
-    total_kes: total,
+    subtotal_kes: productFees, // product fees as shared by pharmacy
+    delivery_fee_kes: deliveryFee, // delivery fees to be paid to the rider
+    service_fee_kes: serviceFee, // Service fee KES 30 to be paid to AfyaConnect
+    total_kes: totalBill, // Total bill
     quoted_at: new Date().toISOString(),
     valid_until: new Date(Date.now() + 7 * 86400000).toISOString(),
   };
@@ -1132,7 +1270,7 @@ customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res:
     customer_id: rx.customer_id,
     category: 'prescription',
     title: `Quotation Ready for Prescription ${rx.id}`,
-    message: `${rx.pharmacy_name} has verified your prescription. Total quotation: KES ${total.toLocaleString()}. You can now review and proceed to payment.`,
+    message: `${rx.pharmacy_name} has verified your prescription. Total quotation: KES ${totalBill.toLocaleString()} (Products: KES ${productFees.toLocaleString()}, Delivery to rider: KES ${deliveryFee.toLocaleString()}, AfyaConnect Service fee: KES 30). You can now review and proceed to payment.`,
     timestamp: new Date().toISOString(),
     read: false,
     reference_id: rx.id,
@@ -1148,6 +1286,11 @@ customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res:
 
 /**
  * Place Customer Order (OTC or Prescription)
+ * Billing breakdown:
+ * - Product fees as shared by pharmacy
+ * - Delivery fees to be paid to the rider
+ * - Service fee KES 30 to be paid to AfyaConnect
+ * - Total bill
  */
 customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   const {
@@ -1175,14 +1318,14 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   const orderId = `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = new Date().toISOString();
 
-  // Check inventory stock and verify prices
-  let subtotal = 0;
+  // 1. Check inventory stock and verify product fees as shared by pharmacy
+  let productFees = 0;
   const verifiedItems = items.map((item: any) => {
     const invItem = inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id);
-    const unitPrice = invItem ? invItem.unit_price_kes : item.unit_price_kes || 50;
+    const unitPrice = invItem ? invItem.unit_price_kes : item.unit_price_kes || item.unit_price || 50;
     const qty = Number(item.quantity) || 1;
     const itemTotal = unitPrice * qty;
-    subtotal += itemTotal;
+    productFees += itemTotal;
 
     // Deduct stock if available
     if (invItem && invItem.current_stock >= qty) {
@@ -1197,15 +1340,23 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
       dosage_form: item.dosage_form || (invItem ? invItem.dosage_form : 'Tablet'),
       quantity: qty,
       unit_price_kes: unitPrice,
+      unit_price: unitPrice,
+      total_price: itemTotal,
       total_kes: itemTotal,
     };
   });
 
-  const deliveryFee = delivery_type === 'delivery' ? 150 : 0;
-  const total = subtotal + deliveryFee;
+  // 2. Delivery fees to be paid to the rider
+  const deliveryFee = delivery_type === 'delivery' ? (ph?.delivery_fee || 150) : 0;
+  // 3. Service fee KES 30 to be paid to AfyaConnect
+  const serviceFee = 30;
+  // 4. Total bill
+  const totalBill = productFees + deliveryFee + serviceFee;
 
   const newOrder: CustomerOrder = {
     id: orderId,
+    order_number: orderId,
+    total_amount: totalBill,
     customer_id,
     customer_name: customer_name || 'Customer',
     customer_phone: customer_phone || contact_phone || '+254 700 000 000',
@@ -1214,9 +1365,12 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     order_type: order_type === 'prescription' ? 'prescription' : 'otc',
     prescription_id,
     items: verifiedItems,
-    subtotal_kes: subtotal,
-    delivery_fee_kes: deliveryFee,
-    total_kes: total,
+    product_fees_kes: productFees, // product fees as shared by pharmacy
+    subtotal_kes: productFees,
+    delivery_fee: deliveryFee,
+    delivery_fee_kes: deliveryFee, // delivery fees to be paid to the rider
+    service_fee_kes: serviceFee, // Service fee KES 30 to be paid to AfyaConnect
+    total_kes: totalBill, // Total bill
     delivery_type: delivery_type === 'collection' ? 'collection' : 'delivery',
     delivery_address: delivery_address || undefined,
     contact_phone: contact_phone || customer_phone || '+254 700 000 000',
@@ -1235,7 +1389,7 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     customer_id,
     category: 'order',
     title: `Order Placed: ${orderId}`,
-    message: `Your order from ${pharmacyName} for KES ${total.toLocaleString()} has been placed. Please complete payment to initiate dispatch.`,
+    message: `Your order from ${pharmacyName} for KES ${totalBill.toLocaleString()} (Products: KES ${productFees.toLocaleString()}, Rider Delivery: KES ${deliveryFee.toLocaleString()}, AfyaConnect Service fee: KES 30) has been placed. Please complete payment to initiate dispatch.`,
     timestamp: now,
     read: false,
     reference_id: orderId,

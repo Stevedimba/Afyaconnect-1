@@ -41,23 +41,32 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
     }
   };
 
-  // Combine transactions
+  // Combine transactions with itemized fee breakdown
   const transactions = [
-    ...orders.map((o) => ({
-      id: o.id,
-      ref: o.mpesa_receipt || o.order_number || o.id,
-      title: `Medicine Order #${o.order_number || o.id.slice(0, 8)}`,
-      type: 'Pharmacy Order',
-      amount: o.total_amount ?? 0,
-      status: o.payment_status === 'paid' ? 'Completed' : 'Pending',
-      date: o.created_at,
-    })),
+    ...orders.map((o) => {
+      const productFees = o.product_fees_kes ?? o.subtotal_kes ?? o.items.reduce((sum, it) => sum + (it.total_price ?? ((it.unit_price || 0) * it.quantity)), 0);
+      const deliveryFee = o.delivery_fee_kes ?? o.delivery_fee ?? (o.delivery_type === 'delivery' ? 150 : 0);
+      const serviceFee = o.service_fee_kes ?? 30;
+      const totalAmount = o.total_amount ?? o.total_kes ?? (productFees + deliveryFee + serviceFee);
+
+      return {
+        id: o.id,
+        ref: o.mpesa_receipt || o.order_number || o.id,
+        title: `Medicine Order #${o.order_number || o.id.slice(0, 8)}`,
+        subtitle: `Products: KES ${productFees.toLocaleString()} • Rider: KES ${deliveryFee.toLocaleString()} • AfyaConnect Fee: KES ${serviceFee}`,
+        type: 'Pharmacy Order',
+        amount: totalAmount,
+        status: o.payment_status === 'paid' ? 'Completed' : 'Pending',
+        date: o.created_at,
+      };
+    }),
     ...consultations.map((c) => ({
       id: c.id,
       ref: `SASAPAY-${c.id.slice(0, 8).toUpperCase()}`,
       title: `Consultation with ${c.professional_name}`,
+      subtitle: `Clinical Specialist Fee (${c.category || 'General Practice'})`,
       type: 'Doctor Fee',
-      amount: c.fee_amount ?? 0,
+      amount: c.fee_amount ?? c.fee_kes ?? 0,
       status: 'Completed',
       date: c.created_at,
     })),
@@ -131,7 +140,12 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
                 filtered.map((t) => (
                   <tr key={t.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4 font-mono font-bold text-slate-900">{t.ref}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-900">{t.title}</td>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-900">{t.title}</div>
+                      {t.subtitle && (
+                        <div className="text-[10px] text-slate-500 font-mono mt-0.5">{t.subtitle}</div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-slate-500">{t.type}</td>
                     <td className="py-3 px-4 font-extrabold text-slate-900">KES {t.amount.toLocaleString()}</td>
                     <td className="py-3 px-4">

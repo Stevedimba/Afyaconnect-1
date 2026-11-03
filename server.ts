@@ -477,6 +477,47 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     return res.status(401).json({ error: 'Invalid credentials. User not registered in active database. You can register for free or use OTP Login.' });
   }
 
+  // ==========================================
+  // DISTINCT LOGIN RULES: PORTAL ROLE BOUNDARIES
+  // ==========================================
+  const portalType = (req.body.portal_type || req.headers['x-portal-type'] || 'facility').toString().toLowerCase();
+
+  // Rule 1: Facility Portal rejects Patient accounts
+  if (portalType === 'facility' && matchedUser.role === 'patient') {
+    logAuditEvent(
+      'klinik_platform',
+      matchedUser.id,
+      matchedUser.name,
+      matchedUser.role,
+      'ACCESS_BLOCKED',
+      'medium',
+      `Blocked patient account ${matchedUser.email} from facility login portal`
+    );
+    return res.status(403).json({
+      error: 'Access Restricted: This account is registered in the Patient / Customer Portal. Facility portal access is exclusively reserved for authorized pharmacy administrators, pharmacists, and assistants. Please sign in via the Patient Portal.',
+      account_type: 'patient',
+      recommended_portal: 'patient',
+    });
+  }
+
+  // Rule 2: Patient Portal rejects Facility Staff accounts
+  if (portalType === 'patient' && matchedUser.role !== 'patient') {
+    logAuditEvent(
+      matchedUser.pharmacy_id,
+      matchedUser.id,
+      matchedUser.name,
+      matchedUser.role,
+      'ACCESS_BLOCKED',
+      'medium',
+      `Blocked facility staff account ${matchedUser.email} from patient login portal`
+    );
+    return res.status(403).json({
+      error: `Access Restricted: This email or phone is registered to a Pharmacy / Facility Staff account (${matchedUser.role.toUpperCase()}). Staff credentials cannot be reused on the Patient Portal. Please use the Facility / Pharmacy Login.`,
+      account_type: 'facility',
+      recommended_portal: 'facility',
+    });
+  }
+
   // Check password validity
   const validPassword =
     !password ||
@@ -1275,9 +1316,32 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
 
     const duplicateUser = users.find((u) => u.email.trim().toLowerCase() === trimmedAdminEmail);
     if (duplicateUser) {
+      if (duplicateUser.role === 'patient') {
+        return res.status(409).json({
+          error: `Cross-Portal Credential Conflict: The email "${trimmedAdminEmail}" is already registered as a Customer/Patient account. Facility credentials must be strictly unique and separate from patient accounts. Please use an official facility work email.`,
+        });
+      }
       return res.status(409).json({
         error: `User account with email "${trimmedAdminEmail}" is already registered on the platform. Please log in or use another email.`,
       });
+    }
+
+    if (admin_phone) {
+      const cleanAdminPhone = admin_phone.replace(/[^0-9]/g, '');
+      const duplicatePhone = users.find((u) => {
+        const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+        return cleanAdminPhone && uPhone && (uPhone === cleanAdminPhone || uPhone.endsWith(cleanAdminPhone) || cleanAdminPhone.endsWith(uPhone));
+      });
+      if (duplicatePhone) {
+        if (duplicatePhone.role === 'patient') {
+          return res.status(409).json({
+            error: `Cross-Portal Credential Conflict: The phone number "${admin_phone}" is already registered to a Customer/Patient account. Facility credentials must be distinct. Please provide an official facility phone number.`,
+          });
+        }
+        return res.status(409).json({
+          error: `The phone number "${admin_phone}" is already registered to another user account (${duplicatePhone.email}). Please provide an official facility phone number.`,
+        });
+      }
     }
 
     // 3. MANDATORY KYC COMPLIANCE CHECK
@@ -8365,10 +8429,26 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
     return res.status(403).json({ error: 'Permission Denied: Only Administrators and SuperAdmins can provision staff accounts.' });
   }
 
-  // Email uniqueness check
+  // Email uniqueness check across both Facility and Customer databases
   const existing = users.find((u) => u.email.toLowerCase() === email.toLowerCase().trim());
   if (existing) {
+    if (existing.role === 'patient') {
+      return res.status(409).json({ error: `Cross-Portal Conflict: A Customer/Patient account with email "${email}" already exists. Facility staff credentials must be strictly unique and cannot share credentials with patient accounts.` });
+    }
     return res.status(409).json({ error: `A user with email ${email} already exists in the system` });
+  }
+
+  // Phone uniqueness check across both Facility and Customer databases
+  const cleanPhone = phoneVal.normalized.replace(/[^0-9]/g, '');
+  const existingPhone = users.find((u) => {
+    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
+    return cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
+  });
+  if (existingPhone) {
+    if (existingPhone.role === 'patient') {
+      return res.status(409).json({ error: `Cross-Portal Conflict: A Customer/Patient account with phone "${phoneVal.normalized}" already exists. Facility staff credentials must be unique.` });
+    }
+    return res.status(409).json({ error: `A user with phone ${phoneVal.normalized} already exists in the system (${existingPhone.email})` });
   }
 
   // Generate strong temporary password if not provided

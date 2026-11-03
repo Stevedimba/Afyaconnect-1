@@ -13,6 +13,7 @@ import {
   Phone,
   CreditCard,
   ShieldCheck,
+  Package,
   X,
 } from 'lucide-react';
 import { PharmacyTenant, InventoryItem, CustomerProfile, UserSession } from '../../types';
@@ -107,12 +108,18 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
     setCart((prev) => prev.filter((c) => c.inventory.id !== itemId));
   };
 
-  const subtotal = cart.reduce(
+  // 4-Line Customer Billing Architecture:
+  // 1. Product fees as shared by pharmacy
+  const productFees = cart.reduce(
     (sum, item) => sum + (item.inventory.price ?? item.inventory.unit_price_kes ?? 0) * item.quantity,
     0
   );
+  // 2. Delivery fees to be paid to the rider
   const deliveryFee = deliveryType === 'delivery' ? activePharmacy?.delivery_fee || 150 : 0;
-  const totalAmount = subtotal + deliveryFee;
+  // 3. Service fee KES 30 to be paid to AfyaConnect
+  const serviceFee = 30;
+  // 4. Total bill
+  const totalAmount = productFees + deliveryFee + serviceFee;
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,8 +148,13 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
         }),
         delivery_type: deliveryType,
         delivery_address: deliveryType === 'delivery' ? deliveryAddress : undefined,
+        product_fees_kes: productFees,
+        subtotal_kes: productFees,
         delivery_fee: deliveryFee,
+        delivery_fee_kes: deliveryFee,
+        service_fee_kes: serviceFee,
         total_amount: totalAmount,
+        total_kes: totalAmount,
         notes: `Customer OTC order via web portal. Delivery contact: ${mpesaPhone}`,
       });
 
@@ -455,19 +467,57 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
                   </div>
                 </div>
 
-                {/* Price Breakdown */}
-                <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Medicines Subtotal</span>
-                    <span>KES {subtotal.toLocaleString()}</span>
+                {/* Itemized 4-Line Customer Billing Breakdown */}
+                <div className="pt-3 border-t border-slate-200/80 space-y-2 text-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    Transparent Itemized Bill
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Delivery Fee</span>
-                    <span>KES {deliveryFee.toLocaleString()}</span>
+
+                  {/* 1. Product fees as shared by pharmacy */}
+                  <div className="flex justify-between items-center text-slate-700">
+                    <div className="flex items-center gap-1.5">
+                      <Package className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Product fees (as shared by pharmacy)</span>
+                    </div>
+                    <span className="font-semibold text-slate-900">KES {productFees.toLocaleString()}</span>
                   </div>
-                  <div className="flex justify-between text-slate-900 font-bold text-sm pt-1 border-t border-slate-100">
-                    <span>Total Payable</span>
-                    <span className="text-emerald-700">KES {totalAmount.toLocaleString()}</span>
+
+                  {/* 2. Delivery fees to be paid to the rider */}
+                  <div className="flex justify-between items-center text-slate-700">
+                    <div className="flex items-center gap-1.5">
+                      <Truck className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Delivery fees (to be paid to the rider)</span>
+                    </div>
+                    <span className="font-semibold text-slate-900">
+                      {deliveryType === 'delivery' ? `KES ${deliveryFee.toLocaleString()}` : 'KES 0 (Pharmacy Collection)'}
+                    </span>
+                  </div>
+
+                  {/* 3. Service fee ksh.30 to be paid to afyaconnect */}
+                  <div className="flex justify-between items-center p-2 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-950">
+                    <div className="flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div>
+                        <div className="font-bold text-xs text-emerald-900">
+                          Service fee (to be paid to AfyaConnect)
+                        </div>
+                        <div className="text-[10px] text-emerald-700">
+                          Platform verification &amp; digital dispatch safety
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-extrabold text-xs text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200 shadow-2xs">
+                      KES 30
+                    </span>
+                  </div>
+
+                  {/* 4. Total bill */}
+                  <div className="flex justify-between items-center text-slate-900 font-extrabold text-sm pt-2 border-t-2 border-slate-200">
+                    <div>
+                      <span>Total Bill</span>
+                      <p className="text-[10px] text-slate-500 font-normal">All fees inclusive</p>
+                    </div>
+                    <span className="text-emerald-700 text-base">KES {totalAmount.toLocaleString()}</span>
                   </div>
                 </div>
 

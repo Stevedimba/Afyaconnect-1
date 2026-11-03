@@ -2233,9 +2233,10 @@ export interface PrescriptionUploadSubmission {
       total_kes: number;
       requires_prescription: boolean;
     }>;
-    subtotal_kes: number;
-    delivery_fee_kes: number;
-    total_kes: number;
+    subtotal_kes: number; // product fees as shared by pharmacy
+    delivery_fee_kes: number; // delivery fees to be paid to the rider
+    service_fee_kes?: number; // Service fee ksh.30 to be paid to afyaconnect
+    total_kes: number; // Total bill
     quoted_at: string;
     valid_until: string;
   };
@@ -2273,9 +2274,11 @@ export interface CustomerOrder {
     total_kes?: number;
     requires_prescription?: boolean;
   }>;
+  product_fees_kes?: number;
   subtotal_kes?: number;
   delivery_fee?: number;
   delivery_fee_kes?: number;
+  service_fee_kes?: number; // Service fee ksh.30 to be paid to afyaconnect
   total_kes?: number;
   delivery_type: 'delivery' | 'collection' | 'pickup';
   delivery_address?: string;

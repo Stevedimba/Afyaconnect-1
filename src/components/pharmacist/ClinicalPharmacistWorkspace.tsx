@@ -24,6 +24,10 @@ import {
   LayoutDashboard,
   ArrowLeft,
   UserPlus,
+  Package,
+  Truck,
+  ShieldCheck,
+  ShoppingCart,
 } from 'lucide-react';
 import {
   PatientRecord,
@@ -94,6 +98,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [dispensingRecords, setDispensingRecords] = useState<any[]>([]);
   const [communications, setCommunications] = useState<CommunicationEvent[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [customerOrders, setCustomerOrders] = useState<any[]>([]);
+  const [customerRxUploads, setCustomerRxUploads] = useState<any[]>([]);
 
   // Modals
   const [showAddPatientModal, setShowAddPatientModal] = useState(false);
@@ -169,6 +175,17 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setWorkspaceMode('reports');
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (workspaceMode === 'prescriptions') {
+      api.getCustomerOrders(undefined, currentUser.pharmacy_id).then((ords) => {
+        setCustomerOrders(ords || []);
+      }).catch(() => {});
+      api.getCustomerPrescriptions(undefined, currentUser.pharmacy_id).then((rxs) => {
+        setCustomerRxUploads(rxs || []);
+      }).catch(() => {});
+    }
+  }, [workspaceMode, currentUser.pharmacy_id]);
 
   const handleSelectPatient = (patientId: string) => {
     const match = patients.find((p) => p.id === patientId) || patients[0];
@@ -617,6 +634,105 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                   </div>
                 );
               })}
+            </div>
+
+            {/* Online Patient Portal Orders & Prescription Quotations */}
+            <div className="pt-6 border-t border-slate-200 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ShoppingCart className="w-4 h-4 text-emerald-600" />
+                    Online Patient Orders &amp; Uploaded Prescriptions
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Incoming patient orders with 4-line transparent billing breakdown (Product fees, Rider delivery, AfyaConnect service fee, Total bill)
+                  </p>
+                </div>
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto">
+                  {customerOrders.length + customerRxUploads.length} Online Requests
+                </span>
+              </div>
+
+              {customerOrders.length === 0 && customerRxUploads.length === 0 ? (
+                <div className="p-6 bg-slate-50 rounded-xl text-center text-xs text-slate-400">
+                  No online patient orders received yet for this pharmacy branch.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {/* Customer Orders */}
+                  {customerOrders.map((ord: any) => {
+                    const productFees = ord.product_fees_kes ?? ord.subtotal_kes ?? (ord.items || []).reduce((sum: number, it: any) => sum + (it.total_price ?? ((it.unit_price || 0) * it.quantity)), 0);
+                    const deliveryFee = ord.delivery_fee_kes ?? ord.delivery_fee ?? (ord.delivery_type === 'delivery' ? 150 : 0);
+                    const serviceFee = ord.service_fee_kes ?? 30;
+                    const totalBill = ord.total_amount ?? ord.total_kes ?? (productFees + deliveryFee + serviceFee);
+
+                    return (
+                      <div key={ord.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900 font-mono">#{ord.order_number || ord.id}</span>
+                            <span className="text-slate-400">·</span>
+                            <span className="font-semibold text-slate-800">{ord.customer_name || 'Patient'}</span>
+                            <span className="text-[11px] text-slate-500 font-mono">{ord.customer_phone || ord.contact_phone}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-50 text-blue-800 border border-blue-200">
+                              {ord.order_type === 'prescription' ? 'Prescription Order' : 'OTC Medicine Order'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              {ord.status}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Items ordered */}
+                        <div className="divide-y divide-slate-200/60 bg-white rounded-lg border border-slate-200 px-3 py-2">
+                          {(ord.items || []).map((it: any, i: number) => (
+                            <div key={i} className="py-1 flex justify-between items-center text-slate-700">
+                              <span>{it.medicine_name || it.brand_name} × {it.quantity}</span>
+                              <span className="font-semibold text-slate-900">KES {(it.total_price ?? it.total_kes ?? 0).toLocaleString()}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* 4-Line Transparent Itemized Billing */}
+                        <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-1.5 text-xs">
+                          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            Fee Split &amp; Collection Breakdown
+                          </div>
+                          <div className="flex justify-between items-center text-slate-700">
+                            <span className="flex items-center gap-1.5">
+                              <Package className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Product fees (as shared by pharmacy)</span>
+                            </span>
+                            <span className="font-bold text-emerald-800">KES {productFees.toLocaleString()} (Pharmacy)</span>
+                          </div>
+                          <div className="flex justify-between items-center text-slate-700">
+                            <span className="flex items-center gap-1.5">
+                              <Truck className="w-3.5 h-3.5 text-blue-600" />
+                              <span>Delivery fees (to be paid to the rider)</span>
+                            </span>
+                            <span className="font-semibold text-slate-900">
+                              {ord.delivery_type === 'delivery' ? `KES ${deliveryFee.toLocaleString()} (Rider)` : 'KES 0 (Pickup)'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between items-center text-slate-700">
+                            <span className="flex items-center gap-1.5">
+                              <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+                              <span>Service fee (to be paid to AfyaConnect)</span>
+                            </span>
+                            <span className="font-semibold text-slate-900">KES {serviceFee} (AfyaConnect)</span>
+                          </div>
+                          <div className="flex justify-between items-center pt-1.5 border-t border-slate-100 font-extrabold text-slate-900">
+                            <span>Total Bill Collected from Patient</span>
+                            <span className="text-emerald-700 text-sm">KES {totalBill.toLocaleString()}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -2240,7 +2240,7 @@ export const api = {
     return res.json();
   },
 
-  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean }): Promise<{ user: UserSession; environment: string; token: string }> {
+  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' }): Promise<{ user: UserSession; environment: string; token: string }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2255,6 +2255,8 @@ export const api = {
       customErr.pharmacy_id = err.pharmacy_id;
       customErr.pharmacy = err.pharmacy;
       customErr.can_resubmit = err.can_resubmit;
+      customErr.account_type = err.account_type;
+      customErr.recommended_portal = err.recommended_portal;
       throw customErr;
     }
     const data = await res.json();
@@ -2632,6 +2634,25 @@ export const api = {
     return res.json();
   },
 
+  async customerPasswordLogin(identifier: string, password: string): Promise<{ success: boolean; user: UserSession; profile?: any; token: string }> {
+    const res = await fetch('/api/customer/auth/login-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      customErr.account_type = err.account_type;
+      customErr.recommended_portal = err.recommended_portal;
+      throw customErr;
+    }
+    const data = await res.json();
+    setSession(data.user);
+    return data;
+  },
+
   async recoverCustomerPassword(identifier: string, codeOrPassword: string, new_password?: string): Promise<{ success: boolean; message: string; user?: UserSession }> {
     let passwordToSet = codeOrPassword;
     if (new_password) {
@@ -2747,9 +2768,12 @@ export const api = {
     return data.prescription;
   },
 
-  async getCustomerPrescriptions(customerId?: string): Promise<PrescriptionUploadSubmission[]> {
-    const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
-    const res = await fetch(`/api/customer/prescriptions${query}`, { headers: getHeaders() });
+  async getCustomerPrescriptions(customerId?: string, pharmacyId?: string): Promise<PrescriptionUploadSubmission[]> {
+    const params = new URLSearchParams();
+    if (customerId) params.set('customer_id', customerId);
+    if (pharmacyId) params.set('pharmacy_id', pharmacyId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`/api/customer/prescriptions${qs}`, { headers: getHeaders() });
     if (!res.ok) return [];
     const data = await res.json();
     return data.prescriptions || [];

@@ -15,6 +15,8 @@ import {
   FileCheck,
   ArrowRight,
   Trash2,
+  Package,
+  Truck,
 } from 'lucide-react';
 import {
   PrescriptionUploadSubmission,
@@ -149,6 +151,11 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       const rx = prescriptions.find((p) => p.id === rxId);
       if (!rx || !rx.quoted_price) return;
 
+      const orderProductFees = rx.quotation?.subtotal_kes ?? (rx.quoted_items || []).reduce((acc, it) => acc + (it.price * it.quantity), 0);
+      const orderDeliveryFee = rx.quotation?.delivery_fee_kes ?? (rx.delivery_type === 'delivery' ? 150 : 0);
+      const orderServiceFee = rx.quotation?.service_fee_kes ?? 30;
+      const orderTotalBill = rx.quotation?.total_kes ?? rx.quoted_price ?? (orderProductFees + orderDeliveryFee + orderServiceFee);
+
       const order = await api.createCustomerOrder({
         customer_id: currentUser.id,
         pharmacy_id: rx.pharmacy_id,
@@ -158,14 +165,21 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
           medicine_name: it.name,
           quantity: it.quantity,
           unit_price: it.price,
+          unit_price_kes: it.price,
           total_price: it.price * it.quantity,
+          total_kes: it.price * it.quantity,
           requires_prescription: true,
         })),
         delivery_type: rx.delivery_type,
         delivery_address: rx.delivery_address,
-        delivery_fee: rx.delivery_type === 'delivery' ? 150 : 0,
-        total_amount: rx.quoted_price,
-        notes: `Prescription #${rx.prescription_number} approved by customer.`,
+        product_fees_kes: orderProductFees,
+        subtotal_kes: orderProductFees,
+        delivery_fee: orderDeliveryFee,
+        delivery_fee_kes: orderDeliveryFee,
+        service_fee_kes: orderServiceFee,
+        total_kes: orderTotalBill,
+        total_amount: orderTotalBill,
+        notes: `Prescription #${rx.prescription_number || rx.id} approved by customer.`,
       });
 
       // 2. Pay order with M-Pesa
@@ -518,28 +532,98 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
                 {/* Quoted Price Breakdown (If status quoted or approved) */}
                 {selectedRxForReview.quoted_price ? (
-                  <div className="p-4 bg-purple-50/50 rounded-xl border border-purple-100 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-purple-950">Dispensary Quotation Breakdown</span>
-                      <span className="text-sm font-extrabold text-purple-900">
-                        Total: KES {selectedRxForReview.quoted_price.toLocaleString()}
-                      </span>
-                    </div>
+                  (() => {
+                    const productFees = selectedRxForReview.quotation?.subtotal_kes ?? (selectedRxForReview.quoted_items || []).reduce((acc, it) => acc + (it.price * it.quantity), 0);
+                    const deliveryFee = selectedRxForReview.quotation?.delivery_fee_kes ?? (selectedRxForReview.delivery_type === 'delivery' ? 150 : 0);
+                    const serviceFee = selectedRxForReview.quotation?.service_fee_kes ?? 30;
+                    const totalBill = selectedRxForReview.quotation?.total_kes ?? selectedRxForReview.quoted_price;
 
-                    <div className="space-y-1.5 text-xs">
-                      {(selectedRxForReview.quoted_items || []).map((item, idx) => (
-                        <div key={idx} className="flex justify-between text-slate-700 py-1 border-b border-purple-100/60">
-                          <span>{item.name} ({item.quantity} units)</span>
-                          <span className="font-semibold">KES {(item.price * item.quantity).toLocaleString()}</span>
+                    return (
+                      <div className="p-4 bg-purple-50/50 rounded-xl border border-purple-200/80 space-y-3">
+                        <div className="flex items-center justify-between pb-2 border-b border-purple-100">
+                          <div>
+                            <span className="text-xs font-bold text-purple-950 block">Official Dispensary Quotation</span>
+                            <span className="text-[10px] text-purple-700">Verified by licensed clinical pharmacist</span>
+                          </div>
+                          <span className="text-sm font-extrabold text-purple-900 bg-white px-2.5 py-1 rounded-lg border border-purple-200 shadow-2xs">
+                            Total Bill: KES {totalBill.toLocaleString()}
+                          </span>
                         </div>
-                      ))}
-                    </div>
 
-                    {selectedRxForReview.pharmacist_notes && (
-                      <div className="p-2.5 bg-white rounded-lg border border-purple-200 text-xs text-purple-900">
-                        <span className="font-bold">Pharmacist Remarks:</span> {selectedRxForReview.pharmacist_notes}
-                      </div>
-                    )}
+                        {/* Prescribed Items */}
+                        <div className="space-y-1.5 text-xs">
+                          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                            Prescribed Medicines
+                          </div>
+                          {(selectedRxForReview.quoted_items || []).map((item, idx) => (
+                            <div key={idx} className="flex justify-between items-center text-slate-700 py-1 border-b border-purple-100/60">
+                              <span>{item.name} ({item.quantity} units)</span>
+                              <span className="font-semibold text-slate-900">KES {(item.price * item.quantity).toLocaleString()}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* 4-Line Customer Billing Breakdown */}
+                        <div className="pt-2 border-t border-purple-200/80 space-y-2 text-xs">
+                          <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                            Billing Breakdown
+                          </div>
+
+                          {/* 1. Product fees as shared by pharmacy */}
+                          <div className="flex justify-between items-center text-slate-700">
+                            <div className="flex items-center gap-1.5">
+                              <Package className="w-3.5 h-3.5 text-slate-500" />
+                              <span>Product fees (as shared by pharmacy)</span>
+                            </div>
+                            <span className="font-semibold text-slate-900">KES {productFees.toLocaleString()}</span>
+                          </div>
+
+                          {/* 2. Delivery fees to be paid to the rider */}
+                          <div className="flex justify-between items-center text-slate-700">
+                            <div className="flex items-center gap-1.5">
+                              <Truck className="w-3.5 h-3.5 text-slate-500" />
+                              <span>Delivery fees (to be paid to the rider)</span>
+                            </div>
+                            <span className="font-semibold text-slate-900">
+                              {selectedRxForReview.delivery_type === 'delivery'
+                                ? `KES ${deliveryFee.toLocaleString()}`
+                                : 'KES 0 (Pharmacy Collection)'}
+                            </span>
+                          </div>
+
+                          {/* 3. Service fee ksh.30 to be paid to afyaconnect */}
+                          <div className="flex justify-between items-center p-2 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-950">
+                            <div className="flex items-center gap-1.5">
+                              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <div>
+                                <div className="font-bold text-xs text-emerald-900">
+                                  Service fee (to be paid to AfyaConnect)
+                                </div>
+                                <div className="text-[10px] text-emerald-700">
+                                  Prescription verification, safety review &amp; platform audit
+                                </div>
+                              </div>
+                            </div>
+                            <span className="font-extrabold text-xs text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200 shadow-2xs">
+                              KES 30
+                            </span>
+                          </div>
+
+                          {/* 4. Total bill */}
+                          <div className="flex justify-between items-center text-slate-900 font-extrabold text-sm pt-2 border-t-2 border-purple-200">
+                            <div>
+                              <span>Total Bill</span>
+                              <p className="text-[10px] text-slate-500 font-normal">All fees inclusive</p>
+                            </div>
+                            <span className="text-purple-900 text-base font-extrabold">KES {totalBill.toLocaleString()}</span>
+                          </div>
+                        </div>
+
+                        {selectedRxForReview.pharmacist_notes && (
+                          <div className="p-2.5 bg-white rounded-lg border border-purple-200 text-xs text-purple-900">
+                            <span className="font-bold">Pharmacist Remarks:</span> {selectedRxForReview.pharmacist_notes}
+                          </div>
+                        )}
 
                     {selectedRxForReview.status === 'quoted' && (
                       <div className="pt-2 space-y-3">
@@ -567,7 +651,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                       </div>
                     )}
                   </div>
-                ) : (
+                );
+              })()
+            ) : (
                   <div className="p-6 bg-slate-50 rounded-xl text-center text-xs text-slate-500">
                     <Clock className="w-5 h-5 mx-auto mb-2 text-slate-400" />
                     <p className="font-semibold text-slate-700">Awaiting Dispensary Price Quotation</p>
