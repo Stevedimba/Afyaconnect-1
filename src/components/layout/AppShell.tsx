@@ -404,20 +404,24 @@ export const AppShell: React.FC<AppShellProps> = ({
                 {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
               </button>
 
-              {/* AfyaCare Logo */}
+              {/* Klinik Telehealth / AfyaCare Brand Logo */}
               <button
                 onClick={() => handleNavClick(currentRole === 'superadmin' ? 'tenants' : 'dashboard')}
-                className="flex items-center gap-2 text-left cursor-pointer group shrink-0"
+                className="flex items-center gap-2.5 text-left cursor-pointer group shrink-0"
               >
-                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-lg shadow-2xs group-hover:bg-emerald-700 transition-colors">
-                  A
+                <div className="h-9 px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 flex items-center justify-center shadow-2xs">
+                  <img
+                    src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.png"
+                    alt="Klinik Telehealth"
+                    className="h-7 w-auto object-contain"
+                  />
                 </div>
                 <div className="hidden sm:block">
                   <span className="text-base font-bold tracking-tight text-slate-900 block leading-tight">
-                    Afya<span className="text-emerald-600">Care</span>
+                    Afya<span className="text-[#00A3FF]">Connect</span>
                   </span>
                   <span className="text-[10px] font-medium text-slate-400 block leading-tight">
-                    Pharmacy Network
+                    Klinik Telehealth Network
                   </span>
                 </div>
               </button>

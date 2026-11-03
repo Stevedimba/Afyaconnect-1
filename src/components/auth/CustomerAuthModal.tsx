@@ -269,7 +269,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
         {/* Top Header */}
-        <div className="bg-gradient-to-r from-emerald-600 to-teal-700 p-6 text-white relative">
+        <div className="bg-gradient-to-r from-[#00A3FF] via-sky-600 to-teal-600 p-6 text-white relative">
           <button
             onClick={onClose}
             className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
@@ -278,22 +278,32 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-2 mb-2 text-emerald-100 text-xs font-semibold uppercase tracking-wider">
-            <ShieldCheck className="w-4 h-4 text-emerald-300" />
-            <span>AfyaConnect Patient &amp; Customer Portal</span>
+          <div className="flex items-center gap-3 mb-2.5">
+            <div className="bg-white rounded-lg p-1 shadow-sm shrink-0">
+              <img
+                src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.png"
+                alt="Klinik Telehealth"
+                className="h-8 w-auto object-contain"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 text-white/90 text-xs font-semibold uppercase tracking-wider bg-white/15 px-2.5 py-0.5 rounded-full">
+              <ShieldCheck className="w-3.5 h-3.5 text-cyan-200" />
+              <span>Patient &amp; Customer Portal</span>
+            </div>
           </div>
+
           <h2 className="text-xl font-bold tracking-tight">
             {mode === 'register' && 'Create Your Personal Health Account'}
             {mode === 'login-password' && 'Welcome Back to AfyaConnect'}
             {mode === 'login-otp' && 'Fast Sign In with One-Time Code'}
             {mode === 'forgot-password' && 'Reset Customer Password'}
           </h2>
-          <p className="text-xs text-emerald-50 mt-1">
+          <p className="text-xs text-sky-100 mt-1">
             Access prescriptions, medicine orders, doctors, vitals tracking, and verified local pharmacies.
           </p>
 
           {/* Mode Switcher Tabs */}
-          <div className="mt-4 flex gap-1.5 p-1 bg-emerald-950/30 rounded-xl text-xs font-medium">
+          <div className="mt-4 flex gap-1.5 p-1 bg-black/20 rounded-xl text-xs font-medium">
             <button
               type="button"
               onClick={() => {
@@ -305,7 +315,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               }}
               className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer text-center ${
                 mode === 'login-password' || mode === 'login-otp'
-                  ? 'bg-white text-emerald-900 font-bold shadow-xs'
+                  ? 'bg-white text-slate-900 font-bold shadow-xs'
                   : 'text-white/80 hover:text-white'
               }`}
             >
@@ -322,7 +332,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               }}
               className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer text-center ${
                 mode === 'register'
-                  ? 'bg-white text-emerald-900 font-bold shadow-xs'
+                  ? 'bg-white text-slate-900 font-bold shadow-xs'
                   : 'text-white/80 hover:text-white'
               }`}
             >

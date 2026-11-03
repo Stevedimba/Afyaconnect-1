@@ -90,30 +90,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
-      {/* Top Bar Brand */}
+      {/* Top Bar Brand with Klinik Telehealth Logo */}
       <header className="max-w-6xl w-full mx-auto flex items-center justify-between pb-6 border-b border-slate-800/80">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-lg shadow-sm">
-            A
+        <div className="flex items-center gap-3.5">
+          <div className="bg-white rounded-xl p-1.5 shadow-md border border-slate-700/60 flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.png"
+              alt="Klinik Telehealth"
+              className="h-10 sm:h-11 w-auto object-contain"
+            />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight text-white">AfyaConnect</h1>
-              <span className="text-[10px] font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800/50 px-2 py-0.5 rounded-full">
-                Kenya Unified Health
+              <span className="text-[10px] font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 px-2.5 py-0.5 rounded-full">
+                Powered by Klinik Telehealth
               </span>
             </div>
-            <p className="text-xs text-slate-400">Integrated Clinical Pharmacy &amp; Patient Portal</p>
+            <p className="text-xs text-slate-400">Integrated Clinical Pharmacy &amp; Patient Telehealth Portal</p>
           </div>
         </div>
 
-        <div className="hidden sm:flex items-center gap-4 text-xs text-slate-400">
-          <span className="flex items-center gap-1.5">
+        <div className="hidden sm:flex items-center gap-3 text-xs text-slate-400">
+          <span className="flex items-center gap-1.5 text-slate-300">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
             Kenya ODPC &amp; PPB Compliant
           </span>
-          <span className="w-1 h-1 rounded-full bg-slate-700" />
-          <span>SasaPay &amp; M-Pesa Integrated</span>
         </div>
       </header>
 
@@ -149,22 +151,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </p>
         </div>
 
-        {/* TWO-DOOR ACCESS CARDS (Shared Production URL) */}
+        {/* TWO-DOOR ACCESS CARDS WITH DISTINCT KLINIK COLOR BRANDING */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* OPTION A: Facility / Pharmacy Portal */}
-          <div className="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-200 shadow-xl relative group">
+          {/* OPTION A: Facility / Pharmacy Portal (Clinical Red & Deep Onyx from Red Cross) */}
+          <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-rose-950/30 border border-rose-900/40 hover:border-red-500/80 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-red-950/30 relative group">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-xl bg-red-500/10 border border-red-500/25 text-red-500 flex items-center justify-center shadow-inner">
                   <Building2 className="w-6 h-6" />
                 </div>
-                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-slate-800 text-slate-300 rounded-full border border-slate-700">
-                  Option A
+                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-red-950/80 text-red-300 rounded-full border border-red-800/70">
+                  Option A · Pharmacy Premise
                 </span>
               </div>
 
               <div>
-                <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition-colors">
+                <h3 className="text-lg font-bold text-white group-hover:text-red-400 transition-colors">
                   Facility / Pharmacy Login
                 </h3>
                 <p className="text-xs text-slate-400 mt-1 leading-relaxed">
@@ -174,15 +176,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
                 <li className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 text-red-400 shrink-0" />
                   <span>Existing email/username &amp; password authentication</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-blue-400 shrink-0" />
+                  <Lock className="w-4 h-4 text-red-400 shrink-0" />
                   <span>Isolated multi-tenant pharmacy workspace &amp; POS</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-blue-400 shrink-0" />
+                  <UserCheck className="w-4 h-4 text-red-400 shrink-0" />
                   <span>Role-based redirection (SuperAdmin, Admin, Pharmacist)</span>
                 </li>
               </ul>
@@ -192,7 +194,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setActivePortalDoor(activePortalDoor === 'facility' ? 'selector' : 'facility')}
-                className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm"
+                className="w-full py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-semibold rounded-xl transition-all shadow-lg shadow-red-950/50 flex items-center justify-center gap-2 cursor-pointer text-sm"
               >
                 <span>Continue as a Pharmacy / Facility</span>
                 <ChevronRight className="w-4 h-4" />
@@ -203,7 +205,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsSelfSignUpOpen(true)}
-                  className="text-blue-400 hover:text-blue-300 font-semibold hover:underline cursor-pointer"
+                  className="text-red-400 hover:text-red-300 font-semibold hover:underline cursor-pointer"
                 >
                   Register facility →
                 </button>
@@ -211,20 +213,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </div>
           </div>
 
-          {/* OPTION B: Customer / Patient Portal */}
-          <div className="bg-gradient-to-b from-slate-900 to-emerald-950/40 border border-emerald-800/40 hover:border-emerald-700 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-200 shadow-xl relative group">
+          {/* OPTION B: Customer / Patient Portal (Klinik Electric Cyan & Mint ECG Pulse) */}
+          <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-cyan-950/35 border border-cyan-800/40 hover:border-[#00A3FF]/90 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-cyan-950/40 relative group">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-[#00A3FF] flex items-center justify-center shadow-inner">
                   <HeartPulse className="w-6 h-6" />
                 </div>
-                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-emerald-950 text-emerald-400 rounded-full border border-emerald-800">
-                  Option B
+                <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-cyan-950/80 text-cyan-300 rounded-full border border-cyan-800/70">
+                  Option B · Patient Portal
                 </span>
               </div>
 
               <div>
-                <h3 className="text-lg font-bold text-white group-hover:text-emerald-400 transition-colors">
+                <h3 className="text-lg font-bold text-white group-hover:text-[#00A3FF] transition-colors">
                   Customer / Patient Portal
                 </h3>
                 <p className="text-xs text-slate-400 mt-1 leading-relaxed">
@@ -234,15 +236,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
                 <li className="flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <Smartphone className="w-4 h-4 text-cyan-400 shrink-0" />
                   <span>Login with Kenyan Phone (+254) or Email + OTP</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Pill className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <Pill className="w-4 h-4 text-cyan-400 shrink-0" />
                   <span>Prescription uploads, quotation reviews &amp; OTC medicine cart</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <Stethoscope className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <Stethoscope className="w-4 h-4 text-cyan-400 shrink-0" />
                   <span>Virtual consultations, personal vitals &amp; pharmacy locator</span>
                 </li>
               </ul>
@@ -252,7 +254,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="button"
                 onClick={() => openCustomerAuth('login-password')}
-                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm"
+                className="w-full py-3 px-4 bg-gradient-to-r from-[#00A3FF] via-cyan-500 to-teal-500 hover:from-[#0092ee] hover:to-teal-400 text-white font-bold rounded-xl transition-all shadow-lg shadow-cyan-950/60 flex items-center justify-center gap-2 cursor-pointer text-sm"
               >
                 <span>Continue as a Customer</span>
                 <ChevronRight className="w-4 h-4" />
@@ -262,9 +264,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => openCustomerAuth('register')}
-                  className="w-full py-2 px-3 border border-emerald-600/50 hover:bg-emerald-900/30 text-emerald-300 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                  className="w-full py-2 px-3 border border-[#00A3FF]/40 hover:bg-cyan-950/40 text-cyan-300 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                   <span>New to AfyaConnect? Create a Free Account</span>
                 </button>
               </div>
@@ -367,7 +369,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-medium rounded-lg transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer text-sm"
+                className="w-full py-2.5 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 disabled:opacity-60 text-white font-semibold rounded-lg transition-all shadow-md shadow-red-950/40 flex items-center justify-center gap-2 cursor-pointer text-sm"
               >
                 <span>{isSubmitting ? 'Authenticating Staff...' : 'Sign In to Facility Workspace'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -380,10 +382,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Footer */}
       <footer className="max-w-6xl w-full mx-auto pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
         <div>© 2026 Klinik Telehealth Ltd • AfyaConnect Platform</div>
-        <div className="flex items-center gap-4 text-[11px]">
-          <span>Single Production URL Architecture</span>
-          <span>Role Clearance Separation</span>
-          <span>Kenya ODPC Certified</span>
+        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            Kenya Data Protection (ODPC) Certified
+          </span>
+          <span className="text-slate-600">•</span>
+          <span>Pharmacy &amp; Poisons Board (PPB) Compliant</span>
         </div>
       </footer>
 

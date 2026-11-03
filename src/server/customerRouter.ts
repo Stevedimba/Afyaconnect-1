@@ -833,7 +833,7 @@ customerRouter.delete('/api/customer/dependants/:id', (req: Request, res: Respon
  * Sourced from actual registered facilities in AfyaConnect!
  */
 customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => {
-  const { lat, lng, county, q } = req.query;
+  const { lat, lng, county, sub_county, is_24_hours, q } = req.query;
   const { pharmacies, inventory } = getCustomerCollections();
 
   const userLat = lat ? parseFloat(lat as string) : null;
@@ -849,13 +849,27 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
     activeList = activeList.filter((p) => (p.county || '').toLowerCase().includes(cStr));
   }
 
+  if (sub_county) {
+    const scStr = (sub_county as string).toLowerCase();
+    activeList = activeList.filter((p) => (p.sub_county || '').toLowerCase().includes(scStr));
+  }
+
+  if (is_24_hours === 'true' || String(is_24_hours) === 'true') {
+    activeList = activeList.filter((p) => p.is_24_hours === true || (p as any).is_24_hours === 'true');
+  }
+
   if (q) {
     const query = (q as string).toLowerCase();
     activeList = activeList.filter(
       (p) =>
         p.name.toLowerCase().includes(query) ||
         (p.address || '').toLowerCase().includes(query) ||
-        (p.county || '').toLowerCase().includes(query)
+        (p.county || '').toLowerCase().includes(query) ||
+        (p.sub_county || '').toLowerCase().includes(query) ||
+        (p.town_estate || '').toLowerCase().includes(query) ||
+        (p.landmark || '').toLowerCase().includes(query) ||
+        (p.building_street || '').toLowerCase().includes(query) ||
+        (p.plus_code || '').toLowerCase().includes(query)
     );
   }
 
@@ -870,6 +884,8 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
     const phInventory = inventory.filter((i) => i.pharmacy_id === ph.id && i.current_stock > 0);
     const categories = Array.from(new Set(phInventory.map((i) => i.category || 'General Medicine')));
 
+    const is24H = ph.is_24_hours === true || (ph as any).is_24_hours === 'true';
+
     return {
       id: ph.id,
       name: ph.name,
@@ -877,12 +893,21 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
       registration_number: ph.registration_number || 'PPB/PREM/2026/084',
       superintendent_name: ph.superintendent_name || 'Designated Superintendent Pharmacist',
       phone: ph.phone || '+254 700 123 456',
+      contact_phone: ph.phone || '+254 700 123 456',
       email: ph.email || 'info@afyaconnect.co.ke',
       address: ph.address || 'Kenyatta Avenue, Nairobi',
       county: ph.county || 'Nairobi County',
-      operating_hours: (ph as any).operating_hours || 'Mon - Sat: 08:00 AM - 09:00 PM',
-      delivery_available: true,
-      delivery_fee_kes: 150,
+      sub_county: ph.sub_county,
+      town_estate: ph.town_estate,
+      landmark: ph.landmark,
+      building_street: ph.building_street,
+      plus_code: ph.plus_code,
+      operating_hours: is24H ? 'Open 24/7 (Emergency Service)' : ((ph as any).operating_hours || 'Mon - Sat: 08:00 AM - 09:00 PM'),
+      is_24_hours: is24H,
+      delivery_available: ph.delivery_available !== false,
+      delivery_radius_km: ph.delivery_radius_km || 10,
+      delivery_fee: ph.delivery_fee || 150,
+      delivery_fee_kes: ph.delivery_fee || 150,
       latitude: coords.lat,
       longitude: coords.lng,
       distance_km: distanceKm,
@@ -890,7 +915,13 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
       available_categories: categories.length > 0 ? categories : ['Cardiovascular', 'Pain Relief', 'Diabetes', 'Wellness'],
       rating: (ph as any).rating || 4.8,
       reviews_count: (ph as any).reviews_count || 42,
-      services: ['Prescription Dispensing', 'OTC Delivery', 'Pharmacist Consultation', 'Chronic Medication Refills'],
+      services: [
+        'Prescription Dispensing',
+        'OTC Delivery',
+        is24H ? '24/7 Night Chemist' : 'Daily Dispensing',
+        'Pharmacist Consultation',
+        'Chronic Medication Refills',
+      ],
     };
   });
 
