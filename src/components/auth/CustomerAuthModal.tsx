@@ -14,6 +14,7 @@ import {
   EyeOff,
   MapPin,
   Calendar,
+  AlertTriangle,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { UserSession } from '../../types';
@@ -23,6 +24,7 @@ interface CustomerAuthModalProps {
   initialMode?: 'login-password' | 'login-otp' | 'register' | 'forgot-password';
   onClose: () => void;
   onSuccess: (user: UserSession) => void;
+  onSwitchToFacility?: () => void;
 }
 
 export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
@@ -30,6 +32,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   initialMode = 'login-password',
   onClose,
   onSuccess,
+  onSwitchToFacility,
 }) => {
   const [mode, setMode] = useState<'login-password' | 'login-otp' | 'register' | 'forgot-password'>(initialMode);
   const [method, setMethod] = useState<'phone' | 'email'>('phone');
@@ -56,6 +59,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [detectedFacilityAccount, setDetectedFacilityAccount] = useState<{ identifier: string; message: string } | null>(null);
 
   // Sync mode when initialMode changes upon opening
   React.useEffect(() => {
@@ -63,6 +67,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setMode(initialMode);
       setErrorMessage(null);
       setSuccessNotice(null);
+      setDetectedFacilityAccount(null);
       setOtpSent(false);
       setOtpCode('');
     }
@@ -101,6 +106,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
     setLoading(true);
     showError(null);
+    setDetectedFacilityAccount(null);
     try {
       const res = await api.sendCustomerOtp(identifier, method, purpose);
       setOtpSent(true);
@@ -110,7 +116,15 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         showSuccess(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
       }
     } catch (err: any) {
-      showError(err.message || 'Failed to dispatch verification code');
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+        setDetectedFacilityAccount({
+          identifier,
+          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+        });
+        showError(null);
+      } else {
+        showError(err.message || 'Failed to dispatch verification code');
+      }
     } finally {
       setLoading(false);
     }
@@ -126,18 +140,27 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
     setLoading(true);
     showError(null);
+    setDetectedFacilityAccount(null);
     try {
-      const response = await api.login({
-        email: identifier,
-        password: password,
-      });
+      const response = await api.customerPasswordLogin(identifier, password);
       if (response.user.role !== 'patient') {
-        showError('This login portal is exclusively for Customers & Patients. Please use the Facility Login option.');
+        setDetectedFacilityAccount({
+          identifier,
+          message: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+        });
         return;
       }
       onSuccess(response.user);
     } catch (err: any) {
-      showError(err.message || 'Invalid credentials. You can use OTP Login or create a free account.');
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+        setDetectedFacilityAccount({
+          identifier,
+          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+        });
+        showError(null);
+      } else {
+        showError(err.message || 'Invalid credentials. You can use OTP Login or create a free account.');
+      }
     } finally {
       setLoading(false);
     }
@@ -158,11 +181,20 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
     setLoading(true);
     showError(null);
+    setDetectedFacilityAccount(null);
     try {
       const response = await api.loginCustomerWithOtp(identifier, otpCode);
       onSuccess(response.user);
     } catch (err: any) {
-      showError(err.message || 'Invalid or expired verification code');
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+        setDetectedFacilityAccount({
+          identifier,
+          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+        });
+        showError(null);
+      } else {
+        showError(err.message || 'Invalid or expired verification code');
+      }
     } finally {
       setLoading(false);
     }
@@ -218,7 +250,15 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       });
       onSuccess(response.user);
     } catch (err: any) {
-      showError(err.message || 'Registration failed. Please check your verification code.');
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+        setDetectedFacilityAccount({
+          identifier,
+          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+        });
+        showError(null);
+      } else {
+        showError(err.message || 'Registration failed. Please check your verification code.');
+      }
     } finally {
       setLoading(false);
     }
@@ -383,6 +423,31 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               </span>
             </button>
           </div>
+
+          {/* Cross-Portal Block: Facility Staff Account Detected */}
+          {detectedFacilityAccount && (
+            <div className="p-4 bg-rose-50 border-2 border-red-300 rounded-xl space-y-2.5 text-xs text-slate-800 animate-in fade-in duration-200 shadow-sm">
+              <div className="flex items-center gap-2 font-bold text-red-950">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>Pharmacy Staff Credential Notice</span>
+              </div>
+              <div className="p-3 bg-white rounded-lg border border-red-200 text-red-900 text-xs font-medium leading-relaxed">
+                {detectedFacilityAccount.message}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (onSwitchToFacility) {
+                    onSwitchToFacility();
+                  }
+                }}
+                className="w-full py-2.5 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+              >
+                <span>Switch to Option A: Facility / Pharmacy Login →</span>
+              </button>
+            </div>
+          )}
 
           {/* Feedback & Alerts */}
           {errorMessage && (

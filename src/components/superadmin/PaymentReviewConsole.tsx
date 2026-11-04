@@ -929,7 +929,7 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                           rows={3}
                           value={rejectionReason}
                           onChange={(e) => setRejectionReason(e.target.value)}
-                          placeholder="e.g. Reference MP2481028 does not match Equity Bank deposits. Please verify bank slip."
+                          placeholder="e.g. Reference MP2481028 does not match Diamond Trust Bank (DTB) deposits. Please verify bank slip."
                           className="w-full px-3 py-2 bg-white border border-red-200 rounded-lg text-slate-900 focus:outline-red-500"
                         />
                       </div>

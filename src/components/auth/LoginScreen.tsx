@@ -48,6 +48,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [isSelfSignUpOpen, setIsSelfSignUpOpen] = useState(false);
   const [rejectedPharmacy, setRejectedPharmacy] = useState<PharmacyTenant | null>(null);
   const [rejectionFeedback, setRejectionFeedback] = useState<string | null>(null);
+  const [detectedPatientAccount, setDetectedPatientAccount] = useState<{ email: string; message: string } | null>(null);
 
   // Customer Auth Modal state
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -59,23 +60,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setLoginError(null);
     setRejectedPharmacy(null);
     setRejectionFeedback(null);
+    setDetectedPatientAccount(null);
 
     try {
       const response = await api.login({
         email: emailInput,
         password: passwordInput,
+        portal_type: 'facility',
       });
 
-      // If a patient attempts to log in via facility form, direct them or login safely
       onLogin(response.user);
     } catch (err: any) {
-      if (err.approval_status === 'rejected' || err.can_resubmit) {
+      if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
+        setDetectedPatientAccount({
+          email: emailInput,
+          message: err.message || 'This credential belongs to a Customer / Patient account. Patient credentials cannot access the Facility / Pharmacy Portal.',
+        });
+        setLoginError(null);
+        setRejectedPharmacy(null);
+      } else if (err.approval_status === 'rejected' || err.can_resubmit) {
         setRejectedPharmacy(err.pharmacy || null);
         setRejectionFeedback(err.rejection_reason || err.message);
         setLoginError(null);
+        setDetectedPatientAccount(null);
       } else {
         setRejectedPharmacy(null);
         setRejectionFeedback(null);
+        setDetectedPatientAccount(null);
         setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
       }
     } finally {
@@ -161,11 +172,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <Building2 className="w-6 h-6" />
                 </div>
                 <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-red-950/80 text-red-300 rounded-full border border-red-800/70">
-                  Option A · Pharmacy Premise
+                  Option A · Pharmacy Premise Only
                 </span>
               </div>
 
               <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-[10px] text-red-300 font-medium mb-2">
+                  <span>Dedicated Facility Credentials Required</span>
+                </div>
                 <h3 className="text-lg font-bold text-white group-hover:text-red-400 transition-colors">
                   Facility / Pharmacy Login
                 </h3>
@@ -221,11 +235,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <HeartPulse className="w-6 h-6" />
                 </div>
                 <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-cyan-950/80 text-cyan-300 rounded-full border border-cyan-800/70">
-                  Option B · Patient Portal
+                  Option B · Patient Portal Only
                 </span>
               </div>
 
               <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-[10px] text-cyan-300 font-medium mb-2">
+                  <span>Unique Personal Credentials Required</span>
+                </div>
                 <h3 className="text-lg font-bold text-white group-hover:text-[#00A3FF] transition-colors">
                   Customer / Patient Portal
                 </h3>
@@ -315,6 +332,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </div>
             )}
 
+            {/* Cross-Portal Block: Customer / Patient Account Detected */}
+            {detectedPatientAccount && (
+              <div className="my-4 p-4 bg-cyan-50 border-2 border-[#00A3FF] rounded-xl space-y-2.5 text-xs text-slate-800 animate-in fade-in duration-200 shadow-sm">
+                <div className="flex items-center gap-2 font-bold text-cyan-950">
+                  <HeartPulse className="w-4 h-4 text-[#00A3FF] shrink-0" />
+                  <span>Customer / Patient Account Detected</span>
+                </div>
+                <p className="text-slate-700 text-xs leading-relaxed">
+                  <strong>{detectedPatientAccount.email}</strong> is registered as a personal patient account. Facility login is restricted exclusively to authorized clinical and dispensary personnel.
+                </p>
+                <div className="p-2.5 bg-white rounded-lg border border-cyan-200 text-cyan-950 text-[11px] font-mono leading-relaxed">
+                  {detectedPatientAccount.message}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetectedPatientAccount(null);
+                    openCustomerAuth('login-password');
+                  }}
+                  className="w-full py-2.5 px-4 bg-gradient-to-r from-[#00A3FF] via-cyan-500 to-teal-500 hover:from-[#0092ee] hover:to-teal-400 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                >
+                  <span>Switch to Option B: Customer / Patient Portal →</span>
+                </button>
+              </div>
+            )}
+
             {loginError && (
               <div className="my-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -332,7 +375,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <input
                     type="text"
                     value={emailInput}
-                    onChange={(e) => setEmailInput(e.target.value)}
+                    onChange={(e) => {
+                      setEmailInput(e.target.value);
+                      if (detectedPatientAccount) setDetectedPatientAccount(null);
+                    }}
                     placeholder="pharmacist@pharmacy.co.ke"
                     className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
                     required
@@ -350,7 +396,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
+                    onChange={(e) => {
+                      setPasswordInput(e.target.value);
+                      if (detectedPatientAccount) setDetectedPatientAccount(null);
+                    }}
                     placeholder="Enter staff password"
                     className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
                     required
@@ -413,6 +462,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         isOpen={isCustomerModalOpen}
         initialMode={customerModalMode}
         onClose={() => setIsCustomerModalOpen(false)}
+        onSwitchToFacility={() => {
+          setIsCustomerModalOpen(false);
+          setActivePortalDoor('facility');
+        }}
         onSuccess={(user) => {
           setIsCustomerModalOpen(false);
           onLogin(user);

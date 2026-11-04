@@ -366,15 +366,15 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     return billingCycle === 'annual' ? 35000 : 3500;
   }, [currentPackage, billingCycle]);
 
-  // Dynamic Payment Channel Details from SuperAdmin Configuration
-  const paybillNumber = platformPaymentConfig?.mpesa_paybill?.paybill_number || '600100';
-  const paybillAccount = regNumber.trim() || facilityPhone.trim().replace(/\s+/g, '') || 'AFYA-FACILITY';
-  const paybillBusinessName = platformPaymentConfig?.mpesa_paybill?.business_name || 'AfyaConnect SasaPay Paybill';
+  // Authoritative Payment Channel Details (M-Pesa 756756 / A/c 500467 & DTB Greenspan)
+  const paybillNumber = platformPaymentConfig?.mpesa_paybill?.paybill_number || '756756';
+  const paybillAccount = '500467';
+  const paybillBusinessName = platformPaymentConfig?.mpesa_paybill?.business_name || 'Klinik Telehealth Limited';
 
-  const bankName = platformPaymentConfig?.bank_transfer?.bank_name || 'Equity Bank Kenya';
-  const bankAccountName = platformPaymentConfig?.bank_transfer?.account_name || 'AfyaConnect Healthcare Technologies Ltd';
-  const bankAccountNumber = platformPaymentConfig?.bank_transfer?.account_number || '0180299834120';
-  const bankBranch = platformPaymentConfig?.bank_transfer?.branch_name || 'Upper Hill Branch, Nairobi';
+  const bankName = platformPaymentConfig?.bank_transfer?.bank_name || 'Diamond Trust Bank (DTB)';
+  const bankAccountName = platformPaymentConfig?.bank_transfer?.account_name || 'Klinik Telehealth Limited';
+  const bankAccountNumber = platformPaymentConfig?.bank_transfer?.account_number || '0982834001';
+  const bankBranch = platformPaymentConfig?.bank_transfer?.branch_name || 'Greenspan';
 
   if (!isOpen) return null;
 

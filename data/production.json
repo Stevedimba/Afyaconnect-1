@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-10-28T06:35:04.809Z",
+  "last_updated_at": "2026-11-04T04:50:51.638Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2055,6 +2055,21 @@
       "temp_password": "Password#2026",
       "must_change_password": false,
       "created_at": "2026-10-23T09:12:26.008Z"
+    },
+    {
+      "id": "user-cust-1793767847520",
+      "pharmacy_id": "all",
+      "name": "Faith Wanjiru",
+      "email": "faith.patient2026@gmail.com",
+      "role": "patient",
+      "phone": "+254719001122",
+      "status": "active",
+      "mfa_enabled": false,
+      "last_login": "2026-11-04T04:51:04.651Z",
+      "associated_patient_id": "CUST-2026-6763",
+      "temp_password": "PatientPass#2026",
+      "must_change_password": false,
+      "created_at": "2026-11-04T04:50:47.519Z"
     }
   ],
   "patients": [
@@ -2679,6 +2694,38 @@
         "captured_by": "Kevin Mutua"
       },
       "created_at": "2025-08-01T14:30:00Z"
+    },
+    {
+      "id": "CUST-2026-6763",
+      "pharmacy_id": "all",
+      "patient_number": "CUST-2026-6763",
+      "name": "Faith Wanjiru",
+      "dob": "1995-01-01",
+      "gender": "Other",
+      "phone": "+254719001122",
+      "email": "faith.patient2026@gmail.com",
+      "address": "Nairobi County",
+      "county": "Nairobi County",
+      "emergency_contact": {
+        "name": "",
+        "relationship": "",
+        "phone": ""
+      },
+      "status": "active",
+      "allergies": [],
+      "chronic_conditions": [],
+      "adherence_rate": 100,
+      "consent": {
+        "privacy_notice_acknowledged": true,
+        "healthcare_processing": true,
+        "sms_consent": true,
+        "whatsapp_consent": true,
+        "sponsor_consent": true,
+        "consent_date": "2026-11-04T04:50:47.519Z",
+        "version": "2026.1",
+        "captured_by": "Customer Self-Registration"
+      },
+      "created_at": "2026-11-04T04:50:47.519Z"
     }
   ],
   "vitals": [],
@@ -2693,6 +2740,32 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1793767851637-806",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-cust-1793767847520",
+      "user_name": "Faith Wanjiru",
+      "user_role": "patient",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked patient account faith.patient2026@gmail.com from facility login portal",
+      "timestamp": "2026-11-04T04:50:51.637Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1793767784306-860",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "Failed sign-in attempt: incorrect password for stevedimba@gmail.com",
+      "timestamp": "2026-11-04T04:49:44.306Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1793169304809-49",
       "pharmacy_id": "pharmacy-1793169304804-302",
@@ -5068,19 +5141,19 @@
   "platformPaymentConfig": {
     "mpesa_paybill": {
       "enabled": true,
-      "business_name": "AfyaConnect SasaPay Paybill",
-      "paybill_number": "600100",
-      "account_reference_instructions": "Enter Account No: AFYA-<INVOICE_NUMBER> (e.g. AFYA-INV-1001)"
+      "business_name": "Klinik Telehealth Limited",
+      "paybill_number": "756756",
+      "account_reference_instructions": "Enter Account No: 500467"
     },
     "bank_transfer": {
       "enabled": true,
-      "bank_name": "Equity Bank Kenya",
-      "account_name": "AfyaConnect Healthcare Technologies Ltd",
-      "account_number": "0180299834120",
-      "branch_name": "Upper Hill Branch, Nairobi",
-      "branch_code": "068",
-      "swift_code": "EQBLKENA",
-      "reference_instructions": "Use your Invoice Number (e.g. INV-1001) as the deposit/transfer reference. Then submit bank transaction details below."
+      "bank_name": "Diamond Trust Bank (DTB)",
+      "account_name": "Klinik Telehealth Limited",
+      "account_number": "0982834001",
+      "branch_name": "Greenspan",
+      "branch_code": "098",
+      "swift_code": "DTBKENA",
+      "reference_instructions": "Account Name: Klinik Telehealth Limited | Account No: 0982834001 | Branch: Greenspan"
     }
   },
   "subscriptionNotificationLogs": [],
@@ -5295,5 +5368,196 @@
       ],
       "next_run_date": "1st of next month"
     }
-  ]
+  ],
+  "customerProfiles": [
+    {
+      "id": "CUST-2026-6763",
+      "user_id": "user-cust-1793767847520",
+      "name": "Faith Wanjiru",
+      "phone": "+254719001122",
+      "email": "faith.patient2026@gmail.com",
+      "dob": "1995-01-01",
+      "gender": "Prefer not to say",
+      "county": "Nairobi County",
+      "town_estate": "Nairobi Central",
+      "address": "Nairobi County",
+      "emergency_contact": {
+        "name": "",
+        "phone": "",
+        "relationship": ""
+      },
+      "allergies": [],
+      "existing_conditions": [],
+      "chronic_conditions": [],
+      "current_medications": [],
+      "medical_history": "",
+      "created_at": "2026-11-04T04:50:47.519Z",
+      "updated_at": "2026-11-04T04:50:47.519Z"
+    }
+  ],
+  "customerDependants": [],
+  "prescriptionUploads": [],
+  "customerOrders": [],
+  "healthcareProfessionals": [
+    {
+      "id": "prof-dr-kamau",
+      "name": "Dr. David Kamau, MBChB, MMed",
+      "title": "Consultant Family Physician",
+      "category": "doctor",
+      "registration_number": "KMPDC/A/7492",
+      "specialty": "Internal Medicine, Hypertension & Diabetes Management",
+      "experience_years": 12,
+      "qualifications": [
+        "MBChB (UoN)",
+        "MMed Family Medicine (AKU)"
+      ],
+      "facility_affiliation": "Nairobi Hospital Outpatient / AfyaConnect Network",
+      "avatar_url": "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&h=200&fit=crop&crop=face",
+      "languages": [
+        "English",
+        "Swahili"
+      ],
+      "fee_kes": 1200,
+      "available_days": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday"
+      ],
+      "available_hours": "08:00 - 18:00",
+      "rating": 4.9,
+      "reviews_count": 148,
+      "is_verified": true
+    },
+    {
+      "id": "prof-pharm-amina",
+      "name": "Pharm. Amina Abdi, BPharm, MClinPharm",
+      "title": "Specialist Clinical Pharmacist",
+      "category": "pharmacist",
+      "registration_number": "PPB/R/3829",
+      "specialty": "Medication Therapy Management & Chronic Prescription Review",
+      "experience_years": 9,
+      "qualifications": [
+        "BPharm (KU)",
+        "MClinPharm (UoN)"
+      ],
+      "facility_affiliation": "AfyaCare Chemist / Telepharmacy Desk",
+      "avatar_url": "https://images.unsplash.com/photo-1594824813515-46b7e651e7f6?w=200&h=200&fit=crop&crop=face",
+      "languages": [
+        "English",
+        "Swahili",
+        "Somali"
+      ],
+      "fee_kes": 600,
+      "available_days": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday"
+      ],
+      "available_hours": "09:00 - 20:00",
+      "rating": 4.95,
+      "reviews_count": 210,
+      "is_verified": true
+    },
+    {
+      "id": "prof-co-otieno",
+      "name": "CO Kevin Otieno, BSc ClMed",
+      "title": "Senior Clinical Officer",
+      "category": "clinical_officer",
+      "registration_number": "COC/REG/8812",
+      "specialty": "General Outpatient Care, Infectious Illness & Primary Care",
+      "experience_years": 8,
+      "qualifications": [
+        "Higher Dip. Clinical Medicine (KMTC)",
+        "BSc (JKUAT)"
+      ],
+      "facility_affiliation": "KNH Private Wing Affiliate",
+      "avatar_url": "https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=200&h=200&fit=crop&crop=face",
+      "languages": [
+        "English",
+        "Swahili",
+        "Luo"
+      ],
+      "fee_kes": 750,
+      "available_days": [
+        "Monday",
+        "Wednesday",
+        "Friday",
+        "Sunday"
+      ],
+      "available_hours": "08:00 - 17:00",
+      "rating": 4.8,
+      "reviews_count": 94,
+      "is_verified": true
+    },
+    {
+      "id": "prof-psy-wanjiku",
+      "name": "Grace Wanjiku, MA ClinPsych",
+      "title": "Licensed Counseling Psychologist",
+      "category": "mental_health",
+      "registration_number": "KCPA/PR/2049",
+      "specialty": "Anxiety, Depressive Symptoms & Chronic Illness Wellness",
+      "experience_years": 10,
+      "qualifications": [
+        "BA Psychology (USIU)",
+        "MA Clinical Psychology (Daystar)"
+      ],
+      "facility_affiliation": "MindCare Clinic Nairobi",
+      "avatar_url": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&h=200&fit=crop&crop=face",
+      "languages": [
+        "English",
+        "Swahili",
+        "Kikuyu"
+      ],
+      "fee_kes": 1500,
+      "available_days": [
+        "Tuesday",
+        "Thursday",
+        "Saturday"
+      ],
+      "available_hours": "10:00 - 19:00",
+      "rating": 4.9,
+      "reviews_count": 82,
+      "is_verified": true
+    },
+    {
+      "id": "prof-nutr-hassan",
+      "name": "Fatima Hassan, RD, MSc HumNutr",
+      "title": "Clinical Nutritionist & Dietitian",
+      "category": "nutrition",
+      "registration_number": "KNDI/CLN/1054",
+      "specialty": "Diabetic Nutrition Planning, Hypertension & Renal Diets",
+      "experience_years": 7,
+      "qualifications": [
+        "BSc Foods & Nutrition (Egerton)",
+        "MSc Clinical Nutrition (UoN)"
+      ],
+      "facility_affiliation": "Aga Khan University Hospital Affiliate",
+      "avatar_url": "https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=200&h=200&fit=crop&crop=face",
+      "languages": [
+        "English",
+        "Swahili",
+        "Arabic"
+      ],
+      "fee_kes": 900,
+      "available_days": [
+        "Monday",
+        "Tuesday",
+        "Thursday",
+        "Saturday"
+      ],
+      "available_hours": "08:30 - 16:30",
+      "rating": 4.88,
+      "reviews_count": 115,
+      "is_verified": true
+    }
+  ],
+  "customerConsultations": [],
+  "clinicalRecordShares": [],
+  "customerReminders": [],
+  "customerNotifications": []
 }

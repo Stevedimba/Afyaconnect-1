@@ -300,7 +300,7 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                   }`}
                 >
                   <div className="text-[10px] uppercase font-bold text-emerald-700">Bank Transfer</div>
-                  <div>Equity Bank</div>
+                  <div>Diamond Trust Bank (DTB)</div>
                 </button>
               </div>
 
@@ -346,15 +346,19 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                 <div className="p-3 bg-white rounded-lg border border-emerald-200 space-y-1.5 text-[11px]">
                   <div className="flex items-center justify-between text-slate-600">
                     <span>Bank Name:</span>
-                    <span className="font-semibold text-slate-900">Equity Bank Kenya</span>
+                    <span className="font-semibold text-slate-900">Diamond Trust Bank (DTB) · Greenspan</span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Account Name:</span>
+                    <span className="font-semibold text-slate-900">Klinik Telehealth Limited</span>
                   </div>
                   <div className="flex items-center justify-between text-slate-600">
                     <span>Account Number:</span>
                     <span className="font-mono font-bold text-slate-900 text-xs flex items-center gap-1">
-                      0180299834120
+                      0982834001
                       <button
                         type="button"
-                        onClick={() => navigator.clipboard.writeText('0180299834120')}
+                        onClick={() => navigator.clipboard.writeText('0982834001')}
                         className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
                         title="Copy"
                       >

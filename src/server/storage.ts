@@ -164,19 +164,19 @@ export interface DatabaseState {
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
   mpesa_paybill: {
     enabled: true,
-    business_name: 'AfyaConnect SasaPay Paybill',
-    paybill_number: '600100',
-    account_reference_instructions: 'Enter Account No: AFYA-<INVOICE_NUMBER> (e.g. AFYA-INV-1001)',
+    business_name: 'Klinik Telehealth Limited',
+    paybill_number: '756756',
+    account_reference_instructions: 'Enter Account No: 500467',
   },
   bank_transfer: {
     enabled: true,
-    bank_name: 'Equity Bank Kenya',
-    account_name: 'AfyaConnect Healthcare Technologies Ltd',
-    account_number: '0180299834120',
-    branch_name: 'Upper Hill Branch, Nairobi',
-    branch_code: '068',
-    swift_code: 'EQBLKENA',
-    reference_instructions: 'Use your Invoice Number (e.g. INV-1001) as the deposit/transfer reference. Then submit bank transaction details below.',
+    bank_name: 'Diamond Trust Bank (DTB)',
+    account_name: 'Klinik Telehealth Limited',
+    account_number: '0982834001',
+    branch_name: 'Greenspan',
+    branch_code: '098',
+    swift_code: 'DTBKENA',
+    reference_instructions: 'Account Name: Klinik Telehealth Limited | Account No: 0982834001 | Branch: Greenspan',
   },
 };
 

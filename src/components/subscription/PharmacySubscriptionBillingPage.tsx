@@ -1265,13 +1265,13 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <li>
                     Enter Business Number:{' '}
                     <strong className="font-mono text-emerald-950 bg-white px-1.5 py-0.5 rounded border border-emerald-300">
-                      {paymentConfig?.mpesa_paybill.paybill_number || '600100'}
+                      {paymentConfig?.mpesa_paybill.paybill_number || '756756'}
                     </strong>
                   </li>
                   <li>
                     Enter Account Number:{' '}
                     <strong className="font-mono text-emerald-950 bg-white px-1.5 py-0.5 rounded border border-emerald-300">
-                      AFYA-{activePharmacy.pharmacy_code}
+                      500467
                     </strong>
                   </li>
                   <li>
@@ -1362,13 +1362,13 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <div>
                     <span className="text-[10px] text-slate-500 uppercase">Bank Name</span>
                     <div className="font-bold text-slate-900">
-                      {paymentConfig?.bank_transfer.bank_name || 'Equity Bank Kenya'}
+                      {paymentConfig?.bank_transfer.bank_name || 'Diamond Trust Bank (DTB)'}
                     </div>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500 uppercase">Account Number</span>
                     <div className="font-mono font-bold text-slate-900">
-                      {paymentConfig?.bank_transfer.account_number || '0180299834120'}
+                      {paymentConfig?.bank_transfer.account_number || '0982834001'}
                     </div>
                   </div>
                 </div>
@@ -1376,7 +1376,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                 <div>
                   <span className="text-[10px] text-slate-500 uppercase">Account Name (Beneficiary)</span>
                   <div className="font-bold text-slate-900">
-                    {paymentConfig?.bank_transfer.account_name || 'AfyaConnect Healthcare Technologies Ltd'}
+                    {paymentConfig?.bank_transfer.account_name || 'Klinik Telehealth Limited'}
                   </div>
                 </div>
 
@@ -1384,13 +1384,13 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <div>
                     <span className="text-[10px] text-slate-500 uppercase">Branch</span>
                     <div className="text-slate-800">
-                      {paymentConfig?.bank_transfer.branch_name || 'Upper Hill Branch, Nairobi'}
+                      {paymentConfig?.bank_transfer.branch_name || 'Greenspan'}
                     </div>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500 uppercase">Swift Code</span>
                     <div className="font-mono text-slate-800">
-                      {paymentConfig?.bank_transfer.swift_code || 'EQBLKENA'}
+                      {paymentConfig?.bank_transfer.swift_code || 'DTBKENA'}
                     </div>
                   </div>
                 </div>
@@ -2003,7 +2003,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   >
                     <Building2 className="w-4 h-4 mb-1 text-blue-600" />
                     <div className="text-xs">Bank Transfer / EFT</div>
-                    <span className="text-[10px] font-normal text-slate-500">Equity Bank Kenya</span>
+                    <span className="text-[10px] font-normal text-slate-500">Diamond Trust Bank (DTB)</span>
                   </div>
                 </div>
               </div>
@@ -2064,7 +2064,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     1. Go to <strong>M-Pesa</strong> &gt; <strong>Lipa Na M-Pesa</strong> &gt; <strong>Paybill</strong>.<br />
                     2. Enter Business Number <strong>756756</strong> and Account Number <strong>500467</strong>.<br />
                     3. Enter amount <strong>KES {getUpgradeCost(targetUpgradePlan, targetBillingCycle).toLocaleString()}</strong> and enter your M-Pesa PIN.<br />
-                    4. Paste the 10-character Safaricom confirmation code (e.g. <span className="font-mono">UJ091AYG5F</span>) into the field below.
+                    4. Paste the Safaricom confirmation code (e.g. <span className="font-mono">UJ091AYG5F</span>) into the field below.
                   </p>
                 </div>
               ) : (
@@ -2075,22 +2075,22 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                       Bank Transfer / Deposit Instructions
                     </span>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-200 text-blue-900 font-mono font-bold">
-                      EQUITY BANK KENYA
+                      DIAMOND TRUST BANK (DTB)
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono">
                     <div className="bg-white p-2 rounded-lg border border-blue-200">
                       <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Bank Name</span>
-                      <strong className="text-xs text-slate-900 mt-0.5 block font-sans">Equity Bank</strong>
+                      <strong className="text-xs text-slate-900 mt-0.5 block font-sans">Diamond Trust Bank (DTB)</strong>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-blue-200">
                       <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Account No</span>
                       <div className="flex items-center justify-between mt-0.5">
-                        <strong className="text-xs text-slate-900">0180299834120</strong>
+                        <strong className="text-xs text-slate-900 font-bold">0982834001</strong>
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText('0180299834120');
+                            navigator.clipboard.writeText('0982834001');
                             showToast('Bank Account copied!');
                           }}
                           className="text-blue-700 hover:text-blue-900"
@@ -2101,7 +2101,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-blue-200">
                       <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Branch</span>
-                      <strong className="text-xs text-slate-900 mt-0.5 block font-sans">Upper Hill</strong>
+                      <strong className="text-xs text-slate-900 mt-0.5 block font-sans">Greenspan</strong>
                     </div>
                     <div className="bg-white p-2 rounded-lg border border-blue-200">
                       <span className="text-[9px] uppercase tracking-wider text-slate-500 block font-sans">Amount Due</span>
@@ -2111,7 +2111,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     </div>
                   </div>
                   <p className="text-[11px] text-blue-800 leading-relaxed font-sans">
-                    Transfer funds to <strong>AfyaConnect Health SaaS Ltd</strong> via EFT/RTGS or cash/cheque deposit, then enter the bank confirmation or deposit slip reference code below.
+                    Transfer funds to <strong>Klinik Telehealth Limited</strong> (A/c No: 0982834001, DTB Greenspan Branch) via EFT/RTGS or cash/cheque deposit, then enter the bank confirmation or deposit slip reference code below.
                   </p>
                 </div>
               )}

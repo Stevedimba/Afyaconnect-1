@@ -8439,16 +8439,17 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
   }
 
   // Phone uniqueness check across both Facility and Customer databases
-  const cleanPhone = phoneVal.normalized.replace(/[^0-9]/g, '');
+  const normalizedPhone = phoneVal.normalized || (phone || '').trim();
+  const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
   const existingPhone = users.find((u) => {
     const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
     return cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
   });
   if (existingPhone) {
     if (existingPhone.role === 'patient') {
-      return res.status(409).json({ error: `Cross-Portal Conflict: A Customer/Patient account with phone "${phoneVal.normalized}" already exists. Facility staff credentials must be unique.` });
+      return res.status(409).json({ error: `Cross-Portal Conflict: A Customer/Patient account with phone "${normalizedPhone}" already exists. Facility staff credentials must be unique.` });
     }
-    return res.status(409).json({ error: `A user with phone ${phoneVal.normalized} already exists in the system (${existingPhone.email})` });
+    return res.status(409).json({ error: `A user with phone ${normalizedPhone} already exists in the system (${existingPhone.email})` });
   }
 
   // Generate strong temporary password if not provided

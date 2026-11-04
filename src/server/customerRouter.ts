@@ -249,7 +249,7 @@ customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response)
   if (facilityConflict) {
     if (purpose === 'registration') {
       return res.status(409).json({
-        error: `Cross-Portal Credential Conflict: This ${normalizedId.includes('@') ? 'email address' : 'phone number'} is registered to a Pharmacy / Facility Staff account (${facilityConflict.role.toUpperCase()}). Pharmacy staff credentials cannot be reused for Patient accounts. Please use a distinct personal ${normalizedId.includes('@') ? 'email' : 'phone number'}.`,
+        error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
         account_type: 'facility',
         recommended_portal: 'facility',
       });
@@ -420,7 +420,7 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
 
   if (facilityConflict) {
     return res.status(409).json({
-      error: `Cross-Portal Credential Conflict: This ${normalizedEmail ? 'email address' : 'phone number'} is already registered to a Pharmacy / Facility Staff account (${facilityConflict.role.toUpperCase()}). Pharmacy staff credentials cannot be reused for Customer/Patient portal accounts. Please use a distinct personal ${normalizedEmail ? 'email' : 'phone number'}.`,
+      error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
       account_type: 'facility',
       recommended_portal: 'facility',
     });
@@ -498,7 +498,7 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
     id: customerId,
     pharmacy_id: preferred_pharmacy_id || 'all',
     patient_number: customerId,
-    name: name.trim(),
+    name: resolvedName,
     dob: dob || '1995-01-01',
     gender: gender === 'Male' ? 'Male' : gender === 'Female' ? 'Female' : 'Other',
     phone: normalizedPhone,
