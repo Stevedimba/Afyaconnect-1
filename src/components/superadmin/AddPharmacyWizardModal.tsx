@@ -32,6 +32,7 @@ import {
   SubscriptionPlan,
 } from '../../types';
 import { api } from '../../services/api';
+import { KENYA_COUNTIES } from '../../data/kenyaLocations';
 
 interface AddPharmacyWizardModalProps {
   isOpen: boolean;
@@ -429,18 +430,17 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">County of Operation</label>
+                  <label className="block font-medium text-slate-700 mb-1">County of Operation (47 Counties)</label>
                   <select
                     value={county}
                     onChange={(e) => setCounty(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
                   >
-                    <option value="Nairobi County">Nairobi County</option>
-                    <option value="Mombasa County">Mombasa County</option>
-                    <option value="Kisumu County">Kisumu County</option>
-                    <option value="Nakuru County">Nakuru County</option>
-                    <option value="Kiambu County">Kiambu County</option>
-                    <option value="Uasin Gishu County">Uasin Gishu County</option>
+                    {KENYA_COUNTIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

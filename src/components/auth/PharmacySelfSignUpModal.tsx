@@ -38,59 +38,12 @@ import {
 } from 'lucide-react';
 import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig } from '../../types';
 import { api } from '../../services/api';
-
-const KENYA_COUNTIES = [
-  'Nairobi County',
-  'Mombasa County',
-  'Kisumu County',
-  'Nakuru County',
-  'Kiambu County',
-  'Uasin Gishu County',
-  'Machakos County',
-  'Kajiado County',
-  'Kilifi County',
-  'Meru County',
-  'Nyeri County',
-  'Kakamega County',
-  'Bungoma County',
-  'Kisii County',
-  'Kericho County',
-  'Laikipia County',
-  'Garissa County',
-  'Embu County',
-];
-
-const KENYA_SUB_COUNTIES: Record<string, string[]> = {
-  'Nairobi County': [
-    'Westlands', 'Dagoretti North', 'Dagoretti South', 'Lang\'ata', 'Kibra',
-    'Roysambu', 'Kasarani', 'Ruaraka', 'Embakasi South', 'Embakasi North',
-    'Embakasi Central', 'Embakasi East', 'Embakasi West', 'Makadara', 'Kamukunji', 'Starehe', 'Mathare'
-  ],
-  'Mombasa County': [
-    'Nyali', 'Mvita', 'Kisauni', 'Likoni', 'Changamwe', 'Jomvu'
-  ],
-  'Kisumu County': [
-    'Kisumu Central', 'Kisumu East', 'Kisumu West', 'Seme', 'Nyando', 'Muhoroni', 'Nyakach'
-  ],
-  'Nakuru County': [
-    'Nakuru East', 'Nakuru West', 'Naivasha', 'Gilgil', 'Rongai', 'Subukia', 'Njoro', 'Molo'
-  ],
-  'Kiambu County': [
-    'Thika Town', 'Ruiru', 'Juja', 'Kiambu Town', 'Kikuyu', 'Limuru', 'Githunguri', 'Kabete'
-  ],
-  'Uasin Gishu County': [
-    'Kapseret', 'Ainabkoi', 'Kesses', 'Soy', 'Turbo', 'Moiben'
-  ],
-  'Machakos County': [
-    'Machakos Town', 'Mavoko (Athi River)', 'Kangundo', 'Matungulu', 'Kathiani', 'Yatta'
-  ],
-  'Kajiado County': [
-    'Kajiado North (Rongai/Ngong)', 'Kajiado Central', 'Kajiado East (Kitengela)', 'Kajiado West'
-  ],
-  'Kilifi County': [
-    'Kilifi North', 'Kilifi South', 'Malindi', 'Magarini', 'Kaloleni', 'Rabai', 'Ganze'
-  ]
-};
+import {
+  KENYA_COUNTIES,
+  KENYA_SUB_COUNTIES,
+  getSubCountiesForCounty,
+  SUB_COUNTY_ESTATES_PRESETS,
+} from '../../data/kenyaLocations';
 
 interface UploadedKycFile {
   doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
@@ -1161,19 +1114,29 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   <div>
-                    <label className="block font-semibold text-slate-800 mb-1">
-                      County <span className="text-rose-500">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-semibold text-slate-800">
+                        County <span className="text-rose-500">*</span>
+                      </label>
+                      <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                        47 Counties
+                      </span>
+                    </div>
                     <select
                       value={county}
                       onChange={(e) => {
                         const newCounty = e.target.value;
                         setCounty(newCounty);
-                        if (KENYA_SUB_COUNTIES[newCounty] && KENYA_SUB_COUNTIES[newCounty].length > 0) {
-                          setSubCounty(KENYA_SUB_COUNTIES[newCounty][0]);
+                        const subs = getSubCountiesForCounty(newCounty);
+                        if (subs && subs.length > 0) {
+                          setSubCounty(subs[0]);
+                          const presets = SUB_COUNTY_ESTATES_PRESETS[subs[0]];
+                          if (presets && presets.length > 0) {
+                            setTownEstate(presets[0]);
+                          }
                         }
                       }}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white font-medium"
                     >
                       {KENYA_COUNTIES.map((c) => (
                         <option key={c} value={c}>
@@ -1184,38 +1147,61 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   </div>
 
                   <div>
-                    <label className="block font-semibold text-slate-800 mb-1">
-                      Sub-County / Constituency <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      list="sub-county-suggestions"
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-semibold text-slate-800">
+                        Sub-County / Constituency <span className="text-rose-500">*</span>
+                      </label>
+                      <span className="text-[10px] text-slate-500 font-mono">
+                        {getSubCountiesForCounty(county).length} Sub-Counties
+                      </span>
+                    </div>
+                    <select
                       value={subCounty}
-                      onChange={(e) => setSubCounty(e.target.value)}
-                      placeholder="e.g. Westlands, Nyali, Kisumu Central"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
+                      onChange={(e) => {
+                        const newSub = e.target.value;
+                        setSubCounty(newSub);
+                        const presets = SUB_COUNTY_ESTATES_PRESETS[newSub];
+                        if (presets && presets.length > 0) {
+                          setTownEstate(presets[0]);
+                        }
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white font-medium"
                       required
-                    />
-                    <datalist id="sub-county-suggestions">
-                      {(KENYA_SUB_COUNTIES[county] || []).map((sc) => (
-                        <option key={sc} value={sc} />
+                    >
+                      <option value="">-- Select Sub-County / Constituency --</option>
+                      {getSubCountiesForCounty(county).map((sc) => (
+                        <option key={sc} value={sc}>
+                          {sc}
+                        </option>
                       ))}
-                    </datalist>
-                    <p className="text-[10px] text-slate-400 mt-1">Constituency or municipal zone.</p>
+                      {subCounty && !getSubCountiesForCounty(county).includes(subCounty) && (
+                        <option value={subCounty}>{subCounty} (Custom / Other)</option>
+                      )}
+                    </select>
+                    <p className="text-[10px] text-slate-400 mt-1">Official constituency or municipal sub-county zone.</p>
                   </div>
 
                   <div>
-                    <label className="block font-semibold text-slate-800 mb-1">
-                      Town / Estate / Neighborhood <span className="text-rose-500">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-semibold text-slate-800">
+                        Town / Estate / Neighborhood <span className="text-rose-500">*</span>
+                      </label>
+                      <span className="text-[10px] text-slate-400">Autofill or custom</span>
+                    </div>
                     <input
                       type="text"
+                      list="estate-suggestions"
                       value={townEstate}
                       onChange={(e) => setTownEstate(e.target.value)}
-                      placeholder="e.g. Kilimani, Parklands, Nyali Links"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      placeholder="e.g. Westlands Commercial Area, Parklands..."
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
                       required
                     />
+                    <datalist id="estate-suggestions">
+                      {(SUB_COUNTY_ESTATES_PRESETS[subCounty] || []).map((est) => (
+                        <option key={est} value={est} />
+                      ))}
+                    </datalist>
                     <p className="text-[10px] text-slate-400 mt-1">Specific residential or commercial neighborhood.</p>
                   </div>
                 </div>

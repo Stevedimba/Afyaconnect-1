@@ -17,56 +17,7 @@ import {
 } from 'lucide-react';
 import { PharmacyTenant, PharmacyBranch, PharmacyQuotaStatus, SubscriptionTier } from '../../types';
 import { api } from '../../services/api';
-
-const KENYA_COUNTIES = [
-  'Nairobi County',
-  'Mombasa County',
-  'Kisumu County',
-  'Nakuru County',
-  'Kiambu County',
-  'Machakos County',
-  'Kajiado County',
-  'Uasin Gishu County',
-  'Kilifi County',
-  'Meru County',
-  'Nyeri County',
-  'Kakamega County',
-  'Bungoma County',
-  'Kisii County',
-  'Kericho County',
-  'Embu County',
-  'Laikipia County',
-  'Murang\'a County',
-  'Garissa County',
-  'Kitui County',
-  'Makueni County',
-  'Trans Nzoia County',
-  'Narok County',
-  'Bomet County',
-  'Homa Bay County',
-  'Migori County',
-  'Siaya County',
-  'Busia County',
-  'Nandi County',
-  'Baringo County',
-  'Nyandarua County',
-  'Kirinyaga County',
-  'Tharaka Nithi County',
-  'Isiolo County',
-  'Marsabit County',
-  'Mandera County',
-  'Wajir County',
-  'Turkana County',
-  'West Pokot County',
-  'Samburu County',
-  'Elgeyo Marakwet County',
-  'Vihiga County',
-  'Nyamira County',
-  'Tana River County',
-  'Lamu County',
-  'Taita Taveta County',
-  'Kwale County',
-];
+import { KENYA_COUNTIES } from '../../data/kenyaLocations';
 
 interface AddBranchModalProps {
   isOpen: boolean;

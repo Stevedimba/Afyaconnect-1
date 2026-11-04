@@ -85,6 +85,15 @@ import { PharmacySetupWizardModal } from './PharmacySetupWizardModal';
 import { AddMedicineModal } from '../inventory/AddMedicineModal';
 import { ReceiveStockModal } from '../inventory/ReceiveStockModal';
 import { HelpGuideModal } from '../layout/HelpGuideModal';
+import { CreatePurchaseOrderModal } from '../pharmacy/CreatePurchaseOrderModal';
+import { ViewPurchaseOrderModal } from '../pharmacy/ViewPurchaseOrderModal';
+import {
+  loadPurchaseOrders,
+  savePurchaseOrders,
+  saveSinglePurchaseOrder,
+  VERIFIED_KENYAN_SUPPLIERS,
+} from '../../data/purchaseOrderStore';
+import { PurchaseOrder, PurchaseOrderStatus } from '../../types/purchaseOrder';
 
 interface AdminOperationsProps {
   patients: PatientRecord[];
@@ -171,8 +180,80 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     delivery_window: 'After 10:00 AM',
     contact_phone: '',
     courier_id: '',
-    notes: '',
-  });
+  // Purchase Order & Supplier Requisitions State
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() =>
+    loadPurchaseOrders(activePharmacy?.id)
+  );
+  const [showCreatePoModal, setShowCreatePoModal] = useState(false);
+  const [targetSupplierForPo, setTargetSupplierForPo] = useState<string | undefined>(undefined);
+  const [selectedPoForView, setSelectedPoForView] = useState<PurchaseOrder | null>(null);
+  const [showViewPoModal, setShowViewPoModal] = useState(false);
+  const [poSearchQuery, setPoSearchQuery] = useState('');
+  const [poStatusFilter, setPoStatusFilter] = useState<string>('all');
+
+  useEffect(() => {
+    setPurchaseOrders(loadPurchaseOrders(activePharmacy?.id));
+  }, [activePharmacy?.id]);
+
+  const handleOpenCreatePo = (supplierCode?: string) => {
+    setTargetSupplierForPo(supplierCode);
+    setShowCreatePoModal(true);
+  };
+
+  const handleViewPo = (po: PurchaseOrder) => {
+    setSelectedPoForView(po);
+    setShowViewPoModal(true);
+  };
+
+  const handleViewPoByRefOrSupplier = (poRefOrCode: string) => {
+    const matchPo = purchaseOrders.find(
+      (p) =>
+        poRefOrCode.toLowerCase().includes(p.po_number.toLowerCase()) ||
+        p.po_number.toLowerCase().includes(poRefOrCode.toLowerCase()) ||
+        p.supplier_code.toLowerCase() === poRefOrCode.toLowerCase()
+    );
+    if (matchPo) {
+      handleViewPo(matchPo);
+    } else {
+      handleOpenCreatePo(poRefOrCode);
+    }
+  };
+
+  const handleOrderCreated = (newPo: PurchaseOrder) => {
+    const updated = saveSinglePurchaseOrder(newPo, activePharmacy?.id);
+    setPurchaseOrders(updated);
+    setSelectedPoForView(newPo);
+    setShowViewPoModal(true);
+  };
+
+  const handleUpdatePoStatus = (orderId: string, newStatus: PurchaseOrderStatus) => {
+    const updated = purchaseOrders.map((p) =>
+      p.id === orderId
+        ? {
+            ...p,
+            status: newStatus,
+            received_at: newStatus === 'Delivered' ? new Date().toLocaleString() : p.received_at,
+            grn_number:
+              newStatus === 'Delivered'
+                ? p.grn_number || `GRN-2026-${Math.floor(100 + Math.random() * 900)}`
+                : p.grn_number,
+          }
+        : p
+    );
+    setPurchaseOrders(updated);
+    savePurchaseOrders(updated, activePharmacy?.id);
+    if (selectedPoForView && selectedPoForView.id === orderId) {
+      setSelectedPoForView({
+        ...selectedPoForView,
+        status: newStatus,
+        received_at: newStatus === 'Delivered' ? new Date().toLocaleString() : selectedPoForView.received_at,
+        grn_number:
+          newStatus === 'Delivered'
+            ? selectedPoForView.grn_number || `GRN-2026-${Math.floor(100 + Math.random() * 900)}`
+            : selectedPoForView.grn_number,
+      });
+    }
+  };
 
   const handleOpenAddBranch = () => {
     const isPremium = activePharmacy?.subscription_plan === 'premium';
@@ -1204,68 +1285,298 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             })}
           </div>
 
-          {(activeSection === 'pharmacy:suppliers' || activeSection === 'pharmacy:orders') && (
+          {/* Section: Verified Pharmaceutical Suppliers */}
+          {activeSection === 'pharmacy:suppliers' && (
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Verified Pharmaceutical Suppliers &amp; Purchase Orders (PO)
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-emerald-600" />
+                    <span>Verified Pharmaceutical Suppliers &amp; Purchase Orders (PO)</span>
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Medsource Kenya, KEMSA, Surgipharm EA &amp; Cosmos Pharmaceuticals
+                    Medsource Kenya, KEMSA, Surgipharm EA &amp; Cosmos Pharmaceuticals · Official PPB GDP Wholesalers
                   </p>
                 </div>
-                <button className="px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg">
-                  + Create New PO Requisition
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreatePo()}
+                  className="px-3.5 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs shrink-0"
+                >
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                  <span>+ Create New PO Requisition</span>
                 </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                {[
-                  {
-                    name: 'Medsource Kenya Ltd',
-                    code: 'SUP-001',
-                    leadTime: '24 hours',
-                    activePO: 'PO-2026-881 (Metformin 500mg, 50 packs)',
-                    status: 'PO Approved',
-                  },
-                  {
-                    name: 'Surgipharm Ltd',
-                    code: 'SUP-002',
-                    leadTime: '48 hours',
-                    activePO: 'PO-2026-882 (Amlodipine 10mg, 30 packs)',
-                    status: 'In Transit',
-                  },
-                  {
-                    name: 'KEMSA National Depot',
-                    code: 'SUP-003',
-                    leadTime: '3–5 days',
-                    activePO: 'PO-2026-879 (Losartan 50mg, 100 packs)',
-                    status: 'Delivered',
-                  },
-                  {
-                    name: 'Cosmos Pharmaceuticals',
-                    code: 'SUP-004',
-                    leadTime: '24 hours',
-                    activePO: 'PO-2026-884 (Stock return & credit note)',
-                    status: 'Credit Pending',
-                  },
-                ].map((sup, idx) => (
-                  <div key={idx} className="p-3.5 border border-slate-200 rounded-lg bg-slate-50 space-y-1">
-                    <div className="flex items-center justify-between font-bold text-slate-900">
-                      <span>{sup.name}</span>
-                      <span className="font-mono text-[10px] text-slate-500">{sup.code}</span>
+                {VERIFIED_KENYAN_SUPPLIERS.slice(0, 4).map((sup) => {
+                  const matchingPo = purchaseOrders.find(
+                    (p) =>
+                      p.supplier_code === sup.code ||
+                      (sup.activePO && sup.activePO.includes(p.po_number))
+                  );
+                  const activePoText = matchingPo
+                    ? `${matchingPo.po_number} (${matchingPo.items.map((i) => `${i.item_name.split(' ')[0]} ${i.quantity} packs`).join(', ')})`
+                    : sup.activePO || 'No active purchase order';
+                  const status = matchingPo ? matchingPo.status : (sup.status || 'Verified');
+
+                  return (
+                    <div key={sup.id} className="p-3.5 border border-slate-200 rounded-lg bg-slate-50 space-y-1.5 hover:border-slate-300 transition-all">
+                      <div className="flex items-center justify-between font-bold text-slate-900">
+                        <span className="flex items-center gap-1.5">
+                          <Building className="w-3.5 h-3.5 text-slate-500" />
+                          <span>{sup.name}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                          {sup.code}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 flex items-center justify-between">
+                        <span>Lead time: <strong>{sup.leadTime}</strong></span>
+                        <span className="text-[10px] text-slate-400">{sup.ppbLicense}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-800 font-medium truncate">
+                        Active: <span className="font-mono">{activePoText}</span>
+                      </div>
+                      <div className="pt-1 flex items-center justify-between text-[10px]">
+                        <span
+                          className={`px-2 py-0.5 rounded font-semibold ${
+                            status === 'Delivered'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : status === 'In Transit'
+                              ? 'bg-blue-100 text-blue-800'
+                              : status === 'Credit Pending'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {status}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCreatePo(sup.code)}
+                            className="text-slate-700 hover:text-slate-900 font-semibold cursor-pointer"
+                          >
+                            + Order
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleViewPoByRefOrSupplier(sup.activePO || sup.code)}
+                            className="text-blue-600 hover:text-blue-800 underline font-medium cursor-pointer"
+                          >
+                            View Requisition
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-600">Lead time: {sup.leadTime}</div>
-                    <div className="text-[11px] text-slate-800 font-medium">Active: {sup.activePO}</div>
-                    <div className="pt-1 flex items-center justify-between text-[10px]">
-                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
-                        {sup.status}
-                      </span>
-                      <button className="text-blue-600 underline font-medium">View Requisition</button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
+              </div>
+
+              {/* Verified Wholesalers Accreditation Banner */}
+              <div className="p-3 bg-emerald-50/60 rounded-lg border border-emerald-200 flex items-center justify-between text-xs text-emerald-900">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    All listed suppliers are vetted under Pharmacy &amp; Poisons Board (PPB Kenya) Good Distribution Practice (GDP) standards.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onTabChange && onTabChange('pharmacy:orders')}
+                  className="font-bold underline text-emerald-800 hover:text-emerald-950 text-xs shrink-0 cursor-pointer"
+                >
+                  View All Purchase Orders ({purchaseOrders.length}) ➔
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Section: Dedicated Purchase Orders & Requisitions Log */}
+          {activeSection === 'pharmacy:orders' && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ShoppingCart className="w-4 h-4 text-emerald-600" />
+                    <span>Purchase Orders &amp; Procurement Requisitions</span>
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Track wholesale orders, goods received notes (GRN), and supplier deliveries
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreatePo()}
+                  className="px-3.5 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs shrink-0"
+                >
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                  <span>+ Create New PO Requisition</span>
+                </button>
+              </div>
+
+              {/* KPI Summary Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">Total POs Issued</span>
+                  <span className="text-xl font-black text-slate-900 font-mono">{purchaseOrders.length}</span>
+                </div>
+                <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-200">
+                  <span className="text-[10px] text-blue-700 uppercase font-bold block">In Transit</span>
+                  <span className="text-xl font-black text-blue-900 font-mono">
+                    {purchaseOrders.filter((p) => p.status === 'In Transit').length}
+                  </span>
+                </div>
+                <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200">
+                  <span className="text-[10px] text-emerald-700 uppercase font-bold block">Delivered &amp; Stocked</span>
+                  <span className="text-xl font-black text-emerald-900 font-mono">
+                    {purchaseOrders.filter((p) => p.status === 'Delivered').length}
+                  </span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">Procurement Value</span>
+                  <span className="text-base font-black text-slate-900 font-mono">
+                    KES {purchaseOrders.reduce((sum, p) => sum + p.total_amount_kes, 0).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              {/* Filters & Search */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={poSearchQuery}
+                    onChange={(e) => setPoSearchQuery(e.target.value)}
+                    placeholder="Search PO #, supplier, or medication..."
+                    className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                  {['all', 'PO Approved', 'In Transit', 'Delivered', 'Credit Pending', 'Draft'].map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setPoStatusFilter(st)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        poStatusFilter === st
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {st === 'all' ? 'All Orders' : st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* PO Table */}
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
+                      <th className="p-2.5">PO Number</th>
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Supplier / Wholesaler</th>
+                      <th className="p-2.5">Items Summary</th>
+                      <th className="p-2.5 text-right">Total (KES)</th>
+                      <th className="p-2.5 text-center">Urgency</th>
+                      <th className="p-2.5 text-center">Status</th>
+                      <th className="p-2.5 text-center">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {purchaseOrders
+                      .filter((po) => {
+                        if (poStatusFilter !== 'all' && po.status !== poStatusFilter) return false;
+                        if (!poSearchQuery.trim()) return true;
+                        const q = poSearchQuery.toLowerCase();
+                        return (
+                          po.po_number.toLowerCase().includes(q) ||
+                          po.supplier_name.toLowerCase().includes(q) ||
+                          po.items.some((i) => i.item_name.toLowerCase().includes(q))
+                        );
+                      })
+                      .map((po) => (
+                        <tr key={po.id} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="p-2.5 font-mono font-bold text-slate-900">
+                            {po.po_number}
+                          </td>
+                          <td className="p-2.5 text-slate-600 font-medium">
+                            {po.requisition_date}
+                          </td>
+                          <td className="p-2.5">
+                            <div className="font-bold text-slate-900">{po.supplier_name}</div>
+                            <div className="text-[10px] text-slate-500 font-mono">{po.supplier_code} · {po.payment_terms}</div>
+                          </td>
+                          <td className="p-2.5">
+                            <div className="font-medium text-slate-800">
+                              {po.items.length} {po.items.length === 1 ? 'item' : 'items'} (
+                              {po.items.reduce((s, i) => s + i.quantity, 0)} packs)
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate max-w-xs">
+                              {po.items.map((i) => i.item_name).join(', ')}
+                            </div>
+                          </td>
+                          <td className="p-2.5 text-right font-mono font-bold text-slate-900">
+                            KES {po.total_amount_kes.toLocaleString()}
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                po.urgency === 'Emergency'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : po.urgency === 'Urgent (Stockout Risk)'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {po.urgency === 'Urgent (Stockout Risk)' ? 'Urgent' : po.urgency}
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                po.status === 'Delivered'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : po.status === 'In Transit'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : po.status === 'Credit Pending'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {po.status}
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleViewPo(po)}
+                                className="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md transition-colors cursor-pointer"
+                              >
+                                View Requisition
+                              </button>
+                              {po.status !== 'Delivered' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdatePoStatus(po.id, 'Delivered')}
+                                  className="px-2 py-1 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-md transition-colors cursor-pointer"
+                                  title="Receive Delivery & Log GRN"
+                                >
+                                  Receive
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
