@@ -92,7 +92,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
     { id: 'pharmacies', label: 'Find a Pharmacy', icon: <MapPin className="w-4 h-4" /> },
     { id: 'order-medicine', label: 'Order Medicine', icon: <Pill className="w-4 h-4" /> },
     { id: 'prescriptions', label: 'My Prescriptions', icon: <Upload className="w-4 h-4" /> },
-    { id: 'consultations', label: 'Consult a Professional', icon: <Stethoscope className="w-4 h-4" /> },
+    { id: 'consultations', label: 'Consult a Professional', icon: <Stethoscope className="w-4 h-4" />, badge: 'Soon' },
     { id: 'records', label: 'My Health Records', icon: <FileText className="w-4 h-4" /> },
     { id: 'vitals', label: 'My Vitals', icon: <Activity className="w-4 h-4" /> },
     { id: 'appointments', label: 'My Appointments', icon: <Calendar className="w-4 h-4" /> },
@@ -215,7 +215,13 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                   {item.icon}
                   <span>{item.label}</span>
                   {item.badge && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-400 text-slate-950 font-bold text-[10px]">
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full font-bold text-[10px] ${
+                        item.id === 'consultations'
+                          ? 'bg-amber-400 text-amber-950'
+                          : 'bg-emerald-400 text-slate-950'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -254,7 +260,13 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                     <span>{item.label}</span>
                   </div>
                   {item.badge && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-400 text-slate-950 font-bold text-[10px]">
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full font-bold text-[10px] ${
+                        item.id === 'consultations'
+                          ? 'bg-amber-400 text-amber-950'
+                          : 'bg-emerald-400 text-slate-950'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}

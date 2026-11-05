@@ -633,34 +633,77 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
   // Live polling for SuperAdmin approval status
   const handleCheckLiveApprovalStatus = async () => {
-    if (!activatedResult?.pharmacy?.id) return;
+    const targetId = activatedResult?.pharmacy?.id || activatedResult?.pharmacy?.pharmacy_code;
+    if (!targetId) return;
     setIsCheckingStatus(true);
     setStatusCheckMessage(null);
     try {
-      const allPharmacies = await api.getPharmacies();
-      const current = allPharmacies.find((p: any) => p.id === activatedResult.pharmacy.id);
-      if (current) {
-        if (current.status === 'active' || (current as any).approval_status === 'approved') {
+      const res = await api.checkPharmacyApprovalStatus(targetId);
+      if (res && res.pharmacy) {
+        const current = res.pharmacy;
+        const isApproved =
+          res.approval_status === 'approved' ||
+          res.status === 'active' ||
+          current.status === 'active' ||
+          (current as any).approval_status === 'approved';
+
+        if (isApproved) {
           setIsApprovedLive(true);
-          setActivatedResult((prev) => prev ? { ...prev, pharmacy: current } : prev);
-          setStatusCheckMessage('Congratulations! Your pharmacy facility has been approved by AfyaConnect SuperAdmin!');
-        } else if ((current as any).approval_status === 'rejected') {
+          setActivatedResult((prev) => (prev ? { ...prev, pharmacy: current } : prev));
+          setStatusCheckMessage('🎉 Congratulations! Your pharmacy facility has been approved by AfyaConnect SuperAdmin!');
+        } else if (res.approval_status === 'rejected' || (current as any).approval_status === 'rejected') {
           setIsApprovedLive(false);
-          setActivatedResult((prev) => prev ? { ...prev, pharmacy: current } : prev);
-          setStatusCheckMessage(`Action Required: Application was reviewed by SuperAdmin and requires correction. Reason: "${current.rejection_reason || 'Please correct your uploaded KYC documents or payment confirmation.'}"`);
+          setActivatedResult((prev) => (prev ? { ...prev, pharmacy: current } : prev));
+          setStatusCheckMessage(
+            `Action Required: Application was reviewed by SuperAdmin and requires correction. Reason: "${
+              res.rejection_reason || current.rejection_reason || 'Please correct your uploaded KYC documents or payment confirmation.'
+            }"`
+          );
         } else {
           setIsApprovedLive(false);
-          setActivatedResult((prev) => prev ? { ...prev, pharmacy: current } : prev);
-          setStatusCheckMessage('Status: In Review. The SuperAdmin operations desk is reviewing your documents and payment confirmation.');
+          setActivatedResult((prev) => (prev ? { ...prev, pharmacy: current } : prev));
+          setStatusCheckMessage(
+            `⏳ Status: In Review (${new Date().toLocaleTimeString()}). The SuperAdmin operations desk is reviewing your documents and payment confirmation.`
+          );
         }
       }
     } catch (err: any) {
-      console.error('Failed to check approval status:', err);
-      setStatusCheckMessage('Status query completed. Queued for SuperAdmin review.');
+      console.warn('Standard approval status check:', err);
+      // Fallback via public lookup
+      try {
+        const lookup = await api.lookupPharmacyPublic(targetId);
+        if (lookup && lookup.found && lookup.pharmacy) {
+          const current = lookup.pharmacy;
+          if (current.status === 'active' || (current as any).approval_status === 'approved') {
+            setIsApprovedLive(true);
+            setActivatedResult((prev) => (prev ? { ...prev, pharmacy: current } : prev));
+            setStatusCheckMessage('🎉 Congratulations! Your pharmacy facility has been approved by AfyaConnect SuperAdmin!');
+            return;
+          }
+        }
+      } catch (e) {
+        // ignore fallback error
+      }
+      setStatusCheckMessage(
+        `⏳ Status: In Review (${new Date().toLocaleTimeString()}). Queued for SuperAdmin review.`
+      );
     } finally {
       setIsCheckingStatus(false);
     }
   };
+
+  // Background auto-check for SuperAdmin approval while on review screen
+  useEffect(() => {
+    let timer: any = null;
+    if (isOpen && activatedResult?.pharmacy?.id && !isApprovedLive) {
+      timer = setInterval(() => {
+        handleCheckLiveApprovalStatus();
+      }, 7000);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [isOpen, activatedResult?.pharmacy?.id, isApprovedLive]);
 
   // Handler for applicant resubmitting corrected application
   const handleResubmitCorrectedApplication = async () => {

@@ -1,4 +1,4 @@
-import React, { useState, useId } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import {
   X,
   ShoppingCart,
@@ -59,6 +59,19 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
   const [customSupplierName, setCustomSupplierName] = useState('');
   const [customSupplierPhone, setCustomSupplierPhone] = useState('+254 7');
   const [customSupplierEmail, setCustomSupplierEmail] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      if (initialSupplierCode) {
+        const found = VERIFIED_KENYAN_SUPPLIERS.find((s) => s.code === initialSupplierCode);
+        if (found) {
+          setSelectedSupplierId(found.id);
+          setIsCustomSupplier(false);
+          setPaymentTerms(found.paymentTerms);
+        }
+      }
+    }
+  }, [isOpen, initialSupplierCode]);
 
   // PO Metadata
   const [poNumber] = useState(() => `PO-2026-${Math.floor(885 + Math.random() * 50)}`);

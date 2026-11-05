@@ -1927,6 +1927,43 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
   });
 });
 
+// Dedicated Public Live Approval Status Check for Self-Registered Applicants
+app.get('/api/pharmacies/:id/approval-status', (req: Request, res: Response) => {
+  const target = (req.params.id || '').trim().toLowerCase();
+  if (!target) {
+    return res.status(400).json({ error: 'Pharmacy identifier is required' });
+  }
+
+  const pharmacy = pharmacies.find(
+    (p) =>
+      p.id.toLowerCase() === target ||
+      p.pharmacy_code.toLowerCase() === target ||
+      p.email.toLowerCase() === target ||
+      p.name.toLowerCase() === target
+  );
+
+  if (!pharmacy) {
+    return res.status(404).json({ error: 'Pharmacy application not found' });
+  }
+
+  const admin = users.find((u) => u.pharmacy_id === pharmacy.id && (u.role === 'admin' || u.role === 'pharmacist'));
+
+  res.json({
+    id: pharmacy.id,
+    pharmacy_code: pharmacy.pharmacy_code,
+    name: pharmacy.name,
+    status: pharmacy.status,
+    approval_status: pharmacy.approval_status || (pharmacy.status === 'active' ? 'approved' : 'pending_approval'),
+    approved_at: pharmacy.approved_at,
+    approved_by: pharmacy.approved_by,
+    rejection_reason: pharmacy.rejection_reason,
+    admin_email: admin?.email || pharmacy.email,
+    admin_phone: admin?.phone || pharmacy.phone,
+    admin_status: admin?.status || 'suspended',
+    pharmacy,
+  });
+});
+
 // Dedicated KYC Document Download Endpoint (Serves Real Applicant Document or Verified Regulatory PDF Stream)
 app.get('/api/pharmacies/:id/kyc/:docType/download', (req: Request, res: Response) => {
   const { id, docType } = req.params;

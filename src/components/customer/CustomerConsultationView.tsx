@@ -16,6 +16,9 @@ import {
   ChevronRight,
   X,
   CreditCard,
+  Sparkles,
+  Bell,
+  Info,
 } from 'lucide-react';
 import {
   HealthcareProfessional,
@@ -53,6 +56,19 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   // Chat message state inside active consultation room
   const [chatMessage, setChatMessage] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
+
+  // Coming Soon Early Access Waitlist State
+  const [hasJoinedWaitlist, setHasJoinedWaitlist] = useState<boolean>(() => {
+    return localStorage.getItem(`afya_telehealth_waitlist_${currentUser.id}`) === 'true';
+  });
+  const [waitlistFeedback, setWaitlistFeedback] = useState<string | null>(null);
+
+  const handleJoinWaitlist = () => {
+    setHasJoinedWaitlist(true);
+    localStorage.setItem(`afya_telehealth_waitlist_${currentUser.id}`, 'true');
+    setWaitlistFeedback('✓ You have been placed on the priority early-access list! You will receive an SMS and email notification immediately when clinical bookings go live.');
+    setTimeout(() => setWaitlistFeedback(null), 6000);
+  };
 
   useEffect(() => {
     loadConsultationData();
@@ -164,6 +180,87 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         )}
       </div>
 
+      {/* FEATURE COMING SOON BANNER */}
+      <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400 bg-gradient-to-br from-amber-50 via-orange-50/60 to-white p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm ring-4 ring-amber-100">
+              <Sparkles className="w-6 h-6 animate-pulse" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider shadow-2xs">
+                  Coming Soon
+                </span>
+                <span className="text-xs font-bold text-amber-950 uppercase tracking-wide">
+                  Telemedicine &amp; Specialist Virtual Care
+                </span>
+              </div>
+              <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+                Online Doctor &amp; Clinical Pharmacist Consultations Launching Soon
+              </h3>
+              <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
+                Direct online consultations, encrypted video sessions, and digital prescription synchronization with 
+                KMPDC-registered physicians and PPB-licensed clinical pharmacists are in final regulatory readiness. 
+                Full booking and live teleconsultations will be available shortly.
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex flex-col items-start sm:items-end gap-1.5">
+            <button
+              type="button"
+              onClick={handleJoinWaitlist}
+              disabled={hasJoinedWaitlist}
+              className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center gap-2 cursor-pointer shadow-xs ${
+                hasJoinedWaitlist
+                  ? 'bg-emerald-600 text-white cursor-default'
+                  : 'bg-amber-600 hover:bg-amber-700 text-white hover:shadow-md'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+              <span>{hasJoinedWaitlist ? '✓ Added to Priority Waitlist' : 'Notify Me When Available'}</span>
+            </button>
+            <span className="text-[10px] text-slate-500">
+              {hasJoinedWaitlist ? 'You will be notified via SMS' : 'Be first to access virtual clinics'}
+            </span>
+          </div>
+        </div>
+
+        {waitlistFeedback && (
+          <div className="p-3 bg-emerald-100/80 border border-emerald-300 rounded-xl text-xs text-emerald-950 font-semibold flex items-center gap-2 animate-in fade-in">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{waitlistFeedback}</span>
+          </div>
+        )}
+
+        {/* Feature Highlights Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-amber-200/60 text-xs">
+          <div className="flex items-center gap-2 p-2 bg-white/80 rounded-xl border border-amber-200/50">
+            <Video className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="text-slate-800 font-medium">Encrypted Video, Voice &amp; Chat Clinics</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 bg-white/80 rounded-xl border border-amber-200/50">
+            <FileText className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="text-slate-800 font-medium">Instant Digital e-Prescriptions to Dispenser</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 bg-white/80 rounded-xl border border-amber-200/50">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="text-slate-800 font-medium">100% KMPDC &amp; PPB Verified Practitioners</span>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+          <div className="flex items-center gap-1.5 italic">
+            <Info className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>For urgent medical emergencies, call Kenya Red Cross Toll-Free 1199 or visit the nearest casualty.</span>
+          </div>
+          <span className="font-mono text-[10px] text-amber-800 font-semibold bg-amber-100 px-2 py-0.5 rounded">
+            Stage: Regulatory Compliance Testing
+          </span>
+        </div>
+      </div>
+
       {bookingNotice && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -201,10 +298,15 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                   {doc.name.split(' ')[1]?.[0] || 'D'}
                 </div>
                 <div className="text-right">
-                  <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                    Verified
-                  </span>
+                  <div className="flex items-center gap-1.5 justify-end">
+                    <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full">
+                      Coming Soon
+                    </span>
+                    <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                      Verified
+                    </span>
+                  </div>
                   <div className="text-xs font-extrabold text-slate-900 mt-1">
                     KES {(doc.consultation_fee ?? doc.fee_kes ?? 0).toLocaleString()}
                   </div>
@@ -286,6 +388,16 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               <button onClick={() => setActiveBookingDoctor(null)} className="p-1 text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2">
+              <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold block">Early Access Scheduling (Coming Soon)</span>
+                <span className="text-[11px] text-amber-800">
+                  Selecting your slot reserves your priority in {activeBookingDoctor.name}'s virtual clinic schedule. You will receive an SMS confirmation once clinical activation goes live.
+                </span>
+              </div>
             </div>
 
             <form onSubmit={handleBookConsultation} className="space-y-3.5">

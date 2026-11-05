@@ -291,6 +291,29 @@ export const api = {
     return res.json();
   },
 
+  // Public live approval status checking for applicants
+  async checkPharmacyApprovalStatus(pharmacyIdOrCode: string): Promise<{
+    id: string;
+    pharmacy_code: string;
+    name: string;
+    status: string;
+    approval_status: string;
+    approved_at?: string;
+    approved_by?: string;
+    rejection_reason?: string;
+    admin_email?: string;
+    admin_phone?: string;
+    admin_status?: string;
+    pharmacy: PharmacyTenant;
+  }> {
+    const res = await fetch(`/api/pharmacies/${encodeURIComponent(pharmacyIdOrCode)}/approval-status`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   // Lipa na M-Pesa STK Push
   async initiateMpesaStkPush(payload: {
     phone: string;

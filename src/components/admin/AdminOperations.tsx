@@ -180,6 +180,9 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     delivery_window: 'After 10:00 AM',
     contact_phone: '',
     courier_id: '',
+    notes: '',
+  });
+
   // Purchase Order & Supplier Requisitions State
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() =>
     loadPurchaseOrders(activePharmacy?.id)
@@ -194,6 +197,13 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   useEffect(() => {
     setPurchaseOrders(loadPurchaseOrders(activePharmacy?.id));
   }, [activePharmacy?.id]);
+
+  useEffect(() => {
+    if (activeSection === 'pharmacy:create_po') {
+      handleOpenCreatePo();
+      if (onTabChange) onTabChange('pharmacy:orders');
+    }
+  }, [activeSection]);
 
   const handleOpenCreatePo = (supplierCode?: string) => {
     setTargetSupplierForPo(supplierCode);
@@ -1259,30 +1269,41 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       {/* ========================================================================= */}
       {isPharmacySubSection && (
         <div className="space-y-6">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
-            {[
-              { id: 'pharmacy:inventory', label: 'Inventory' },
-              { id: 'pharmacy:dispensing', label: 'Dispensing' },
-              { id: 'pharmacy:prescriptions', label: 'Prescriptions' },
-              { id: 'pharmacy:suppliers', label: 'Suppliers' },
-              { id: 'pharmacy:orders', label: 'Purchase Orders' },
-              { id: 'pharmacy:expiry', label: 'Expiry & Stock Alerts' },
-            ].map((sub) => {
-              const isActive = activeSection === sub.id;
-              return (
-                <button
-                  key={sub.id}
-                  onClick={() => onTabChange && onTabChange(sub.id)}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {sub.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {[
+                { id: 'pharmacy:inventory', label: 'Inventory' },
+                { id: 'pharmacy:dispensing', label: 'Dispensing' },
+                { id: 'pharmacy:prescriptions', label: 'Prescriptions' },
+                { id: 'pharmacy:suppliers', label: 'Suppliers' },
+                { id: 'pharmacy:orders', label: 'Purchase Orders' },
+                { id: 'pharmacy:expiry', label: 'Expiry & Stock Alerts' },
+              ].map((sub) => {
+                const isActive = activeSection === sub.id;
+                return (
+                  <button
+                    key={sub.id}
+                    onClick={() => onTabChange && onTabChange(sub.id)}
+                    className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleOpenCreatePo()}
+              className="px-3.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0 self-start sm:self-auto"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Create New PO Requisition</span>
+            </button>
           </div>
 
           {/* Section: Verified Pharmaceutical Suppliers */}
@@ -3406,6 +3427,31 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         onNavigateTab={(tab) => {
           setShowHelpModal(false);
           if (onTabChange) onTabChange(tab);
+        }}
+      />
+
+      {/* Create Purchase Order Requisition Modal */}
+      <CreatePurchaseOrderModal
+        isOpen={showCreatePoModal}
+        onClose={() => setShowCreatePoModal(false)}
+        inventory={inventory}
+        activePharmacy={activePharmacy}
+        currentUserName={activeUser?.name || 'Dan Kago'}
+        currentUserRole={activeUser?.role || 'Admin'}
+        initialSupplierCode={targetSupplierForPo}
+        onOrderCreated={handleOrderCreated}
+      />
+
+      {/* View Purchase Order Document Modal */}
+      <ViewPurchaseOrderModal
+        isOpen={showViewPoModal}
+        onClose={() => setShowViewPoModal(false)}
+        order={selectedPoForView}
+        activePharmacy={activePharmacy}
+        onUpdateStatus={handleUpdatePoStatus}
+        onStockRestocked={() => {
+          loadAdminData();
+          onRefresh();
         }}
       />
     </div>
