@@ -58,6 +58,7 @@ import { RoleReportsView } from '../reports/RoleReportsView';
 import { ResetAdminPasswordModal } from './ResetAdminPasswordModal';
 import { PharmacyReviewApprovalModal } from './PharmacyReviewApprovalModal';
 import { CustomerManagementView } from './CustomerManagementView';
+import { SuperAdminTicketAnalytics } from './SuperAdminTicketAnalytics';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -283,6 +284,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth text-xs py-0.5">
           {[
             { id: 'tenants', label: 'Facilities & Tenants', icon: Building2 },
+            { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText, badge: 'Workflow' },
             { id: 'onboarding', label: 'Onboarding Engine', icon: PlusCircle, badge: '13 Stages' },
             { id: 'subscriptions', label: 'Packages & Billing', icon: Layers, badge: 'KES 1.5k–7.5k' },
             { id: 'metrics', label: 'Performance Metrics', icon: BarChart3, badge: 'Recharts' },
@@ -327,7 +329,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       </div>
 
       {/* Main View Router based on effectiveTab */}
-      {effectiveTab === 'subscriptions' ? (
+      {effectiveTab === 'tickets:analytics' || effectiveTab === 'tickets' || effectiveTab === 'prescription_tickets' ? (
+        <SuperAdminTicketAnalytics allPharmacies={pharmacies} />
+      ) : effectiveTab === 'subscriptions' ? (
         <SubscriptionPackageManagement
           pharmacies={pharmacies}
           onRefreshParent={onRefresh}

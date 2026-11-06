@@ -73,6 +73,7 @@ import { UserCredentialsSlipModal } from '../users/UserCredentialsSlipModal';
 import { TodayPharmacyCommandCentre } from './TodayPharmacyCommandCentre';
 import { StaffWorkloadWidget } from './StaffWorkloadWidget';
 import { AdminKpiCards } from './AdminKpiCards';
+import { DeliveryReportView } from '../delivery/DeliveryReportView';
 import { CareCircleCoverageManagement } from '../sponsors/CareCircleCoverageManagement';
 import { FeatureGatedCard } from '../subscription/FeatureGatedCard';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
@@ -94,6 +95,8 @@ import {
   VERIFIED_KENYAN_SUPPLIERS,
 } from '../../data/purchaseOrderStore';
 import { PurchaseOrder, PurchaseOrderStatus } from '../../types/purchaseOrder';
+import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicketManagement';
+import { DeliveryPricingSettings } from './DeliveryPricingSettings';
 
 interface AdminOperationsProps {
   patients: PatientRecord[];
@@ -160,7 +163,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   // Delivery & Dispatch Operations State
   const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
   const [couriers, setCouriers] = useState<CourierPartner[]>([]);
-  const [deliverySubTab, setDeliverySubTab] = useState<'deliveries' | 'couriers'>('deliveries');
+  const [deliverySubTab, setDeliverySubTab] = useState<'deliveries' | 'couriers' | 'reports'>('deliveries');
   const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'pending' | 'out_for_delivery' | 'delivered'>('all');
   const [courierSearchQuery, setCourierSearchQuery] = useState('');
   const [courierTypeFilter, setCourierTypeFilter] = useState<string>('all');
@@ -642,6 +645,14 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     activeSection === 'billing' ||
     activeSection === 'usage' ||
     activeSection === 'pricing';
+  const isPrescriptionTicketsSection =
+    activeSection === 'prescription_tickets' ||
+    activeSection === 'tickets' ||
+    activeSection === 'prescriptions' ||
+    activeSection === 'pharmacy:prescriptions';
+  const isDeliveryPricingSection =
+    activeSection === 'settings:delivery_pricing' ||
+    activeSection === 'delivery_pricing';
 
   return (
     <div className="space-y-6">
@@ -701,6 +712,36 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {/* PRESCRIPTION TICKETS & QUOTATIONS WORKFLOW */}
+      {isPrescriptionTicketsSection && (
+        <PrescriptionTicketManagement
+          currentUser={activeUser || {
+            id: 'admin-current',
+            name: 'Admin Pharmacist',
+            email: 'admin@afyaconnect.co.ke',
+            role: 'admin',
+            pharmacy_id: activePharmacy?.id || 'pharm-central',
+          }}
+          activePharmacy={activePharmacy || null}
+          allPharmacies={allPharmacies}
+          onNavigate={(tab) => onTabChange && onTabChange(tab)}
+        />
+      )}
+
+      {/* DELIVERY PRICING ENGINE SETTINGS */}
+      {isDeliveryPricingSection && (
+        <DeliveryPricingSettings
+          activePharmacy={activePharmacy || null}
+          currentUser={activeUser || {
+            id: 'admin-current',
+            name: 'Admin Pharmacist',
+            email: 'admin@afyaconnect.co.ke',
+            role: 'admin',
+            pharmacy_id: activePharmacy?.id || 'pharm-central',
+          }}
+        />
       )}
 
       {/* ========================================================================= */}
@@ -2113,6 +2154,18 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => setDeliverySubTab('reports')}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  deliverySubTab === 'reports'
+                    ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>Delivery Reports</span>
+              </button>
+
               {deliverySubTab === 'deliveries' ? (
                 <button
                   onClick={() => setShowScheduleDeliveryModal(true)}
@@ -2121,7 +2174,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                   <Plus className="w-4 h-4" />
                   <span>Schedule New Delivery</span>
                 </button>
-              ) : (
+              ) : deliverySubTab === 'couriers' ? (
                 <button
                   onClick={() => handleOpenCourierModal()}
                   className="flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
@@ -2129,11 +2182,22 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                   <Plus className="w-4 h-4" />
                   <span>Register Courier Partner</span>
                 </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setDeliverySubTab('deliveries');
+                    setShowScheduleDeliveryModal(true);
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Schedule New Delivery</span>
+                </button>
               )}
             </div>
           </div>
 
-          {/* Sub-Tabs: Deliveries vs Couriers */}
+          {/* Sub-Tabs: Deliveries vs Couriers vs Reports */}
           <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 pt-1 rounded-t-xl border-x">
             <div className="flex items-center gap-2">
               <button
@@ -2164,6 +2228,18 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-100 text-emerald-800 font-semibold">
                   {couriers.length} registered
                 </span>
+              </button>
+
+              <button
+                onClick={() => setDeliverySubTab('reports')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  deliverySubTab === 'reports'
+                    ? 'border-blue-600 text-blue-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>Delivery Reports &amp; Analytics</span>
               </button>
             </div>
 
@@ -2693,6 +2769,22 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               </div>
             );
           })()}
+
+          {/* TAB 3: DELIVERY REPORTS & ANALYTICS */}
+          {deliverySubTab === 'reports' && (
+            <DeliveryReportView
+              deliveryTasks={deliveryTasks}
+              couriers={couriers}
+              role="admin"
+              pharmacyName={activePharmacy?.name}
+              currentUserId={activeUser?.id}
+              currentUserName={activeUser?.name}
+              onScheduleNew={() => {
+                setDeliverySubTab('deliveries');
+                setShowScheduleDeliveryModal(true);
+              }}
+            />
+          )}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Mail,
   Key,
@@ -39,6 +39,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 }) => {
   // Active door view: 'selector' | 'facility'
   const [activePortalDoor, setActivePortalDoor] = useState<'selector' | 'facility'>('selector');
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [activePortalDoor]);
 
   // Facility Login state
   const [emailInput, setEmailInput] = useState('');

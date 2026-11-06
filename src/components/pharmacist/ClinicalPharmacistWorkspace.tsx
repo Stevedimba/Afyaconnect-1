@@ -28,6 +28,9 @@ import {
   Truck,
   ShieldCheck,
   ShoppingCart,
+  BarChart3,
+  Snowflake,
+  MapPin,
 } from 'lucide-react';
 import {
   PatientRecord,
@@ -39,6 +42,8 @@ import {
   AuditLog,
   UserSession,
   SubscriptionTier,
+  DeliveryTask,
+  CourierPartner,
 } from '../../types';
 import { api, getSession } from '../../services/api';
 import { Patient360View } from '../patient360/Patient360View';
@@ -48,6 +53,8 @@ import { PharmacistDashboard } from './PharmacistDashboard';
 import { FeatureGatedCard } from '../subscription/FeatureGatedCard';
 import { PatientFormModal } from '../patient/PatientFormModal';
 import { RoleReportsView } from '../reports/RoleReportsView';
+import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicketManagement';
+import { DeliveryReportView } from '../delivery/DeliveryReportView';
 
 interface ClinicalPharmacistWorkspaceProps {
   patients: PatientRecord[];
@@ -68,7 +75,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [activePharmacy, setActivePharmacy] = useState<any>(null);
   const [currentPlan, setCurrentPlan] = useState<SubscriptionTier>('standard');
   const [workspaceMode, setWorkspaceMode] = useState<
-    'dashboard' | 'patient360' | 'action_queue' | 'care_plans' | 'prescriptions' | 'reports'
+    'dashboard' | 'patient360' | 'action_queue' | 'care_plans' | 'prescriptions' | 'reports' | 'delivery'
   >(
     activePatientId
       ? 'patient360'
@@ -78,11 +85,18 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       ? 'action_queue'
       : activeTab === 'care:plans' || activeTab === 'care_plans'
       ? 'care_plans'
+      : activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets'
+      ? 'prescriptions'
       : activeTab === 'prescriptions' || activeTab === 'pharmacy:dispensing'
       ? 'prescriptions'
       : activeTab === 'reports'
       ? 'reports'
+      : activeTab === 'delivery'
+      ? 'delivery'
       : 'dashboard'
+  );
+  const [rxSubTab, setRxSubTab] = useState<'tickets' | 'queue'>(
+    activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' ? 'tickets' : 'tickets'
   );
   const [patientScope, setPatientScope] = useState<'care_team' | 'assigned_to_me'>('care_team');
   const [searchQuery, setSearchQuery] = useState('');
@@ -138,6 +152,29 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     notes: '',
   });
 
+  // Delivery & Dispatch Operations State for Pharmacist
+  const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
+  const [couriers, setCouriers] = useState<CourierPartner[]>([]);
+  const [deliverySubTab, setDeliverySubTab] = useState<'queue' | 'couriers' | 'reports'>('queue');
+  const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'pending' | 'out_for_delivery' | 'delivered'>('all');
+  const [deliverySearchQuery, setDeliverySearchQuery] = useState('');
+  const [showScheduleDeliveryModal, setShowScheduleDeliveryModal] = useState(false);
+  const [deliveryFeedback, setDeliveryFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // New Delivery Schedule Form
+  const [newDeliveryForm, setNewDeliveryForm] = useState({
+    patient_id: '',
+    medication_summary: '',
+    delivery_address: '',
+    delivery_window: 'Morning (08:00 AM - 11:00 AM)',
+    contact_phone: '',
+    courier_id: '',
+    delivery_fee_kes: 150,
+    cold_chain_required: false,
+    tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
+    notes: '',
+  });
+
   useEffect(() => {
     api.getPharmacies().then((pharmacies) => {
       const match = pharmacies.find((p) => p.id === currentUser.pharmacy_id);
@@ -169,12 +206,126 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setWorkspaceMode('action_queue');
     } else if (activeTab === 'care:plans' || activeTab === 'care_plans') {
       setWorkspaceMode('care_plans');
+    } else if (activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets') {
+      setWorkspaceMode('prescriptions');
+      setRxSubTab('tickets');
     } else if (activeTab === 'prescriptions' || activeTab === 'pharmacy:dispensing') {
       setWorkspaceMode('prescriptions');
     } else if (activeTab === 'reports') {
       setWorkspaceMode('reports');
+    } else if (activeTab === 'delivery') {
+      setWorkspaceMode('delivery');
     }
   }, [activeTab]);
+
+  const loadDeliveryData = async () => {
+    try {
+      const phId = currentUser.pharmacy_id || 'pharmacy-1791962027266-876';
+      const [tasks, courierList] = await Promise.all([
+        api.getDeliveryTasks(),
+        api.getCouriers(phId).catch(() => []),
+      ]);
+      setDeliveryTasks(tasks || []);
+      setCouriers(courierList || []);
+    } catch (e) {
+      console.error('Failed to load delivery data', e);
+    }
+  };
+
+  useEffect(() => {
+    if (workspaceMode === 'delivery') {
+      loadDeliveryData();
+    }
+  }, [workspaceMode, currentUser.pharmacy_id]);
+
+  const handleUpdateDeliveryStatus = async (taskId: string, newStatus: DeliveryTask['status']) => {
+    try {
+      const res = await api.updateDeliveryStatus(taskId, newStatus);
+      if (res && res.success && res.task) {
+        setDeliveryTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
+        setDeliveryFeedback({
+          type: 'success',
+          message: `Delivery task updated to ${newStatus.toUpperCase()} successfully.`,
+        });
+      } else {
+        setDeliveryTasks((prev) =>
+          prev.map((t) => (t.id === taskId ? { ...t, status: newStatus } : t))
+        );
+        setDeliveryFeedback({
+          type: 'success',
+          message: `Delivery status updated to ${newStatus.toUpperCase()}.`,
+        });
+      }
+      setTimeout(() => setDeliveryFeedback(null), 3500);
+    } catch (err: any) {
+      setDeliveryFeedback({ type: 'error', message: err.message || 'Failed to update delivery status' });
+      setTimeout(() => setDeliveryFeedback(null), 3500);
+    }
+  };
+
+  const handleScheduleDelivery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const assignedCourier = couriers.find((c) => c.id === newDeliveryForm.courier_id);
+    const selectedPatientRec = patients.find((p) => p.id === newDeliveryForm.patient_id);
+
+    const payload: Partial<DeliveryTask> = {
+      pharmacy_id: currentUser.pharmacy_id || 'pharmacy-a',
+      patient_id: newDeliveryForm.patient_id,
+      patient_name: selectedPatientRec?.name || 'Patient',
+      patient_number: selectedPatientRec?.patient_number || '',
+      medication_summary: newDeliveryForm.medication_summary || 'Prescribed Chronic Medications',
+      delivery_address: newDeliveryForm.delivery_address,
+      contact_phone: newDeliveryForm.contact_phone,
+      delivery_window: newDeliveryForm.delivery_window,
+      courier_id: assignedCourier?.id,
+      courier_name: assignedCourier?.name,
+      courier_phone: assignedCourier?.phone,
+      delivery_fee_kes: Number(newDeliveryForm.delivery_fee_kes) || 150,
+      cold_chain_required: Boolean(newDeliveryForm.cold_chain_required),
+      tamper_seal_number: newDeliveryForm.tamper_seal_number || `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
+      scheduled_by_id: currentUser.id,
+      scheduled_by_name: currentUser.name,
+      scheduled_by_role: 'pharmacist',
+      scheduled_date: new Date().toISOString().split('T')[0],
+      delivery_notes: newDeliveryForm.notes || 'Handled under supervision of Registered Pharmacist.',
+      doorstep_instructions: 'Contactless handover. Verify patient identification before unsealing.',
+      status: 'pending',
+    };
+
+    try {
+      const res = await api.createDeliveryTask(payload);
+      if (res && res.success && res.task) {
+        setDeliveryTasks([res.task, ...deliveryTasks]);
+      } else {
+        const fallback: DeliveryTask = {
+          id: `del-${Date.now()}`,
+          task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
+          ...(payload as any),
+        };
+        setDeliveryTasks([fallback, ...deliveryTasks]);
+      }
+      setShowScheduleDeliveryModal(false);
+      setNewDeliveryForm({
+        patient_id: '',
+        medication_summary: '',
+        delivery_address: '',
+        delivery_window: 'Morning (08:00 AM - 11:00 AM)',
+        contact_phone: '',
+        courier_id: '',
+        delivery_fee_kes: 150,
+        cold_chain_required: false,
+        tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
+        notes: '',
+      });
+      setDeliveryFeedback({
+        type: 'success',
+        message: `Delivery scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'fleet courier'}.`,
+      });
+      setTimeout(() => setDeliveryFeedback(null), 4000);
+    } catch (err: any) {
+      alert(err.message || 'Failed to schedule delivery');
+    }
+  };
 
   useEffect(() => {
     if (workspaceMode === 'prescriptions') {
@@ -537,23 +688,57 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
         </div>
       ) : workspaceMode === 'prescriptions' ? (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-emerald-600" />
-                  Prescriptions Verification &amp; Dispensing Queue
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Screen outpatient clinic orders, verify dosage safety, cross-check drug allergies &amp; authorize batches
-                </p>
+          {/* Sub-tab strip */}
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+            <button
+              onClick={() => setRxSubTab('tickets')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                rxSubTab === 'tickets'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Customer Prescription Tickets (Live Quotations &amp; Fulfilment)</span>
+            </button>
+            <button
+              onClick={() => setRxSubTab('queue')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                rxSubTab === 'queue'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <Pill className="w-3.5 h-3.5" />
+              <span>Clinical Dispensary Verification Queue</span>
+            </button>
+          </div>
+
+          {rxSubTab === 'tickets' ? (
+            <PrescriptionTicketManagement
+              currentUser={currentUser}
+              activePharmacy={activePharmacy}
+              allPharmacies={[]}
+              onNavigate={(tab) => onTabChange && onTabChange(tab)}
+            />
+          ) : (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-emerald-600" />
+                    Prescriptions Verification &amp; Dispensing Queue
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Screen outpatient clinic orders, verify dosage safety, cross-check drug allergies &amp; authorize batches
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
+                    {prescriptions.length || 5} Orders Pending Clinical Check
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
-                  {prescriptions.length || 5} Orders Pending Clinical Check
-                </span>
-              </div>
-            </div>
 
             {/* Prescriptions List */}
             <div className="space-y-3">
@@ -735,7 +920,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               )}
             </div>
           </div>
-        </div>
+        )}
+      </div>
       ) : workspaceMode === 'reports' ? (
         <RoleReportsView
           role="pharmacist"

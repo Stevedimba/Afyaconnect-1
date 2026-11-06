@@ -6888,6 +6888,12 @@ app.post('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
     courier_phone,
     notes,
     priority = 'normal',
+    scheduled_by_id,
+    scheduled_by_name,
+    scheduled_by_role,
+    delivery_fee_kes,
+    cold_chain_required,
+    tamper_seal_number,
   } = req.body;
 
   const targetPharmacyId = pharmacy_id || user.pharmacy_id || 'pharmacy-a';
@@ -6922,6 +6928,12 @@ app.post('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
     status: 'pending',
     scheduled_date: new Date().toISOString().slice(0, 10),
     delivery_notes: notes || '',
+    scheduled_by_id: scheduled_by_id || user.id,
+    scheduled_by_name: scheduled_by_name || user.name,
+    scheduled_by_role: scheduled_by_role || user.role,
+    delivery_fee_kes: typeof delivery_fee_kes === 'number' ? delivery_fee_kes : (delivery_fee_kes ? Number(delivery_fee_kes) : 150),
+    cold_chain_required: Boolean(cold_chain_required),
+    tamper_seal_number: tamper_seal_number || `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
   };
 
   deliveryTasks.unshift(newTask);

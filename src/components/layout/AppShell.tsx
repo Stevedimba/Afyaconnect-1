@@ -42,6 +42,7 @@ import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types
 import { NotificationDrawer } from './NotificationDrawer';
 import { HelpGuideModal } from './HelpGuideModal';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
+import { api } from '../../services/api';
 
 interface AppShellProps {
   currentRole: Role;
@@ -106,6 +107,27 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [showPackageModal, setShowPackageModal] = useState(false);
   const [showCongratulationsBanner, setShowCongratulationsBanner] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [unreadTicketsCount, setUnreadTicketsCount] = useState<number>(0);
+
+  React.useEffect(() => {
+    const fetchUnread = async () => {
+      try {
+        const phId = currentRole === 'superadmin' ? undefined : activePharmacy?.id || currentUser.pharmacy_id;
+        const res = await api.getPrescriptionTickets(phId);
+        if (res && res.unread_new_count !== undefined) {
+          setUnreadTicketsCount(res.unread_new_count);
+        } else if (res && res.tickets) {
+          const newCount = res.tickets.filter((t: any) => t.status === 'NEW – AWAITING PHARMACY RESPONSE').length;
+          setUnreadTicketsCount(newCount);
+        }
+      } catch {
+        // silent fallback
+      }
+    };
+    fetchUnread();
+    const interval = setInterval(fetchUnread, 15000);
+    return () => clearInterval(interval);
+  }, [currentRole, activePharmacy?.id, currentUser.pharmacy_id]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,9 +170,11 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'PHARMACY',
           items: [
             { id: 'pos', label: 'Point of Sale (POS)', icon: <ShoppingCart className="w-4 h-4" /> },
+            { id: 'prescriptions:tickets', label: 'Prescription Tickets', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
             { id: 'prescriptions', label: 'Prescriptions', icon: <FileText className="w-4 h-4" /> },
             { id: 'pharmacy:dispensing', label: 'Dispensing', icon: <Pill className="w-4 h-4" /> },
             { id: 'inventory', label: 'Dispensary Stock & Pricing', icon: <Layers className="w-4 h-4" /> },
+            { id: 'delivery', label: 'Deliveries & Logistics', icon: <Truck className="w-4 h-4" /> },
           ],
         },
         {
@@ -182,6 +206,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           items: [
             { id: 'patients:directory', label: 'Patients', icon: <Users className="w-4 h-4" /> },
             { id: 'patients:chronic', label: 'Chronic Care', icon: <HeartPulse className="w-4 h-4" /> },
+            { id: 'prescription_tickets', label: 'Prescription Tickets', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
             { id: 'prescriptions', label: 'Prescriptions', icon: <FileText className="w-4 h-4" /> },
             { id: 'patients:followups', label: 'Refills & Follow-ups', icon: <Calendar className="w-4 h-4" /> },
           ],
@@ -218,6 +243,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'SETTINGS',
           items: [
             { id: 'settings', label: 'Pharmacy Profile', icon: <Settings className="w-4 h-4" /> },
+            { id: 'settings:delivery_pricing', label: 'Delivery Pricing Engine', icon: <Truck className="w-4 h-4" /> },
             { id: 'settings:access', label: 'Staff Access & Permissions', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'settings:branding', label: 'Logo & Branding', icon: <ImageIcon className="w-4 h-4" /> },
             { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
@@ -260,6 +286,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'PLATFORM',
           items: [
             { id: 'tenants', label: 'Facilities & Tenants', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
             { id: 'onboarding', label: 'Onboarding Engine', icon: <Users className="w-4 h-4" /> },
             { id: 'customers', label: 'Customer Accounts', icon: <HeartPulse className="w-4 h-4" /> },
           ],
@@ -311,6 +338,9 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const checkIsActive = (itemId: string, currentTab: string): boolean => {
     if (itemId === currentTab) return true;
+    if ((itemId === 'prescription_tickets' || itemId === 'prescriptions:tickets' || itemId === 'tickets:analytics') &&
+        (currentTab === 'prescription_tickets' || currentTab === 'prescriptions:tickets' || currentTab === 'tickets:analytics' || currentTab === 'tickets')) return true;
+    if (itemId === 'settings:delivery_pricing' && (currentTab === 'settings:delivery_pricing' || currentTab === 'delivery_pricing')) return true;
     if ((itemId === 'pharmacy:pos' || itemId === 'pos') && (currentTab === 'pos' || currentTab === 'pharmacy:pos')) return true;
     if (itemId === 'patients' && currentTab.startsWith('patients')) return true;
     if (itemId === 'patients:directory' && (currentTab === 'patients' || currentTab === 'patients:directory')) return true;
@@ -971,6 +1001,40 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* MAIN WORKSPACE AREA */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
+          {/* Prominent NEW TICKET Alert Banner (Requirement 2) */}
+          {unreadTicketsCount > 0 && currentRole !== 'patient' && (
+            <div className="mb-5 p-4 bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 border-2 border-purple-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center shrink-0 animate-pulse">
+                  <FileText className="w-5 h-5 text-purple-300" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-[10px] uppercase tracking-wider bg-purple-500 text-white px-2.5 py-0.5 rounded-full">
+                      NEW TICKET ALERT
+                    </span>
+                    <span className="text-sm font-bold">
+                      {unreadTicketsCount} Prescription Ticket{unreadTicketsCount > 1 ? 's' : ''} Awaiting Response!
+                    </span>
+                  </div>
+                  <p className="text-xs text-purple-200 mt-1">
+                    Customer uploaded a prescription requiring pharmacy pricing, inventory availability review &amp; itemised quotation.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentRole === 'superadmin') handleNavClick('tickets:analytics');
+                  else if (currentRole === 'admin') handleNavClick('prescription_tickets');
+                  else handleNavClick('prescriptions:tickets');
+                }}
+                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl transition-all cursor-pointer shrink-0 text-xs shadow-md flex items-center justify-center gap-1.5"
+              >
+                <span>Open Prescription Tickets →</span>
+              </button>
+            </div>
+          )}
           {currentUser?.must_change_password && onOpenFirstLoginModal && (
             <div className="mb-5 p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-xs animate-in fade-in duration-200">
               <div className="flex items-start sm:items-center gap-2.5">

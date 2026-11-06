@@ -609,6 +609,7 @@ export interface PharmacyTenant {
   operating_hours?: string;
   delivery_available?: boolean;
   delivery_fee?: number;
+  delivery_pricing?: DeliveryPricingConfig;
   distance_km?: number;
   contact_phone?: string;
   latitude?: number;
@@ -1246,6 +1247,12 @@ export interface DeliveryTask {
   delivered_at?: string;
   delivery_notes?: string;
   doorstep_instructions?: string;
+  scheduled_by_id?: string;
+  scheduled_by_name?: string;
+  scheduled_by_role?: string;
+  delivery_fee_kes?: number;
+  cold_chain_required?: boolean;
+  tamper_seal_number?: string;
 }
 
 export interface AuditLog {
@@ -2431,3 +2438,133 @@ export interface CustomerNotificationItem {
   link_tab?: string;
   reference_id?: string;
 }
+
+// ==========================================
+// PRESCRIPTION TICKETING & ITEMISED QUOTATION WORKFLOW
+// ==========================================
+
+export interface DeliveryPricingConfig {
+  base_fee_kes: number; // e.g. 100
+  per_km_rate_kes: number; // e.g. 25
+  minimum_fee_kes: number; // e.g. 100
+  maximum_fee_kes?: number; // e.g. 1000
+  maximum_radius_km: number; // e.g. 25
+  free_delivery_threshold_kes?: number; // e.g. 5000
+  is_enabled: boolean;
+  updated_at?: string;
+  updated_by?: string;
+}
+
+export type PrescriptionTicketStatus =
+  | 'NEW – AWAITING PHARMACY RESPONSE'
+  | 'NEW'
+  | 'VIEWED'
+  | 'QUOTATION IN PROGRESS'
+  | 'QUOTATION SENT'
+  | 'CUSTOMER REVIEW'
+  | 'ACCEPTED'
+  | 'DECLINED'
+  | 'PAYMENT PENDING'
+  | 'PAID'
+  | 'PROCESSING'
+  | 'READY FOR COLLECTION'
+  | 'OUT FOR DELIVERY'
+  | 'COMPLETED'
+  | 'NEEDS CLARIFICATION'
+  | 'PARTIALLY AVAILABLE'
+  | 'REJECTED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
+export interface PrescriptionTicketItem {
+  item_number: number;
+  medicine_name: string;
+  strength: string;
+  dosage_form: string; // Tablet, Syrup, Capsule, Injection, Inhaler, Drops, etc.
+  quantity: number;
+  unit_price_kes: number;
+  total_kes: number;
+  availability: 'available' | 'partially_available' | 'out_of_stock' | 'alternative_suggested';
+  is_alternative?: boolean;
+  alternative_reason?: string;
+}
+
+export interface PrescriptionTicketQuotation {
+  quotation_number: string;
+  items: PrescriptionTicketItem[];
+  medicine_subtotal_kes: number;
+  delivery_fee_kes: number;
+  service_fee_kes: number;
+  other_charges_kes: number;
+  grand_total_kes: number;
+  distance_km?: number;
+  delivery_rate_applied?: {
+    base_rate: number;
+    per_km_rate: number;
+    calculated_distance_km: number;
+  };
+  comments?: string;
+  quoted_at: string;
+  valid_until: string;
+  status: 'draft' | 'submitted' | 'accepted' | 'declined' | 'locked';
+  is_locked?: boolean;
+  locked_at?: string;
+}
+
+export interface TicketAuditTrailEntry {
+  timestamp: string;
+  user_id: string;
+  user_name: string;
+  user_role: string;
+  previous_status: string;
+  new_status: string;
+  comments?: string;
+}
+
+export interface TicketClarificationMessage {
+  id: string;
+  sender_role: 'pharmacy' | 'customer' | 'admin';
+  sender_id: string;
+  sender_name: string;
+  message: string;
+  timestamp: string;
+}
+
+export interface PrescriptionTicket {
+  id: string; // Unique Prescription Ticket ID (e.g. TKT-RX-2026-0842)
+  ticket_number: string;
+  customer_id: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email: string;
+  dependant_id?: string;
+  dependant_name?: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  file_url: string;
+  file_name: string;
+  file_type: 'image' | 'pdf';
+  submission_date: string;
+  delivery_type: 'delivery' | 'collection';
+  delivery_address?: string;
+  delivery_coordinates?: {
+    lat: number;
+    lng: number;
+  };
+  distance_km?: number;
+  status: PrescriptionTicketStatus;
+  opened_by_pharmacy: boolean;
+  opened_at?: string;
+  opened_by_user_id?: string;
+  opened_by_user_name?: string;
+  customer_notes?: string;
+  allow_generic?: boolean;
+  pharmacy_notes?: string;
+  rejection_reason?: string;
+  quotation?: PrescriptionTicketQuotation;
+  clarification_thread: TicketClarificationMessage[];
+  audit_trail: TicketAuditTrailEntry[];
+  created_at: string;
+  updated_at: string;
+}
+

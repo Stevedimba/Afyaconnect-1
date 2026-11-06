@@ -79,6 +79,8 @@ import {
   ClinicalRecordShare,
   CustomerMedicationReminder,
   CustomerNotificationItem,
+  PrescriptionTicket,
+  DeliveryPricingConfig,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -2813,6 +2815,203 @@ export const api = {
       throw new Error(err.error || `HTTP ${res.status}`);
     }
     return res.json();
+  },
+
+  // ==========================================
+  // PRESCRIPTION TICKETING & ITEMISED QUOTATION WORKFLOW
+  // ==========================================
+
+  async createPrescriptionTicket(payload: {
+    customer_id: string;
+    customer_name: string;
+    customer_phone: string;
+    customer_email: string;
+    dependant_id?: string;
+    dependant_name?: string;
+    pharmacy_id: string;
+    file_url: string;
+    file_name: string;
+    file_type: 'image' | 'pdf';
+    delivery_type: 'delivery' | 'collection';
+    delivery_address?: string;
+    delivery_coordinates?: { lat: number; lng: number };
+    customer_notes?: string;
+    allow_generic?: boolean;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket; estimated_delivery?: any }> {
+    const res = await fetch('/api/tickets/create', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPrescriptionTickets(pharmacyId?: string, customerId?: string, status?: string): Promise<{ tickets: PrescriptionTicket[]; total: number; unread_new_count: number }> {
+    const params = new URLSearchParams();
+    if (pharmacyId) params.set('pharmacy_id', pharmacyId);
+    if (customerId) params.set('customer_id', customerId);
+    if (status) params.set('status', status);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const res = await fetch(`/api/tickets${qs}`, { headers: getHeaders() });
+    if (!res.ok) return { tickets: [], total: 0, unread_new_count: 0 };
+    const data = await res.json();
+    return {
+      tickets: data.tickets || [],
+      total: data.total || (data.tickets || []).length,
+      unread_new_count: data.unread_new_count || 0,
+    };
+  },
+
+  async getPrescriptionTicketById(id: string): Promise<PrescriptionTicket> {
+    const res = await fetch(`/api/tickets/${id}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.ticket;
+  },
+
+  async openPrescriptionTicket(id: string, user_id?: string, user_name?: string, user_role?: string): Promise<PrescriptionTicket> {
+    const res = await fetch(`/api/tickets/${id}/open`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ user_id, user_name, user_role }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return data.ticket;
+  },
+
+  async submitPrescriptionQuotation(id: string, payload: {
+    items: any[];
+    comments?: string;
+    delivery_fee_override?: number;
+    is_draft?: boolean;
+    user_id?: string;
+    user_name?: string;
+    user_role?: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/quote`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async sendTicketClarification(id: string, payload: {
+    sender_role: 'pharmacy' | 'customer' | 'admin';
+    sender_id: string;
+    sender_name: string;
+    message: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/clarify`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async respondToQuotation(id: string, payload: {
+    action: 'accept' | 'decline' | 'clarify';
+    reason?: string;
+    customer_id?: string;
+    customer_name?: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/respond-quote`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async rejectPrescriptionTicket(id: string, payload: {
+    reason: string;
+    user_id?: string;
+    user_name?: string;
+    user_role?: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/reject`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updatePrescriptionTicketStatus(id: string, payload: {
+    status: string;
+    comments?: string;
+    user_id?: string;
+    user_name?: string;
+    user_role?: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/status`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getDeliveryPricing(pharmacyId?: string): Promise<{ success: boolean; pricing: DeliveryPricingConfig; pharmacy_name?: string }> {
+    const qs = pharmacyId ? `?pharmacy_id=${pharmacyId}` : '';
+    const res = await fetch(`/api/delivery-pricing${qs}`, { headers: getHeaders() });
+    if (!res.ok) {
+      throw new Error('Failed to retrieve delivery pricing');
+    }
+    return res.json();
+  },
+
+  async updateDeliveryPricing(pharmacyId: string, pricing: DeliveryPricingConfig, userName?: string): Promise<{ success: boolean; pricing: DeliveryPricingConfig }> {
+    const res = await fetch('/api/delivery-pricing', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ pharmacy_id: pharmacyId, pricing, user_name: userName }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPrescriptionTicketStats(pharmacyId?: string): Promise<any> {
+    const qs = pharmacyId ? `?pharmacy_id=${pharmacyId}` : '';
+    const res = await fetch(`/api/tickets/stats${qs}`, { headers: getHeaders() });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.stats;
   },
 
   async createCustomerOrder(payload: any): Promise<CustomerOrder> {

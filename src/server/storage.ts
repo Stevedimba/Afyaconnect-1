@@ -57,6 +57,8 @@ import {
   ClinicalRecordShare,
   CustomerMedicationReminder,
   CustomerNotificationItem,
+  PrescriptionTicket,
+  DeliveryPricingConfig,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -159,6 +161,8 @@ export interface DatabaseState {
   clinicalRecordShares?: ClinicalRecordShare[];
   customerReminders?: CustomerMedicationReminder[];
   customerNotifications?: CustomerNotificationItem[];
+  prescriptionTickets?: PrescriptionTicket[];
+  defaultDeliveryPricing?: DeliveryPricingConfig;
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -398,6 +402,20 @@ class StorageManager {
         if (!this.state.clinicalRecordShares) this.state.clinicalRecordShares = [];
         if (!this.state.customerReminders) this.state.customerReminders = [];
         if (!this.state.customerNotifications) this.state.customerNotifications = [];
+        if (!this.state.prescriptionTickets) this.state.prescriptionTickets = [];
+        if (!this.state.defaultDeliveryPricing) {
+          this.state.defaultDeliveryPricing = {
+            base_fee_kes: 100,
+            per_km_rate_kes: 25,
+            minimum_fee_kes: 100,
+            maximum_fee_kes: 1200,
+            maximum_radius_km: 30,
+            free_delivery_threshold_kes: 5000,
+            is_enabled: true,
+            updated_at: new Date().toISOString(),
+            updated_by: 'SuperAdmin System Default',
+          };
+        }
         if (!this.state.subscriptionPackages) {
           try {
             const pkgFile = path.resolve(DATA_DIR, 'subscription_packages.json');
