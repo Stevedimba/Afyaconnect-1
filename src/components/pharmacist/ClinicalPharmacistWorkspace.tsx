@@ -922,6 +922,468 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
           </div>
         )}
       </div>
+      ) : workspaceMode === 'delivery' ? (
+        <div className="space-y-6">
+          {deliveryFeedback && (
+            <div
+              className={`p-3 border text-xs rounded-lg flex items-center gap-2 ${
+                deliveryFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {deliveryFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{deliveryFeedback.message}</span>
+            </div>
+          )}
+
+          {/* Top Control Bar: Header & Primary Action */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+            <div>
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5 text-emerald-600" />
+                <h2 className="text-base font-bold text-slate-900">
+                  Dispensary Medication Deliveries &amp; Logistics
+                </h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Clinical dispatch verification, courier handover tracking, cold-chain assurance, and tamper-evident seal audit
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={loadDeliveryData}
+                className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                title="Refresh delivery tasks"
+              >
+                <Clock className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setShowScheduleDeliveryModal(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Schedule New Delivery</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Sub-Tabs: Queue vs Couriers vs Reports */}
+          <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 pt-1 rounded-t-xl border-x">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setDeliverySubTab('queue')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  deliverySubTab === 'queue'
+                    ? 'border-slate-900 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Truck className="w-4 h-4" />
+                <span>Deliveries &amp; Dispatch Queue</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700">
+                  {deliveryTasks.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setDeliverySubTab('couriers')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  deliverySubTab === 'couriers'
+                    ? 'border-emerald-600 text-emerald-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                <span>Courier Fleet Partners Onboard</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-100 text-emerald-800 font-semibold">
+                  {couriers.length} registered
+                </span>
+              </button>
+
+              <button
+                onClick={() => setDeliverySubTab('reports')}
+                className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
+                  deliverySubTab === 'reports'
+                    ? 'border-blue-600 text-blue-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>My Dispensary Delivery Report</span>
+              </button>
+            </div>
+
+            <span className="text-[11px] text-slate-400 font-mono hidden md:inline-block">
+              Dispensary: {activePharmacy?.name || 'AfyaConnect Partner'}
+            </span>
+          </div>
+
+          {/* TAB 1: DELIVERIES QUEUE */}
+          {deliverySubTab === 'queue' && (
+            <div className="space-y-6">
+              {/* 4 Summary Performance Metrics */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-xs">
+                  <div className="text-xs font-medium text-slate-500 flex items-center justify-between">
+                    <span>Total Scheduled</span>
+                    <Truck className="w-4 h-4 text-slate-400" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                    {deliveryTasks.length}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">Active delivery workload</div>
+                </div>
+
+                <div className="p-4 bg-white rounded-xl border border-amber-200 shadow-xs bg-amber-50/20">
+                  <div className="text-xs font-medium text-amber-800 flex items-center justify-between">
+                    <span>Pending Dispatch</span>
+                    <Clock className="w-4 h-4 text-amber-600" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-amber-700 mt-2">
+                    {deliveryTasks.filter((t) => t.status === 'pending').length}
+                  </div>
+                  <div className="text-[11px] text-amber-600 mt-1">Awaiting rider checkout</div>
+                </div>
+
+                <div className="p-4 bg-white rounded-xl border border-blue-200 shadow-xs bg-blue-50/20">
+                  <div className="text-xs font-medium text-blue-800 flex items-center justify-between">
+                    <span>Out for Delivery</span>
+                    <Truck className="w-4 h-4 text-blue-600" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-blue-700 mt-2">
+                    {deliveryTasks.filter((t) => t.status === 'out_for_delivery' || t.status === 'dispatched').length}
+                  </div>
+                  <div className="text-[11px] text-blue-600 mt-1">In transit on route</div>
+                </div>
+
+                <div className="p-4 bg-white rounded-xl border border-emerald-200 shadow-xs bg-emerald-50/20">
+                  <div className="text-xs font-medium text-emerald-800 flex items-center justify-between">
+                    <span>Completed Handover</span>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
+                    {deliveryTasks.filter((t) => t.status === 'delivered').length}
+                  </div>
+                  <div className="text-[11px] text-emerald-600 mt-1">Handed over to patient</div>
+                </div>
+              </div>
+
+              {/* Filter Pills & Search */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+                <div className="flex items-center gap-1 overflow-x-auto text-xs font-medium">
+                  <button
+                    onClick={() => setDeliveryFilter('all')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      deliveryFilter === 'all'
+                        ? 'bg-slate-900 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    All Deliveries ({deliveryTasks.length})
+                  </button>
+                  <button
+                    onClick={() => setDeliveryFilter('pending')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      deliveryFilter === 'pending'
+                        ? 'bg-amber-600 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Pending Dispatch ({deliveryTasks.filter((t) => t.status === 'pending').length})
+                  </button>
+                  <button
+                    onClick={() => setDeliveryFilter('out_for_delivery')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      deliveryFilter === 'out_for_delivery'
+                        ? 'bg-blue-600 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Out for Delivery ({deliveryTasks.filter((t) => t.status === 'out_for_delivery' || t.status === 'dispatched').length})
+                  </button>
+                  <button
+                    onClick={() => setDeliveryFilter('delivered')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      deliveryFilter === 'delivered'
+                        ? 'bg-emerald-600 text-white font-semibold'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Completed ({deliveryTasks.filter((t) => t.status === 'delivered').length})
+                  </button>
+                </div>
+
+                <div className="relative sm:w-64">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Search patient, code, seal..."
+                    value={deliverySearchQuery}
+                    onChange={(e) => setDeliverySearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              {/* Tasks Table */}
+              <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="py-3 px-4">Task &amp; Recipient</th>
+                        <th className="py-3 px-4">Medication Summary</th>
+                        <th className="py-3 px-4">Delivery Address</th>
+                        <th className="py-3 px-4">Assigned Courier Partner</th>
+                        <th className="py-3 px-4">Window &amp; Status</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      {deliveryTasks
+                        .filter((task) => {
+                          if (deliveryFilter !== 'all' && task.status !== deliveryFilter) return false;
+                          if (deliverySearchQuery.trim()) {
+                            const q = deliverySearchQuery.toLowerCase();
+                            const matchCode = task.task_code?.toLowerCase().includes(q);
+                            const matchName = task.patient_name?.toLowerCase().includes(q);
+                            const matchRec = task.recipient_name?.toLowerCase().includes(q);
+                            const matchMed = task.medication_summary?.toLowerCase().includes(q);
+                            const matchCourier = task.courier_name?.toLowerCase().includes(q);
+                            const matchSeal = task.tamper_seal_number?.toLowerCase().includes(q);
+                            if (!matchCode && !matchName && !matchRec && !matchMed && !matchCourier && !matchSeal) {
+                              return false;
+                            }
+                          }
+                          return true;
+                        })
+                        .map((task) => (
+                          <tr key={task.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-slate-900">
+                                {task.patient_name || task.recipient_name}
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                <span className="font-bold text-slate-600">{task.task_code || `#AC-${task.id.slice(-5)}`}</span>
+                                {task.patient_number && <span> • {task.patient_number}</span>}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 max-w-xs">
+                              <div className="font-medium text-slate-800 line-clamp-1">
+                                {task.medication_summary || 'Prescribed Chronic Medicines'}
+                              </div>
+                              <div className="flex items-center gap-2 mt-0.5">
+                                {task.cold_chain_required && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-800 bg-cyan-50 px-1.5 py-0.2 rounded border border-cyan-200">
+                                    <Snowflake className="w-2.5 h-2.5" />
+                                    <span>Cold-Chain (2-8°C)</span>
+                                  </span>
+                                )}
+                                {task.tamper_seal_number && (
+                                  <span className="text-[10px] text-slate-500 font-mono">
+                                    Seal: {task.tamper_seal_number}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 max-w-xs">
+                              <div className="text-slate-800 truncate">{task.delivery_address}</div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                {task.contact_phone}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 font-medium text-slate-900">
+                                <Truck className="w-3.5 h-3.5 text-slate-500" />
+                                <span>{task.courier_name || 'In-House Courier'}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-400 font-mono pl-5">
+                                {task.courier_phone || 'Fleet Dispatch'}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="text-slate-600 text-xs">
+                                {task.delivery_window || 'After 10:00 AM'}
+                              </div>
+                              <div className="mt-1">
+                                {task.status === 'delivered' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                    DELIVERED
+                                  </span>
+                                ) : task.status === 'out_for_delivery' || task.status === 'dispatched' ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                                    IN TRANSIT
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                                    PENDING
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 whitespace-nowrap text-right">
+                              {task.status === 'pending' && (
+                                <button
+                                  onClick={() => handleUpdateDeliveryStatus(task.id, 'out_for_delivery')}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors"
+                                >
+                                  <Truck className="w-3.5 h-3.5" />
+                                  <span>Dispatch</span>
+                                </button>
+                              )}
+                              {(task.status === 'out_for_delivery' || task.status === 'dispatched') && (
+                                <button
+                                  onClick={() => handleUpdateDeliveryStatus(task.id, 'delivered')}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Verify Handover</span>
+                                </button>
+                              )}
+                              {task.status === 'delivered' && (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                  <span>Handover Verified</span>
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: COURIER FLEET PARTNERS ONBOARD */}
+          {deliverySubTab === 'couriers' && (
+            <div className="space-y-6">
+              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-emerald-600" />
+                    <span>Courier Fleet Partners Onboard</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Verified delivery riders and third-party logistics partners authorized for tamper-evident dispensary fulfillment
+                  </p>
+                </div>
+                <div className="text-xs text-slate-600 font-medium bg-emerald-50 text-emerald-800 px-3 py-1.5 rounded-lg border border-emerald-200">
+                  PPB GDP Compliance Validated
+                </div>
+              </div>
+
+              {/* Fleet Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {couriers.length === 0 ? (
+                  <div className="col-span-full p-12 bg-white rounded-xl border border-slate-200 text-center text-slate-400">
+                    <Truck className="w-8 h-8 mx-auto text-slate-300 mb-2" />
+                    <p className="font-semibold text-slate-700">No Courier Fleet Partners Onboard Yet</p>
+                    <p className="text-xs text-slate-400 mt-1">Admin can onboard and register courier partners from Facility Operations.</p>
+                  </div>
+                ) : (
+                  couriers.map((courier) => (
+                    <div
+                      key={courier.id}
+                      className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 hover:border-slate-300 transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center font-bold text-slate-800 text-xs">
+                              {courier.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div>
+                              <h4 className="font-bold text-slate-900 text-sm leading-tight">{courier.name}</h4>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                {courier.phone}
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                              courier.status === 'active'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-rose-100 text-rose-800 border border-rose-200'
+                            }`}
+                          >
+                            {courier.status}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 pt-3 border-t border-slate-100 space-y-2 text-xs">
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span className="text-slate-400">Model:</span>
+                            <span className="font-medium capitalize text-slate-800">
+                              {courier.courier_type.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span className="text-slate-400">Vehicle / Reg:</span>
+                            <span className="font-mono font-medium text-slate-800">
+                              {courier.vehicle_plate || courier.vehicle_type || 'Motorcycle'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-slate-600">
+                            <span className="text-slate-400">Operational Zones:</span>
+                            <span className="font-medium text-slate-800 text-right truncate max-w-[160px]">
+                              {courier.coverage_zones && courier.coverage_zones.length > 0
+                                ? courier.coverage_zones.join(', ')
+                                : 'Nairobi Metropolitan Area'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-2">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                            <span>PPB GDP Badge</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                            <Snowflake className="w-3 h-3 text-cyan-600" />
+                            <span>Cold-Chain Box Equipped</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                        <span className="text-[11px] text-slate-400">Total Handovers:</span>
+                        <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded text-xs">
+                          {courier.total_deliveries || 0}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: DISPENSARY DELIVERIES REPORT */}
+          {deliverySubTab === 'reports' && (
+            <DeliveryReportView
+              deliveryTasks={deliveryTasks}
+              couriers={couriers}
+              role="pharmacist"
+              currentUserId={currentUser.id}
+              currentUserName={currentUser.name}
+              pharmacyName={activePharmacy?.name}
+              onScheduleNew={() => setShowScheduleDeliveryModal(true)}
+            />
+          )}
+        </div>
       ) : workspaceMode === 'reports' ? (
         <RoleReportsView
           role="pharmacist"
@@ -1417,6 +1879,214 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 Authorize Emergency Access
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Schedule New Courier Delivery Modal for Pharmacist */}
+      {showScheduleDeliveryModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-emerald-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Schedule Dispensary Medication Delivery
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowScheduleDeliveryModal(false)}
+                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleScheduleDelivery} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Target Patient</label>
+                <select
+                  value={newDeliveryForm.patient_id}
+                  onChange={(e) => {
+                    const sel = patients.find((p) => p.id === e.target.value);
+                    setNewDeliveryForm({
+                      ...newDeliveryForm,
+                      patient_id: e.target.value,
+                      delivery_address: sel?.address || newDeliveryForm.delivery_address,
+                      contact_phone: sel?.phone || newDeliveryForm.contact_phone,
+                    });
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  required
+                >
+                  <option value="">Select a registered dispensary patient...</option>
+                  {patients.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.patient_number}) - {p.phone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Medication Package &amp; Items Summary
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Co-Diovan 160/12.5mg + Glucophage 500mg (30-day supply)"
+                  value={newDeliveryForm.medication_summary}
+                  onChange={(e) =>
+                    setNewDeliveryForm({ ...newDeliveryForm, medication_summary: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Delivery Destination</label>
+                  <input
+                    type="text"
+                    placeholder="House / Estate / Street"
+                    value={newDeliveryForm.delivery_address}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_address: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Recipient Phone</label>
+                  <input
+                    type="text"
+                    placeholder="+254 712 345 678"
+                    value={newDeliveryForm.contact_phone}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, contact_phone: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Delivery Time Window</label>
+                  <select
+                    value={newDeliveryForm.delivery_window}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_window: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Morning (08:00 AM - 11:00 AM)">Morning (08:00 AM - 11:00 AM)</option>
+                    <option value="Midday (11:00 AM - 02:00 PM)">Midday (11:00 AM - 02:00 PM)</option>
+                    <option value="Afternoon (02:00 PM - 05:00 PM)">Afternoon (02:00 PM - 05:00 PM)</option>
+                    <option value="Evening (05:00 PM - 07:00 PM)">Evening (05:00 PM - 07:00 PM)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Assigned Courier Partner</label>
+                  <select
+                    value={newDeliveryForm.courier_id}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, courier_id: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="">Select an active fleet courier...</option>
+                    {couriers.map((c) => (
+                      <option key={c.id} value={c.id} disabled={c.status === 'suspended'}>
+                        {c.name} ({c.courier_type.replace(/_/g, ' ')}) - {c.phone} {c.status === 'suspended' ? '[SUSPENDED]' : ''}
+                      </option>
+                    ))}
+                    {couriers.length === 0 && (
+                      <option value="in_house_default">Mwangi wa Iria (In-House Rider)</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Tamper-Evident Seal #</label>
+                  <input
+                    type="text"
+                    value={newDeliveryForm.tamper_seal_number}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, tamper_seal_number: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Delivery Fee (KES)</label>
+                  <input
+                    type="number"
+                    value={newDeliveryForm.delivery_fee_kes}
+                    onChange={(e) =>
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_fee_kes: Number(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 bg-cyan-50 border border-cyan-200 rounded-lg flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="pharmacistColdChainToggle"
+                  checked={newDeliveryForm.cold_chain_required}
+                  onChange={(e) =>
+                    setNewDeliveryForm({ ...newDeliveryForm, cold_chain_required: e.target.checked })
+                  }
+                  className="rounded text-cyan-600 focus:ring-cyan-500 cursor-pointer"
+                />
+                <label htmlFor="pharmacistColdChainToggle" className="text-xs text-cyan-950 font-medium cursor-pointer">
+                  Requires Cold-Chain Packaging (2°C - 8°C Insulated Cooler Box) • Insulin / Biologics
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Pharmacist Doorstep Instructions &amp; Patient Advice
+                </label>
+                <input
+                  type="text"
+                  placeholder="Verify recipient national ID, counsel caregiver on evening dose..."
+                  value={newDeliveryForm.notes}
+                  onChange={(e) =>
+                    setNewDeliveryForm({ ...newDeliveryForm, notes: e.target.value })
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowScheduleDeliveryModal(false)}
+                  className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-slate-900 text-white font-semibold rounded-lg hover:bg-slate-800 transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>Dispatch Delivery Task</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
