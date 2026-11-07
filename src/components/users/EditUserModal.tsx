@@ -117,34 +117,48 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50/50">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-slate-900 text-white rounded-lg">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 bg-slate-900 text-white rounded-lg shrink-0">
               <UserCheck className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 truncate">
                 Edit Staff Profile &amp; Role Access
               </h2>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 truncate">
                 Update account details, contact phone, and operational clearance
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                const form = (e.currentTarget.closest('.bg-white') as HTMLElement)?.querySelector('form');
+                if (form) form.requestSubmit();
+              }}
+              disabled={isSubmitting}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Save</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Confirmation Banner for Deactivation */}
         {showDeactivateConfirm && (
-          <div className="p-4 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 space-y-2">
+          <div className="p-4 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 space-y-2 shrink-0">
             <div className="flex items-center gap-2 font-bold text-amber-900">
               <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
               <span>Confirm Account Deactivation</span>
@@ -176,13 +190,14 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
+        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            {error && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
 
           {isEditingSelf && (
             <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900">
@@ -299,20 +314,21 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
               </select>
             </div>
           </div>
+          </div>
 
-          {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+          {/* Fixed Sticky Footer - ALWAYS VISIBLE */}
+          <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs shadow-xs">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-slate-600 hover:text-slate-900 font-medium"
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-medium rounded-lg text-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="px-5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors flex items-center gap-2 cursor-pointer shadow-sm"
             >
               {isSubmitting ? (
                 <>
@@ -321,8 +337,8 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                 </>
               ) : (
                 <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Save Staff Details</span>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Save Staff Details &rarr;</span>
                 </>
               )}
             </button>

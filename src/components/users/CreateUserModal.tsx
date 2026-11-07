@@ -151,31 +151,48 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50/50 shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="p-2 bg-slate-900 text-white rounded-lg shrink-0">
-              <UserPlus className="w-5 h-5" />
+              <UserPlus className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 truncate">
+              <h2 className="text-sm font-bold text-slate-900 truncate">
                 {createdCredentials ? 'Login Credentials Issued' : 'Provision User Credentials'}
               </h2>
-              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+              <p className="text-[11px] text-slate-500 truncate">
                 {createdCredentials
                   ? 'Account active with temporary password'
                   : 'Assign role, generate temporary password & grant access'}
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer shrink-0"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!createdCredentials && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  const form = (e.currentTarget.closest('.bg-white') as HTMLElement)?.querySelector('form');
+                  if (form) form.requestSubmit();
+                }}
+                disabled={isSubmitting}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Save and provision account"
+              >
+                <Key className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Issue Credentials</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer shrink-0"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Modal Body */}
@@ -258,13 +275,15 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
           </div>
         ) : (
           /* User Creation Form */
-          <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
-            {error && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+          <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            {/* Scrollable Form Content */}
+            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3.5 text-xs">
+              {error && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
 
             {/* Full Name & Email */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -505,29 +524,31 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 )}
               </label>
             </div>
+            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            {/* Pinned Sticky Bottom Footer - ALWAYS VISIBLE TO PHARMACY USERS */}
+            <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs shadow-xs">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-1.5 text-slate-600 hover:text-slate-900"
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
+                className="flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
               >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Provisioning Account...
+                    <span>Provisioning Account...</span>
                   </>
                 ) : (
                   <>
-                    <Key className="w-3.5 h-3.5" />
-                    Issue Login Credentials
+                    <Key className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Issue Login Credentials &rarr;</span>
                   </>
                 )}
               </button>

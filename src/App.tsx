@@ -526,13 +526,6 @@ export default function App() {
                   onRefresh={refreshData}
                   onSwitchToInventory={() => setActiveTab('inventory')}
                 />
-              ) : (activeTab === 'dashboard' || activeTab === 'patients' || activeTab === 'prescriptions' || activeTab === 'renewals' || activeTab === 'care:plans' || activeTab === 'pharmacy:dispensing' || activeTab === 'reports' || activeTab === 'delivery') ? (
-                <ClinicalPharmacistWorkspace
-                  patients={patients}
-                  onRefresh={refreshData}
-                  activeTab={activeTab}
-                  onTabChange={setActiveTab}
-                />
               ) : activeTab === 'inventory' ? (
                 <InventoryManagement
                   onRefresh={refreshData}
@@ -545,12 +538,11 @@ export default function App() {
                   onRefresh={refreshData}
                 />
               ) : (
-                <TelephonyHub
-                  currentUser={currentUser}
-                  activePharmacy={activePharmacy}
+                <ClinicalPharmacistWorkspace
                   patients={patients}
-                  allPharmacies={pharmacies}
-                  onRefreshParent={refreshData}
+                  onRefresh={refreshData}
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
                 />
               )}
             </>

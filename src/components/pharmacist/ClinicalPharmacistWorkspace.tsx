@@ -206,11 +206,12 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setWorkspaceMode('action_queue');
     } else if (activeTab === 'care:plans' || activeTab === 'care_plans') {
       setWorkspaceMode('care_plans');
-    } else if (activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets') {
+    } else if (activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' || activeTab === 'prescriptions') {
       setWorkspaceMode('prescriptions');
       setRxSubTab('tickets');
-    } else if (activeTab === 'prescriptions' || activeTab === 'pharmacy:dispensing') {
+    } else if (activeTab === 'pharmacy:dispensing') {
       setWorkspaceMode('prescriptions');
+      setRxSubTab('queue');
     } else if (activeTab === 'reports') {
       setWorkspaceMode('reports');
     } else if (activeTab === 'delivery') {
@@ -1886,8 +1887,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       {/* Schedule New Courier Delivery Modal for Pharmacist */}
       {showScheduleDeliveryModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
+          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] sm:max-h-[85vh] flex flex-col border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
               <div className="flex items-center gap-2">
                 <Truck className="w-4 h-4 text-emerald-600" />
                 <h3 className="text-sm font-bold text-slate-900">
@@ -1902,7 +1903,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               </button>
             </div>
 
-            <form onSubmit={handleScheduleDelivery} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleScheduleDelivery} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Target Patient</label>
                 <select
@@ -2069,21 +2071,23 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
+              </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              {/* Pinned Sticky Footer - ALWAYS VISIBLE */}
+              <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs">
                 <button
                   type="button"
                   onClick={() => setShowScheduleDeliveryModal(false)}
-                  className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-slate-900 text-white font-semibold rounded-lg hover:bg-slate-800 transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 transition-colors shadow-sm cursor-pointer flex items-center gap-2 text-xs"
                 >
-                  <Truck className="w-3.5 h-3.5" />
-                  <span>Dispatch Delivery Task</span>
+                  <Truck className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Dispatch Delivery Task &rarr;</span>
                 </button>
               </div>
             </form>
