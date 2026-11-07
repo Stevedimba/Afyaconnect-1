@@ -59,6 +59,12 @@ import {
   CustomerNotificationItem,
   PrescriptionTicket,
   DeliveryPricingConfig,
+  FleetPartner,
+  CourierProfile,
+  DeliveryProof,
+  DeliveryException,
+  CourierEarning,
+  CourierNotification,
 } from '../types';
 import {
   INITIAL_PHARMACIES,
@@ -163,6 +169,12 @@ export interface DatabaseState {
   customerNotifications?: CustomerNotificationItem[];
   prescriptionTickets?: PrescriptionTicket[];
   defaultDeliveryPricing?: DeliveryPricingConfig;
+  fleetPartners?: FleetPartner[];
+  courierProfiles?: CourierProfile[];
+  deliveryProofs?: DeliveryProof[];
+  deliveryExceptions?: DeliveryException[];
+  courierEarnings?: CourierEarning[];
+  courierNotifications?: CourierNotification[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -403,6 +415,90 @@ class StorageManager {
         if (!this.state.customerReminders) this.state.customerReminders = [];
         if (!this.state.customerNotifications) this.state.customerNotifications = [];
         if (!this.state.prescriptionTickets) this.state.prescriptionTickets = [];
+        if (!this.state.fleetPartners) this.state.fleetPartners = [];
+        if (!this.state.courierProfiles) this.state.courierProfiles = [];
+        if (!this.state.deliveryProofs) this.state.deliveryProofs = [];
+        if (!this.state.deliveryExceptions) this.state.deliveryExceptions = [];
+        if (!this.state.courierEarnings) this.state.courierEarnings = [];
+        if (!this.state.courierNotifications) this.state.courierNotifications = [];
+
+        // Seed default fleet partner if none exists
+        if (this.state.fleetPartners.length === 0) {
+          this.state.fleetPartners.push({
+            id: 'fleet-bodamed-01',
+            fleet_name: 'BodaMed Rapid Logistics Ltd',
+            business_registration: 'CPR/2024/984210',
+            contact_person: 'David Maina (Fleet Dispatch Manager)',
+            phone: '+254 722 555 101',
+            email: 'fleet@bodamed.co.ke',
+            operating_counties: ['Nairobi County', 'Kiambu County', 'Machakos County'],
+            status: 'active',
+            commission_rate_pct: 15,
+            total_couriers: 1,
+            active_deliveries_count: 0,
+            total_deliveries: 42,
+            notes: 'Certified temperature-controlled pharmaceutical courier under Kenya Pharmacy and Poisons Board (PPB) Good Distribution Practice (GDP).',
+            created_at: '2026-01-15T08:00:00Z',
+          });
+        }
+
+        // Seed default courier profile if none exists
+        if (this.state.courierProfiles.length === 0) {
+          this.state.courierProfiles.push({
+            id: 'CR-1048',
+            courier_id_code: 'CR-1048',
+            fleet_partner_id: 'fleet-bodamed-01',
+            fleet_partner_name: 'BodaMed Rapid Logistics Ltd',
+            full_name: 'Peter Mwangi (Express Rider)',
+            phone: '+254 712 345 678',
+            email: 'rider@bodamed.co.ke',
+            vehicle_type: 'motorbike',
+            vehicle_registration: 'KMDE 482B',
+            operating_area: 'Nairobi Central, Westlands & Kilimani',
+            emergency_contact: {
+              name: 'Grace Mwangi',
+              phone: '+254 722 888 999',
+              relationship: 'Spouse',
+            },
+            profile_photo_url: '',
+            status: 'active',
+            is_online: true,
+            current_location: {
+              lat: -1.2683,
+              lng: 36.8111,
+              last_updated: new Date().toISOString(),
+              address: 'Parklands Road, Westlands, Nairobi',
+            },
+            acceptance_rate_pct: 98,
+            completion_rate_pct: 99,
+            average_delivery_minutes: 24,
+            on_time_rate_pct: 97,
+            total_deliveries: 42,
+            avg_rating: 4.9,
+            ratings_count: 38,
+            created_by_id: 'superadmin',
+            created_by_name: 'Platform SuperAdmin',
+            created_at: '2026-02-01T08:00:00Z',
+          });
+
+          // Ensure courier user account exists in users collection
+          if (!this.state.users.some((u) => u.email === 'rider@bodamed.co.ke' || (u.phone && u.phone.includes('712345678')))) {
+            this.state.users.push({
+              id: 'user-courier-peter',
+              pharmacy_id: 'all',
+              name: 'Peter Mwangi',
+              email: 'rider@bodamed.co.ke',
+              role: 'courier' as any,
+              phone: '+254 712 345 678',
+              status: 'active',
+              mfa_enabled: false,
+              temp_password: 'Afya#2026',
+              employee_id: 'CR-1048',
+              created_at: new Date().toISOString(),
+            });
+          }
+        }
+
         if (!this.state.defaultDeliveryPricing) {
           this.state.defaultDeliveryPricing = {
             base_fee_kes: 100,

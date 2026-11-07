@@ -81,6 +81,13 @@ import {
   CustomerNotificationItem,
   PrescriptionTicket,
   DeliveryPricingConfig,
+  FleetPartner,
+  CourierProfile,
+  DeliveryProof,
+  DeliveryException,
+  CourierEarning,
+  CourierNotification,
+  CourierDashboardSummary,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -3237,6 +3244,312 @@ export const api = {
       method: 'PATCH',
       headers: getHeaders(),
       body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // ==========================================
+  // FLEET COURIER PORTAL & DELIVERY CLIENT API
+  // ==========================================
+
+  async getFleetPartners(): Promise<FleetPartner[]> {
+    const res = await fetch('/api/fleet-partners', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.fleet_partners || [];
+  },
+
+  async createFleetPartner(payload: Partial<FleetPartner>): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const res = await fetch('/api/fleet-partners', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateFleetPartner(id: string, payload: Partial<FleetPartner>): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const res = await fetch(`/api/fleet-partners/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateFleetPartnerStatus(id: string, status: 'active' | 'suspended' | 'inactive'): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const res = await fetch(`/api/fleet-partners/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getFleetCouriers(fleetId?: string): Promise<CourierProfile[]> {
+    const query = fleetId ? `?fleet_id=${encodeURIComponent(fleetId)}` : '';
+    const res = await fetch(`/api/fleet-couriers${query}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.couriers || [];
+  },
+
+  async createFleetCourier(payload: Partial<CourierProfile>): Promise<{
+    success: boolean;
+    courier: CourierProfile;
+    provisional_credentials: any;
+    message: string;
+  }> {
+    const res = await fetch('/api/fleet-couriers', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateFleetCourier(id: string, payload: Partial<CourierProfile>): Promise<{ success: boolean; courier: CourierProfile; message: string }> {
+    const res = await fetch(`/api/fleet-couriers/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateFleetCourierStatus(id: string, status: 'active' | 'suspended' | 'inactive'): Promise<{ success: boolean; courier: CourierProfile; message: string }> {
+    const res = await fetch(`/api/fleet-couriers/${id}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updateFleetCourierAvailability(id: string, is_online: boolean): Promise<{ success: boolean; is_online: boolean; message: string }> {
+    const res = await fetch(`/api/fleet-couriers/${id}/availability`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ is_online }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCourierDashboardSummary(): Promise<{ success: boolean; summary: CourierDashboardSummary; courier?: CourierProfile }> {
+    const res = await fetch('/api/courier/dashboard-summary', { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCourierRequests(): Promise<DeliveryTask[]> {
+    const res = await fetch('/api/courier/requests', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.requests || [];
+  },
+
+  async getCourierActiveDeliveries(): Promise<DeliveryTask[]> {
+    const res = await fetch('/api/courier/active-deliveries', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.active_deliveries || [];
+  },
+
+  async acceptCourierDelivery(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/accept`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async rejectCourierDelivery(id: string, reason: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/reject`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async courierArrivedAtPickup(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/arrived-at-pickup`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async courierVerifyPickup(id: string, pickup_code: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/verify-pickup`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ pickup_code }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async courierArrivedAtCustomer(id: string): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/arrived-at-customer`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async courierVerifyPod(
+    id: string,
+    podData: {
+      verification_method: 'customer_otp' | 'admin_override';
+      otp_code?: string;
+      override_authorizer_name?: string;
+      override_reason?: string;
+      recipient_name?: string;
+      gps_coordinates?: { lat: number; lng: number };
+      notes?: string;
+    }
+  ): Promise<{ success: boolean; task: DeliveryTask; pod: DeliveryProof; earning: CourierEarning; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/verify-pod`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(podData),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async courierReportException(
+    id: string,
+    exceptionData: {
+      reason: string;
+      reason_label?: string;
+      notes?: string;
+    }
+  ): Promise<{ success: boolean; exception: DeliveryException; message: string }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/exception`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(exceptionData),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getCourierHistory(): Promise<DeliveryTask[]> {
+    const res = await fetch('/api/courier/history', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.history || [];
+  },
+
+  async getCourierEarnings(): Promise<{
+    success: boolean;
+    earnings: CourierEarning[];
+    total_earned_kes: number;
+    unpaid_earned_kes: number;
+    paid_earned_kes: number;
+  }> {
+    const res = await fetch('/api/courier/earnings', { headers: getHeaders() });
+    if (!res.ok) {
+      return { success: false, earnings: [], total_earned_kes: 0, unpaid_earned_kes: 0, paid_earned_kes: 0 };
+    }
+    return res.json();
+  },
+
+  async getCourierNotifications(): Promise<CourierNotification[]> {
+    const res = await fetch('/api/courier/notifications', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.notifications || [];
+  },
+
+  async markCourierNotificationRead(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/courier/notifications/${id}/read`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    return res.ok ? res.json() : { success: false };
+  },
+
+  async changeCourierPassword(new_password: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch('/api/courier/change-password', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ new_password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async rateDelivery(id: string, rating: number, feedback?: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/deliveries/${id}/rate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ rating, feedback }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));

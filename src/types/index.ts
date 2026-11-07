@@ -1,4 +1,4 @@
-export type Role = 'superadmin' | 'admin' | 'pharmacist' | 'pharmTech' | 'assistant' | 'patient';
+export type Role = 'superadmin' | 'admin' | 'pharmacist' | 'pharmTech' | 'assistant' | 'patient' | 'courier';
 
 export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
@@ -1242,7 +1242,24 @@ export interface DeliveryTask {
   escalated?: boolean;
   escalation_reason?: string;
   due_time?: string; // e.g. '10:00'
-  status: 'pending' | 'scheduled' | 'due' | 'assigned' | 'dispatched' | 'out_for_delivery' | 'delivered';
+  status:
+    | 'pending'
+    | 'scheduled'
+    | 'due'
+    | 'assigned'
+    | 'offered_to_courier'
+    | 'accepted'
+    | 'arrived_at_pickup'
+    | 'pickup_verified'
+    | 'dispatched'
+    | 'out_for_delivery'
+    | 'arrived_at_customer'
+    | 'delivered'
+    | 'rejected'
+    | 'expired'
+    | 'failed'
+    | 'cancelled'
+    | 'return_to_pharmacy';
   scheduled_date: string;
   delivered_at?: string;
   delivery_notes?: string;
@@ -1251,8 +1268,37 @@ export interface DeliveryTask {
   scheduled_by_name?: string;
   scheduled_by_role?: string;
   delivery_fee_kes?: number;
+  courier_fee_kes?: number;
+  fleet_commission_kes?: number;
   cold_chain_required?: boolean;
   tamper_seal_number?: string;
+  fleet_partner_id?: string;
+  fleet_partner_name?: string;
+  pharmacy_name?: string;
+  pharmacy_phone?: string;
+  pharmacy_address?: string;
+  estimated_distance_km?: number;
+  pickup_code?: string; // 4-digit verification code given by pharmacist upon handover
+  delivery_otp?: string; // 6-digit verification OTP given by customer upon doorstep arrival
+  otp_verified?: boolean;
+  accepted_at?: string;
+  arrived_at_pickup_at?: string;
+  picked_up_at?: string;
+  arrived_at_customer_at?: string;
+  pod_completed_at?: string;
+  rejection_reason?: string;
+  rejection_history?: Array<{
+    courier_id: string;
+    courier_name: string;
+    reason: string;
+    rejected_at: string;
+  }>;
+  customer_rating?: number;
+  customer_feedback?: string;
+  rated_at?: string;
+  exception_status?: string;
+  exception_notes?: string;
+  offer_expires_at?: string;
 }
 
 export interface AuditLog {
@@ -2568,3 +2614,165 @@ export interface PrescriptionTicket {
   updated_at: string;
 }
 
+// ==========================================
+// AFYACONNECT FLEET COURIER PORTAL TYPES
+// ==========================================
+
+export interface FleetPartner {
+  id: string;
+  fleet_name: string;
+  business_registration: string;
+  contact_person: string;
+  phone: string;
+  email: string;
+  operating_counties: string[];
+  status: 'active' | 'suspended' | 'inactive';
+  commission_rate_pct: number;
+  total_couriers?: number;
+  active_deliveries_count?: number;
+  total_deliveries?: number;
+  notes?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface CourierProfile {
+  id: string; // e.g. 'CR-1048'
+  user_id?: string;
+  courier_id_code: string; // e.g. 'CR-1048'
+  fleet_partner_id: string;
+  fleet_partner_name: string;
+  full_name: string;
+  phone: string;
+  email: string;
+  vehicle_type: 'motorbike' | 'bicycle' | 'car' | 'other';
+  vehicle_registration?: string;
+  operating_area: string;
+  emergency_contact: {
+    name: string;
+    phone: string;
+    relationship: string;
+  };
+  profile_photo_url?: string;
+  status: 'active' | 'suspended' | 'inactive';
+  is_online: boolean;
+  current_location?: {
+    lat: number;
+    lng: number;
+    last_updated: string;
+    address?: string;
+  };
+  acceptance_rate_pct?: number;
+  completion_rate_pct?: number;
+  average_delivery_minutes?: number;
+  on_time_rate_pct?: number;
+  total_deliveries?: number;
+  avg_rating?: number;
+  ratings_count?: number;
+  created_by_id: string;
+  created_by_name: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface DeliveryProof {
+  id: string;
+  delivery_task_id: string;
+  order_code: string;
+  courier_id: string;
+  courier_name: string;
+  recipient_name: string;
+  delivered_at: string;
+  verification_method: 'customer_otp' | 'admin_override';
+  otp_code_entered?: string;
+  otp_verified: boolean;
+  override_authorizer_id?: string;
+  override_authorizer_name?: string;
+  override_reason?: string;
+  recipient_signature_confirmed?: boolean;
+  gps_coordinates?: {
+    lat: number;
+    lng: number;
+  };
+  notes?: string;
+}
+
+export interface DeliveryException {
+  id: string;
+  delivery_task_id: string;
+  order_code: string;
+  courier_id: string;
+  courier_name: string;
+  pharmacy_id: string;
+  pharmacy_name?: string;
+  reason:
+    | 'customer_unavailable'
+    | 'incorrect_address'
+    | 'customer_unreachable'
+    | 'package_not_ready'
+    | 'package_damaged'
+    | 'vehicle_breakdown'
+    | 'emergency'
+    | 'area_inaccessible'
+    | 'customer_refused'
+    | 'other';
+  reason_label: string;
+  notes?: string;
+  reported_at: string;
+  status: 'open' | 'investigating' | 'resolved' | 'reassigned' | 'returned';
+  resolution?: string;
+  resolved_by_id?: string;
+  resolved_at?: string;
+}
+
+export interface CourierEarning {
+  id: string;
+  courier_id: string;
+  courier_name: string;
+  fleet_partner_id: string;
+  fleet_partner_name: string;
+  delivery_task_id: string;
+  order_code: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  pickup_location: string;
+  delivery_area: string;
+  distance_km: number;
+  customer_delivery_fee_kes: number;
+  courier_payable_fee_kes: number;
+  fleet_commission_kes: number;
+  net_courier_earnings_kes: number;
+  earned_at: string;
+  payment_status: 'unpaid' | 'pending_settlement' | 'paid';
+  settlement_reference?: string;
+  settled_at?: string;
+}
+
+export interface CourierNotification {
+  id: string;
+  courier_id: string;
+  title: string;
+  message: string;
+  type: 'new_request' | 'assignment' | 'cancellation' | 'earnings' | 'system' | 'exception';
+  delivery_task_id?: string;
+  created_at: string;
+  is_read: boolean;
+}
+
+export interface CourierDashboardSummary {
+  available_requests_count: number;
+  accepted_deliveries_count: number;
+  pickups_pending_count: number;
+  out_for_delivery_count: number;
+  completed_today_count: number;
+  today_earnings_kes: number;
+  week_earnings_kes: number;
+  month_earnings_kes: number;
+  total_completed_count: number;
+  pending_payment_kes: number;
+  paid_deliveries_kes: number;
+  acceptance_rate_pct: number;
+  completion_rate_pct: number;
+  avg_rating: number;
+  ratings_count: number;
+}
