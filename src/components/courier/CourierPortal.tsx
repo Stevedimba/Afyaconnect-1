@@ -30,6 +30,7 @@ import {
   Building2,
   ArrowRight,
   ShieldAlert,
+  LogOut,
 } from 'lucide-react';
 import {
   UserSession,
@@ -47,6 +48,7 @@ interface CourierPortalProps {
   onRefresh?: () => void;
   activeTab?: string;
   onTabChange?: (tab: string) => void;
+  onLogout?: () => void;
 }
 
 export const CourierPortal: React.FC<CourierPortalProps> = ({
@@ -54,6 +56,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
   onRefresh,
   activeTab = 'courier:home',
   onTabChange,
+  onLogout,
 }) => {
   // Navigation: 'home' | 'requests' | 'active' | 'history' | 'earnings' | 'notifications' | 'profile' | 'help'
   const [currentSection, setCurrentSection] = useState<string>(
@@ -439,6 +442,18 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
               />
               <span>{courierProfile?.is_online !== false ? 'ONLINE' : 'OFFLINE'}</span>
             </button>
+
+            {/* Logout Button */}
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Log Out of Courier Portal"
+                className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-rose-400 border border-slate-800 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -1243,6 +1258,17 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                 >
                   Change Password
                 </button>
+
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="px-4 py-2 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-850 rounded-xl text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Log Out</span>
+                  </button>
+                )}
               </div>
             </div>
           </section>

@@ -191,6 +191,7 @@ export const Header: React.FC<HeaderProps> = ({
     pharmTech: { title: 'PharmTech Sarah Otieno', subtitle: 'Pharmacy Technician' },
     assistant: { title: 'Kevin Mutua', subtitle: 'Pharmacy Assistant' },
     patient: { title: 'Juma Kimani', subtitle: 'Chronic Care Patient' },
+    courier: { title: 'Peter Mwangi', subtitle: 'Courier Rider (CR-1048)' },
   };
 
   const handleSelectRole = (user: UserSession) => {

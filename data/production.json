@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-04T04:50:51.638Z",
+  "last_updated_at": "2026-11-08T04:51:07.862Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2070,6 +2070,21 @@
       "temp_password": "PatientPass#2026",
       "must_change_password": false,
       "created_at": "2026-11-04T04:50:47.519Z"
+    },
+    {
+      "id": "user-courier-peter",
+      "pharmacy_id": "all",
+      "name": "Peter Mwangi",
+      "email": "rider@bodamed.co.ke",
+      "role": "courier",
+      "phone": "+254 712 345 678",
+      "status": "active",
+      "mfa_enabled": false,
+      "temp_password": "Afya#2026",
+      "employee_id": "CR-1048",
+      "created_at": "2026-11-08T04:50:55.818Z",
+      "must_change_password": true,
+      "last_login": "2026-11-08T04:51:13.290Z"
     }
   ],
   "patients": [
@@ -2740,6 +2755,19 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1794113467862-643",
+      "pharmacy_id": "all",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-courier-peter",
+      "user_name": "Peter Mwangi",
+      "user_role": "courier",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Peter Mwangi (courier) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-11-08T04:51:07.862Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1793767851637-806",
       "pharmacy_id": "klinik_platform",
@@ -5559,5 +5587,81 @@
   "customerConsultations": [],
   "clinicalRecordShares": [],
   "customerReminders": [],
-  "customerNotifications": []
+  "customerNotifications": [],
+  "prescriptionTickets": [],
+  "fleetPartners": [
+    {
+      "id": "fleet-bodamed-01",
+      "fleet_name": "BodaMed Rapid Logistics Ltd",
+      "business_registration": "CPR/2024/984210",
+      "contact_person": "David Maina (Fleet Dispatch Manager)",
+      "phone": "+254 722 555 101",
+      "email": "fleet@bodamed.co.ke",
+      "operating_counties": [
+        "Nairobi County",
+        "Kiambu County",
+        "Machakos County"
+      ],
+      "status": "active",
+      "commission_rate_pct": 15,
+      "total_couriers": 1,
+      "active_deliveries_count": 0,
+      "total_deliveries": 42,
+      "notes": "Certified temperature-controlled pharmaceutical courier under Kenya Pharmacy and Poisons Board (PPB) Good Distribution Practice (GDP).",
+      "created_at": "2026-01-15T08:00:00Z"
+    }
+  ],
+  "courierProfiles": [
+    {
+      "id": "CR-1048",
+      "courier_id_code": "CR-1048",
+      "fleet_partner_id": "fleet-bodamed-01",
+      "fleet_partner_name": "BodaMed Rapid Logistics Ltd",
+      "full_name": "Peter Mwangi (Express Rider)",
+      "phone": "+254 712 345 678",
+      "email": "rider@bodamed.co.ke",
+      "vehicle_type": "motorbike",
+      "vehicle_registration": "KMDE 482B",
+      "operating_area": "Nairobi Central, Westlands & Kilimani",
+      "emergency_contact": {
+        "name": "Grace Mwangi",
+        "phone": "+254 722 888 999",
+        "relationship": "Spouse"
+      },
+      "profile_photo_url": "",
+      "status": "active",
+      "is_online": true,
+      "current_location": {
+        "lat": -1.2683,
+        "lng": 36.8111,
+        "last_updated": "2026-11-08T04:50:55.818Z",
+        "address": "Parklands Road, Westlands, Nairobi"
+      },
+      "acceptance_rate_pct": 98,
+      "completion_rate_pct": 99,
+      "average_delivery_minutes": 24,
+      "on_time_rate_pct": 97,
+      "total_deliveries": 42,
+      "avg_rating": 4.9,
+      "ratings_count": 38,
+      "created_by_id": "superadmin",
+      "created_by_name": "Platform SuperAdmin",
+      "created_at": "2026-02-01T08:00:00Z"
+    }
+  ],
+  "deliveryProofs": [],
+  "deliveryExceptions": [],
+  "courierEarnings": [],
+  "courierNotifications": [],
+  "defaultDeliveryPricing": {
+    "base_fee_kes": 100,
+    "per_km_rate_kes": 25,
+    "minimum_fee_kes": 100,
+    "maximum_fee_kes": 1200,
+    "maximum_radius_km": 30,
+    "free_delivery_threshold_kes": 5000,
+    "is_enabled": true,
+    "updated_at": "2026-11-08T04:50:55.818Z",
+    "updated_by": "SuperAdmin System Default"
+  }
 }

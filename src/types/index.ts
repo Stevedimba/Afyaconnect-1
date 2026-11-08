@@ -1233,6 +1233,10 @@ export interface DeliveryTask {
   contact_phone: string;
   assigned_to_id: string;
   assigned_to_name: string;
+  assigned_courier_name?: string;
+  courier_vehicle_plate?: string;
+  customer_id?: string;
+  order_id?: string;
   courier_id?: string;
   courier_name?: string;
   courier_phone?: string;
@@ -1362,7 +1366,10 @@ export interface AuditLog {
     | 'COURIER_UPDATED'
     | 'COURIER_SUSPENDED'
     | 'COURIER_ACTIVATED'
-    | 'COURIER_DELETED';
+    | 'COURIER_DELETED'
+    | 'USER_CREATED'
+    | 'PRESCRIPTION_DISPENSED'
+    | 'SECURITY_INCIDENT';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;

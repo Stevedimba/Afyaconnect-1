@@ -19,6 +19,7 @@ import { InactivityWarningModal } from './components/auth/InactivityWarningModal
 import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
 import { CustomerPortalDashboard } from './components/customer/CustomerPortalDashboard';
+import { CourierPortal } from './components/courier/CourierPortal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
@@ -169,6 +170,8 @@ export default function App() {
       setActiveTab('deliveries');
     } else if (user.role === 'patient') {
       setActiveTab('home');
+    } else if (user.role === 'courier') {
+      setActiveTab('courier:home');
     }
 
     setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
@@ -356,6 +359,36 @@ export default function App() {
         {notification && (
           <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>{notification}</span>
+          </div>
+        )}
+        <InactivityWarningModal
+          isOpen={inactivityWarningSeconds !== null}
+          remainingSeconds={inactivityWarningSeconds ?? 15}
+          onStayLoggedIn={() => {
+            lastActivityRef.current = Date.now();
+            setInactivityWarningSeconds(null);
+          }}
+          onLogout={handleLogout}
+        />
+      </>
+    );
+  }
+
+  // DEDICATED FLEET COURIER & RIDER PORTAL (MOBILE-FIRST WORKSPACE)
+  if (currentUser.role === 'courier') {
+    return (
+      <>
+        <CourierPortal
+          currentUser={currentUser}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onRefresh={refreshData}
+          onLogout={handleLogout}
+        />
+        {notification && (
+          <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2 text-center sm:text-left flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-orange-400" />
             <span>{notification}</span>
           </div>
         )}

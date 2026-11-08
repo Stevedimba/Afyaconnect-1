@@ -2272,7 +2272,7 @@ export const api = {
     return res.json();
   },
 
-  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' }): Promise<{ user: UserSession; environment: string; token: string }> {
+  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' | 'courier' }): Promise<{ user: UserSession; environment: string; token: string }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -3556,6 +3556,10 @@ export const api = {
       throw new Error(err.error || `HTTP ${res.status}`);
     }
     return res.json();
+  },
+
+  async rateCourierDelivery(id: string, payload: { rating: number; feedback?: string }): Promise<{ success: boolean; message: string }> {
+    return this.rateDelivery(id, payload.rating, payload.feedback);
   },
 
   getSession,

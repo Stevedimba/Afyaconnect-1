@@ -10,8 +10,11 @@ import {
   MapPin,
   ChevronRight,
   ShieldCheck,
+  Star,
+  Phone,
+  AlertCircle,
 } from 'lucide-react';
-import { CustomerOrder, UserSession, PharmacyTenant } from '../../types';
+import { CustomerOrder, UserSession, PharmacyTenant, DeliveryTask } from '../../types';
 import { api } from '../../services/api';
 
 interface CustomerOrdersViewProps {
@@ -27,6 +30,11 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 }) => {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<CustomerOrder | null>(null);
+  const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
+  const [selectedRating, setSelectedRating] = useState<number>(5);
+  const [ratingFeedback, setRatingFeedback] = useState<string>('');
+  const [isSubmittingRating, setIsSubmittingRating] = useState(false);
+  const [ratingSuccess, setRatingSuccess] = useState(false);
 
   useEffect(() => {
     loadOrders();
@@ -34,8 +42,12 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
   const loadOrders = async () => {
     try {
-      const data = await api.getCustomerOrders(currentUser.id);
+      const [data, tasks] = await Promise.all([
+        api.getCustomerOrders(currentUser.id),
+        api.getDeliveryTasks().catch(() => []),
+      ]);
       setOrders(data);
+      setDeliveryTasks(tasks);
       if (data.length > 0) {
         setSelectedOrder(data[0]);
       }
@@ -46,6 +58,29 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
   const getPharmacyName = (id: string) => {
     return allPharmacies.find((p) => p.id === id)?.name || 'AfyaConnect Pharmacy';
+  };
+
+  const matchedDeliveryTask = deliveryTasks.find(
+    (t) =>
+      t.customer_id === currentUser.id ||
+      t.order_id === selectedOrder?.id ||
+      (selectedOrder && (selectedOrder as any).task_id === t.id)
+  ) || deliveryTasks[0];
+
+  const handleRateCourier = async () => {
+    if (!matchedDeliveryTask) return;
+    setIsSubmittingRating(true);
+    try {
+      await api.rateCourierDelivery(matchedDeliveryTask.id, {
+        rating: selectedRating,
+        feedback: ratingFeedback,
+      });
+      setRatingSuccess(true);
+    } catch (err) {
+      console.error('Failed to submit courier rating:', err);
+    } finally {
+      setIsSubmittingRating(false);
+    }
   };
 
   return (
@@ -146,6 +181,119 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Mandatory Handover OTP Card (Visible to Customer for Secure Delivery Proof) */}
+              {matchedDeliveryTask && matchedDeliveryTask.delivery_otp && matchedDeliveryTask.status !== 'delivered' && (
+                <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border-2 border-emerald-400 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                      <span className="font-extrabold text-xs text-emerald-950 uppercase tracking-wider">
+                        Customer Delivery Handover PIN (OTP)
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono font-bold bg-emerald-200 text-emerald-900 px-2.5 py-0.5 rounded">
+                      6-DIGIT SECURE CODE
+                    </span>
+                  </div>
+
+                  <div className="bg-white rounded-xl p-3 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] text-slate-500 block mb-0.5">
+                        Share this PIN with the rider when receiving your medicine package:
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-3xl font-black text-emerald-800 tracking-widest bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200">
+                          {matchedDeliveryTask.delivery_otp}
+                        </span>
+                        <span className="text-[11px] text-emerald-700 font-medium">
+                          ✓ Single-use delivery proof
+                        </span>
+                      </div>
+                    </div>
+
+                    {matchedDeliveryTask.assigned_courier_name && (
+                      <div className="sm:border-l sm:border-slate-100 sm:pl-4 text-xs space-y-1">
+                        <span className="text-slate-400 text-[10px] uppercase font-bold block">Assigned Fleet Courier:</span>
+                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>{matchedDeliveryTask.assigned_courier_name}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          Plate: {matchedDeliveryTask.courier_vehicle_plate || 'KMDE 482B'} · {matchedDeliveryTask.courier_phone || '+254 712 345 678'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-emerald-800 leading-relaxed">
+                    🛡️ <strong>Safety Advisory:</strong> Only read out this 6-digit PIN to the courier after you have visually confirmed that the tamper-evident pharmacy seal on your medication package is intact.
+                  </p>
+                </div>
+              )}
+
+              {/* Courier Completed & Rating Widget */}
+              {matchedDeliveryTask && matchedDeliveryTask.status === 'delivered' && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                      <span className="font-bold text-xs text-slate-900">
+                        Delivery Completed &amp; Verified
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
+                      OTP POD Confirmed
+                    </span>
+                  </div>
+
+                  {ratingSuccess ? (
+                    <div className="p-3 bg-emerald-50 text-emerald-800 rounded-lg text-xs font-medium flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>Thank you! Your feedback and rating for courier rider {matchedDeliveryTask.assigned_courier_name || 'Peter Mwangi'} has been recorded.</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 pt-1 border-t border-slate-200/80">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-slate-700 font-semibold">Rate your delivery courier:</span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() => setSelectedRating(star)}
+                              className="text-amber-400 hover:scale-110 transition-transform cursor-pointer"
+                            >
+                              <Star
+                                className={`w-4 h-4 ${
+                                  star <= selectedRating ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={ratingFeedback}
+                          onChange={(e) => setRatingFeedback(e.target.value)}
+                          placeholder="Optional feedback (e.g. Prompt, friendly, package safe)"
+                          className="flex-1 px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSubmittingRating}
+                          onClick={handleRateCourier}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          {isSubmittingRating ? 'Saving...' : 'Submit Rating'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Live Tracking Timeline Stepper */}
               <div>

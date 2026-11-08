@@ -3253,6 +3253,7 @@ export function evaluateAuthorizationPipeline(
     pharmTech: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS'],
     assistant: ['READ_OPERATIONAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY'], // NO READ_CLINICAL!
     patient: ['READ_OPERATIONAL', 'RECORD_VITALS'],
+    courier: ['READ_OPERATIONAL', 'EXECUTE_DELIVERY'],
   };
   const role_verified = rolePermissions[user.role]?.includes(action) || isSuperAdmin;
   if (!role_verified) {
@@ -7860,7 +7861,7 @@ app.post('/api/courier/deliveries/:id/accept', (req: AuthenticatedRequest, res: 
     return res.status(409).json({ error: 'This delivery offer is no longer available. Another courier may have accepted it.' });
   }
 
-  if (task.courier_id && task.courier_id !== courierId && task.status === 'accepted') {
+  if (task.courier_id && task.courier_id !== courierId) {
     return res.status(409).json({ error: 'This delivery assignment has already been locked to another courier.' });
   }
 

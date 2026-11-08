@@ -59,6 +59,7 @@ import { ResetAdminPasswordModal } from './ResetAdminPasswordModal';
 import { PharmacyReviewApprovalModal } from './PharmacyReviewApprovalModal';
 import { CustomerManagementView } from './CustomerManagementView';
 import { SuperAdminTicketAnalytics } from './SuperAdminTicketAnalytics';
+import { FleetManagementView } from './FleetManagementView';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -329,7 +330,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       </div>
 
       {/* Main View Router based on effectiveTab */}
-      {effectiveTab === 'tickets:analytics' || effectiveTab === 'tickets' || effectiveTab === 'prescription_tickets' ? (
+      {effectiveTab === 'fleets' || effectiveTab === 'fleet-couriers' || effectiveTab === 'couriers' ? (
+        <FleetManagementView />
+      ) : effectiveTab === 'tickets:analytics' || effectiveTab === 'tickets' || effectiveTab === 'prescription_tickets' ? (
         <SuperAdminTicketAnalytics allPharmacies={pharmacies} />
       ) : effectiveTab === 'subscriptions' ? (
         <SubscriptionPackageManagement
