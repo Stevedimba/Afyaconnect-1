@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-08T04:51:07.862Z",
+  "last_updated_at": "2026-11-08T05:21:27.993Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2084,7 +2084,7 @@
       "employee_id": "CR-1048",
       "created_at": "2026-11-08T04:50:55.818Z",
       "must_change_password": true,
-      "last_login": "2026-11-08T04:51:13.290Z"
+      "last_login": "2026-11-08T05:21:27.991Z"
     }
   ],
   "patients": [
@@ -2755,6 +2755,19 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1794115287993-336",
+      "pharmacy_id": "all",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-courier-peter",
+      "user_name": "Peter Mwangi",
+      "user_role": "courier",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Peter Mwangi (courier) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-11-08T05:21:27.993Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1794113467862-643",
       "pharmacy_id": "all",

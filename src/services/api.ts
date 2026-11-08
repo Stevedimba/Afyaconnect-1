@@ -2272,6 +2272,58 @@ export const api = {
     return res.json();
   },
 
+  async getEnvHealth(): Promise<{ success: boolean; report: any }> {
+    const res = await fetch('/api/system/env-health', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getSystemTelemetry(): Promise<{ success: boolean; telemetry: any }> {
+    const res = await fetch('/api/system/telemetry', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getSystemBackups(): Promise<{ success: boolean; backups: any[] }> {
+    const res = await fetch('/api/system/backups', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async createSystemBackup(tag?: string): Promise<{ success: boolean; snapshot: any }> {
+    const res = await fetch('/api/system/backups/create', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ tag }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async restoreSystemBackup(filename: string): Promise<any> {
+    const res = await fetch(`/api/system/backups/${encodeURIComponent(filename)}/restore`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async verifySystemBackup(filename: string): Promise<{ success: boolean; valid: boolean; details: string; checksum: string }> {
+    const res = await fetch(`/api/system/backups/${encodeURIComponent(filename)}/verify`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getVulnerabilityRegister(): Promise<{ success: boolean; register: any[] }> {
+    const res = await fetch('/api/system/vulnerability-register', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
   async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' | 'courier' }): Promise<{ user: UserSession; environment: string; token: string }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',

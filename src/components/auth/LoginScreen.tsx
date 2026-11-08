@@ -132,6 +132,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setIsCustomerModalOpen(true);
   };
 
+  // Ensure view scrolls directly to top when switching between portal doors
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activePortalDoor]);
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
       {/* Top Bar Brand with Klinik Telehealth Logo */}

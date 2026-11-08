@@ -150,10 +150,10 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4">
+      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[92vh] h-[88vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        {/* Header - ALWAYS VISIBLE COMMIT ACTION */}
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-slate-200 bg-slate-50/90 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="p-2 bg-slate-900 text-white rounded-lg shrink-0">
               <UserPlus className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -178,10 +178,10 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   if (form) form.requestSubmit();
                 }}
                 disabled={isSubmitting}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                title="Save and provision account"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-xs shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+                title="Save and provision account immediately"
               >
-                <Key className="w-3.5 h-3.5 text-emerald-400" />
+                <Key className="w-3.5 h-3.5 text-white" />
                 <span>Issue Credentials</span>
               </button>
             )}
@@ -527,18 +527,18 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </div>
 
             {/* Pinned Sticky Bottom Footer - ALWAYS VISIBLE TO PHARMACY USERS */}
-            <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs shadow-xs">
+            <div className="shrink-0 sticky bottom-0 z-20 flex items-center justify-between px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-white/95 backdrop-blur-xs shadow-md">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
+                className="flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all rounded-lg shadow-md disabled:opacity-50 cursor-pointer active:scale-[0.99]"
               >
                 {isSubmitting ? (
                   <>
@@ -547,7 +547,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   </>
                 ) : (
                   <>
-                    <Key className="w-3.5 h-3.5 text-emerald-400" />
+                    <Key className="w-4 h-4 text-white" />
                     <span>Issue Login Credentials &rarr;</span>
                   </>
                 )}

@@ -91,6 +91,15 @@ import {
 import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
 import { customerRouter } from './src/server/customerRouter.ts';
+import {
+  securityHeadersMiddleware,
+  apiRateLimiterMiddleware,
+  validateFileUploadPayload,
+  enforceZeroTrustAccess,
+} from './src/server/securityMiddleware.ts';
+import { envConfigManager } from './src/server/envValidator.ts';
+import { disasterRecoveryManager } from './src/server/backupManager.ts';
+import { VULNERABILITY_REGISTER } from './src/server/vulnerabilityRegister.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,6 +119,11 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   }
   next(err);
 });
+
+// Cybersecurity Headers & Rate Limiting
+app.use(securityHeadersMiddleware);
+app.use(apiRateLimiterMiddleware);
+
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -320,7 +334,19 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
   const requestedUserId = req.headers['x-user-id'] as string;
   const requestedRole = req.headers['x-user-role'] as Role;
   const requestedPharmacyId = req.headers['x-pharmacy-id'] as string;
+  const authHeader = req.headers['authorization'] as string;
 
+  // 1. Resolve by Bearer Token if provided
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7).trim();
+    const tokenUser = users.find((u) => token.includes(u.id) || (u as any).session_token === token);
+    if (tokenUser) {
+      req.user = tokenUser;
+      return next();
+    }
+  }
+
+  // 2. Resolve by explicitly provided x-user-id
   if (requestedUserId) {
     const matchedUser = users.find((u) => u.id === requestedUserId);
     if (matchedUser) {
@@ -329,7 +355,7 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
     }
   }
 
-  // If role is passed directly, match default role user or create session
+  // 3. If role is passed directly with facility context
   if (requestedRole) {
     const roleUser = users.find(
       (u) =>
@@ -342,7 +368,13 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
     }
   }
 
-  // If authenticated user available, fallback to active superadmin or first user
+  // 4. Zero-Trust: In production, do not auto-elevate unauthenticated requests to SuperAdmin!
+  if (storageManager.isProduction()) {
+    req.user = undefined;
+    return next();
+  }
+
+  // Development sandbox fallback only
   if (users.length > 0) {
     req.user = users.find((u) => u.role === 'superadmin') || users[0];
   } else {
@@ -803,6 +835,120 @@ app.post('/api/environment/reset-demo', (req: AuthenticatedRequest, res: Respons
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// ==========================================
+// 0.1 SYSTEM HEALTH, INFRASTRUCTURE & DISASTER RECOVERY
+// ==========================================
+
+// 1. Environment & Integration Health Report
+app.get('/api/system/env-health', (_req: Request, res: Response) => {
+  const report = envConfigManager.getEnvironmentAuditReport();
+  res.json({ success: true, report });
+});
+
+// 2. Real-time Process & Infrastructure Telemetry
+app.get('/api/system/telemetry', (_req: Request, res: Response) => {
+  const mem = process.memoryUsage();
+  res.json({
+    success: true,
+    telemetry: {
+      uptime_seconds: Math.floor(process.uptime()),
+      memory_rss_mb: Math.round(mem.rss / 1024 / 1024),
+      memory_heap_used_mb: Math.round(mem.heapUsed / 1024 / 1024),
+      memory_heap_total_mb: Math.round(mem.heapTotal / 1024 / 1024),
+      node_version: process.version,
+      platform: process.platform,
+      pid: process.pid,
+      total_pharmacies: pharmacies.length,
+      total_users: users.length,
+      total_patients: patients.length,
+      total_prescriptions: prescriptions.length,
+      total_delivery_tasks: deliveryTasks.length,
+      total_audit_events: auditLogs.length,
+      system_status: 'healthy',
+      timestamp: new Date().toISOString(),
+    },
+  });
+});
+
+// 3. List Verified Backups
+app.get('/api/system/backups', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: Only SuperAdmin can review disaster recovery backups.' });
+  }
+  const backups = disasterRecoveryManager.listBackups();
+  res.json({ success: true, backups });
+});
+
+// 4. Create Point-in-Time Backup Snapshot
+app.post('/api/system/backups/create', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || (user.role !== 'superadmin' && user.role !== 'admin')) {
+    return res.status(403).json({ error: 'Access denied: SuperAdmin or Admin required to create backups.' });
+  }
+  const tag = req.body.tag || 'manual_snapshot';
+  const snapshot = disasterRecoveryManager.createBackup(tag);
+
+  logAuditEvent(
+    user.pharmacy_id || 'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'DATA_BACKUP_CREATED',
+    'low',
+    `Immutable disaster recovery snapshot created by ${user.name}: ${snapshot.filename} (${snapshot.record_count} records)`
+  );
+
+  res.status(201).json({ success: true, snapshot });
+});
+
+// 5. Restore Database from Verified Snapshot
+app.post('/api/system/backups/:filename/restore', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: Only SuperAdmin can restore database from backup.' });
+  }
+
+  try {
+    const filename = req.params.filename;
+    const result = disasterRecoveryManager.restoreBackup(filename);
+    syncDatabaseReferences();
+
+    logAuditEvent(
+      'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'DATA_ISOLATION_VERIFIED',
+      'critical',
+      `SuperAdmin restored database to point-in-time snapshot "${filename}". Pre-restore snapshot: ${result.pre_restore_backup}`
+    );
+
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Restoration failed' });
+  }
+});
+
+// 6. Verify Backup Snapshot Integrity & SHA-256 Checksum
+app.post('/api/system/backups/:filename/verify', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: SuperAdmin required to verify backup integrity.' });
+  }
+  const result = disasterRecoveryManager.verifyBackup(req.params.filename);
+  res.json({ success: true, ...result });
+});
+
+// 7. Comprehensive Vulnerability Register
+app.get('/api/system/vulnerability-register', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: SuperAdmin required to view security vulnerability register.' });
+  }
+  res.json({ success: true, register: VULNERABILITY_REGISTER });
 });
 
 // ==========================================

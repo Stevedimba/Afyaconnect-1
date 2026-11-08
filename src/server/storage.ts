@@ -670,6 +670,15 @@ class StorageManager {
     this.saveImmediate();
     return { success: true, message: 'Demonstration sandbox reset to default sample records.' };
   }
+
+  /**
+   * Restore database state from a verified snapshot payload.
+   */
+  public restoreSnapshot(targetState: DatabaseState): void {
+    this.createBackup('pre-disaster-recovery-restore');
+    this.state = targetState;
+    this.saveImmediate();
+  }
 }
 
 export const storageManager = new StorageManager();
