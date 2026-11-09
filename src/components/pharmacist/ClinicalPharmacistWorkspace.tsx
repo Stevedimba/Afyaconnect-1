@@ -44,6 +44,7 @@ import {
   SubscriptionTier,
   DeliveryTask,
   CourierPartner,
+  PharmacyTenant,
 } from '../../types';
 import { api, getSession } from '../../services/api';
 import { Patient360View } from '../patient360/Patient360View';
@@ -62,6 +63,9 @@ interface ClinicalPharmacistWorkspaceProps {
   onRefresh: () => void;
   activeTab?: string;
   onTabChange?: (tab: string) => void;
+  currentUser?: UserSession;
+  activePharmacy?: PharmacyTenant | null;
+  allPharmacies?: PharmacyTenant[];
 }
 
 export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspaceProps> = ({
@@ -70,9 +74,12 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   onRefresh,
   activeTab = 'dashboard',
   onTabChange,
+  currentUser: propCurrentUser,
+  activePharmacy: propActivePharmacy,
+  allPharmacies = [],
 }) => {
-  const currentUser: UserSession = getSession();
-  const [activePharmacy, setActivePharmacy] = useState<any>(null);
+  const currentUser: UserSession = propCurrentUser || getSession();
+  const [activePharmacy, setActivePharmacy] = useState<any>(propActivePharmacy || null);
   const [currentPlan, setCurrentPlan] = useState<SubscriptionTier>('standard');
   const [workspaceMode, setWorkspaceMode] = useState<
     'dashboard' | 'patient360' | 'action_queue' | 'care_plans' | 'prescriptions' | 'reports' | 'delivery'
@@ -85,7 +92,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       ? 'action_queue'
       : activeTab === 'care:plans' || activeTab === 'care_plans'
       ? 'care_plans'
-      : activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets'
+      : activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' || activeTab === 'tickets'
       ? 'prescriptions'
       : activeTab === 'prescriptions' || activeTab === 'pharmacy:dispensing'
       ? 'prescriptions'
@@ -96,7 +103,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       : 'dashboard'
   );
   const [rxSubTab, setRxSubTab] = useState<'tickets' | 'queue'>(
-    activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' ? 'tickets' : 'tickets'
+    activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' || activeTab === 'tickets' ? 'tickets' : 'tickets'
   );
   const [patientScope, setPatientScope] = useState<'care_team' | 'assigned_to_me'>('care_team');
   const [searchQuery, setSearchQuery] = useState('');
@@ -719,7 +726,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
             <PrescriptionTicketManagement
               currentUser={currentUser}
               activePharmacy={activePharmacy}
-              allPharmacies={[]}
+              allPharmacies={allPharmacies}
               onNavigate={(tab) => onTabChange && onTabChange(tab)}
             />
           ) : (

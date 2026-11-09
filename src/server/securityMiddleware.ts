@@ -123,40 +123,47 @@ const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15MB
 
 export function validateFileUploadPayload(file: {
   filename?: string;
+  fileName?: string;
   mimetype?: string;
+  mimeType?: string;
   size_bytes?: number;
+  sizeBytes?: number;
   data_base64?: string;
 }): { valid: boolean; error?: string } {
   if (!file) {
     return { valid: false, error: 'File payload is missing' };
   }
 
-  if (file.filename) {
+  const name = file.filename || file.fileName;
+  const mime = file.mimetype || file.mimeType;
+  const size = file.size_bytes ?? file.sizeBytes;
+
+  if (name) {
     // Prevent path traversal
-    if (file.filename.includes('..') || file.filename.includes('/') || file.filename.includes('\\')) {
+    if (name.includes('..') || name.includes('/') || name.includes('\\')) {
       return { valid: false, error: 'Invalid filename: directory traversal characters detected.' };
     }
 
-    const ext = (file.filename.substring(file.filename.lastIndexOf('.')) || '').toLowerCase();
+    const ext = (name.substring(name.lastIndexOf('.')) || '').toLowerCase();
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       return {
         valid: false,
-        error: `Disallowed file type "${ext}". Only PDF, JPG, and PNG documents are permitted.`,
+        error: `Disallowed file extension "${ext}". Only PDF, JPG, and PNG documents are permitted.`,
       };
     }
   }
 
-  if (file.mimetype && !ALLOWED_MIME_TYPES.includes(file.mimetype.toLowerCase())) {
+  if (mime && !ALLOWED_MIME_TYPES.includes(mime.toLowerCase())) {
     return {
       valid: false,
-      error: `Disallowed MIME type "${file.mimetype}". Only PDF and medical image formats are accepted.`,
+      error: `Disallowed MIME type "${mime}". Only PDF and medical image formats are accepted.`,
     };
   }
 
-  if (file.size_bytes && file.size_bytes > MAX_FILE_SIZE_BYTES) {
+  if (size !== undefined && size > MAX_FILE_SIZE_BYTES) {
     return {
       valid: false,
-      error: `File size exceeds the 15MB healthcare document limit.`,
+      error: `File size exceeds maximum allowed 15MB healthcare document limit.`,
     };
   }
 

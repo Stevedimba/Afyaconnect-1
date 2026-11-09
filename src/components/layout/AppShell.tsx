@@ -312,6 +312,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'GOVERNANCE',
           items: [
+            { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: <Activity className="w-4 h-4" /> },
             { id: 'security', label: 'Security Operations', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'access_review', label: 'Access Review', icon: <UserCheck className="w-4 h-4" /> },
             { id: 'governance', label: 'Data Governance', icon: <FileText className="w-4 h-4" /> },
@@ -368,6 +369,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'tenants' && (currentTab === 'tenants' || currentTab === 'dashboard')) return true;
     if ((itemId === 'subscriptions' || itemId === 'subscription') && (currentTab === 'subscriptions' || currentTab === 'subscription')) return true;
     if (itemId === 'security' && (currentTab === 'security' || currentTab === 'security_suite')) return true;
+    if (itemId === 'infrastructure' && (currentTab === 'infrastructure' || currentTab === 'platform_hardening')) return true;
     if (itemId === 'communications' && (currentTab === 'communications' || currentTab.startsWith('communications'))) return true;
     if (itemId === 'onboarding' && currentTab === 'onboarding') return true;
     if (itemId === 'metrics' && currentTab === 'metrics') return true;

@@ -60,6 +60,7 @@ import { PharmacyReviewApprovalModal } from './PharmacyReviewApprovalModal';
 import { CustomerManagementView } from './CustomerManagementView';
 import { SuperAdminTicketAnalytics } from './SuperAdminTicketAnalytics';
 import { FleetManagementView } from './FleetManagementView';
+import { PlatformHardeningConsole } from './PlatformHardeningConsole';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -294,6 +295,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'integrations', label: 'Integrations', icon: Activity },
             { id: 'data_flow', label: 'Data Flow Map', icon: Share2 },
             { id: 'security', label: 'Security Operations', icon: ShieldCheck, badge: 'Zero-Trust' },
+            { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: ShieldCheck, badge: 'Hardened' },
             { id: 'access_review', label: 'Access Review', icon: Users, badge: 'MFA' },
             { id: 'governance', label: 'Data Governance', icon: Lock, badge: 'DSR' },
             { id: 'certification', label: 'Health Certification', icon: FileCheck2, badge: 'PPB' },
@@ -349,6 +351,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           onRunIdorTest={onOpenSecurityModal}
           onOpenRbacModal={onOpenRbacModal}
         />
+      ) : effectiveTab === 'infrastructure' || effectiveTab === 'platform_hardening' ? (
+        <PlatformHardeningConsole />
       ) : effectiveTab === 'access_review' ? (
         <AccessReviewPanel
           pharmacies={pharmacies}

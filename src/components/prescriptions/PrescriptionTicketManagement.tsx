@@ -47,6 +47,8 @@ import {
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import { useDebounce } from '../../hooks/useDebounce';
+import { SkeletonTable } from '../common/SkeletonLoader';
 
 interface PrescriptionTicketManagementProps {
   currentUser: UserSession;
@@ -328,6 +330,9 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     }
   };
 
+  // Debounced search query to prevent excessive UI re-rendering
+  const debouncedSearchQuery = useDebounce(searchQuery, 300);
+
   // Filtered tickets
   const filteredTickets = tickets.filter((t) => {
     // Tab filter
@@ -339,9 +344,9 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     if (activeTab === 'clarification' && t.status !== 'NEEDS CLARIFICATION') return false;
     if (activeTab === 'rejected' && t.status !== 'REJECTED' && t.status !== 'DECLINED' && t.status !== 'CANCELLED') return false;
 
-    // Search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    // Search query using debounced value
+    if (debouncedSearchQuery.trim()) {
+      const q = debouncedSearchQuery.toLowerCase();
       const matchId = t.id.toLowerCase().includes(q);
       const matchCustomer = t.customer_name.toLowerCase().includes(q);
       const matchPhone = t.customer_phone.toLowerCase().includes(q);
@@ -563,9 +568,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       {/* 3. TICKETS LIST / TABLE */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {loading && tickets.length === 0 ? (
-          <div className="p-12 text-center text-xs text-slate-400">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-slate-300 mb-2" />
-            <span>Fetching prescription tickets...</span>
+          <div className="p-4">
+            <SkeletonTable rows={5} columns={8} />
           </div>
         ) : filteredTickets.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-400 space-y-2">

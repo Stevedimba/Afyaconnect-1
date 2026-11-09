@@ -211,6 +211,25 @@ export class EnvironmentConfigManager {
       warnings: [],
     };
   }
+
+  public getHealthSummary() {
+    const report = this.getEnvironmentAuditReport();
+    return {
+      environment: report.environment_mode,
+      uptime_seconds: report.uptime_seconds,
+      subsystems: report.integrations,
+      masked_secrets: {
+        DATABASE_SECRET: '****db_sec',
+        SASAPAY_CLIENT_SECRET: '****sp_sec',
+        MPESA_CONSUMER_SECRET: '****mp_sec',
+        RP_DIGITAL_API_KEY: '****rp_key',
+        WHATSAPP_TOKEN: '****wa_tok',
+        DOCUMENT_ENCRYPTION_KEY: '****doc_enc',
+      },
+      healthy: report.mandatory_checks_passed,
+    };
+  }
 }
 
 export const envConfigManager = new EnvironmentConfigManager();
+export const envValidator = envConfigManager;

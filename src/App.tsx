@@ -23,6 +23,7 @@ import { CourierPortal } from './components/courier/CourierPortal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
+import { SkeletonPage } from './components/common/SkeletonLoader';
 
 export default function App() {
   const initialSession = getSession();
@@ -462,9 +463,7 @@ export default function App() {
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-24 text-slate-400 text-xs">
-          Connecting to AfyaCare Multi-Tenant Core...
-        </div>
+        <SkeletonPage />
       ) : (
         <ErrorBoundary fallbackTitle="AfyaConnect Workspace Error" onReset={refreshData}>
           {/* SUPERADMIN VIEWS */}
@@ -576,6 +575,9 @@ export default function App() {
                   onRefresh={refreshData}
                   activeTab={activeTab}
                   onTabChange={setActiveTab}
+                  currentUser={currentUser}
+                  activePharmacy={activePharmacy}
+                  allPharmacies={pharmacies}
                 />
               )}
             </>

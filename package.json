@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit",
     "verify:production": "npx tsx scripts/verify-production-isolation.ts",
     "test:production-isolation": "npx tsx scripts/verify-production-isolation.ts",
+    "test:cybersecurity": "npx tsx scripts/verify-cybersecurity-hardening.ts",
     "predeploy": "node scripts/pre-deploy-check.js"
   },
   "dependencies": {

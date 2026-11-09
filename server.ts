@@ -926,7 +926,7 @@ app.post('/api/system/backups/:filename/restore', (req: AuthenticatedRequest, re
       `SuperAdmin restored database to point-in-time snapshot "${filename}". Pre-restore snapshot: ${result.pre_restore_backup}`
     );
 
-    res.json({ success: true, ...result });
+    res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'Restoration failed' });
   }

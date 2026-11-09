@@ -184,3 +184,4 @@ export class BackupDisasterRecoveryManager {
 }
 
 export const disasterRecoveryManager = new BackupDisasterRecoveryManager();
+export const backupManager = disasterRecoveryManager;
