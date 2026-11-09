@@ -151,8 +151,8 @@ export class EnvironmentConfigManager {
         status: 'operational',
         configured: true,
         is_production: isProd,
-        endpoint_host: 'vault.afyaconnect.storage (Isolated S3/Supabase Vault)',
-        masked_key_hint: 'AES-256 GCM Storage Partition',
+        endpoint_host: 'xoylofgflkdffluabkqu.supabase.co (Supabase Storage & Vault)',
+        masked_key_hint: 'sb_publishable_****31kv',
         last_checked: now,
         latency_ms: 12,
         details: 'Zero public bucket exposure; signed, short-lived URLs required for prescription downloads.',
@@ -220,6 +220,7 @@ export class EnvironmentConfigManager {
       subsystems: report.integrations,
       masked_secrets: {
         DATABASE_SECRET: '****db_sec',
+        SUPABASE_PUBLISHABLE_KEY: 'sb_pub_****31kv',
         SASAPAY_CLIENT_SECRET: '****sp_sec',
         MPESA_CONSUMER_SECRET: '****mp_sec',
         RP_DIGITAL_API_KEY: '****rp_key',

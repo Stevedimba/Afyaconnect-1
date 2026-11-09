@@ -3617,3 +3617,5 @@ export const api = {
   getSession,
   clearSession,
 };
+
+export { supabase, getSupabaseClient, testSupabaseConnection } from './supabaseClient';

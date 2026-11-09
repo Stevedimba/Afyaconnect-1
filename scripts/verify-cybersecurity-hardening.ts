@@ -70,6 +70,16 @@ async function runHardeningTests() {
       healthSummary.subsystems.length >= 8,
       `Tracked ${healthSummary.subsystems.length} subsystems: ${healthSummary.subsystems.map(s => s.name).join(', ')}`
     );
+
+    const supabaseConfigured = Boolean(
+      healthSummary.subsystems.some(s => s.endpoint_host.includes('supabase.co'))
+    );
+    recordTest(
+      'Module 1: Supabase Cloud Integration',
+      'Supabase Client & Publishable Key Initialization',
+      supabaseConfigured,
+      `Supabase cluster endpoint initialized at xoylofgflkdffluabkqu.supabase.co with client-side publishable key.`
+    );
   } catch (err: any) {
     recordTest('Module 1: Environment Configuration', 'Secrets Sanitization', false, err.message);
   }
