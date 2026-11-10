@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CustomerOrder, UserSession, PharmacyTenant, DeliveryTask } from '../../types';
 import { api } from '../../services/api';
+import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
 
 interface CustomerOrdersViewProps {
   currentUser: UserSession;
@@ -431,6 +432,22 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                     {selectedOrder.mpesa_receipt || 'STK-PENDING'}
                   </p>
                 </div>
+              </div>
+
+              {/* Official Klinik Payment Channels & Settlement Receipt */}
+              <div className="pt-2">
+                <KlinikPaymentDetailsCard
+                  amount={selectedOrder.total_amount ?? (selectedOrder as any).total_kes ?? 0}
+                  referenceId={selectedOrder.order_number}
+                  isPaid={selectedOrder.payment_status === 'paid'}
+                  mpesaReceipt={selectedOrder.mpesa_receipt}
+                  compact={true}
+                  title={
+                    selectedOrder.payment_status === 'paid'
+                      ? 'Klinik Payment Receipt & Verified Settlement Channels'
+                      : 'Klinik Payment Settlement Channels'
+                  }
+                />
               </div>
             </div>
           ) : (

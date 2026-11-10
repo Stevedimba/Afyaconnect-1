@@ -1,0 +1,128 @@
+{
+  "basic": {
+    "id": "basic",
+    "name": "AfyaCare Basic",
+    "monthly_price_kes": 1500,
+    "annual_price_kes": 15000,
+    "badge": "Starter Operations",
+    "description": "Digital pharmacy operations, inventory, FEFO batch tracking, POS & basic patient records.",
+    "target_customer": "Small independent retail pharmacies and community dispensaries.",
+    "is_active": true,
+    "storage_limit_gb": 5,
+    "analytics_access": "basic",
+    "support_level": "standard_email",
+    "overage_pricing": {
+      "extra_user_kes_per_month": 500,
+      "extra_branch_kes_per_month": 1200,
+      "extra_1k_patients_kes": 500,
+      "extra_sms_kes": 1,
+      "extra_whatsapp_kes": 2.8
+    },
+    "limits": {
+      "max_staff_users": 3,
+      "max_branches": 1,
+      "max_patient_records": 1000,
+      "sms_monthly_allowance": 500,
+      "whatsapp_monthly_allowance": 0,
+      "voice_monthly_minutes": 0,
+      "campaigns_monthly_max": 0,
+      "api_access_allowed": false
+    },
+    "features_summary": [
+      "Point of Sale (POS) & Receipting",
+      "Inventory Management & Stock Adjustment",
+      "FEFO Expiry Tracking & Batch Management",
+      "Suppliers & Purchases Log",
+      "Basic Patient Profile & Prescription History",
+      "Audit Trail & User Activity Logs",
+      "Basic SMS Transactional Notifications",
+      "3 Staff Users · 1 Branch · 1,000 Patients"
+    ],
+    "trial_days": 14,
+    "grace_period_days": 5
+  },
+  "standard": {
+    "id": "standard",
+    "name": "AfyaCare Standard",
+    "monthly_price_kes": 3500,
+    "annual_price_kes": 35000,
+    "badge": "Most Popular",
+    "description": "Comprehensive patient CRM, chronic-care disease registry, automated refill reminders & growth analytics.",
+    "target_customer": "Established and growing retail pharmacies seeking chronic patient loyalty and repeat refills.",
+    "is_active": true,
+    "storage_limit_gb": 25,
+    "analytics_access": "advanced",
+    "support_level": "priority_sla",
+    "overage_pricing": {
+      "extra_user_kes_per_month": 400,
+      "extra_branch_kes_per_month": 1000,
+      "extra_1k_patients_kes": 400,
+      "extra_sms_kes": 0.9,
+      "extra_whatsapp_kes": 2.5
+    },
+    "limits": {
+      "max_staff_users": 10,
+      "max_branches": 1,
+      "max_patient_records": 5000,
+      "sms_monthly_allowance": 2500,
+      "whatsapp_monthly_allowance": 1000,
+      "voice_monthly_minutes": 0,
+      "campaigns_monthly_max": 10,
+      "api_access_allowed": false
+    },
+    "features_summary": [
+      "Everything in Basic included",
+      "Advanced Patient CRM (Segmentation, Tags, Timeline)",
+      "Chronic-Disease Registry (Hypertension, Diabetes, Asthma)",
+      "Automated Refill Schedules & Missed-Refill Alerts",
+      "WhatsApp Cloud & Multi-Channel Patient Reminders",
+      "Patient Reactivation Campaigns & Response Tracking",
+      "Repeat Customer & Adherence Analytics",
+      "10 Staff Users · 1 Branch · 5,000 Patients"
+    ],
+    "trial_days": 14,
+    "grace_period_days": 7
+  },
+  "premium": {
+    "id": "premium",
+    "name": "AfyaCare Premium",
+    "monthly_price_kes": 7500,
+    "annual_price_kes": 75000,
+    "badge": "Enterprise & Chains",
+    "description": "Multi-branch operations, automated voice campaigns, claims reconciliation, executive ROI & developer APIs.",
+    "target_customer": "High-volume pharmacies, pharmacy chains, hospital dispensaries and healthcare institutions.",
+    "is_active": true,
+    "storage_limit_gb": 100,
+    "analytics_access": "executive",
+    "support_level": "dedicated_manager",
+    "overage_pricing": {
+      "extra_user_kes_per_month": 300,
+      "extra_branch_kes_per_month": 800,
+      "extra_1k_patients_kes": 300,
+      "extra_sms_kes": 0.75,
+      "extra_whatsapp_kes": 2.2
+    },
+    "limits": {
+      "max_staff_users": 50,
+      "max_branches": 10,
+      "max_patient_records": 25000,
+      "sms_monthly_allowance": 10000,
+      "whatsapp_monthly_allowance": 5000,
+      "voice_monthly_minutes": 200,
+      "campaigns_monthly_max": 50,
+      "api_access_allowed": true
+    },
+    "features_summary": [
+      "Everything in Standard included",
+      "Multi-Branch Management & Consolidated Reporting",
+      "Cross-Branch Stock Visibility & Transfers",
+      "Interactive Voice (IVR) & Automated Voice Reminders",
+      "SHA / Insurance Claims Reconciliation Workflow",
+      "Advanced Risk Stratification & Clinical Escalations",
+      "Executive Dashboard & Patient Lifetime Value (LTV)",
+      "Developer REST APIs, Webhooks & Priority 24/7 SLA"
+    ],
+    "trial_days": 30,
+    "grace_period_days": 14
+  }
+}

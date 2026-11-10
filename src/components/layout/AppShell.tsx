@@ -37,6 +37,9 @@ import {
   CheckSquare,
   Image as ImageIcon,
   AlertTriangle,
+  Clock,
+  PackageCheck,
+  Store,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -108,24 +111,32 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [showCongratulationsBanner, setShowCongratulationsBanner] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadTicketsCount, setUnreadTicketsCount] = useState<number>(0);
+  const [paidTicketsCount, setPaidTicketsCount] = useState<number>(0);
+  const [pickupTicketsCount, setPickupTicketsCount] = useState<number>(0);
+  const [totalTicketsCount, setTotalTicketsCount] = useState<number>(0);
 
   React.useEffect(() => {
     const fetchUnread = async () => {
       try {
         const phId = currentRole === 'superadmin' ? undefined : activePharmacy?.id || currentUser.pharmacy_id;
         const res = await api.getPrescriptionTickets(phId);
-        if (res && res.unread_new_count !== undefined) {
-          setUnreadTicketsCount(res.unread_new_count);
-        } else if (res && res.tickets) {
-          const newCount = res.tickets.filter((t: any) => t.status === 'NEW – AWAITING PHARMACY RESPONSE').length;
+        if (res && res.tickets) {
+          const newCount = res.tickets.filter((t: any) => !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED').length;
+          const paidCount = res.tickets.filter((t: any) => t.status === 'PAID').length;
+          const pickupCount = res.tickets.filter((t: any) => t.status === 'READY FOR COLLECTION').length;
           setUnreadTicketsCount(newCount);
+          setPaidTicketsCount(paidCount);
+          setPickupTicketsCount(pickupCount);
+          setTotalTicketsCount(res.tickets.length);
+        } else if (res && res.unread_new_count !== undefined) {
+          setUnreadTicketsCount(res.unread_new_count);
         }
       } catch {
         // silent fallback
       }
     };
     fetchUnread();
-    const interval = setInterval(fetchUnread, 15000);
+    const interval = setInterval(fetchUnread, 12000);
     return () => clearInterval(interval);
   }, [currentRole, activePharmacy?.id, currentUser.pharmacy_id]);
 
@@ -159,6 +170,16 @@ export const AppShell: React.FC<AppShellProps> = ({
           ],
         },
         {
+          title: 'EXTERNAL CLIENT TICKETS',
+          items: [
+            { id: 'prescriptions:tickets', label: 'All Client Tickets', icon: <FileText className="w-4 h-4" />, badge: totalTicketsCount > 0 ? `${totalTicketsCount}` : undefined },
+            { id: 'prescriptions:tickets:new', label: 'New / Awaiting Review', icon: <Clock className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
+            { id: 'prescriptions:tickets:paid', label: 'Paid – Ready to Pack', icon: <PackageCheck className="w-4 h-4" />, badge: paidTicketsCount > 0 ? `${paidTicketsCount} PAID` : undefined },
+            { id: 'prescriptions:tickets:pickup', label: 'Ready for Self-Pickup', icon: <Store className="w-4 h-4" />, badge: pickupTicketsCount > 0 ? `${pickupTicketsCount}` : undefined },
+            { id: 'prescriptions:tickets:completed', label: 'Completed Dispatches', icon: <CheckCircle2 className="w-4 h-4" /> },
+          ],
+        },
+        {
           title: 'PATIENT CARE',
           items: [
             { id: 'patients', label: 'Patients', icon: <Users className="w-4 h-4" /> },
@@ -170,8 +191,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'PHARMACY',
           items: [
             { id: 'pos', label: 'Point of Sale (POS)', icon: <ShoppingCart className="w-4 h-4" /> },
-            { id: 'prescriptions:tickets', label: 'Prescription Tickets', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
-            { id: 'prescriptions', label: 'Prescriptions', icon: <FileText className="w-4 h-4" /> },
+            { id: 'prescriptions', label: 'Dispensing Queue', icon: <FileText className="w-4 h-4" /> },
             { id: 'pharmacy:dispensing', label: 'Dispensing', icon: <Pill className="w-4 h-4" /> },
             { id: 'inventory', label: 'Dispensary Stock & Pricing', icon: <Layers className="w-4 h-4" /> },
             { id: 'delivery', label: 'Deliveries & Logistics', icon: <Truck className="w-4 h-4" /> },
@@ -202,11 +222,20 @@ export const AppShell: React.FC<AppShellProps> = ({
           ],
         },
         {
+          title: 'EXTERNAL CLIENT TICKETS',
+          items: [
+            { id: 'prescription_tickets', label: 'All Client Tickets', icon: <FileText className="w-4 h-4" />, badge: totalTicketsCount > 0 ? `${totalTicketsCount}` : undefined },
+            { id: 'prescriptions:tickets:new', label: 'New / Awaiting Review', icon: <Clock className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
+            { id: 'prescriptions:tickets:paid', label: 'Paid – Ready to Pack', icon: <PackageCheck className="w-4 h-4" />, badge: paidTicketsCount > 0 ? `${paidTicketsCount} PAID` : undefined },
+            { id: 'prescriptions:tickets:pickup', label: 'Ready for Self-Pickup', icon: <Store className="w-4 h-4" />, badge: pickupTicketsCount > 0 ? `${pickupTicketsCount}` : undefined },
+            { id: 'prescriptions:tickets:completed', label: 'Completed Dispatches', icon: <CheckCircle2 className="w-4 h-4" /> },
+          ],
+        },
+        {
           title: 'PATIENTS & CARE',
           items: [
             { id: 'patients:directory', label: 'Patients', icon: <Users className="w-4 h-4" /> },
             { id: 'patients:chronic', label: 'Chronic Care', icon: <HeartPulse className="w-4 h-4" /> },
-            { id: 'prescription_tickets', label: 'Prescription Tickets', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
             { id: 'prescriptions', label: 'Prescriptions', icon: <FileText className="w-4 h-4" /> },
             { id: 'patients:followups', label: 'Refills & Follow-ups', icon: <Calendar className="w-4 h-4" /> },
           ],
@@ -340,6 +369,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const checkIsActive = (itemId: string, currentTab: string): boolean => {
     if (itemId === currentTab) return true;
+    if (itemId.startsWith('prescriptions:tickets:') && currentTab === itemId) return true;
     if ((itemId === 'prescription_tickets' || itemId === 'prescriptions:tickets' || itemId === 'tickets:analytics') &&
         (currentTab === 'prescription_tickets' || currentTab === 'prescriptions:tickets' || currentTab === 'tickets:analytics' || currentTab === 'tickets')) return true;
     if (itemId === 'settings:delivery_pricing' && (currentTab === 'settings:delivery_pricing' || currentTab === 'delivery_pricing')) return true;
@@ -1004,6 +1034,42 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* MAIN WORKSPACE AREA */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
+          {/* Urgent PAID TICKETS Alert Banner (Requirement 4: Pack & Attach Courier / Verify Pickup) */}
+          {paidTicketsCount > 0 && currentRole !== 'patient' && (
+            <div className="mb-5 p-4 bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 border-2 border-emerald-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center shrink-0 animate-pulse">
+                  <PackageCheck className="w-5 h-5 text-emerald-300" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-[10px] uppercase tracking-wider bg-emerald-500 text-white px-2.5 py-0.5 rounded-full shadow-xs">
+                      CLIENT PAYMENT CONFIRMED
+                    </span>
+                    <span className="text-sm font-bold text-white">
+                      {paidTicketsCount} Paid Prescription Ticket{paidTicketsCount > 1 ? 's' : ''} Ready for Fulfillment!
+                    </span>
+                  </div>
+                  <p className="text-xs text-emerald-200 mt-1">
+                    Client payment received. Proceed to pack drugs &amp; attach a courier for delivery, or verify client identity for self-pickup.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentRole === 'superadmin') handleNavClick('tickets:analytics');
+                  else if (currentRole === 'admin') handleNavClick('prescriptions:tickets:paid');
+                  else handleNavClick('prescriptions:tickets:paid');
+                }}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-all cursor-pointer shrink-0 text-xs shadow-lg shadow-emerald-950/40 flex items-center justify-center gap-1.5"
+              >
+                <PackageCheck className="w-4 h-4" />
+                <span>Proceed to Pack &amp; Dispatch ({paidTicketsCount}) →</span>
+              </button>
+            </div>
+          )}
+
           {/* Prominent NEW TICKET Alert Banner (Requirement 2) */}
           {unreadTicketsCount > 0 && currentRole !== 'patient' && (
             <div className="mb-5 p-4 bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 border-2 border-purple-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">

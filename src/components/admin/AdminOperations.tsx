@@ -646,8 +646,8 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     activeSection === 'usage' ||
     activeSection === 'pricing';
   const isPrescriptionTicketsSection =
-    activeSection === 'prescription_tickets' ||
-    activeSection === 'prescriptions:tickets' ||
+    activeSection?.startsWith('prescription_tickets') ||
+    activeSection?.startsWith('prescriptions:tickets') ||
     activeSection === 'tickets' ||
     activeSection === 'prescriptions' ||
     activeSection === 'pharmacy:prescriptions';
@@ -728,6 +728,12 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           activePharmacy={activePharmacy || null}
           allPharmacies={allPharmacies}
           onNavigate={(tab) => onTabChange && onTabChange(tab)}
+          initialStatusFilter={
+            activeSection === 'prescriptions:tickets:new' ? 'new' :
+            activeSection === 'prescriptions:tickets:paid' ? 'paid' :
+            activeSection === 'prescriptions:tickets:pickup' ? 'pickup' :
+            activeSection === 'prescriptions:tickets:completed' ? 'completed' : undefined
+          }
         />
       )}
 

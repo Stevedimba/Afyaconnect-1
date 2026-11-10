@@ -2617,6 +2617,18 @@ export interface PrescriptionTicket {
   quotation?: PrescriptionTicketQuotation;
   clarification_thread: TicketClarificationMessage[];
   audit_trail: TicketAuditTrailEntry[];
+  pickup_verification_code?: string;
+  pickup_verification_status?: 'unverified' | 'verified';
+  pickup_verified_by?: string;
+  pickup_verified_at?: string;
+  pickup_id_document?: string;
+  assigned_courier_id?: string;
+  assigned_courier_name?: string;
+  assigned_fleet_id?: string;
+  assigned_fleet_name?: string;
+  delivery_task_id?: string;
+  packed_by?: string;
+  packed_at?: string;
   created_at: string;
   updated_at: string;
 }

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { PharmacyTenant, InventoryItem, CustomerProfile, UserSession } from '../../types';
 import { api } from '../../services/api';
+import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
 
 interface CustomerOtcOrderingViewProps {
   customer: CustomerProfile | null;
@@ -121,11 +122,14 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   // 4. Total bill
   const totalAmount = productFees + deliveryFee + serviceFee;
 
-  const handleCheckout = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCheckoutWithPayment = async (paymentRef: string, paymentMethod: 'mpesa' | 'bank') => {
     if (!activePharmacy) return;
     if (cart.length === 0) {
       setErrorMessage('Your cart is empty');
+      return;
+    }
+    if (deliveryType === 'delivery' && !deliveryAddress.trim()) {
+      setErrorMessage('Please provide a delivery address in Kenya');
       return;
     }
 
@@ -155,18 +159,33 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
         service_fee_kes: serviceFee,
         total_amount: totalAmount,
         total_kes: totalAmount,
-        notes: `Customer OTC order via web portal. Delivery contact: ${mpesaPhone}`,
+        notes: `Customer OTC order via web portal. ${
+          paymentMethod === 'bank'
+            ? `Paid via DTB Bank (A/c 0982834001, Ref: ${paymentRef})`
+            : `M-Pesa payment to ${paymentRef || mpesaPhone}`
+        }`,
       });
 
-      // Trigger M-Pesa payment STK simulation
-      const paymentRes = await api.payCustomerOrder(order.id, mpesaPhone);
-      setOrderSuccess({ ...order, mpesa_receipt: paymentRes.order.mpesa_receipt });
+      // Complete payment through SasaPay / DTB backend
+      const paymentRes = await api.payCustomerOrder(
+        order.id,
+        paymentMethod === 'bank' ? `DTB-${paymentRef}` : paymentRef || mpesaPhone
+      );
+      setOrderSuccess({
+        ...order,
+        mpesa_receipt: paymentRes.order.mpesa_receipt || (paymentMethod === 'bank' ? `DTB-${paymentRef}` : undefined),
+      });
       setCart([]);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to complete order checkout');
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await handleCheckoutWithPayment(mpesaPhone, 'mpesa');
   };
 
   const categories = [
@@ -230,16 +249,25 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
       </div>
 
       {orderSuccess && (
-        <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-3 animate-in fade-in">
+        <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-4 animate-in fade-in">
           <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
             <CheckCircle2 className="w-5 h-5 text-emerald-600" />
             <span>Order #{orderSuccess.order_number} Confirmed &amp; Paid!</span>
           </div>
           <p className="text-xs text-emerald-800">
-            M-Pesa payment of <strong>KES {orderSuccess.total_amount.toLocaleString()}</strong> verified.
+            Payment of <strong>KES {orderSuccess.total_amount.toLocaleString()}</strong> verified to Klinik Telehealth Limited.
             {orderSuccess.mpesa_receipt && ` (Receipt: ${orderSuccess.mpesa_receipt})`}
             The pharmacy dispensary is preparing your items.
           </p>
+
+          <KlinikPaymentDetailsCard
+            amount={orderSuccess.total_amount}
+            referenceId={orderSuccess.order_number}
+            isPaid={true}
+            mpesaReceipt={orderSuccess.mpesa_receipt}
+            compact={true}
+          />
+
           <div className="flex gap-3 pt-2">
             <button
               onClick={() => onNavigate('orders')}
@@ -451,20 +479,6 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
                       />
                     </div>
                   )}
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      M-Pesa Checkout Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={mpesaPhone}
-                      onChange={(e) => setMpesaPhone(e.target.value)}
-                      placeholder="+254 712 345 678"
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:border-emerald-600 focus:outline-none font-mono"
-                      required
-                    />
-                  </div>
                 </div>
 
                 {/* Itemized 4-Line Customer Billing Breakdown */}
@@ -527,14 +541,22 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
                   </div>
                 )}
 
-                <button
-                  onClick={handleCheckout}
-                  disabled={isSubmitting}
-                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer text-xs"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Pushing STK...' : `Pay KES ${totalAmount.toLocaleString()} via M-Pesa`}</span>
-                </button>
+                {/* Klinik Payment Details & Checkout Actions */}
+                <div className="pt-2">
+                  <KlinikPaymentDetailsCard
+                    amount={totalAmount}
+                    defaultPhone={mpesaPhone}
+                    onSimulateMpesaStk={(phone) => {
+                      setMpesaPhone(phone);
+                      handleCheckoutWithPayment(phone, 'mpesa');
+                    }}
+                    onConfirmBankReference={(refCode) => handleCheckoutWithPayment(refCode, 'bank')}
+                    isLoading={isSubmitting}
+                    compact={true}
+                    title="Klinik Payment Details"
+                    subtitle="Lipa na M-Pesa (756756) or DTB Bank Transfer"
+                  />
+                </div>
               </div>
             )}
           </div>

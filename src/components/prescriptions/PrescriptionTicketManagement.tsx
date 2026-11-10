@@ -38,6 +38,12 @@ import {
   X,
   ShieldCheck,
   Package,
+  PackageCheck,
+  Store,
+  ShieldAlert,
+  KeyRound,
+  ExternalLink,
+  BadgeCheck,
 } from 'lucide-react';
 import {
   PrescriptionTicket,
@@ -57,6 +63,7 @@ interface PrescriptionTicketManagementProps {
   isSuperAdmin?: boolean;
   onNavigateToSettings?: () => void;
   onNavigate?: (tab: string) => void;
+  initialStatusFilter?: 'all' | 'new' | 'quoted' | 'clarification' | 'paid' | 'dispatch' | 'pickup' | 'completed' | 'rejected';
 }
 
 export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagementProps> = ({
@@ -65,11 +72,15 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   allPharmacies = [],
   isSuperAdmin = false,
   onNavigateToSettings,
+  onNavigate,
+  initialStatusFilter,
 }) => {
   const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedTicket, setSelectedTicket] = useState<PrescriptionTicket | null>(null);
-  const [activeTab, setActiveTab] = useState<'all' | 'new' | 'quoted' | 'accepted' | 'processing' | 'completed' | 'clarification' | 'rejected'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'new' | 'quoted' | 'clarification' | 'paid' | 'dispatch' | 'pickup' | 'completed' | 'rejected'>(() => {
+    return (initialStatusFilter || sessionStorage.getItem('afya_selected_ticket_tab') || 'all') as any;
+  });
   const [selectedPharmacyFilter, setSelectedPharmacyFilter] = useState<string>(
     isSuperAdmin ? 'all' : activePharmacy?.id || currentUser.pharmacy_id || 'all'
   );
@@ -97,6 +108,47 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [isRejecting, setIsRejecting] = useState<boolean>(false);
 
+  // Pack medication modal state
+  const [showPackModal, setShowPackModal] = useState<boolean>(false);
+  const [packNotes, setPackNotes] = useState<string>('');
+  const [isPacking, setIsPacking] = useState<boolean>(false);
+
+  // Courier rider attachment modal state
+  const [showCourierModal, setShowCourierModal] = useState<boolean>(false);
+  const [availableCouriers, setAvailableCouriers] = useState<any[]>([]);
+  const [availableFleets, setAvailableFleets] = useState<any[]>([]);
+  const [selectedCourierId, setSelectedCourierId] = useState<string>('');
+  const [courierDispatchNotes, setCourierDispatchNotes] = useState<string>('');
+  const [isAttachingCourier, setIsAttachingCourier] = useState<boolean>(false);
+
+  // Self-Pickup Client Validation Framework modal state (PPB GPP Compliance)
+  const [showPickupValidationModal, setShowPickupValidationModal] = useState<boolean>(false);
+  const [enteredPickupPin, setEnteredPickupPin] = useState<string>('');
+  const [collectorNationalId, setCollectorNationalId] = useState<string>('');
+  const [collectorName, setCollectorName] = useState<string>('');
+  const [gppPharmacistChecked, setGppPharmacistChecked] = useState<boolean>(true);
+  const [pharmacistPickupNotes, setPharmacistPickupNotes] = useState<string>('');
+  const [isValidatingPickup, setIsValidatingPickup] = useState<boolean>(false);
+
+  // Synchronize initialStatusFilter prop
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setActiveTab(initialStatusFilter);
+    }
+  }, [initialStatusFilter]);
+
+  // Persist activeTab to session storage
+  useEffect(() => {
+    sessionStorage.setItem('afya_selected_ticket_tab', activeTab);
+  }, [activeTab]);
+
+  // Persist selectedTicket to session storage
+  useEffect(() => {
+    if (selectedTicket?.id) {
+      sessionStorage.setItem('afya_selected_ticket_id', selectedTicket.id);
+    }
+  }, [selectedTicket?.id]);
+
   useEffect(() => {
     loadTickets();
   }, [selectedPharmacyFilter, activePharmacy?.id, currentUser.pharmacy_id]);
@@ -112,17 +164,25 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       const res = await api.getPrescriptionTickets(targetPharmacyId);
       setTickets(res.tickets);
 
-      // Keep selected ticket in sync if open
+      // Keep selected ticket in sync or restore from session on page refresh
+      const storedTicketId = sessionStorage.getItem('afya_selected_ticket_id');
       if (selectedTicket) {
         const updated = res.tickets.find((t) => t.id === selectedTicket.id);
         if (updated) {
           setSelectedTicket(updated);
+        }
+      } else if (storedTicketId) {
+        const found = res.tickets.find((t) => t.id === storedTicketId);
+        if (found) {
+          handleOpenTicket(found);
         }
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to load prescription tickets.');
     } finally {
       setLoading(false);
+    }
+  };
     }
   };
 

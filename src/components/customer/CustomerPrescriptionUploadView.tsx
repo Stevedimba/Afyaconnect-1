@@ -37,6 +37,7 @@ import {
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
 
 interface CustomerPrescriptionUploadViewProps {
   customer: CustomerProfile | null;
@@ -297,6 +298,35 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setTimeout(() => setUploadNotice(null), 5000);
     } catch (err: any) {
       setErrorMessage(err.message || 'Payment processing failed');
+    } finally {
+      setIsPayingQuote(false);
+    }
+  };
+
+  // 5. Pay via Diamond Trust Bank (DTB) confirmation
+  const handleBankPaymentConfirmation = async (ticketId: string, bankReference: string) => {
+    setIsPayingQuote(true);
+    try {
+      const res = await api.updatePrescriptionTicketStatus(ticketId, {
+        status: 'PAID',
+        user_name: customer?.name || currentUser.name,
+        user_role: 'customer',
+        comments: `Customer paid KES ${selectedTicketForReview?.quotation?.grand_total_kes.toLocaleString()} via Diamond Trust Bank (DTB Greenspan A/c 0982834001). Deposit/EFT Ref: ${bankReference}`,
+      });
+
+      setSelectedTicketForReview(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+
+      setSimulatedSms({
+        phone: res.ticket.customer_phone,
+        message: `AfyaConnect: Bank transfer payment received for Ticket #${res.ticket.id} (Ref: ${bankReference}). Pharmacy dispensary will prepare your order.`,
+        timestamp: new Date().toLocaleTimeString(),
+      });
+
+      setUploadNotice(`Bank payment confirmed! The dispensary will now dispense and fulfill your prescription.`);
+      setTimeout(() => setUploadNotice(null), 5000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Bank payment processing failed');
     } finally {
       setIsPayingQuote(false);
     }
@@ -907,84 +937,28 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                       </div>
                     )}
 
-                    {/* PAYMENT DETAILS: M-PESA & DTB BANK */}
-                    {['ACCEPTED', 'PAYMENT PENDING', 'QUOTATION SENT'].includes(selectedTicketForReview.status) && (
-                      <div className="p-5 bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl shadow-md border border-indigo-900/60 space-y-4">
-                        <div className="flex items-center justify-between pb-3 border-b border-indigo-800/60">
-                          <div>
-                            <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-400">
-                              Payment Instructions
-                            </span>
-                            <h4 className="text-sm font-bold">AfyaConnect Official Settlement Channels</h4>
-                          </div>
-                          <span className="text-xs font-mono font-bold bg-indigo-900/80 px-2.5 py-1 rounded-lg border border-indigo-700 text-indigo-200">
-                            Amount: KES {selectedTicketForReview.quotation.grand_total_kes.toLocaleString()}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                          {/* Channel 1: M-Pesa */}
-                          <div className="p-3.5 bg-slate-900/90 rounded-xl border border-emerald-500/30 space-y-2">
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-emerald-400 text-xs flex items-center gap-1.5">
-                                <CreditCard className="w-4 h-4" />
-                                Safaricom M-Pesa Paybill
-                              </span>
-                              <span className="text-[10px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded border border-emerald-800">
-                                Instant
-                              </span>
-                            </div>
-                            <div className="space-y-1 font-mono text-[11px] text-slate-200">
-                              <div>
-                                Business / Paybill No:{' '}
-                                <strong className="text-white text-xs bg-emerald-900/60 px-1.5 py-0.5 rounded">
-                                  756756
-                                </strong>
-                              </div>
-                              <div>
-                                Account No:{' '}
-                                <strong className="text-white text-xs bg-emerald-900/60 px-1.5 py-0.5 rounded">
-                                  500467
-                                </strong>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Channel 2: DTB Bank */}
-                          <div className="p-3.5 bg-slate-900/90 rounded-xl border border-slate-700 space-y-2">
-                            <span className="font-bold text-cyan-300 text-xs flex items-center gap-1.5">
-                              <Building2 className="w-4 h-4" />
-                              Diamond Trust Bank (DTB)
-                            </span>
-                            <div className="space-y-1 text-[11px] text-slate-300 font-mono">
-                              <div>Branch: <strong>Greenspan</strong></div>
-                              <div>Account Name: <strong>Klinik Telehealth Limited</strong></div>
-                              <div>A/c No: <strong className="text-white">0982834001</strong></div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* STK Push Simulator */}
-                        <div className="pt-2 border-t border-indigo-800/60 flex flex-col sm:flex-row items-center gap-3">
-                          <input
-                            type="tel"
-                            value={mpesaPhone}
-                            onChange={(e) => setMpesaPhone(e.target.value)}
-                            placeholder="+254 712 345 678"
-                            className="w-full sm:w-1/2 px-3 py-2 bg-slate-950 border border-indigo-700 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                          />
-                          <button
-                            onClick={() => handleSimulatePayment(selectedTicketForReview.id)}
-                            disabled={isPayingQuote}
-                            className="w-full sm:w-1/2 py-2 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-md"
-                          >
-                            <CreditCard className="w-4 h-4" />
-                            <span>
-                              {isPayingQuote ? 'Simulating STK Push...' : `Pay KES ${selectedTicketForReview.quotation.grand_total_kes.toLocaleString()} via M-Pesa`}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
+                    {/* KLINIK PAYMENT DETAILS: M-PESA & DTB BANK ACCOUNT */}
+                    {selectedTicketForReview.quotation && (
+                      <KlinikPaymentDetailsCard
+                        amount={selectedTicketForReview.quotation.grand_total_kes}
+                        referenceId={selectedTicketForReview.id}
+                        isPaid={['PAID', 'DISPENSED', 'FULFILLED', 'DELIVERED', 'COMPLETED'].includes(selectedTicketForReview.status)}
+                        mpesaReceipt={selectedTicketForReview.id ? `SASAPAY-${selectedTicketForReview.id}` : undefined}
+                        defaultPhone={mpesaPhone}
+                        onSimulateMpesaStk={() => handleSimulatePayment(selectedTicketForReview.id)}
+                        onConfirmBankReference={(refCode) => handleBankPaymentConfirmation(selectedTicketForReview.id, refCode)}
+                        isLoading={isPayingQuote}
+                        title={
+                          ['PAID', 'DISPENSED', 'FULFILLED', 'DELIVERED', 'COMPLETED'].includes(selectedTicketForReview.status)
+                            ? 'Klinik Payment Receipt & Verified Settlement Channels'
+                            : 'Klinik Payment Details (M-Pesa & Bank)'
+                        }
+                        subtitle={
+                          ['PAID', 'DISPENSED', 'FULFILLED', 'DELIVERED', 'COMPLETED'].includes(selectedTicketForReview.status)
+                            ? 'Official settlement details for insurance, reimbursement, and dispensary clearance'
+                            : 'Pay securely via Safaricom M-Pesa or Diamond Trust Bank (DTB) to confirm order'
+                        }
+                      />
                     )}
                   </div>
                 ) : (

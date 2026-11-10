@@ -92,7 +92,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       ? 'action_queue'
       : activeTab === 'care:plans' || activeTab === 'care_plans'
       ? 'care_plans'
-      : activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' || activeTab === 'tickets'
+      : activeTab?.startsWith('prescriptions:tickets') || activeTab?.startsWith('prescription_tickets') || activeTab === 'tickets'
       ? 'prescriptions'
       : activeTab === 'prescriptions' || activeTab === 'pharmacy:dispensing'
       ? 'prescriptions'
@@ -103,7 +103,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       : 'dashboard'
   );
   const [rxSubTab, setRxSubTab] = useState<'tickets' | 'queue'>(
-    activeTab === 'prescriptions:tickets' || activeTab === 'prescription_tickets' || activeTab === 'tickets' ? 'tickets' : 'tickets'
+    activeTab?.startsWith('prescriptions:tickets') || activeTab?.startsWith('prescription_tickets') || activeTab === 'tickets' ? 'tickets' : 'tickets'
   );
   const [patientScope, setPatientScope] = useState<'care_team' | 'assigned_to_me'>('care_team');
   const [searchQuery, setSearchQuery] = useState('');
@@ -728,6 +728,12 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               activePharmacy={activePharmacy}
               allPharmacies={allPharmacies}
               onNavigate={(tab) => onTabChange && onTabChange(tab)}
+              initialStatusFilter={
+                activeTab === 'prescriptions:tickets:new' ? 'new' :
+                activeTab === 'prescriptions:tickets:paid' ? 'paid' :
+                activeTab === 'prescriptions:tickets:pickup' ? 'pickup' :
+                activeTab === 'prescriptions:tickets:completed' ? 'completed' : undefined
+              }
             />
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-5">

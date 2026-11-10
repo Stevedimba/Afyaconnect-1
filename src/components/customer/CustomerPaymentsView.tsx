@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { CustomerOrder, CustomerConsultation, UserSession } from '../../types';
 import { api } from '../../services/api';
+import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
 
 interface CustomerPaymentsViewProps {
   currentUser: UserSession;
@@ -103,6 +104,14 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Official Settlement Channels */}
+      <KlinikPaymentDetailsCard
+        amount={totalSpent}
+        isPaid={true}
+        title="Official Klinik Settlement Channels (M-Pesa & DTB Bank)"
+        subtitle="Authoritative settlement coordinates for prescription orders, consultations and insurance claims"
+      />
 
       {/* Transactions Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">

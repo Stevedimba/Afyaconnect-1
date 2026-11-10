@@ -3043,6 +3043,68 @@ export const api = {
     return res.json();
   },
 
+  getTicketAttachmentUrl(ticketId: string, download = false): string {
+    return `/api/tickets/${encodeURIComponent(ticketId)}/attachment${download ? '?download=true' : ''}`;
+  },
+
+  async packTicketMedication(id: string, payload: { notes?: string; user_name?: string; user_role?: string }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/pack`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async attachTicketCourier(
+    id: string,
+    payload: { courier_id: string; fleet_partner_id?: string; comments?: string; user_name?: string; user_role?: string }
+  ): Promise<{ success: boolean; ticket: PrescriptionTicket; delivery_task?: any }> {
+    const res = await fetch(`/api/tickets/${id}/attach-courier`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async verifyTicketSelfPickup(
+    id: string,
+    payload: {
+      pickup_code: string;
+      id_document_number: string;
+      collector_name?: string;
+      pharmacist_notes?: string;
+      user_name?: string;
+      user_role?: string;
+    }
+  ): Promise<{ success: boolean; message: string; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/verify-pickup`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getAvailableCouriers(): Promise<{ success: boolean; couriers: any[]; fleets: any[] }> {
+    const res = await fetch('/api/couriers/available', { headers: getHeaders() });
+    if (!res.ok) return { success: false, couriers: [], fleets: [] };
+    return res.json();
+  },
+
   async getDeliveryPricing(pharmacyId?: string): Promise<{ success: boolean; pricing: DeliveryPricingConfig; pharmacy_name?: string }> {
     const qs = pharmacyId ? `?pharmacy_id=${pharmacyId}` : '';
     const res = await fetch(`/api/delivery-pricing${qs}`, { headers: getHeaders() });
