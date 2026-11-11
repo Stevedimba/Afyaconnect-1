@@ -2266,17 +2266,19 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
 
   const fleet = fleetPartners.find((f) => f.id === (fleet_partner_id || courier.fleet_partner_id)) || {
     id: courier.fleet_partner_id || 'fleet-bodamed-01',
-    company_name: courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd',
+    fleet_name: courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd',
   };
 
   const now = new Date().toISOString();
   const deliveryTaskId = `TASK-DEL-${Date.now()}`;
   const prevStatus = ticket.status;
 
+  const fleetName = (fleet as any).fleet_name || (fleet as any).company_name || courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd';
+
   ticket.assigned_courier_id = courier.id;
   ticket.assigned_courier_name = courier.full_name;
   ticket.assigned_fleet_id = fleet.id;
-  ticket.assigned_fleet_name = (fleet as any).company_name || courier.fleet_partner_name;
+  ticket.assigned_fleet_name = fleetName;
   ticket.delivery_task_id = deliveryTaskId;
   ticket.status = 'OUT FOR DELIVERY';
   if (!ticket.packed_by) {
@@ -2320,7 +2322,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     user_role,
     previous_status: prevStatus,
     new_status: 'OUT FOR DELIVERY',
-    comments: `Courier rider attached: ${courier.full_name} (${courier.phone}) from ${fleet.company_name}. Task ID: ${deliveryTaskId}.${comments ? ` Notes: ${comments}` : ''}`,
+    comments: `Courier rider attached: ${courier.full_name} (${courier.phone}) from ${fleetName}. Task ID: ${deliveryTaskId}.${comments ? ` Notes: ${comments}` : ''}`,
   });
 
   customerNotifications.unshift({

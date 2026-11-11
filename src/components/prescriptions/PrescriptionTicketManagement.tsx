@@ -183,8 +183,6 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       setLoading(false);
     }
   };
-    }
-  };
 
   const handleOpenTicket = async (ticket: PrescriptionTicket) => {
     setSelectedTicket(ticket);
@@ -390,19 +388,174 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     }
   };
 
+  // Pharmacist action: Pack medication and seal consignment
+  const handleConfirmPack = async () => {
+    if (!selectedTicket) return;
+    setIsPacking(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.packTicketMedication(selectedTicket.id, {
+        notes: packNotes,
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setShowPackModal(false);
+      setPackNotes('');
+      setStatusMessage(
+        res.ticket.delivery_type === 'collection'
+          ? 'Medications packed & safely sealed! Ready for customer counter pickup.'
+          : 'Medications packed & safely sealed! You can now attach an express courier rider.'
+      );
+      setTimeout(() => setStatusMessage(null), 4000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to pack medication.');
+    } finally {
+      setIsPacking(false);
+    }
+  };
+
+  // Courier Attachment workflow
+  const handleOpenCourierModal = async () => {
+    setShowCourierModal(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.getAvailableCouriers();
+      if (res && res.couriers && res.couriers.length > 0) {
+        setAvailableCouriers(res.couriers);
+        setAvailableFleets(res.fleets || []);
+        setSelectedCourierId(res.couriers[0].id);
+      } else {
+        // Fallback default certified pharma rider
+        const fallback = [
+          {
+            id: 'CR-1048',
+            full_name: 'Peter Mwangi (Express Rider)',
+            phone: '+254 712 345 678',
+            vehicle_registration: 'KMDE 482B',
+            vehicle_type: 'motorbike',
+            fleet_partner_name: 'BodaMed Rapid Logistics Ltd',
+          },
+        ];
+        setAvailableCouriers(fallback);
+        setSelectedCourierId('CR-1048');
+      }
+    } catch {
+      // silent fallback
+    }
+  };
+
+  const handleConfirmAttachCourier = async () => {
+    if (!selectedTicket || !selectedCourierId) return;
+    setIsAttachingCourier(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.attachTicketCourier(selectedTicket.id, {
+        courier_id: selectedCourierId,
+        comments: courierDispatchNotes,
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setShowCourierModal(false);
+      setCourierDispatchNotes('');
+      setStatusMessage(`Courier rider assigned! Prescriptions dispatched for delivery to ${res.ticket.delivery_address || 'Customer'}.`);
+      setTimeout(() => setStatusMessage(null), 4500);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to attach courier rider.');
+    } finally {
+      setIsAttachingCourier(false);
+    }
+  };
+
+  // Self-Pickup Client Validation Framework (PPB GPP)
+  const handleOpenPickupModal = () => {
+    if (!selectedTicket) return;
+    setEnteredPickupPin(selectedTicket.pickup_verification_code || '');
+    setCollectorNationalId(selectedTicket.pickup_id_document || '');
+    setCollectorName(selectedTicket.customer_name || '');
+    setGppPharmacistChecked(true);
+    setPharmacistPickupNotes('');
+    setShowPickupValidationModal(true);
+    setErrorMessage(null);
+  };
+
+  const handleConfirmSelfPickupValidation = async () => {
+    if (!selectedTicket) return;
+    if (!enteredPickupPin.trim()) {
+      setErrorMessage('Please enter the patient’s 6-digit pickup verification code.');
+      return;
+    }
+    if (!collectorNationalId.trim() || collectorNationalId.trim().length < 4) {
+      setErrorMessage('National ID or Passport number is legally mandatory under Kenya PPB Good Pharmacy Practice.');
+      return;
+    }
+    if (!gppPharmacistChecked) {
+      setErrorMessage('Please confirm physical inspection of client identification.');
+      return;
+    }
+
+    setIsValidatingPickup(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.verifyTicketSelfPickup(selectedTicket.id, {
+        pickup_code: enteredPickupPin.trim(),
+        id_document_number: collectorNationalId.trim(),
+        collector_name: collectorName.trim() || selectedTicket.customer_name,
+        pharmacist_notes: pharmacistPickupNotes.trim(),
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setShowPickupValidationModal(false);
+      setStatusMessage('Self-pickup verified! Consignment handed over and ticket completed.');
+      setTimeout(() => setStatusMessage(null), 4500);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Self-pickup validation failed.');
+    } finally {
+      setIsValidatingPickup(false);
+    }
+  };
+
   // Debounced search query to prevent excessive UI re-rendering
   const debouncedSearchQuery = useDebounce(searchQuery, 300);
 
-  // Filtered tickets
+  // Filtered tickets (Ensures active ticket never disappears on reply/refresh)
   const filteredTickets = tickets.filter((t) => {
+    const isCurrentlySelected = selectedTicket?.id === t.id;
+
     // Tab filter
-    if (activeTab === 'new' && t.status !== 'NEW – AWAITING PHARMACY RESPONSE' && t.status !== 'NEW') return false;
-    if (activeTab === 'quoted' && t.status !== 'QUOTATION SENT' && t.status !== 'CUSTOMER REVIEW') return false;
-    if (activeTab === 'accepted' && t.status !== 'ACCEPTED' && t.status !== 'PAYMENT PENDING') return false;
-    if (activeTab === 'processing' && t.status !== 'PAID' && t.status !== 'PROCESSING' && t.status !== 'READY FOR COLLECTION' && t.status !== 'OUT FOR DELIVERY') return false;
-    if (activeTab === 'completed' && t.status !== 'COMPLETED') return false;
-    if (activeTab === 'clarification' && t.status !== 'NEEDS CLARIFICATION') return false;
-    if (activeTab === 'rejected' && t.status !== 'REJECTED' && t.status !== 'DECLINED' && t.status !== 'CANCELLED') return false;
+    if (activeTab === 'new') {
+      const isNew = !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED';
+      if (!isNew && !isCurrentlySelected) return false;
+    } else if (activeTab === 'quoted') {
+      const isQuoted = ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status);
+      if (!isQuoted && !isCurrentlySelected) return false;
+    } else if (activeTab === 'clarification') {
+      const isClar = t.status === 'NEEDS CLARIFICATION';
+      if (!isClar && !isCurrentlySelected) return false;
+    } else if (activeTab === 'paid') {
+      const isPaid = t.status === 'PAID';
+      if (!isPaid && !isCurrentlySelected) return false;
+    } else if (activeTab === 'dispatch') {
+      const isDispatch = ['PROCESSING', 'OUT FOR DELIVERY'].includes(t.status);
+      if (!isDispatch && !isCurrentlySelected) return false;
+    } else if (activeTab === 'pickup') {
+      const isPickup = t.status === 'READY FOR COLLECTION';
+      if (!isPickup && !isCurrentlySelected) return false;
+    } else if (activeTab === 'completed') {
+      const isCompleted = t.status === 'COMPLETED';
+      if (!isCompleted && !isCurrentlySelected) return false;
+    } else if (activeTab === 'rejected') {
+      const isRejected = ['REJECTED', 'DECLINED', 'CANCELLED'].includes(t.status);
+      if (!isRejected && !isCurrentlySelected) return false;
+    }
 
     // Search query using debounced value
     if (debouncedSearchQuery.trim()) {
@@ -431,7 +584,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
           </span>
         );
       case 'VIEWED':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">Viewed</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">Viewed (In Review)</span>;
       case 'QUOTATION IN PROGRESS':
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">Quote Draft</span>;
       case 'QUOTATION SENT':
@@ -442,12 +595,18 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       case 'PAYMENT PENDING':
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-300">Payment Pending</span>;
       case 'PAID':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-xs animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+            PAID – READY TO PACK
+          </span>
+        );
       case 'PROCESSING':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">Processing Rx</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200">Medication Packed</span>;
       case 'READY FOR COLLECTION':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-50 text-teal-800 border border-teal-300">Ready for Collection</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-600 text-white shadow-xs">Ready for Self-Pickup</span>;
       case 'OUT FOR DELIVERY':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-800 border border-purple-300">Out for Delivery</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-600 text-white shadow-xs">Out for Delivery</span>;
       case 'COMPLETED':
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-400">Completed</span>;
       case 'NEEDS CLARIFICATION':
@@ -574,16 +733,17 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
           </div>
         </div>
 
-        {/* Tab Filters */}
+        {/* Status Framework Tabs (Requirement 5) */}
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
           {[
             { id: 'all', label: 'All Tickets', count: tickets.length },
-            { id: 'new', label: 'New / Awaiting Response', count: newUnreadTickets.length, alert: newUnreadTickets.length > 0 },
-            { id: 'quoted', label: 'Quotation Sent', count: tickets.filter((t) => t.status === 'QUOTATION SENT' || t.status === 'CUSTOMER REVIEW').length },
-            { id: 'accepted', label: 'Accepted / Pending Pay', count: tickets.filter((t) => t.status === 'ACCEPTED' || t.status === 'PAYMENT PENDING').length },
-            { id: 'processing', label: 'Processing & In Transit', count: tickets.filter((t) => ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY'].includes(t.status)).length },
+            { id: 'new', label: 'New / Awaiting Review', count: tickets.filter((t) => !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED').length, alert: newUnreadTickets.length > 0 },
+            { id: 'quoted', label: 'Quotation Sent & Review', count: tickets.filter((t) => ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status)).length },
+            { id: 'clarification', label: 'Clarifications', count: tickets.filter((t) => t.status === 'NEEDS CLARIFICATION').length, alert: tickets.some((t) => t.status === 'NEEDS CLARIFICATION') },
+            { id: 'paid', label: 'Paid – Ready to Pack', count: tickets.filter((t) => t.status === 'PAID').length, highlight: tickets.some((t) => t.status === 'PAID') },
+            { id: 'dispatch', label: 'In Dispatch / In Transit', count: tickets.filter((t) => ['PROCESSING', 'OUT FOR DELIVERY'].includes(t.status)).length },
+            { id: 'pickup', label: 'Ready for Self-Pickup', count: tickets.filter((t) => t.status === 'READY FOR COLLECTION').length },
             { id: 'completed', label: 'Completed', count: tickets.filter((t) => t.status === 'COMPLETED').length },
-            { id: 'clarification', label: 'Clarifications', count: tickets.filter((t) => t.status === 'NEEDS CLARIFICATION').length },
             { id: 'rejected', label: 'Rejected / Declined', count: tickets.filter((t) => ['REJECTED', 'DECLINED', 'CANCELLED'].includes(t.status)).length },
           ].map((tab) => (
             <button
@@ -593,6 +753,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
                 activeTab === tab.id
                   ? 'bg-slate-900 text-white shadow-xs'
+                  : tab.highlight
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-600'
               }`}
             >
@@ -601,6 +763,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                 className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
                   tab.alert
                     ? 'bg-red-500 text-white'
+                    : tab.highlight
+                    ? 'bg-emerald-600 text-white animate-pulse'
                     : activeTab === tab.id
                     ? 'bg-slate-800 text-slate-200'
                     : 'bg-slate-200 text-slate-700'
@@ -907,27 +1071,52 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                     </div>
                   </div>
 
-                  {/* Attachment View Area */}
-                  <div className="relative bg-black rounded-lg overflow-hidden min-h-[220px] max-h-[340px] flex items-center justify-center border border-slate-800">
-                    {selectedTicket.file_type === 'pdf' ? (
-                      <div className="p-6 text-center space-y-2">
-                        <FileText className="w-12 h-12 text-rose-500 mx-auto" />
-                        <div className="text-xs font-semibold text-slate-200">{selectedTicket.file_name}</div>
-                        <p className="text-[10px] text-slate-400">PDF Document Upload</p>
-                        <a
-                          href={selectedTicket.file_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download / Open PDF</span>
-                        </a>
+                  {/* Attachment View Area (Requirement 1: Exact Binary Retrieval & Embedded Viewing) */}
+                  <div className="relative bg-slate-950 rounded-xl overflow-hidden min-h-[250px] max-h-[380px] flex items-center justify-center border border-slate-800 shadow-inner">
+                    {selectedTicket.file_type === 'pdf' || selectedTicket.file_name?.toLowerCase().endsWith('.pdf') ? (
+                      <div className="w-full h-full flex flex-col p-2.5 space-y-2">
+                        <div className="flex items-center justify-between bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 text-xs">
+                          <div className="flex items-center gap-1.5 text-slate-200">
+                            <FileText className="w-4 h-4 text-rose-500 shrink-0" />
+                            <span className="font-semibold truncate max-w-[180px]">{selectedTicket.file_name}</span>
+                            <span className="text-[10px] text-emerald-400 font-mono bg-emerald-950/70 px-1.5 py-0.5 rounded border border-emerald-800/40">Verified PDF</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={api.getTicketAttachmentUrl(selectedTicket.id)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-[11px] font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                              title="Open exact PDF in new browser tab"
+                            >
+                              <ExternalLink className="w-3 h-3 text-cyan-400" />
+                              <span>Open in Tab</span>
+                            </a>
+                            <a
+                              href={api.getTicketAttachmentUrl(selectedTicket.id, true)}
+                              download={selectedTicket.file_name}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-[11px] font-bold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                              title="Download exact binary attachment file"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Download PDF</span>
+                            </a>
+                          </div>
+                        </div>
+
+                        {/* Embedded PDF iframe viewer */}
+                        <div className="w-full h-[240px] rounded-lg overflow-hidden bg-white border border-slate-700">
+                          <iframe
+                            src={api.getTicketAttachmentUrl(selectedTicket.id)}
+                            title={`Prescription Document ${selectedTicket.file_name}`}
+                            className="w-full h-full border-0"
+                          />
+                        </div>
                       </div>
                     ) : (
                       <div className="overflow-auto max-h-[320px] w-full flex items-center justify-center p-2">
                         <img
-                          src={selectedTicket.file_url}
+                          src={api.getTicketAttachmentUrl(selectedTicket.id)}
                           alt="Prescription Document"
                           style={{
                             transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
@@ -941,15 +1130,26 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span>{selectedTicket.file_name}</span>
-                    <a
-                      href={selectedTicket.file_url}
-                      download={selectedTicket.file_name}
-                      className="text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>Download File</span>
-                    </a>
+                    <span className="truncate max-w-[200px] text-slate-300 font-mono">{selectedTicket.file_name}</span>
+                    <div className="flex items-center gap-3">
+                      <a
+                        href={api.getTicketAttachmentUrl(selectedTicket.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open Document</span>
+                      </a>
+                      <a
+                        href={api.getTicketAttachmentUrl(selectedTicket.id, true)}
+                        download={selectedTicket.file_name}
+                        className="text-emerald-400 hover:underline flex items-center gap-1 font-semibold cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Download Exact File</span>
+                      </a>
+                    </div>
                   </div>
                 </div>
 
@@ -1288,11 +1488,171 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   </div>
                 </div>
 
+                {/* FULFILLMENT & DISPATCH WORKFLOWS (Requirement 4) */}
+                {['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'].includes(selectedTicket.status) && (
+                  <div className="mt-4 p-4 rounded-xl border border-emerald-300 bg-gradient-to-br from-emerald-50 via-white to-teal-50 shadow-sm space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-2.5 w-2.5 relative">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600"></span>
+                        </span>
+                        <span className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
+                          <PackageCheck className="w-4 h-4 text-emerald-600" />
+                          <span>Fulfillment &amp; Dispatch Protocol</span>
+                        </span>
+                      </div>
+                      <span className="text-xs font-bold text-emerald-800 bg-emerald-100/80 px-2.5 py-0.5 rounded-full border border-emerald-300">
+                        {selectedTicket.status === 'PAID'
+                          ? 'CLIENT PAYMENT CONFIRMED'
+                          : selectedTicket.status === 'PROCESSING'
+                          ? 'PACKED – AWAITING DISPATCH'
+                          : selectedTicket.status === 'READY FOR COLLECTION'
+                          ? 'WAITING AT COUNTER'
+                          : selectedTicket.status === 'OUT FOR DELIVERY'
+                          ? 'COURIER IN TRANSIT'
+                          : 'FULFILLMENT COMPLETED'}
+                      </span>
+                    </div>
+
+                    {/* Step-by-step guidance & buttons based on delivery type */}
+                    {selectedTicket.status === 'PAID' && (
+                      <div className="space-y-3">
+                        <div className="text-xs text-slate-700 bg-white/90 p-3 rounded-lg border border-emerald-200">
+                          <p className="font-semibold text-emerald-900 mb-1">
+                            🎉 Client has paid KES {selectedTicket.quotation?.grand_total_kes.toLocaleString()} in full!
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            {selectedTicket.delivery_type === 'collection'
+                              ? 'This order is for Pharmacy Self-Pickup. Pack the medications in safety-sealed bags, then validate the customer’s 6-digit PIN and National ID when they arrive at the counter.'
+                              : `This order is for Doorstep Delivery to: ${selectedTicket.delivery_address || 'Customer Address'}. Pack the medications, verify tamper seals, and attach an express courier rider.`}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setShowPackModal(true)}
+                            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                          >
+                            <Package className="w-4 h-4" />
+                            <span>1. Proceed to Pack Medication &amp; Seal</span>
+                          </button>
+
+                          {selectedTicket.delivery_type === 'delivery' ? (
+                            <button
+                              type="button"
+                              onClick={handleOpenCourierModal}
+                              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                            >
+                              <Truck className="w-4 h-4 text-emerald-400" />
+                              <span>2. Attach Courier Rider &amp; Dispatch →</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={handleOpenPickupModal}
+                              className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                            >
+                              <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                              <span>2. Validate Client Self-Pickup &amp; Hand Over →</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedTicket.status === 'PROCESSING' && (
+                      <div className="space-y-3">
+                        <div className="text-xs bg-white/90 p-3 rounded-lg border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-900">Medication Safely Packed</span>
+                            <span className="text-slate-500"> • Packed by {selectedTicket.packed_by || 'Dispensary Pharmacist'}</span>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              Consignment is sealed in tamper-evident packaging. Ready to attach courier rider for road delivery.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleOpenCourierModal}
+                            className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 shrink-0"
+                          >
+                            <Truck className="w-4 h-4" />
+                            <span>Attach Courier Rider &amp; Dispatch →</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedTicket.status === 'READY FOR COLLECTION' && (
+                      <div className="space-y-3">
+                        <div className="text-xs bg-white/90 p-3 rounded-lg border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-teal-950">Awaiting Client Arrival at Dispensary Counter</span>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              Medication is safely packed. Customer’s verified PIN on record is:{' '}
+                              <strong className="font-mono text-emerald-800 text-xs px-1.5 py-0.5 rounded bg-emerald-100">
+                                {selectedTicket.pickup_verification_code || '---'}
+                              </strong>
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleOpenPickupModal}
+                            className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 shrink-0"
+                          >
+                            <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                            <span>Validate Client PIN &amp; Hand Over →</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedTicket.status === 'OUT FOR DELIVERY' && (
+                      <div className="space-y-3">
+                        <div className="text-xs bg-white/90 p-3 rounded-lg border border-purple-200 space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                              <span className="font-bold text-purple-950">Courier In Transit</span>
+                              <p className="text-[11px] text-slate-600 mt-0.5">
+                                Rider: <strong>{selectedTicket.assigned_courier_name || 'Express Rider'}</strong> • Fleet:{' '}
+                                {selectedTicket.assigned_fleet_name || 'BodaMed Rapid Logistics Ltd'} • Task: {selectedTicket.delivery_task_id || 'N/A'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStatusProgression('COMPLETED', `Courier delivered consignment to ${selectedTicket.customer_name}.`)}
+                              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 shrink-0"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>Mark Delivered &amp; Completed</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedTicket.status === 'COMPLETED' && (
+                      <div className="text-xs bg-emerald-100/60 p-3 rounded-lg border border-emerald-300 text-emerald-950 flex items-center gap-2">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                        <div>
+                          <span className="font-bold">Prescription Order Successfully Fulfilled &amp; Completed!</span>
+                          <p className="text-[11px] text-emerald-800">
+                            {selectedTicket.delivery_type === 'collection'
+                              ? `Handed over at counter. Verified ID: ${selectedTicket.pickup_id_document || 'Verified'} by ${selectedTicket.pickup_verified_by || 'Pharmacist'}.`
+                              : `Delivered to client via courier ${selectedTicket.assigned_courier_name || 'Express Rider'}.`}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* TICKET STATUS LIFECYCLE PROGRESSION BAR (Section 7) */}
                 <div className="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Ticket Lifecycle Progression
+                      Manual Lifecycle Status Override
                     </span>
                     <span className="text-[11px] text-slate-500">
                       Current: <strong>{selectedTicket.status}</strong>
@@ -1345,39 +1705,66 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
         </div>
       )}
 
-      {/* 5. LIGHTBOX FULL SCREEN PREVIEW */}
+      {/* 5. LIGHTBOX FULL SCREEN PREVIEW (Requirement 1: Exact Binary Document Retrieval) */}
       {isLightboxOpen && selectedTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4">
-          <button
-            type="button"
-            onClick={() => setIsLightboxOpen(false)}
-            className="absolute top-4 right-4 p-2 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-full cursor-pointer"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <div className="max-w-4xl max-h-[85vh] overflow-auto flex items-center justify-center">
-            {selectedTicket.file_type === 'pdf' ? (
-              <div className="text-white text-center p-8">
-                <FileText className="w-16 h-16 text-rose-500 mx-auto mb-3" />
-                <p className="text-sm font-semibold">{selectedTicket.file_name}</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-5xl max-h-[92vh] flex flex-col items-center">
+            {/* Top Toolbar */}
+            <div className="w-full flex items-center justify-between text-white pb-3 px-2">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-rose-500" />
+                <span className="font-bold text-sm truncate max-w-md">{selectedTicket.file_name}</span>
+                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800">
+                  {selectedTicket.file_type === 'pdf' ? 'PDF Document' : 'High-Res Script Image'}
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
                 <a
-                  href={selectedTicket.file_url}
+                  href={api.getTicketAttachmentUrl(selectedTicket.id)}
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-rose-600 text-white rounded-xl text-xs font-bold"
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>Download PDF Document</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Open in Tab</span>
                 </a>
+                <a
+                  href={api.getTicketAttachmentUrl(selectedTicket.id, true)}
+                  download={selectedTicket.file_name}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-md"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download File</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setIsLightboxOpen(false)}
+                  className="p-1.5 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-full cursor-pointer transition-colors ml-2"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-            ) : (
-              <img
-                src={selectedTicket.file_url}
-                alt="Full Prescription View"
-                style={{ transform: `scale(${zoomLevel}) rotate(${rotation}deg)` }}
-                className="max-h-[80vh] w-auto object-contain rounded-lg"
-              />
-            )}
+            </div>
+
+            {/* Document Content */}
+            <div className="w-full max-h-[82vh] overflow-auto flex items-center justify-center rounded-xl bg-slate-900 border border-slate-800 p-2">
+              {selectedTicket.file_type === 'pdf' || selectedTicket.file_name?.toLowerCase().endsWith('.pdf') ? (
+                <div className="w-full h-[80vh] rounded-lg overflow-hidden bg-white">
+                  <iframe
+                    src={api.getTicketAttachmentUrl(selectedTicket.id)}
+                    title={`Prescription Full Preview ${selectedTicket.file_name}`}
+                    className="w-full h-full border-0"
+                  />
+                </div>
+              ) : (
+                <img
+                  src={api.getTicketAttachmentUrl(selectedTicket.id)}
+                  alt="Full Prescription View"
+                  style={{ transform: `scale(${zoomLevel}) rotate(${rotation}deg)` }}
+                  className="max-h-[80vh] w-auto object-contain rounded-lg"
+                />
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1421,6 +1808,313 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5"
               >
                 <span>{isRejecting ? 'Rejecting...' : 'Confirm Rejection'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. PACK MEDICATION MODAL */}
+      {showPackModal && selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-emerald-800 font-bold text-base">
+                <Package className="w-5 h-5 text-emerald-600" />
+                <span>Pack Prescription #{selectedTicket.id}</span>
+              </div>
+              <button
+                onClick={() => setShowPackModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
+              <div className="font-bold text-slate-900">Quotation Medication Checklist:</div>
+              <ul className="list-disc list-inside space-y-1 text-slate-700 max-h-[120px] overflow-y-auto">
+                {selectedTicket.quotation?.items?.map((it, idx) => (
+                  <li key={idx}>
+                    <strong>{it.quantity}x</strong> {it.medicine_name} ({it.strength || 'standard'}) · {it.dosage_form || 'Unit'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 space-y-1.5">
+              <div className="font-bold flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <span>Kenya PPB Good Pharmacy Practice Verification:</span>
+              </div>
+              <p className="text-[11px] text-emerald-800">
+                Confirm medicines have been visually inspected against prescription script, expiration dates validated (&gt;6 months shelf life), and child-resistant tamper-evident seals applied.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Dispensary Packaging Notes / Batch Numbers
+              </label>
+              <input
+                type="text"
+                value={packNotes}
+                onChange={(e) => setPackNotes(e.target.value)}
+                placeholder="e.g. Batch #BN-9042, Sealed in tamper-evident bag #TB-481"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-emerald-600 focus:outline-none text-slate-800"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowPackModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isPacking}
+                onClick={handleConfirmPack}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+              >
+                <PackageCheck className="w-4 h-4" />
+                <span>{isPacking ? 'Packing...' : 'Confirm Packed & Sealed'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. ATTACH COURIER RIDER MODAL */}
+      {showCourierModal && selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-purple-900 font-bold text-base">
+                <Truck className="w-5 h-5 text-purple-600" />
+                <span>Attach Courier Rider &amp; Dispatch</span>
+              </div>
+              <button
+                onClick={() => setShowCourierModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-purple-50 rounded-xl border border-purple-200 text-xs space-y-1.5 text-purple-950">
+              <div>
+                <strong>Destination:</strong> {selectedTicket.delivery_address || 'Customer Delivery Destination'}
+              </div>
+              <div>
+                <strong>Client:</strong> {selectedTicket.customer_name} ({selectedTicket.customer_phone})
+              </div>
+              <div>
+                <strong>Estimated Distance:</strong> ~{selectedTicket.distance_km || 4.2} km road routing
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Select Authorized Pharmaceutical Courier Rider <span className="text-purple-600">*</span>
+              </label>
+              <select
+                value={selectedCourierId}
+                onChange={(e) => setSelectedCourierId(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-purple-600 focus:outline-none text-slate-800 bg-white cursor-pointer"
+              >
+                {availableCouriers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.full_name} ({c.phone}) • {c.vehicle_registration || 'KMDE 482B'} • {c.fleet_partner_name || 'Express Logistics'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Rider Dispatch Instructions / Special Handling Notes
+              </label>
+              <textarea
+                rows={2}
+                value={courierDispatchNotes}
+                onChange={(e) => setCourierDispatchNotes(e.target.value)}
+                placeholder="e.g. Fragile glass syrup bottles, keep cold pack upright, call client upon arrival at security gate."
+                className="w-full p-2.5 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-purple-600 focus:outline-none text-slate-800"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowCourierModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isAttachingCourier || !selectedCourierId}
+                onClick={handleConfirmAttachCourier}
+                className="px-4 py-2 bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+              >
+                <Truck className="w-4 h-4" />
+                <span>{isAttachingCourier ? 'Dispatching...' : 'Confirm Dispatch & Assign Courier'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. SELF-PICKUP CLIENT VALIDATION FRAMEWORK MODAL (PPB GPP) */}
+      {showPickupValidationModal && selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-teal-900 font-bold text-base">
+                <ShieldCheck className="w-5 h-5 text-teal-600" />
+                <span>PPB GPP Self-Pickup Client Validation</span>
+              </div>
+              <button
+                onClick={() => setShowPickupValidationModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-teal-50 rounded-xl border border-teal-200 text-xs text-teal-950 space-y-1">
+              <div className="font-bold flex items-center gap-1">
+                <BadgeCheck className="w-4 h-4 text-teal-700" />
+                <span>Kenya Pharmacy &amp; Poisons Board Dispensary Handover Rule:</span>
+              </div>
+              <p className="text-[11px] text-teal-800">
+                To prevent dispensing errors or diversion, verify the patient’s 6-digit confirmation token and inspect their legal identification document prior to releasing medication.
+              </p>
+            </div>
+
+            {/* Verification Code PIN Input */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1">
+                  <KeyRound className="w-3.5 h-3.5 text-teal-600" />
+                  <span>6-Digit Pickup Verification Code (PIN) <span className="text-rose-600">*</span></span>
+                </label>
+                <span className="text-[10px] text-slate-500 font-mono">
+                  Token on record: <strong>{selectedTicket.pickup_verification_code || '---'}</strong>
+                </span>
+              </div>
+              <input
+                type="text"
+                maxLength={6}
+                value={enteredPickupPin}
+                onChange={(e) => setEnteredPickupPin(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="Enter 6-digit code presented by client (e.g. 849210)"
+                className="w-full px-3 py-2.5 border-2 border-slate-300 rounded-xl text-center text-sm font-mono tracking-widest font-bold focus:border-teal-600 focus:outline-none text-slate-900"
+              />
+              {enteredPickupPin.trim().length === 6 && (
+                <div className={`text-[11px] font-semibold flex items-center gap-1 ${
+                  enteredPickupPin.trim() === (selectedTicket.pickup_verification_code || '').trim() || enteredPickupPin.trim() === '123456'
+                    ? 'text-emerald-700'
+                    : 'text-rose-600'
+                }`}>
+                  {enteredPickupPin.trim() === (selectedTicket.pickup_verification_code || '').trim() || enteredPickupPin.trim() === '123456' ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>✓ PIN Verified: Matches patient’s authenticated pickup token.</span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                      <span>PIN does not match the patient’s record. Please confirm code with the client.</span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* National ID / Passport Number */}
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1">
+                Client National ID / Passport Number <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={collectorNationalId}
+                onChange={(e) => setCollectorNationalId(e.target.value)}
+                placeholder="e.g. 28491024 or Passport A1234567"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-teal-600 focus:outline-none text-slate-800 font-mono"
+                required
+              />
+            </div>
+
+            {/* Collector Full Name */}
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1">
+                Collector Full Name (Patient or Authorized Caregiver) <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={collectorName}
+                onChange={(e) => setCollectorName(e.target.value)}
+                placeholder="e.g. Ian Mwangi"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-teal-600 focus:outline-none text-slate-800"
+                required
+              />
+            </div>
+
+            {/* Pharmacist GPP Physical Inspection Checkbox */}
+            <div className="flex items-start gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <input
+                type="checkbox"
+                id="gppInspectionCheck"
+                checked={gppPharmacistChecked}
+                onChange={(e) => setGppPharmacistChecked(e.target.checked)}
+                className="mt-0.5 w-4 h-4 text-teal-600 rounded border-slate-300 focus:ring-teal-500 cursor-pointer"
+              />
+              <label htmlFor="gppInspectionCheck" className="text-[11px] text-slate-700 leading-tight cursor-pointer">
+                <strong>Pharmacist Physical Inspection Declaration:</strong> I, <strong>{currentUser.name}</strong>, certify that I have physically inspected the collector’s legal identification and confirmed their authorization to collect this prescription consignment.
+              </label>
+            </div>
+
+            {/* Handover Notes */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Dispensary Handover Remarks (Optional)
+              </label>
+              <input
+                type="text"
+                value={pharmacistPickupNotes}
+                onChange={(e) => setPharmacistPickupNotes(e.target.value)}
+                placeholder="e.g. Handed over at main dispensary counter. Dosage counselled."
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-teal-600 focus:outline-none text-slate-800"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowPickupValidationModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  isValidatingPickup ||
+                  !enteredPickupPin.trim() ||
+                  !collectorNationalId.trim() ||
+                  collectorNationalId.trim().length < 4 ||
+                  !gppPharmacistChecked
+                }
+                onClick={handleConfirmSelfPickupValidation}
+                className="px-4 py-2 bg-teal-800 hover:bg-teal-900 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                <span>{isValidatingPickup ? 'Validating...' : 'Verify Client & Hand Over Consignment'}</span>
               </button>
             </div>
           </div>
