@@ -283,7 +283,7 @@ customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response)
       });
     } else {
       return res.status(403).json({
-        error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} is registered to a Pharmacy / Facility Staff account (${facilityConflict.name} · ${facilityConflict.role.toUpperCase()}). Please sign in via the Pharmacy / Facility Portal.`,
+        error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
         account_type: 'facility',
         recommended_portal: 'facility',
       });
@@ -465,7 +465,7 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
 
   if (duplicatePatient) {
     return res.status(409).json({
-      error: `Account Already Exists: A Patient account with this ${normalizedEmail ? 'email address' : 'phone number'} already exists (${duplicatePatient.name}). Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
+      error: `Account Already Exists: A Patient account with this ${normalizedEmail ? 'email address' : 'phone number'} already exists. Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
       account_type: 'patient',
     });
   }
@@ -606,7 +606,7 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
 
   if (facilityConflict) {
     return res.status(403).json({
-      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account (${facilityConflict.name} · ${facilityConflict.role.toUpperCase()}). Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
+      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
       account_type: 'facility',
       recommended_portal: 'facility',
     });
@@ -696,7 +696,7 @@ customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response
 
   if (facilityConflict) {
     return res.status(403).json({
-      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account (${facilityConflict.name} · ${facilityConflict.role.toUpperCase()}). Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
+      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
       account_type: 'facility',
       recommended_portal: 'facility',
     });

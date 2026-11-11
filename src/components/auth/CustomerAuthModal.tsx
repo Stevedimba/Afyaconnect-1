@@ -116,10 +116,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         showSuccess(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
       }
     } catch (err: any) {
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
-          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
         showError(null);
       } else {
@@ -146,16 +146,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       if (response.user.role !== 'patient') {
         setDetectedFacilityAccount({
           identifier,
-          message: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+          message: 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
         return;
       }
       onSuccess(response.user);
     } catch (err: any) {
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
-          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
         showError(null);
       } else {
@@ -186,10 +186,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       const response = await api.loginCustomerWithOtp(identifier, otpCode);
       onSuccess(response.user);
     } catch (err: any) {
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
-          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
         showError(null);
       } else {
@@ -250,10 +250,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       });
       onSuccess(response.user);
     } catch (err: any) {
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff') {
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
-          message: err.message || 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
         showError(null);
       } else {

@@ -242,6 +242,19 @@ export const api = {
     return res.json();
   },
 
+  // Pharmacy Admin Dismiss Approval Congratulations Banner
+  async dismissCongratulationsBanner(pharmacyId: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/dismiss-congratulations`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   // SuperAdmin Reject Pharmacy Application & Request Corrections
   async rejectPharmacy(pharmacyId: string, reason: string): Promise<{
     success: boolean;
@@ -2327,7 +2340,10 @@ export const api = {
   async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' | 'courier' }): Promise<{ user: UserSession; environment: string; token: string }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(credentials.portal_type ? { 'x-portal-type': credentials.portal_type } : {}),
+      },
       body: JSON.stringify(credentials),
     });
     if (!res.ok) {

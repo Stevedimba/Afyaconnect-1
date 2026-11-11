@@ -23,7 +23,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { UserSession, PharmacyTenant } from '../../types';
-import { api } from '../../services/api';
+import { api, clearSession } from '../../services/api';
 import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
 import { CustomerAuthModal } from './CustomerAuthModal';
 
@@ -55,6 +55,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [rejectedPharmacy, setRejectedPharmacy] = useState<PharmacyTenant | null>(null);
   const [rejectionFeedback, setRejectionFeedback] = useState<string | null>(null);
   const [detectedPatientAccount, setDetectedPatientAccount] = useState<{ email: string; message: string } | null>(null);
+  const [detectedCourierAccount, setDetectedCourierAccount] = useState<{ email: string; message: string } | null>(null);
 
   // Courier Login state
   const [courierInput, setCourierInput] = useState('');
@@ -62,11 +63,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showCourierPassword, setShowCourierPassword] = useState(false);
   const [isCourierSubmitting, setIsCourierSubmitting] = useState(false);
   const [courierError, setCourierError] = useState<string | null>(null);
+  const [detectedStaffAccount, setDetectedStaffAccount] = useState<{ identifier: string; message: string; recommended_portal?: string } | null>(null);
 
   const handleCourierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsCourierSubmitting(true);
     setCourierError(null);
+    setDetectedStaffAccount(null);
 
     try {
       const response = await api.login({
@@ -75,9 +78,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         portal_type: 'courier',
       });
 
+      // Strict role check: Non-courier accounts cannot enter Courier Portal
+      if (response.user.role !== 'courier') {
+        clearSession();
+        setDetectedStaffAccount({
+          identifier: courierInput,
+          message: 'Access Restricted: SuperAdmin credentials cannot be used to sign in to the Courier Portal. SuperAdmin operations are managed via Option A: Facility / Pharmacy Portal.',
+          recommended_portal: 'facility',
+        });
+        return;
+      }
+
       onLogin(response.user);
     } catch (err: any) {
-      setCourierError(err.message || 'Authentication failed. Please verify your courier credentials or contact your fleet manager.');
+      if (err.recommended_portal === 'facility' || ['superadmin', 'admin', 'pharmacist', 'assistant', 'cashier'].includes(err.account_type)) {
+        setDetectedStaffAccount({
+          identifier: courierInput,
+          message: err.message || 'Access Restricted: SuperAdmin and Pharmacy Facility staff accounts cannot sign in to the Courier Portal. Please sign in via Option A (Facility / Admin Login).',
+          recommended_portal: 'facility',
+        });
+        setCourierError(null);
+      } else if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
+        setDetectedStaffAccount({
+          identifier: courierInput,
+          message: err.message || 'Access Restricted: Patient accounts cannot sign in to the Courier Portal. Please sign in via Option B: Customer / Patient Portal.',
+          recommended_portal: 'patient',
+        });
+        setCourierError(null);
+      } else {
+        setDetectedStaffAccount(null);
+        setCourierError(err.message || 'Authentication failed. Please verify your courier credentials or contact your fleet manager.');
+      }
     } finally {
       setIsCourierSubmitting(false);
     }
@@ -94,6 +125,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setRejectedPharmacy(null);
     setRejectionFeedback(null);
     setDetectedPatientAccount(null);
+    setDetectedCourierAccount(null);
 
     try {
       const response = await api.login({
@@ -109,6 +141,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           email: emailInput,
           message: err.message || 'This credential belongs to a Customer / Patient account. Patient credentials cannot access the Facility / Pharmacy Portal.',
         });
+        setDetectedCourierAccount(null);
+        setLoginError(null);
+        setRejectedPharmacy(null);
+      } else if (err.recommended_portal === 'courier' || err.account_type === 'courier') {
+        setDetectedCourierAccount({
+          email: emailInput,
+          message: err.message || 'Access Restricted: Fleet Courier accounts cannot access the Pharmacy Facility Portal. Please sign in through Option C: Fleet Courier Portal.',
+        });
+        setDetectedPatientAccount(null);
         setLoginError(null);
         setRejectedPharmacy(null);
       } else if (err.approval_status === 'rejected' || err.can_resubmit) {
@@ -116,10 +157,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setRejectionFeedback(err.rejection_reason || err.message);
         setLoginError(null);
         setDetectedPatientAccount(null);
+        setDetectedCourierAccount(null);
       } else {
         setRejectedPharmacy(null);
         setRejectionFeedback(null);
         setDetectedPatientAccount(null);
+        setDetectedCourierAccount(null);
         setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
       }
     } finally {
@@ -168,6 +211,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setActivePortalDoor('selector');
                 setLoginError(null);
                 setDetectedPatientAccount(null);
+                setDetectedCourierAccount(null);
+                setDetectedStaffAccount(null);
                 setCourierError(null);
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 font-medium transition-colors cursor-pointer text-xs"
@@ -283,6 +328,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     className="w-full py-2.5 px-4 bg-gradient-to-r from-[#00A3FF] via-cyan-500 to-teal-500 hover:from-[#0092ee] hover:to-teal-400 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
                   >
                     <span>Switch to Option B: Customer / Patient Portal →</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Cross-Portal Block: Fleet Courier Account Detected */}
+              {detectedCourierAccount && (
+                <div className="my-4 p-4 bg-emerald-50 border-2 border-emerald-300 rounded-xl space-y-2.5 text-xs text-slate-800 animate-in fade-in duration-200 shadow-sm">
+                  <div className="flex items-center gap-2 font-bold text-emerald-950">
+                    <Truck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Fleet Courier Account Detected</span>
+                  </div>
+                  <div className="p-2.5 bg-white rounded-lg border border-emerald-200 text-emerald-950 text-xs font-medium leading-relaxed">
+                    {detectedCourierAccount.message}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourierInput(emailInput);
+                      setCourierPassword(passwordInput);
+                      setActivePortalDoor('courier');
+                      setDetectedCourierAccount(null);
+                    }}
+                    className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                  >
+                    <span>Switch to Option C: Fleet Courier Portal →</span>
                   </button>
                 </div>
               )}
@@ -420,12 +490,55 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   onClick={() => {
                     setActivePortalDoor('selector');
                     setCourierError(null);
+                    setDetectedStaffAccount(null);
                   }}
                   className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
               </div>
+
+              {/* Cross-Portal Block: Facility Staff or Patient Account Detected */}
+              {detectedStaffAccount && (
+                <div className="my-4 p-4 bg-rose-50 border-2 border-rose-300 rounded-xl space-y-2.5 text-xs text-slate-800 animate-in fade-in duration-200 shadow-sm">
+                  <div className="flex items-center gap-2 font-bold text-rose-950">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>
+                      {detectedStaffAccount.recommended_portal === 'patient'
+                        ? 'Customer / Patient Account Detected'
+                        : 'Facility / Platform Staff Account Detected'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 bg-white rounded-lg border border-rose-200 text-rose-900 text-xs font-medium leading-relaxed">
+                    {detectedStaffAccount.message}
+                  </div>
+                  {detectedStaffAccount.recommended_portal === 'patient' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetectedStaffAccount(null);
+                        openCustomerAuth('login-password');
+                      }}
+                      className="w-full py-2.5 px-4 bg-gradient-to-r from-[#00A3FF] via-cyan-500 to-teal-500 hover:from-[#0092ee] hover:to-teal-400 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                    >
+                      <span>Switch to Option B: Customer / Patient Portal →</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmailInput(courierInput);
+                        setPasswordInput(courierPassword);
+                        setActivePortalDoor('facility');
+                        setDetectedStaffAccount(null);
+                      }}
+                      className="w-full py-2.5 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                    >
+                      <span>Switch to Option A: Facility / Pharmacy Login →</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Courier Error Alert */}
               {courierError && (
@@ -540,6 +653,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 onClick={() => {
                   setActivePortalDoor('selector');
                   setCourierError(null);
+                  setDetectedStaffAccount(null);
                 }}
                 className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer py-1"
               >

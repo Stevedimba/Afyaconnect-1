@@ -587,19 +587,29 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     });
   }
 
-  // Rule 3: Dedicated Courier Portal allows Couriers (and SuperAdmin for management)
-  if (portalType === 'courier' && matchedUser.role !== 'courier' && matchedUser.role !== 'superadmin') {
+  // Rule 3: Dedicated Courier Portal strictly permits ONLY verified Couriers (SuperAdmin & Facility staff must use Option A)
+  if (portalType === 'courier' && matchedUser.role !== 'courier') {
     logAuditEvent(
-      matchedUser.pharmacy_id,
+      matchedUser.pharmacy_id || 'klinik_platform',
       matchedUser.id,
       matchedUser.name,
       matchedUser.role,
       'ACCESS_BLOCKED',
       'medium',
-      `Blocked non-courier account ${matchedUser.email} (${matchedUser.role}) from courier portal`
+      `Blocked ${matchedUser.role} account ${matchedUser.email} from courier portal`
     );
+
+    let errorMsg = 'Access Restricted: Dedicated Courier Portal access is strictly reserved for verified fleet dispatch riders and couriers.';
+    if (matchedUser.role === 'superadmin') {
+      errorMsg = 'Access Restricted: SuperAdmin credentials cannot be used to sign in to the Courier Portal. SuperAdmin operations are managed via Option A: Facility / Pharmacy Portal.';
+    } else if (['admin', 'pharmacist', 'assistant', 'cashier'].includes(matchedUser.role)) {
+      errorMsg = 'Access Restricted: Pharmacy and Facility staff credentials cannot sign in to the Courier Portal. Please sign in via Option A: Facility / Pharmacy Portal.';
+    } else if (matchedUser.role === 'patient') {
+      errorMsg = 'Access Restricted: Patient accounts cannot sign in to the Courier Portal. Please sign in via Option B: Customer / Patient Portal.';
+    }
+
     return res.status(403).json({
-      error: 'Access Restricted: Dedicated Courier Portal access is reserved for registered fleet dispatch riders and couriers. Please sign in using your designated portal.',
+      error: errorMsg,
       account_type: matchedUser.role,
       recommended_portal: matchedUser.role === 'patient' ? 'patient' : 'facility',
     });
@@ -1934,6 +1944,32 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     pharmacy,
     message: `Congratulations! "${pharmacy.name}" has been approved. Congratulations notification dispatched to ${recipientPhone}.`,
   });
+});
+
+// Dismiss SuperAdmin Approval Congratulations Notification Banner permanently
+app.post('/api/pharmacies/:id/dismiss-congratulations', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const targetId = req.params.id;
+
+  if (user.role !== 'superadmin' && (user.role !== 'admin' || user.pharmacy_id !== targetId)) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Access denied.' });
+  }
+
+  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  (pharmacy as any).congratulations_dismissed = true;
+  (pharmacy as any).congratulations_dismissed_at = new Date().toISOString();
+  (pharmacy as any).congratulations_dismissed_by = user.name;
+  pharmacy.updated_at = new Date().toISOString();
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[AfyaConnect DB] Failed to save dismissed congratulations flag:', err);
+  }
+
+  res.json({ success: true, message: 'Congratulations banner dismissed permanently.' });
 });
 
 // SuperAdmin Reject Pharmacy Application & Request Corrections

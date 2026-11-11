@@ -593,6 +593,8 @@ export interface PharmacyTenant {
   approval_status?: 'pending_approval' | 'approved' | 'rejected';
   approved_at?: string;
   approved_by?: string;
+  congratulations_dismissed?: boolean;
+  congratulations_dismissed_at?: string;
   rejection_reason?: string;
   rejected_at?: string;
   rejected_by?: string;

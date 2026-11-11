@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-08T05:21:27.993Z",
+  "last_updated_at": "2026-11-11T04:06:03.617Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -1546,7 +1546,7 @@
         }
       ],
       "created_at": "2026-10-23T09:12:26.008Z",
-      "updated_at": "2026-10-23T09:12:26.057Z",
+      "updated_at": "2026-11-11T04:06:03.632Z",
       "rejection_reason": "The uploaded PPB Premise License is blurry. Please upload a high-resolution scan showing the 2026 renewal stamp.",
       "rejected_at": "2026-10-23T09:12:26.030Z",
       "rejected_by": "Platform SuperAdmin",
@@ -1559,7 +1559,10 @@
       ],
       "resubmitted_at": "2026-10-23T09:12:26.050Z",
       "approved_at": "2026-10-23T09:12:26.057Z",
-      "approved_by": "Platform SuperAdmin"
+      "approved_by": "Platform SuperAdmin",
+      "congratulations_dismissed": true,
+      "congratulations_dismissed_at": "2026-11-11T04:06:03.632Z",
+      "congratulations_dismissed_by": "Platform SuperAdmin"
     }
   ],
   "users": [
@@ -1575,7 +1578,7 @@
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
       "employee_id": "AFYA-HQ-001",
       "must_change_password": false,
-      "last_login": "2026-10-26T05:59:18.328Z",
+      "last_login": "2026-11-11T04:06:03.614Z",
       "temp_password": "DatalinK123*"
     },
     {
@@ -2084,7 +2087,7 @@
       "employee_id": "CR-1048",
       "created_at": "2026-11-08T04:50:55.818Z",
       "must_change_password": true,
-      "last_login": "2026-11-08T05:21:27.991Z"
+      "last_login": "2026-11-11T03:59:16.092Z"
     }
   ],
   "patients": [
@@ -2755,6 +2758,110 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1794369963617-910",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-11T04:06:03.617Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369556100-387",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-courier-peter",
+      "user_name": "Peter Mwangi",
+      "user_role": "courier",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked courier account rider@bodamed.co.ke from facility login portal",
+      "timestamp": "2026-11-11T03:59:16.100Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369556095-548",
+      "pharmacy_id": "all",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-courier-peter",
+      "user_name": "Peter Mwangi",
+      "user_role": "courier",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Peter Mwangi (courier) signed in successfully via PRODUCTION database (1st Login Requirement: YES)",
+      "timestamp": "2026-11-11T03:59:16.095Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369556088-900",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-admin-1791962027267-464",
+      "user_name": "Dr. Beatrice Wanjiku",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked admin account beatrice@carepharmacy.co.ke from courier portal",
+      "timestamp": "2026-11-11T03:59:16.088Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369556083-889",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-11T03:59:16.083Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369556066-133",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked superadmin account superadmin@afyaconnect.co.ke from courier portal",
+      "timestamp": "2026-11-11T03:59:16.066Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369402051-719",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-11T03:56:42.051Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794369131317-667",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-11T03:52:11.317Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1794115287993-336",
       "pharmacy_id": "all",

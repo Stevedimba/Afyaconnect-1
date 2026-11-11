@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Bell,
@@ -108,7 +108,57 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [showPackageModal, setShowPackageModal] = useState(false);
-  const [showCongratulationsBanner, setShowCongratulationsBanner] = useState(true);
+  const [showCongratulationsBanner, setShowCongratulationsBanner] = useState<boolean>(() => {
+    try {
+      const phId = activePharmacy?.id || currentUser?.pharmacy_id;
+      if (!phId) return false;
+      if (activePharmacy?.congratulations_dismissed) return false;
+      const dismissed = localStorage.getItem(`afya_dismiss_congrats_${phId}`);
+      return dismissed !== 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  // Sync banner dismissal state if activePharmacy or its dismissal flag changes
+  useEffect(() => {
+    try {
+      const phId = activePharmacy?.id || currentUser?.pharmacy_id;
+      if (!phId) return;
+      if (activePharmacy?.congratulations_dismissed) {
+        setShowCongratulationsBanner(false);
+        return;
+      }
+      const dismissed = localStorage.getItem(`afya_dismiss_congrats_${phId}`);
+      if (dismissed === 'true') {
+        setShowCongratulationsBanner(false);
+      } else {
+        setShowCongratulationsBanner(true);
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+  }, [activePharmacy?.id, activePharmacy?.congratulations_dismissed, currentUser?.pharmacy_id]);
+
+  const handleDismissCongratulations = async () => {
+    setShowCongratulationsBanner(false);
+    const phId = activePharmacy?.id || currentUser?.pharmacy_id;
+    if (phId) {
+      try {
+        localStorage.setItem(`afya_dismiss_congrats_${phId}`, 'true');
+      } catch {
+        // ignore
+      }
+      if (activePharmacy) {
+        activePharmacy.congratulations_dismissed = true;
+      }
+      try {
+        await api.dismissCongratulationsBanner(phId);
+      } catch {
+        // non-blocking persistence
+      }
+    }
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadTicketsCount, setUnreadTicketsCount] = useState<number>(0);
   const [paidTicketsCount, setPaidTicketsCount] = useState<number>(0);
@@ -1126,6 +1176,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           {/* SuperAdmin Approval Congratulations Notification for Pharmacy Admin (User Requirement) */}
           {activePharmacy &&
             ((activePharmacy as any).approval_status === 'approved' || (activePharmacy as any).approved_at) &&
+            !activePharmacy.congratulations_dismissed &&
             currentRole === 'admin' &&
             showCongratulationsBanner && (
               <div className="mb-5 p-4 bg-gradient-to-r from-emerald-500/10 via-emerald-500/15 to-teal-500/10 border-2 border-emerald-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950 shadow-xs animate-in fade-in duration-300">
@@ -1149,7 +1200,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowCongratulationsBanner(false)}
+                  onClick={handleDismissCongratulations}
                   className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors cursor-pointer shrink-0 text-xs shadow-xs"
                 >
                   Acknowledge &amp; Dismiss
