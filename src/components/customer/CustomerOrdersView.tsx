@@ -13,6 +13,15 @@ import {
   Star,
   Phone,
   AlertCircle,
+  MessageSquare,
+  Send,
+  CornerDownLeft,
+  Paperclip,
+  Trash2,
+  Image as ImageIcon,
+  File,
+  Download,
+  HelpCircle,
 } from 'lucide-react';
 import { CustomerOrder, UserSession, PharmacyTenant, DeliveryTask } from '../../types';
 import { api } from '../../services/api';
@@ -36,6 +45,60 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   const [ratingFeedback, setRatingFeedback] = useState<string>('');
   const [isSubmittingRating, setIsSubmittingRating] = useState(false);
   const [ratingSuccess, setRatingSuccess] = useState(false);
+
+  // Order Clarification Reply State
+  const [showOrderReplyBox, setShowOrderReplyBox] = useState<boolean>(false);
+  const [orderReplyText, setOrderReplyText] = useState<string>('');
+  const [orderReplyAttachment, setOrderReplyAttachment] = useState<string | null>(null);
+  const [orderReplyAttachmentName, setOrderReplyAttachmentName] = useState<string | null>(null);
+  const [orderReplyAttachmentType, setOrderReplyAttachmentType] = useState<string | null>(null);
+  const [isSubmittingOrderReply, setIsSubmittingOrderReply] = useState<boolean>(false);
+  const [orderReplyNotice, setOrderReplyNotice] = useState<string | null>(null);
+
+  const handleOrderReplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      alert('Attachment exceeds 10MB limit.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setOrderReplyAttachment(reader.result as string);
+      setOrderReplyAttachmentName(file.name);
+      setOrderReplyAttachmentType(file.type.includes('pdf') ? 'pdf' : 'image');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSendOrderClarification = async (orderId: string) => {
+    if (!orderReplyText.trim()) return;
+    setIsSubmittingOrderReply(true);
+    try {
+      const res = await api.sendOrderClarification(orderId, {
+        sender_role: 'patient',
+        sender_id: currentUser.id,
+        sender_name: currentUser.name,
+        message: orderReplyText.trim(),
+        attachment_url: orderReplyAttachment || undefined,
+        attachment_name: orderReplyAttachmentName || undefined,
+        attachment_type: orderReplyAttachmentType || undefined,
+      });
+      setSelectedOrder(res.order);
+      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      setOrderReplyText('');
+      setOrderReplyAttachment(null);
+      setOrderReplyAttachmentName(null);
+      setOrderReplyAttachmentType(null);
+      setShowOrderReplyBox(false);
+      setOrderReplyNotice(`Response submitted to pharmacist. Status updated to Patient Responded.`);
+      setTimeout(() => setOrderReplyNotice(null), 5000);
+    } catch (err: any) {
+      console.error('Order clarification failed:', err);
+    } finally {
+      setIsSubmittingOrderReply(false);
+    }
+  };
 
   useEffect(() => {
     loadOrders();
@@ -182,6 +245,153 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Order Clarification Banner & Reply Workflow */}
+              {((selectedOrder.clarification_thread && selectedOrder.clarification_thread.length > 0) ||
+                selectedOrder.clarification_status === 'clarification_requested' ||
+                selectedOrder.clarification_status === 'patient_responded') && (
+                <div className="space-y-3">
+                  {orderReplyNotice && (
+                    <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl text-xs flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{orderReplyNotice}</span>
+                    </div>
+                  )}
+
+                  <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/70 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                          <HelpCircle className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500 text-white">
+                            {selectedOrder.clarification_status === 'patient_responded'
+                              ? 'Patient Responded – Under Review'
+                              : 'Dispensary Clarification Requested'}
+                          </span>
+                          <h4 className="text-xs font-bold text-slate-900 mt-1">
+                            Dispensary Pharmacist needs clarification regarding your order items
+                          </h4>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowOrderReplyBox(!showOrderReplyBox)}
+                        className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shadow-xs self-start sm:self-auto shrink-0"
+                      >
+                        <CornerDownLeft className="w-3.5 h-3.5" />
+                        <span>{showOrderReplyBox ? 'Close Box' : 'Reply to Pharmacist'}</span>
+                      </button>
+                    </div>
+
+                    {/* Clarification Messages */}
+                    {selectedOrder.clarification_thread && selectedOrder.clarification_thread.length > 0 && (
+                      <div className="space-y-2 max-h-48 overflow-y-auto pt-2 border-t border-amber-200">
+                        {selectedOrder.clarification_thread.map((msg) => {
+                          const isPatient = ['customer', 'patient'].includes(msg.sender_role);
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`p-2.5 rounded-xl text-xs ${
+                                isPatient
+                                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-950 ml-4'
+                                  : 'bg-white border border-slate-200 text-slate-800 mr-4'
+                              }`}
+                            >
+                              <div className="flex justify-between items-center text-[10px] text-slate-500 pb-1">
+                                <span className="font-bold">{isPatient ? 'You (Patient)' : `Pharmacist (${msg.sender_name})`}</span>
+                                <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              </div>
+                              <p>{msg.message}</p>
+                              {msg.attachment_url && (
+                                <div className="mt-1 pt-1 border-t border-slate-200">
+                                  <a
+                                    href={msg.attachment_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[10px] text-blue-600 underline font-semibold flex items-center gap-1"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    <span>Attachment: {msg.attachment_name || 'View Attachment'}</span>
+                                  </a>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Order Reply Box */}
+                    {showOrderReplyBox && (
+                      <div className="pt-2 border-t border-amber-200 space-y-2 bg-white p-3 rounded-xl border">
+                        <label className="block text-xs font-bold text-slate-800">
+                          Your Reply to Pharmacist:
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={orderReplyText}
+                          onChange={(e) => setOrderReplyText(e.target.value)}
+                          placeholder="Type your response to the pharmacist regarding dosage, items, or instructions..."
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:border-amber-600 focus:outline-none"
+                        />
+
+                        {/* File Upload */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          {!orderReplyAttachment ? (
+                            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-amber-800 cursor-pointer">
+                              <Paperclip className="w-3.5 h-3.5 text-slate-400" />
+                              <span>Attach supporting image / document</span>
+                              <input
+                                type="file"
+                                accept="image/*,application/pdf"
+                                onChange={handleOrderReplyFileChange}
+                                className="hidden"
+                              />
+                            </label>
+                          ) : (
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                              <span className="truncate max-w-xs">{orderReplyAttachmentName}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOrderReplyAttachment(null);
+                                  setOrderReplyAttachmentName(null);
+                                  setOrderReplyAttachmentType(null);
+                                }}
+                                className="text-rose-600 hover:text-rose-800 text-xs"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex gap-2 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setShowOrderReplyBox(false)}
+                              className="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSendOrderClarification(selectedOrder.id)}
+                              disabled={!orderReplyText.trim() || isSubmittingOrderReply}
+                              className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{isSubmittingOrderReply ? 'Sending...' : 'Submit Reply'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Mandatory Handover OTP Card (Visible to Customer for Secure Delivery Proof) */}
               {matchedDeliveryTask && matchedDeliveryTask.delivery_otp && matchedDeliveryTask.status !== 'delivered' && (

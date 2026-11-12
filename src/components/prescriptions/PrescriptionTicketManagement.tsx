@@ -44,6 +44,7 @@ import {
   KeyRound,
   ExternalLink,
   BadgeCheck,
+  PauseCircle,
 } from 'lucide-react';
 import {
   PrescriptionTicket,
@@ -107,6 +108,12 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [showRejectModal, setShowRejectModal] = useState<boolean>(false);
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [isRejecting, setIsRejecting] = useState<boolean>(false);
+
+  // Hold modal & clarification resolution
+  const [showHoldModal, setShowHoldModal] = useState<boolean>(false);
+  const [holdReason, setHoldReason] = useState<string>('');
+  const [isHolding, setIsHolding] = useState<boolean>(false);
+  const [isResolvingClarification, setIsResolvingClarification] = useState<boolean>(false);
 
   // Pack medication modal state
   const [showPackModal, setShowPackModal] = useState<boolean>(false);
@@ -368,6 +375,55 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     }
   };
 
+  const handleResolveClarification = async () => {
+    if (!selectedTicket) return;
+    setIsResolvingClarification(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.resolveTicketClarification(selectedTicket.id, {
+        notes: 'Pharmacist accepted patient clarification and resumed processing',
+        user_id: currentUser.id,
+        user_name: currentUser.name,
+        user_role: isSuperAdmin ? 'admin' : 'pharmacist',
+      });
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setStatusMessage(`Clarification resolved for Ticket #${res.ticket.id}. Status: ${res.ticket.status}`);
+      setTimeout(() => setStatusMessage(null), 4000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to resolve clarification.');
+    } finally {
+      setIsResolvingClarification(false);
+    }
+  };
+
+  const handleHoldTicket = async () => {
+    if (!selectedTicket || !holdReason.trim()) {
+      setErrorMessage('A reason for placing this prescription on hold is required.');
+      return;
+    }
+    setIsHolding(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.holdPrescriptionTicket(selectedTicket.id, {
+        reason: holdReason.trim(),
+        user_id: currentUser.id,
+        user_name: currentUser.name,
+        user_role: isSuperAdmin ? 'admin' : 'pharmacist',
+      });
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setShowHoldModal(false);
+      setHoldReason('');
+      setStatusMessage(`Ticket #${res.ticket.id} placed ON HOLD.`);
+      setTimeout(() => setStatusMessage(null), 4000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to place ticket on hold.');
+    } finally {
+      setIsHolding(false);
+    }
+  };
+
   const handleStatusProgression = async (newStatus: string, comment: string) => {
     if (!selectedTicket) return;
     try {
@@ -538,7 +594,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       const isQuoted = ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status);
       if (!isQuoted && !isCurrentlySelected) return false;
     } else if (activeTab === 'clarification') {
-      const isClar = t.status === 'NEEDS CLARIFICATION';
+      const isClar = ['NEEDS CLARIFICATION', 'CLARIFICATION REQUESTED', 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW', 'PATIENT RESPONDED', 'ON HOLD'].includes(t.status) || t.clarification_status === 'patient_responded' || t.clarification_status === 'clarification_requested';
       if (!isClar && !isCurrentlySelected) return false;
     } else if (activeTab === 'paid') {
       const isPaid = t.status === 'PAID';
@@ -609,8 +665,19 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-600 text-white shadow-xs">Out for Delivery</span>;
       case 'COMPLETED':
         return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-400">Completed</span>;
+      case 'CLARIFICATION REQUESTED':
       case 'NEEDS CLARIFICATION':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500 text-white">Needs Clarification</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500 text-white flex items-center gap-1"><HelpCircle className="w-3 h-3" />Awaiting Patient Reply</span>;
+      case 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW':
+      case 'PATIENT RESPONDED':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-600 text-white shadow-xs animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+            PATIENT RESPONDED
+          </span>
+        );
+      case 'ON HOLD':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-orange-600 text-white flex items-center gap-1"><PauseCircle className="w-3 h-3" />On Hold</span>;
       case 'REJECTED':
       case 'DECLINED':
       case 'CANCELLED':
@@ -739,7 +806,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
             { id: 'all', label: 'All Tickets', count: tickets.length },
             { id: 'new', label: 'New / Awaiting Review', count: tickets.filter((t) => !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED').length, alert: newUnreadTickets.length > 0 },
             { id: 'quoted', label: 'Quotation Sent & Review', count: tickets.filter((t) => ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status)).length },
-            { id: 'clarification', label: 'Clarifications', count: tickets.filter((t) => t.status === 'NEEDS CLARIFICATION').length, alert: tickets.some((t) => t.status === 'NEEDS CLARIFICATION') },
+            { id: 'clarification', label: 'Clarifications', count: tickets.filter((t) => ['NEEDS CLARIFICATION', 'CLARIFICATION REQUESTED', 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW', 'PATIENT RESPONDED', 'ON HOLD'].includes(t.status) || t.clarification_status === 'patient_responded').length, alert: tickets.some((t) => t.status === 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW' || t.status === 'PATIENT RESPONDED' || t.clarification_status === 'patient_responded') },
             { id: 'paid', label: 'Paid – Ready to Pack', count: tickets.filter((t) => t.status === 'PAID').length, highlight: tickets.some((t) => t.status === 'PAID') },
             { id: 'dispatch', label: 'In Dispatch / In Transit', count: tickets.filter((t) => ['PROCESSING', 'OUT FOR DELIVERY'].includes(t.status)).length },
             { id: 'pickup', label: 'Ready for Self-Pickup', count: tickets.filter((t) => t.status === 'READY FOR COLLECTION').length },
@@ -1160,27 +1227,111 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                       <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
                       Clarification Communication Thread
                     </span>
-                    <span className="text-[10px] text-slate-500">
-                      {selectedTicket.clarification_thread?.length || 0} messages
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {selectedTicket.status === 'ON HOLD' && (
+                        <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-900 font-bold text-[10px] uppercase">
+                          ON HOLD
+                        </span>
+                      )}
+                      <span className="text-[10px] text-slate-500">
+                        {selectedTicket.clarification_thread?.length || 0} messages
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="space-y-2 max-h-[140px] overflow-y-auto pr-1">
+                  {/* Pharmacist Action Banner when Patient Responded */}
+                  {(selectedTicket.status === 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW' ||
+                    selectedTicket.status === 'PATIENT RESPONDED' ||
+                    selectedTicket.clarification_status === 'patient_responded') && (
+                    <div className="p-3 bg-gradient-to-r from-purple-100 via-indigo-50 to-purple-100 border-2 border-purple-400 rounded-xl space-y-2 animate-in fade-in">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-purple-600 animate-ping shrink-0" />
+                        <span className="font-extrabold text-xs text-purple-950 uppercase tracking-wide">
+                          Patient Responded – Review Needed
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-purple-900">
+                        The patient has submitted their clarification response. Review the messages and attachments below, then proceed:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleResolveClarification}
+                          disabled={isResolvingClarification}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer shadow-xs transition-colors"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{isResolvingClarification ? 'Resolving...' : 'Accept Clarification & Resume Quotation'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowHoldModal(true)}
+                          className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer shadow-xs transition-colors"
+                        >
+                          <PauseCircle className="w-3.5 h-3.5" />
+                          <span>Place On Hold</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowRejectModal(true)}
+                          className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer shadow-xs transition-colors"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject Ticket</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2 max-h-[160px] overflow-y-auto pr-1">
                     {selectedTicket.clarification_thread?.length > 0 ? (
                       selectedTicket.clarification_thread.map((msg) => (
                         <div
                           key={msg.id}
                           className={`p-2.5 rounded-lg text-xs ${
-                            msg.sender_role === 'customer'
+                            msg.sender_role === 'customer' || msg.sender_role === 'patient'
                               ? 'bg-blue-50 border border-blue-200 text-blue-950'
                               : 'bg-white border border-slate-200 text-slate-800'
                           }`}
                         >
                           <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-1">
-                            <span>{msg.sender_name} ({msg.sender_role.toUpperCase()})</span>
+                            <span>{msg.sender_name} ({(msg.sender_role || 'user').toUpperCase()})</span>
                             <span className="font-mono">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                           </div>
-                          <p className="leading-relaxed">{msg.message}</p>
+                          <p className="leading-relaxed whitespace-pre-wrap">{msg.message}</p>
+
+                          {/* Render Patient Attachment if Present */}
+                          {msg.attachment_url && (
+                            <div className="mt-1.5 pt-1.5 border-t border-slate-200/80">
+                              {msg.attachment_type === 'image' || (!msg.attachment_type && msg.attachment_url.startsWith('data:image')) ? (
+                                <div className="space-y-1">
+                                  <span className="text-[10px] font-semibold text-slate-500 block">Attached Photo:</span>
+                                  <a href={msg.attachment_url} target="_blank" rel="noreferrer" className="inline-block">
+                                    <img
+                                      src={msg.attachment_url}
+                                      alt={msg.attachment_name || 'Patient Attachment'}
+                                      className="max-h-24 max-w-full rounded border border-slate-300 shadow-xs hover:opacity-90"
+                                    />
+                                    <span className="text-[10px] text-blue-600 underline block mt-0.5">
+                                      {msg.attachment_name || 'View Full Photo'}
+                                    </span>
+                                  </a>
+                                </div>
+                              ) : (
+                                <a
+                                  href={msg.attachment_url}
+                                  download={msg.attachment_name || 'attached-document.pdf'}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white rounded-lg border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold shadow-xs"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-rose-600" />
+                                  <span className="truncate max-w-[200px]">{msg.attachment_name || 'Download Document'}</span>
+                                  <Download className="w-3 h-3 text-slate-500" />
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ))
                     ) : (
@@ -1191,23 +1342,36 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   </div>
 
                   {/* Add Clarification message */}
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={clarificationText}
-                      onChange={(e) => setClarificationText(e.target.value)}
-                      placeholder="Ask patient clarification (e.g. tablet strength preference)..."
-                      className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-800"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSendingClarification || !clarificationText.trim()}
-                      onClick={handleSendClarification}
-                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send</span>
-                    </button>
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={clarificationText}
+                        onChange={(e) => setClarificationText(e.target.value)}
+                        placeholder="Ask patient clarification (e.g. tablet strength preference)..."
+                        className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSendingClarification || !clarificationText.trim()}
+                        onClick={handleSendClarification}
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send</span>
+                      </button>
+                    </div>
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowHoldModal(true)}
+                        className="text-[11px] text-orange-700 hover:text-orange-900 font-semibold flex items-center gap-1 px-2 py-1 rounded hover:bg-orange-50 cursor-pointer"
+                      >
+                        <PauseCircle className="w-3 h-3" />
+                        <span>Place Ticket On Hold</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2115,6 +2279,62 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
               >
                 <ShieldCheck className="w-4 h-4 text-emerald-300" />
                 <span>{isValidatingPickup ? 'Validating...' : 'Verify Client & Hand Over Consignment'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 10. PLACE TICKET ON HOLD MODAL */}
+      {showHoldModal && selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-orange-900 font-bold text-base">
+                <PauseCircle className="w-5 h-5 text-orange-600" />
+                <span>Place Ticket #{selectedTicket.id} On Hold</span>
+              </div>
+              <button
+                onClick={() => setShowHoldModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Record a clinical or operational reason for placing this prescription ticket on hold (e.g. awaiting doctor callback, patient requested delayed dispatch, or lab investigation pending).
+            </p>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Clinical / Operational Hold Reason <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={holdReason}
+                onChange={(e) => setHoldReason(e.target.value)}
+                placeholder="e.g. Awaiting physician clarification on paediatric dosage; patient requested delivery next Monday."
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-orange-600 focus:outline-none text-slate-800"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowHoldModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isHolding || !holdReason.trim()}
+                onClick={handleHoldTicket}
+                className="px-4 py-2 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+              >
+                <PauseCircle className="w-4 h-4" />
+                <span>{isHolding ? 'Holding...' : 'Confirm Hold Status'}</span>
               </button>
             </div>
           </div>

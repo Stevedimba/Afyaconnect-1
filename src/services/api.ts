@@ -2987,15 +2987,92 @@ export const api = {
   },
 
   async sendTicketClarification(id: string, payload: {
-    sender_role: 'pharmacy' | 'customer' | 'admin';
+    sender_role: 'pharmacy' | 'customer' | 'admin' | 'pharmacist' | 'patient';
     sender_id: string;
     sender_name: string;
     message: string;
+    attachment_url?: string;
+    attachment_name?: string;
+    attachment_type?: string;
   }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
     const res = await fetch(`/api/tickets/${id}/clarify`, {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async resolveTicketClarification(id: string, payload?: {
+    notes?: string;
+    user_id?: string;
+    user_name?: string;
+    user_role?: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/clarification/resolve`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async holdPrescriptionTicket(id: string, payload: {
+    reason: string;
+    user_id?: string;
+    user_name?: string;
+    user_role?: string;
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+    const res = await fetch(`/api/tickets/${id}/hold`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async sendOrderClarification(orderId: string, payload: {
+    sender_role: 'pharmacy' | 'customer' | 'admin' | 'pharmacist' | 'patient';
+    sender_id: string;
+    sender_name: string;
+    message: string;
+    attachment_url?: string;
+    attachment_name?: string;
+    attachment_type?: string;
+  }): Promise<{ success: boolean; order: any }> {
+    const res = await fetch(`/api/orders/${orderId}/clarify`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async resolveOrderClarification(orderId: string, payload?: {
+    notes?: string;
+    user_id?: string;
+    user_name?: string;
+  }): Promise<{ success: boolean; order: any }> {
+    const res = await fetch(`/api/orders/${orderId}/clarification/resolve`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));

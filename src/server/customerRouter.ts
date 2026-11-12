@@ -189,6 +189,7 @@ function getCustomerCollections() {
     deliveryTasks: db.deliveryTasks || (db.deliveryTasks = []),
     fleetPartners: db.fleetPartners || (db.fleetPartners = []),
     courierProfiles: db.courierProfiles || (db.courierProfiles = []),
+    inAppNotifications: db.inAppNotifications || (db.inAppNotifications = []),
   };
 }
 
@@ -1878,51 +1879,103 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
  */
 customerRouter.post('/api/tickets/:id/clarify', (req: Request, res: Response) => {
   const { id } = req.params;
-  const { sender_role = 'pharmacy', sender_id = 'staff', sender_name = 'Pharmacist', message = '' } = req.body;
+  const {
+    sender_role = 'pharmacy',
+    sender_id = 'staff',
+    sender_name = 'Pharmacist',
+    message = '',
+    attachment_url,
+    attachment_name,
+    attachment_type,
+  } = req.body;
 
   if (!message || !message.trim()) {
     return res.status(400).json({ error: 'Clarification message cannot be empty.' });
   }
 
-  const { prescriptionTickets, customerNotifications } = getCustomerCollections();
+  const { prescriptionTickets, customerNotifications, inAppNotifications, db } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
-    return res.status(404).json({ error: 'Ticket not found.' });
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
   }
 
+  if (!ticket.clarification_thread) {
+    ticket.clarification_thread = [];
+  }
+
+  const isPatient = sender_role === 'customer' || sender_role === 'patient';
   const now = new Date().toISOString();
+
   const clarMsg: TicketClarificationMessage = {
-    id: `msg-${Date.now()}`,
+    id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    order_id: ticket.id,
+    ticket_id: ticket.id,
+    pharmacy_id: ticket.pharmacy_id,
     sender_role,
     sender_id,
     sender_name,
     message: message.trim(),
+    attachment_url: attachment_url || undefined,
+    attachment_name: attachment_name || undefined,
+    attachment_type: attachment_type || (attachment_name?.toLowerCase().endsWith('.pdf') ? 'pdf' : attachment_url ? 'image' : undefined),
     timestamp: now,
+    read: false,
   };
 
   ticket.clarification_thread.push(clarMsg);
   const prevStatus = ticket.status;
-  ticket.status = 'NEEDS CLARIFICATION';
 
-  ticket.audit_trail.push({
-    timestamp: now,
-    user_id: sender_id,
-    user_name: sender_name,
-    user_role: sender_role,
-    previous_status: prevStatus,
-    new_status: 'NEEDS CLARIFICATION',
-    comments: `Clarification requested: "${message.slice(0, 75)}${message.length > 75 ? '...' : ''}"`,
-  });
+  if (isPatient) {
+    // Patient responded - update status to await pharmacist review
+    ticket.status = 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW';
+    ticket.clarification_status = 'patient_responded';
 
-  ticket.updated_at = now;
+    ticket.audit_trail.push({
+      timestamp: now,
+      user_id: sender_id,
+      user_name: sender_name,
+      user_role: 'patient',
+      previous_status: prevStatus,
+      new_status: 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW',
+      comments: `Patient submitted clarification response: "${message.slice(0, 80)}${message.length > 80 ? '...' : ''}"${attachment_name ? ` [Attachment: ${attachment_name}]` : ''}`,
+    });
 
-  // Alert other party
-  if (sender_role === 'pharmacy') {
+    // Notify pharmacy staff in inAppNotifications
+    const targetNotifs = inAppNotifications || db.inAppNotifications || [];
+    targetNotifs.unshift({
+      id: `notif-reply-${Date.now()}`,
+      pharmacy_id: ticket.pharmacy_id,
+      recipient_role: 'admin',
+      category: 'action_required',
+      title: `Patient Responded to Clarification (Ticket #${ticket.id})`,
+      message: `${sender_name} replied: "${message.slice(0, 100)}"`,
+      timestamp: now,
+      read: false,
+      action_label: 'Review Response',
+      target_tab: 'prescriptions',
+      reference_id: ticket.id,
+    });
+  } else {
+    // Pharmacist requested clarification
+    ticket.status = 'NEEDS CLARIFICATION';
+    ticket.clarification_status = 'awaiting_patient_response';
+
+    ticket.audit_trail.push({
+      timestamp: now,
+      user_id: sender_id,
+      user_name: sender_name,
+      user_role: sender_role,
+      previous_status: prevStatus,
+      new_status: 'NEEDS CLARIFICATION',
+      comments: `Pharmacist requested clarification: "${message.slice(0, 80)}${message.length > 80 ? '...' : ''}"`,
+    });
+
+    // Notify patient in customerNotifications
     customerNotifications.unshift({
       id: `notif-${Date.now()}`,
       customer_id: ticket.customer_id,
       category: 'prescription',
-      title: `Pharmacist Clarification on Ticket ${ticket.id}`,
+      title: `Pharmacist Clarification Request on #${ticket.id}`,
       message: `${ticket.pharmacy_name} needs clinical clarification: "${message}"`,
       timestamp: now,
       read: false,
@@ -1930,9 +1983,235 @@ customerRouter.post('/api/tickets/:id/clarify', (req: Request, res: Response) =>
     });
   }
 
+  ticket.updated_at = now;
   storageManager.saveImmediate();
 
-  res.json({ success: true, message: 'Clarification message recorded.', ticket });
+  res.json({
+    success: true,
+    message: isPatient ? 'Your response was submitted to the dispensary pharmacist.' : 'Clarification request sent to patient.',
+    ticket,
+  });
+});
+
+/**
+ * 6b. Resolve Clarification on Prescription Ticket
+ */
+customerRouter.post('/api/tickets/:id/clarification/resolve', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { notes = '', user_id = 'staff', user_name = 'Pharmacist' } = req.body;
+
+  const { prescriptionTickets, customerNotifications } = getCustomerCollections();
+  const ticket = prescriptionTickets.find((t) => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+
+  const now = new Date().toISOString();
+  const prevStatus = ticket.status;
+  ticket.clarification_status = 'clarification_resolved';
+
+  // Resume workflow: if quote exists advance, else to quotation in progress / viewed
+  let nextStatus: PrescriptionTicketStatus = 'QUOTATION IN PROGRESS';
+  if (ticket.quotation && ticket.quotation.items?.length > 0) {
+    nextStatus = ticket.quotation.status === 'accepted' ? 'PROCESSING' : 'CUSTOMER REVIEW';
+  } else {
+    nextStatus = 'VIEWED';
+  }
+  ticket.status = nextStatus;
+
+  ticket.audit_trail.push({
+    timestamp: now,
+    user_id,
+    user_name,
+    user_role: 'pharmacist',
+    previous_status: prevStatus,
+    new_status: nextStatus,
+    comments: `Clarification resolved. ${notes ? `Clinical notes: "${notes}"` : 'Proceeding with prescription order processing.'}`,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: ticket.customer_id,
+    category: 'prescription',
+    title: `Clarification Resolved: Ticket #${ticket.id}`,
+    message: `${ticket.pharmacy_name} has accepted your clarification and resumed processing your prescription.`,
+    timestamp: now,
+    read: false,
+    reference_id: ticket.id,
+  });
+
+  ticket.updated_at = now;
+  storageManager.saveImmediate();
+
+  res.json({ success: true, message: 'Clarification resolved. Ticket resumed.', ticket });
+});
+
+/**
+ * 6c. Place Prescription Ticket On Hold
+ */
+customerRouter.post('/api/tickets/:id/hold', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { reason = 'Clinical review pending', user_id = 'staff', user_name = 'Pharmacist' } = req.body;
+
+  const { prescriptionTickets, customerNotifications } = getCustomerCollections();
+  const ticket = prescriptionTickets.find((t) => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+
+  const now = new Date().toISOString();
+  const prevStatus = ticket.status;
+  ticket.status = 'ON HOLD';
+
+  ticket.audit_trail.push({
+    timestamp: now,
+    user_id,
+    user_name,
+    user_role: 'pharmacist',
+    previous_status: prevStatus,
+    new_status: 'ON HOLD',
+    comments: `Prescription placed on hold. Reason: "${reason}"`,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: ticket.customer_id,
+    category: 'prescription',
+    title: `Ticket #${ticket.id} Placed On Hold`,
+    message: `${ticket.pharmacy_name} placed ticket on hold: "${reason}"`,
+    timestamp: now,
+    read: false,
+    reference_id: ticket.id,
+  });
+
+  ticket.updated_at = now;
+  storageManager.saveImmediate();
+
+  res.json({ success: true, message: 'Ticket placed on hold.', ticket });
+});
+
+/**
+ * 6d. Customer Order Clarification Thread
+ */
+customerRouter.post('/api/orders/:id/clarify', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const {
+    sender_role = 'customer',
+    sender_id = 'patient',
+    sender_name = 'Patient',
+    message = '',
+    attachment_url,
+    attachment_name,
+    attachment_type,
+  } = req.body;
+
+  if (!message || !message.trim()) {
+    return res.status(400).json({ error: 'Clarification message cannot be empty.' });
+  }
+
+  const { customerOrders, customerNotifications, inAppNotifications, db } = getCustomerCollections();
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  if (!order) {
+    return res.status(404).json({ error: 'Customer order not found.' });
+  }
+
+  if (!order.clarification_thread) {
+    order.clarification_thread = [];
+  }
+
+  const isPatient = sender_role === 'customer' || sender_role === 'patient';
+  const now = new Date().toISOString();
+
+  const clarMsg: TicketClarificationMessage = {
+    id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    order_id: order.id,
+    pharmacy_id: order.pharmacy_id,
+    sender_role,
+    sender_id,
+    sender_name,
+    message: message.trim(),
+    attachment_url: attachment_url || undefined,
+    attachment_name: attachment_name || undefined,
+    attachment_type: attachment_type || (attachment_name?.toLowerCase().endsWith('.pdf') ? 'pdf' : attachment_url ? 'image' : undefined),
+    timestamp: now,
+    read: false,
+  };
+
+  order.clarification_thread.push(clarMsg);
+
+  if (isPatient) {
+    order.clarification_status = 'patient_responded';
+
+    const targetNotifs = inAppNotifications || db.inAppNotifications || [];
+    targetNotifs.unshift({
+      id: `notif-ord-reply-${Date.now()}`,
+      pharmacy_id: order.pharmacy_id,
+      recipient_role: 'admin',
+      category: 'action_required',
+      title: `Patient Responded to Order Clarification (#${order.order_number || order.id})`,
+      message: `${sender_name} replied: "${message.slice(0, 100)}"`,
+      timestamp: now,
+      read: false,
+      action_label: 'View Order',
+      target_tab: 'prescriptions',
+      reference_id: order.id,
+    });
+  } else {
+    order.clarification_status = 'awaiting_patient_response';
+
+    customerNotifications.unshift({
+      id: `notif-${Date.now()}`,
+      customer_id: order.customer_id,
+      category: 'prescription',
+      title: `Clarification Requested for Order #${order.order_number || order.id}`,
+      message: `Dispensary pharmacist needs clarification: "${message}"`,
+      timestamp: now,
+      read: false,
+      reference_id: order.id,
+    });
+  }
+
+  order.updated_at = now;
+  storageManager.saveImmediate();
+
+  res.json({
+    success: true,
+    message: isPatient ? 'Your response was submitted to the dispensary pharmacist.' : 'Clarification request sent to patient.',
+    order,
+  });
+});
+
+/**
+ * 6e. Resolve Clarification on Customer Order
+ */
+customerRouter.post('/api/orders/:id/clarification/resolve', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { notes = '', user_id = 'staff', user_name = 'Pharmacist' } = req.body;
+
+  const { customerOrders, customerNotifications } = getCustomerCollections();
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  if (!order) {
+    return res.status(404).json({ error: 'Customer order not found.' });
+  }
+
+  const now = new Date().toISOString();
+  order.clarification_status = 'clarification_resolved';
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'prescription',
+    title: `Order Clarification Resolved (#${order.order_number || order.id})`,
+    message: `Dispensary pharmacist resolved the clarification. ${notes ? `Notes: "${notes}"` : 'Proceeding with order fulfillment.'}`,
+    timestamp: now,
+    read: false,
+    reference_id: order.id,
+  });
+
+  order.updated_at = now;
+  storageManager.saveImmediate();
+
+  res.json({ success: true, message: 'Order clarification marked resolved.', order });
 });
 
 /**

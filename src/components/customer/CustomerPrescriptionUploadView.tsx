@@ -26,6 +26,12 @@ import {
   RotateCcw,
   AlertTriangle,
   Info,
+  Paperclip,
+  CornerDownLeft,
+  File,
+  Download,
+  Image as ImageIcon,
+  Trash2,
 } from 'lucide-react';
 import {
   PrescriptionUploadSubmission,
@@ -85,6 +91,21 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   const [showDeclineModal, setShowDeclineModal] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
   const [isDecliningQuote, setIsDecliningQuote] = useState(false);
+
+  // Patient Clarification Reply State
+  const [showReplyComposer, setShowReplyComposer] = useState(false);
+  const [patientReplyText, setPatientReplyText] = useState('');
+  const [patientReplyAttachment, setPatientReplyAttachment] = useState<string | null>(null);
+  const [patientReplyAttachmentName, setPatientReplyAttachmentName] = useState<string | null>(null);
+  const [patientReplyAttachmentType, setPatientReplyAttachmentType] = useState<string | null>(null);
+  const [isReviewingReply, setIsReviewingReply] = useState(false);
+  const [isSubmittingReply, setIsSubmittingReply] = useState(false);
+  const [replyConfirmation, setReplyConfirmation] = useState<{
+    timestamp: string;
+    message: string;
+    ticketId: string;
+    pharmacyName: string;
+  } | null>(null);
 
   // Simulated SMS Notification banner
   const [simulatedSms, setSimulatedSms] = useState<{ phone: string; message: string; timestamp: string } | null>(null);
@@ -249,6 +270,79 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
     }
   };
 
+  // Patient Reply: Attachment Handler
+  const handleReplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMessage('Attachment exceeds 10MB limit. Please upload a smaller image or PDF document.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setPatientReplyAttachment(reader.result as string);
+      setPatientReplyAttachmentName(file.name);
+      setPatientReplyAttachmentType(file.type.includes('pdf') ? 'pdf' : 'image');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveReplyAttachment = () => {
+    setPatientReplyAttachment(null);
+    setPatientReplyAttachmentName(null);
+    setPatientReplyAttachmentType(null);
+  };
+
+  // Patient Reply: Submit Clarification Response to Pharmacist
+  const handlePatientSubmitReply = async (ticketId: string) => {
+    if (!patientReplyText.trim()) {
+      setErrorMessage('Please type a response message for the pharmacist before submitting.');
+      return;
+    }
+    setIsSubmittingReply(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.sendTicketClarification(ticketId, {
+        sender_role: 'patient',
+        sender_id: currentUser.id,
+        sender_name: customer?.name || currentUser.name,
+        message: patientReplyText.trim(),
+        attachment_url: patientReplyAttachment || undefined,
+        attachment_name: patientReplyAttachmentName || undefined,
+        attachment_type: patientReplyAttachmentType || undefined,
+      });
+
+      setSelectedTicketForReview(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+
+      const submissionDate = new Date().toLocaleString('en-KE', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+
+      setReplyConfirmation({
+        timestamp: submissionDate,
+        message: patientReplyText.trim(),
+        ticketId: res.ticket.id,
+        pharmacyName: res.ticket.pharmacy_name,
+      });
+
+      setPatientReplyText('');
+      setPatientReplyAttachment(null);
+      setPatientReplyAttachmentName(null);
+      setPatientReplyAttachmentType(null);
+      setShowReplyComposer(false);
+      setIsReviewingReply(false);
+
+      setUploadNotice(`Response successfully delivered to ${res.ticket.pharmacy_name}. Status updated to "PATIENT RESPONDED – AWAITING PHARMACIST REVIEW".`);
+      setTimeout(() => setUploadNotice(null), 6000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to submit response to the pharmacist. Please retry.');
+    } finally {
+      setIsSubmittingReply(false);
+    }
+  };
+
   // 3. Customer Action: DECLINE QUOTATION
   const handleCustomerDeclineQuote = async (ticketId: string) => {
     setIsDecliningQuote(true);
@@ -343,8 +437,14 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       case 'QUOTATION SENT':
       case 'CUSTOMER REVIEW':
         return <span className="bg-purple-100 text-purple-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase animate-pulse">Quotation Ready</span>;
+      case 'CLARIFICATION REQUESTED':
       case 'NEEDS CLARIFICATION':
-        return <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Clarification Requested</span>;
+        return <span className="bg-amber-500 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase animate-pulse">Clarification Requested</span>;
+      case 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW':
+      case 'PATIENT RESPONDED':
+        return <span className="bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase">Patient Responded</span>;
+      case 'ON HOLD':
+        return <span className="bg-orange-500 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase">On Hold</span>;
       case 'ACCEPTED':
         return <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Quotation Accepted</span>;
       case 'PAYMENT PENDING':
@@ -727,6 +827,244 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   </div>
                 </div>
 
+                {/* PROMINENT PHARMACIST CLARIFICATION NOTIFICATION BANNER */}
+                {(() => {
+                  const hasClarificationThread = Boolean(
+                    selectedTicketForReview.clarification_thread && selectedTicketForReview.clarification_thread.length > 0
+                  );
+                  const isAwaitingPatientResponse = [
+                    'CLARIFICATION REQUESTED',
+                    'NEEDS CLARIFICATION',
+                  ].includes(selectedTicketForReview.status);
+                  const isPatientResponded = [
+                    'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW',
+                    'PATIENT RESPONDED',
+                  ].includes(selectedTicketForReview.status);
+                  const isOnHold = selectedTicketForReview.status === 'ON HOLD';
+
+                  const latestPharmacistMsg = [
+                    ...(selectedTicketForReview.clarification_thread || []),
+                  ]
+                    .reverse()
+                    .find((m) => ['pharmacy', 'pharmacist', 'admin'].includes(m.sender_role));
+
+                  if (!hasClarificationThread && !isAwaitingPatientResponse && !isPatientResponded && !isOnHold) {
+                    return null;
+                  }
+
+                  return (
+                    <div className="space-y-3">
+                      {/* Submission Confirmation Alert */}
+                      {replyConfirmation && replyConfirmation.ticketId === selectedTicketForReview.id && (
+                        <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 space-y-1.5 animate-in fade-in slide-in-from-top-2 duration-200">
+                          <div className="flex items-center gap-2 font-bold text-xs text-emerald-800">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                            <span>Response Submitted Successfully to {replyConfirmation.pharmacyName}!</span>
+                          </div>
+                          <p className="text-xs text-emerald-900">
+                            Your clarification message and attachments were transmitted at <strong>{replyConfirmation.timestamp}</strong>. The dispensary pharmacist has been notified to resume processing.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Main Clarification Status Card */}
+                      <div
+                        className={`p-4 rounded-xl border transition-all ${
+                          isAwaitingPatientResponse
+                            ? 'bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border-amber-300 shadow-sm'
+                            : isPatientResponded
+                            ? 'bg-purple-50/60 border-purple-200'
+                            : isOnHold
+                            ? 'bg-orange-50 border-orange-300'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                isAwaitingPatientResponse
+                                  ? 'bg-amber-500 text-white animate-pulse'
+                                  : isPatientResponded
+                                  ? 'bg-purple-600 text-white'
+                                  : 'bg-slate-700 text-white'
+                              }`}
+                            >
+                              <HelpCircle className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded ${
+                                    isAwaitingPatientResponse
+                                      ? 'bg-amber-500 text-white'
+                                      : isPatientResponded
+                                      ? 'bg-purple-600 text-white'
+                                      : 'bg-slate-200 text-slate-800'
+                                  }`}
+                                >
+                                  {isAwaitingPatientResponse
+                                    ? 'Clarification Requested – Your Reply Needed'
+                                    : isPatientResponded
+                                    ? 'Patient Responded – In Pharmacist Review'
+                                    : isOnHold
+                                    ? 'Prescription On Hold'
+                                    : 'Clarification History'}
+                                </span>
+                                {latestPharmacistMsg && (
+                                  <span className="text-[10px] text-slate-500 font-mono">
+                                    {new Date(latestPharmacistMsg.timestamp).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                )}
+                              </div>
+                              <h4 className="text-xs font-bold text-slate-900 mt-1">
+                                {isAwaitingPatientResponse
+                                  ? `The dispensary pharmacist at ${selectedTicketForReview.pharmacy_name} needs additional information`
+                                  : isPatientResponded
+                                  ? `Your response has been received by ${selectedTicketForReview.pharmacy_name}`
+                                  : `Clarification conversation for Ticket #${selectedTicketForReview.id}`}
+                              </h4>
+                              {latestPharmacistMsg && (
+                                <div className="mt-2 p-2.5 bg-white/90 border border-amber-200/80 rounded-lg text-xs text-slate-800">
+                                  <span className="font-bold text-amber-900 block text-[11px] mb-0.5">
+                                    Pharmacist Note:
+                                  </span>
+                                  <p className="italic">"{latestPharmacistMsg.message}"</p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* ACTION BUTTON: REPLY TO PHARMACIST */}
+                          <div className="shrink-0 flex items-center sm:self-center">
+                            <button
+                              type="button"
+                              onClick={() => setShowReplyComposer(!showReplyComposer)}
+                              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-xs cursor-pointer ${
+                                showReplyComposer
+                                  ? 'bg-slate-800 hover:bg-slate-900 text-white'
+                                  : 'bg-amber-600 hover:bg-amber-700 text-white'
+                              }`}
+                            >
+                              <CornerDownLeft className="w-3.5 h-3.5" />
+                              <span>{showReplyComposer ? 'Close Reply Box' : 'Reply to Pharmacist'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* EXPANDABLE REPLY COMPOSER INLINE IN BANNER */}
+                        {showReplyComposer && (
+                          <div className="mt-4 pt-4 border-t border-amber-200/80 space-y-3 bg-white p-4 rounded-xl border shadow-xs animate-in fade-in duration-150">
+                            <div className="flex items-center justify-between">
+                              <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <MessageSquare className="w-3.5 h-3.5 text-amber-600" />
+                                <span>Your Reply to {selectedTicketForReview.pharmacy_name} Pharmacist:</span>
+                              </label>
+                              <span className="text-[10px] text-slate-400">
+                                Be specific about dosage, preferred brand, or clinical directions.
+                              </span>
+                            </div>
+
+                            <textarea
+                              rows={3}
+                              value={patientReplyText}
+                              onChange={(e) => setPatientReplyText(e.target.value)}
+                              placeholder="e.g. Yes, please dispense the 500mg capsules. I also attach a photo of my previous medicine box for confirmation..."
+                              className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-amber-600 focus:outline-none text-slate-900 placeholder:text-slate-400"
+                            />
+
+                            {/* Attachment Uploader */}
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                                  <Paperclip className="w-3 h-3 text-slate-500" />
+                                  <span>Attach Supporting Image or Document (Optional):</span>
+                                </span>
+                                <span className="text-[10px] text-slate-400">Max 10MB (JPG, PNG, PDF)</span>
+                              </div>
+
+                              {!patientReplyAttachment ? (
+                                <label className="flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-slate-300 hover:border-amber-500 rounded-xl text-xs text-slate-600 hover:text-amber-800 bg-slate-50 hover:bg-amber-50/30 cursor-pointer transition-colors">
+                                  <Upload className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>Choose supporting document / photo</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*,application/pdf"
+                                    onChange={handleReplyFileChange}
+                                    className="hidden"
+                                  />
+                                </label>
+                              ) : (
+                                <div className="flex items-center justify-between p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs">
+                                  <div className="flex items-center gap-2 truncate">
+                                    {patientReplyAttachmentType === 'pdf' ? (
+                                      <File className="w-4 h-4 text-rose-600 shrink-0" />
+                                    ) : (
+                                      <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
+                                    )}
+                                    <span className="truncate font-semibold text-slate-800">
+                                      {patientReplyAttachmentName || 'Attached File'}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 uppercase">
+                                      ({patientReplyAttachmentType})
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={handleRemoveReplyAttachment}
+                                    className="text-rose-600 hover:text-rose-800 p-1 rounded hover:bg-rose-100/50 cursor-pointer shrink-0"
+                                    title="Remove attachment"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Actions: Review before sending & Submit */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                              <button
+                                type="button"
+                                onClick={() => setShowReplyComposer(false)}
+                                className="px-3 py-2 text-xs text-slate-600 hover:text-slate-800 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!patientReplyText.trim()) {
+                                    setErrorMessage('Please type a response message before reviewing.');
+                                    return;
+                                  }
+                                  setIsReviewingReply(true);
+                                }}
+                                disabled={!patientReplyText.trim() || isSubmittingReply}
+                                className="px-3.5 py-2 border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold rounded-xl text-xs cursor-pointer flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-slate-600" />
+                                <span>Review Response Before Submitting</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePatientSubmitReply(selectedTicketForReview.id)}
+                                disabled={!patientReplyText.trim() || isSubmittingReply}
+                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                <span>{isSubmittingReply ? 'Transmitting...' : 'Submit Response to Pharmacist'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* SECTION 4: ITEMISED MEDICINE QUOTATION TABLE */}
                 {selectedTicketForReview.quotation ? (
                   <div className="space-y-4">
@@ -971,30 +1309,113 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   </div>
                 )}
 
-                {/* Clarification Message Thread */}
+                {/* Two-Way Clarification Conversation Thread */}
                 {selectedTicketForReview.clarification_thread && selectedTicketForReview.clarification_thread.length > 0 && (
-                  <div className="space-y-3 pt-3 border-t border-slate-100">
-                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                      <MessageSquare className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Clarification Thread</span>
-                    </h4>
-                    <div className="space-y-2 max-h-56 overflow-y-auto">
-                      {selectedTicketForReview.clarification_thread.map((msg) => (
-                        <div
-                          key={msg.id}
-                          className={`p-3 rounded-xl text-xs ${
-                            msg.sender_role === 'customer'
-                              ? 'bg-emerald-50 border border-emerald-200 text-emerald-950 ml-6'
-                              : 'bg-purple-50 border border-purple-200 text-purple-950 mr-6'
-                          }`}
+                  <div className="space-y-3 pt-4 border-t border-slate-200">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <MessageSquare className="w-4 h-4 text-purple-700" />
+                        <span>Pharmacist &amp; Patient Clarification Conversation</span>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          {selectedTicketForReview.clarification_thread.length} messages
+                        </span>
+                      </h4>
+
+                      {!showReplyComposer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowReplyComposer(true);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
                         >
-                          <div className="flex justify-between items-center text-[10px] text-slate-500 pb-1">
-                            <span className="font-bold">{msg.sender_name} ({msg.sender_role})</span>
-                            <span>{new Date(msg.timestamp).toLocaleTimeString()}</span>
+                          <CornerDownLeft className="w-3.5 h-3.5" />
+                          <span>Reply to Pharmacist</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                      {selectedTicketForReview.clarification_thread.map((msg) => {
+                        const isPatient = ['customer', 'patient'].includes(msg.sender_role);
+                        return (
+                          <div
+                            key={msg.id}
+                            className={`p-3.5 rounded-2xl text-xs space-y-2 transition-all ${
+                              isPatient
+                                ? 'bg-emerald-50/90 border border-emerald-200 text-emerald-950 ml-6 md:ml-12 shadow-xs'
+                                : 'bg-purple-50/90 border border-purple-200 text-purple-950 mr-6 md:mr-12 shadow-xs'
+                            }`}
+                          >
+                            <div className="flex justify-between items-center text-[10px] pb-1 border-b border-black/5">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded font-extrabold uppercase tracking-wider text-[9px] ${
+                                    isPatient ? 'bg-emerald-600 text-white' : 'bg-purple-700 text-white'
+                                  }`}
+                                >
+                                  {isPatient ? 'You (Patient)' : 'Pharmacist (Dispensary)'}
+                                </span>
+                                <span className="font-semibold text-slate-700">{msg.sender_name}</span>
+                              </div>
+                              <span className="text-slate-400 font-mono">
+                                {new Date(msg.timestamp).toLocaleString('en-KE', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+
+                            <p className="leading-relaxed whitespace-pre-wrap">{msg.message}</p>
+
+                            {/* Render Attached Document / Photo if present */}
+                            {msg.attachment_url && (
+                              <div className="pt-2 border-t border-black/5">
+                                {msg.attachment_type === 'image' || (!msg.attachment_type && msg.attachment_url.startsWith('data:image')) ? (
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                                      <ImageIcon className="w-3 h-3 text-slate-500" />
+                                      <span>Attached Photo:</span>
+                                    </div>
+                                    <a
+                                      href={msg.attachment_url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-block group relative"
+                                    >
+                                      <img
+                                        src={msg.attachment_url}
+                                        alt={msg.attachment_name || 'Patient Attachment'}
+                                        className="max-h-40 max-w-xs object-cover rounded-lg border border-slate-300 shadow-xs group-hover:opacity-90"
+                                      />
+                                      <span className="text-[10px] text-blue-600 underline block mt-1">
+                                        Click to view full photo ({msg.attachment_name || 'Attachment'})
+                                      </span>
+                                    </a>
+                                  </div>
+                                ) : (
+                                  <a
+                                    href={msg.attachment_url}
+                                    download={msg.attachment_name || 'clarification-attachment.pdf'}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-2 px-3 py-2 bg-white rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold shadow-xs"
+                                  >
+                                    <File className="w-4 h-4 text-rose-600" />
+                                    <span className="truncate max-w-xs">
+                                      {msg.attachment_name || 'Download Attached Document'}
+                                    </span>
+                                    <Download className="w-3.5 h-3.5 text-slate-500" />
+                                  </a>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          <p>{msg.message}</p>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1075,6 +1496,68 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   className="max-h-[70vh] object-contain rounded-lg shadow-sm"
                 />
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Review Response Before Submitting Modal */}
+      {isReviewingReply && selectedTicketForReview && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <span>Review Your Response to Pharmacist</span>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Please review your message and supporting attachment before submitting. This will update Ticket #{selectedTicketForReview.id} to <strong>PATIENT RESPONDED – AWAITING PHARMACIST REVIEW</strong>.
+            </p>
+
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
+              <div className="flex justify-between items-center text-[11px] text-slate-500">
+                <span>Recipient: <strong>{selectedTicketForReview.pharmacy_name} Dispensary</strong></span>
+                <span>Ticket #{selectedTicketForReview.id}</span>
+              </div>
+              <div className="pt-2 border-t border-slate-200">
+                <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Your Message:</span>
+                <p className="text-slate-900 whitespace-pre-wrap font-medium">{patientReplyText}</p>
+              </div>
+
+              {patientReplyAttachment && (
+                <div className="pt-2 border-t border-slate-200">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Attached Document/Photo:</span>
+                  <div className="flex items-center gap-2 p-2 bg-white rounded-lg border border-slate-200">
+                    {patientReplyAttachmentType === 'pdf' ? (
+                      <File className="w-4 h-4 text-rose-600" />
+                    ) : (
+                      <ImageIcon className="w-4 h-4 text-emerald-600" />
+                    )}
+                    <span className="text-xs font-semibold text-slate-800 truncate">
+                      {patientReplyAttachmentName || 'Attached Document'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsReviewingReply(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                Back to Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePatientSubmitReply(selectedTicketForReview.id)}
+                disabled={isSubmittingReply}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSubmittingReply ? 'Submitting...' : 'Confirm & Send to Pharmacist'}</span>
+              </button>
             </div>
           </div>
         </div>

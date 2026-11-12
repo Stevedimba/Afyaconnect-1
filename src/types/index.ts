@@ -2364,6 +2364,14 @@ export interface CustomerOrder {
   payment_status: 'unpaid' | 'paid' | 'pending' | 'refunded';
   created_at: string;
   updated_at?: string;
+  clarification_thread?: TicketClarificationMessage[];
+  clarification_status?:
+    | 'none'
+    | 'clarification_requested'
+    | 'awaiting_patient_response'
+    | 'patient_responded'
+    | 'further_clarification_requested'
+    | 'clarification_resolved';
 }
 
 export interface HealthcareProfessional {
@@ -2526,6 +2534,10 @@ export type PrescriptionTicketStatus =
   | 'OUT FOR DELIVERY'
   | 'COMPLETED'
   | 'NEEDS CLARIFICATION'
+  | 'CLARIFICATION REQUESTED'
+  | 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW'
+  | 'PATIENT RESPONDED'
+  | 'ON HOLD'
   | 'PARTIALLY AVAILABLE'
   | 'REJECTED'
   | 'CANCELLED'
@@ -2578,11 +2590,18 @@ export interface TicketAuditTrailEntry {
 
 export interface TicketClarificationMessage {
   id: string;
-  sender_role: 'pharmacy' | 'customer' | 'admin';
+  order_id?: string;
+  ticket_id?: string;
+  pharmacy_id?: string;
+  sender_role: 'pharmacy' | 'customer' | 'admin' | 'pharmacist' | 'patient';
   sender_id: string;
   sender_name: string;
   message: string;
+  attachment_url?: string;
+  attachment_name?: string;
+  attachment_type?: 'image' | 'pdf' | 'document';
   timestamp: string;
+  read?: boolean;
 }
 
 export interface PrescriptionTicket {
@@ -2608,6 +2627,13 @@ export interface PrescriptionTicket {
   };
   distance_km?: number;
   status: PrescriptionTicketStatus;
+  clarification_status?:
+    | 'none'
+    | 'clarification_requested'
+    | 'awaiting_patient_response'
+    | 'patient_responded'
+    | 'further_clarification_requested'
+    | 'clarification_resolved';
   opened_by_pharmacy: boolean;
   opened_at?: string;
   opened_by_user_id?: string;
