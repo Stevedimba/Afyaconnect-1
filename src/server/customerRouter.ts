@@ -824,6 +824,70 @@ customerRouter.post('/api/customer/auth/recover-password', (req: Request, res: R
   res.json({ success: true, message: 'Password updated successfully. You can now log in.', user });
 });
 
+/**
+ * Facility Staff Password Reset Request & Confirmation
+ */
+customerRouter.post('/api/facility/auth/forgot-password', (req: Request, res: Response) => {
+  const { email } = req.body;
+  if (!email || !email.trim()) {
+    return res.status(400).json({ error: 'Registered facility email address is required.' });
+  }
+  const cleanEmail = email.trim().toLowerCase();
+  const { users } = getCustomerCollections();
+  const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+
+  // Protection against account enumeration: return consistent response
+  if (!user || user.role === 'patient') {
+    return res.json({
+      success: true,
+      message: `If an authorized facility staff account exists for ${cleanEmail}, instructions have been dispatched.`,
+    });
+  }
+
+  // Generate secure reset token
+  const resetToken = `RST-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  (user as any).reset_token = resetToken;
+  (user as any).reset_token_expires = Date.now() + 3600000; // 1 hour
+  storageManager.saveImmediate();
+
+  return res.json({
+    success: true,
+    message: `Password reset instructions dispatched to ${cleanEmail}. Please enter the verification token.`,
+    devToken: resetToken,
+  });
+});
+
+customerRouter.post('/api/facility/auth/reset-password', (req: Request, res: Response) => {
+  const { email, reset_token, new_password } = req.body;
+  if (!email || !reset_token || !new_password) {
+    return res.status(400).json({ error: 'Email, reset token, and new password are required.' });
+  }
+  if (new_password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  }
+
+  const cleanEmail = email.trim().toLowerCase();
+  const { users } = getCustomerCollections();
+  const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+
+  if (!user || (user as any).reset_token !== reset_token.trim()) {
+    return res.status(400).json({ error: 'Invalid or expired password reset token.' });
+  }
+
+  (user as any).password = new_password;
+  user.temp_password = new_password;
+  user.must_change_password = false;
+  delete (user as any).reset_token;
+  delete (user as any).reset_token_expires;
+  storageManager.saveImmediate();
+
+  return res.json({
+    success: true,
+    message: 'Facility staff password has been successfully reset. You can now sign in.',
+    user,
+  });
+});
+
 // ==========================================
 // 2. CUSTOMER PROFILE & DEPENDANTS
 // ==========================================

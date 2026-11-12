@@ -2771,6 +2771,32 @@ export const api = {
     return res.json();
   },
 
+  async requestFacilityPasswordReset(email: string): Promise<{ success: boolean; message: string; devToken?: string }> {
+    const res = await fetch('/api/facility/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async resetFacilityPassword(payload: { email: string; reset_token: string; new_password: string }): Promise<{ success: boolean; message: string; user: UserSession }> {
+    const res = await fetch('/api/facility/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   async getCustomerProfile(customerId?: string): Promise<{ profile: CustomerProfile; dependants: CustomerDependant[] }> {
     const query = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
     const res = await fetch(`/api/customer/profile${query}`, { headers: getHeaders() });
