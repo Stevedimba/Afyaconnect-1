@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { UserSession } from '../../types';
+import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
@@ -55,6 +56,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [otpCountdown, setOtpCountdown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
 
+  // Consent & legal modal state (unbundled essential vs optional marketing consent)
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
+
   // Status & errors
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -70,6 +78,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setDetectedFacilityAccount(null);
       setOtpSent(false);
       setOtpCode('');
+      setTermsAccepted(false);
+      setPrivacyAccepted(false);
+      setMarketingConsent(false);
     }
   }, [isOpen, initialMode]);
 
@@ -217,6 +228,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         showError('Passwords do not match');
         return;
       }
+      if (!termsAccepted || !privacyAccepted) {
+        showError('Please accept both the Terms of Service and Privacy Policy (health data acknowledgement) to continue.');
+        return;
+      }
       await handleSendOtp('registration');
       return;
     }
@@ -247,6 +262,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         dob: dob || '1990-01-01',
         gender: gender || 'male',
         nationalId: nationalId.trim() || undefined,
+        terms_accepted: termsAccepted,
+        privacy_accepted: privacyAccepted,
+        marketing_consent: marketingConsent,
+        consent_version: '1.0',
+        consent_timestamp: new Date().toISOString(),
       });
       onSuccess(response.user);
     } catch (err: any) {
@@ -816,13 +836,96 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Unbundled Registration Consents */}
+                  <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 text-xs">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={termsAccepted}
+                        onChange={(e) => {
+                          setTermsAccepted(e.target.checked);
+                          if (e.target.checked && privacyAccepted) showError(null);
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                        required
+                      />
+                      <span className="text-[11px] text-slate-700 leading-relaxed">
+                        <span className="font-semibold text-slate-900">Required:</span> I have read and agree to the AfyaConnect{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowTermsModal(true)}
+                          className="text-cyan-700 hover:text-cyan-800 underline font-semibold cursor-pointer"
+                        >
+                          Terms of Service
+                        </button>{' '}
+                        (<a
+                          href="/terms-of-service"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            window.history.pushState({}, '', '/terms-of-service');
+                            window.dispatchEvent(new PopStateEvent('popstate'));
+                          }}
+                          className="text-cyan-700 hover:underline font-medium"
+                        >
+                          Open Full Page
+                        </a>).
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer pt-1.5 border-t border-slate-200/80">
+                      <input
+                        type="checkbox"
+                        checked={privacyAccepted}
+                        onChange={(e) => {
+                          setPrivacyAccepted(e.target.checked);
+                          if (termsAccepted && e.target.checked) showError(null);
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                        required
+                      />
+                      <span className="text-[11px] text-slate-700 leading-relaxed">
+                        <span className="font-semibold text-slate-900">Required:</span> I acknowledge that I have read the{' '}
+                        <button
+                          type="button"
+                          onClick={() => setShowPrivacyModal(true)}
+                          className="text-cyan-700 hover:text-cyan-800 underline font-semibold cursor-pointer"
+                        >
+                          Privacy Policy
+                        </button>{' '}
+                        (<a
+                          href="/privacy-policy"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            window.history.pushState({}, '', '/privacy-policy');
+                            window.dispatchEvent(new PopStateEvent('popstate'));
+                          }}
+                          className="text-cyan-700 hover:underline font-medium"
+                        >
+                          Open Full Page
+                        </a>) and understand how my personal and sensitive health/prescription data will be processed solely by AfyaConnect and my selected licensed pharmacy for dispensing and delivery under the Kenya Data Protection Act, 2019.
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer pt-1.5 border-t border-slate-200/80">
+                      <input
+                        type="checkbox"
+                        checked={marketingConsent}
+                        onChange={(e) => setMarketingConsent(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                      />
+                      <span className="text-[11px] text-slate-600 leading-relaxed">
+                        <span className="font-semibold text-slate-800">Optional:</span> I agree to receive promotional SMS, email and WhatsApp communications. (You may withdraw this consent at any time in My Profile.)
+                      </span>
+                    </label>
+                  </div>
+
                   <div className="pt-2">
                     <button
                       type="submit"
                       disabled={loading}
                       className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
                     >
-                      <span>{loading ? 'Sending OTP...' : 'Send Verification OTP'}</span>
+                      <span>{loading ? 'Sending OTP...' : 'Verify Mobile & Continue →'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -1033,12 +1136,30 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
           )}
 
           {/* Privacy & Regulatory Trust Notice */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-            <span>ODPC &amp; PPB Kenya Compliant</span>
-            <span>256-Bit TLS Encryption</span>
+          <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>Built with Kenya healthcare privacy and regulatory requirements in mind.</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowPrivacyModal(true)}
+                className="text-cyan-700 hover:underline font-medium cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(true)}
+                className="text-cyan-700 hover:underline font-medium cursor-pointer"
+              >
+                Terms of Service
+              </button>
+            </div>
           </div>
         </div>
       </div>
+
+      <PrivacyPolicyModal isOpen={showPrivacyModal} onClose={() => setShowPrivacyModal(false)} />
+      <TermsOfServiceModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />
     </div>
   );
 };

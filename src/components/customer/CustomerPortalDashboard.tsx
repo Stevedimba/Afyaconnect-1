@@ -398,13 +398,43 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
       <footer className="bg-white border-t border-slate-200 py-6 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>AfyaConnect Kenya • Certified Health Data Infrastructure</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Built with Kenya healthcare privacy and regulatory requirements in mind.</span>
           </div>
-          <div className="flex items-center gap-4 text-[11px]">
-            <span>ODPC Act, 2019 Compliant</span>
-            <span>PPB Kenya Accredited</span>
-            <span>SasaPay M-Pesa Rails</span>
+          <div className="flex flex-wrap items-center gap-4 text-[11px]">
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/privacy-policy');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-cyan-700 hover:underline font-medium"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/terms-of-service"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/terms-of-service');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-cyan-700 hover:underline font-medium"
+            >
+              Terms of Service
+            </a>
+            <a
+              href="/return-refund-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/return-refund-policy');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-cyan-700 hover:underline font-medium"
+            >
+              Return &amp; Refund Policy
+            </a>
           </div>
         </div>
       </footer>

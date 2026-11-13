@@ -22,8 +22,20 @@ import {
   File,
   Download,
   HelpCircle,
+  RotateCcw,
+  AlertTriangle,
+  X,
+  Flag,
 } from 'lucide-react';
-import { CustomerOrder, UserSession, PharmacyTenant, DeliveryTask } from '../../types';
+import {
+  CustomerOrder,
+  UserSession,
+  PharmacyTenant,
+  DeliveryTask,
+  ReturnRequest,
+  ReturnRequestCategory,
+  RefundTransaction,
+} from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
 
@@ -54,12 +66,28 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   const [orderReplyAttachmentType, setOrderReplyAttachmentType] = useState<string | null>(null);
   const [isSubmittingOrderReply, setIsSubmittingOrderReply] = useState<boolean>(false);
   const [orderReplyNotice, setOrderReplyNotice] = useState<string | null>(null);
+  const [orderErrorNotice, setOrderErrorNotice] = useState<string | null>(null);
+
+  // Return, Cancellation & Quality Issue State
+  const [myReturns, setMyReturns] = useState<ReturnRequest[]>([]);
+  const [myRefunds, setMyRefunds] = useState<RefundTransaction[]>([]);
+  const [showReturnModal, setShowReturnModal] = useState<boolean>(false);
+  const [returnCategory, setReturnCategory] = useState<ReturnRequestCategory>('damaged_product');
+  const [returnResolution, setReturnResolution] = useState<ReturnRequest['requested_resolution']>('refund');
+  const [returnDescription, setReturnDescription] = useState<string>('');
+  const [returnEvidenceUrls, setReturnEvidenceUrls] = useState<string[]>([]);
+  const [returnEvidenceNames, setReturnEvidenceNames] = useState<string[]>([]);
+  const [isSubmittingReturn, setIsSubmittingReturn] = useState<boolean>(false);
+  const [returnReplyInputs, setReturnReplyInputs] = useState<Record<string, string>>({});
+  const [escalatingId, setEscalatingId] = useState<string | null>(null);
+  const [escalationReason, setEscalationReason] = useState<string>('');
 
   const handleOrderReplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      alert('Attachment exceeds 10MB limit.');
+      setOrderErrorNotice('Attachment exceeds 10MB limit.');
+      setTimeout(() => setOrderErrorNotice(null), 5000);
       return;
     }
     const reader = new FileReader();
@@ -69,6 +97,23 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       setOrderReplyAttachmentType(file.type.includes('pdf') ? 'pdf' : 'image');
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleReturnEvidenceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).slice(0, 3);
+    files.forEach((file) => {
+      if (file.size > 5 * 1024 * 1024) {
+        setOrderErrorNotice(`File ${file.name} exceeds 5MB limit.`);
+        setTimeout(() => setOrderErrorNotice(null), 5000);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        setReturnEvidenceUrls((prev) => [...prev, reader.result as string]);
+        setReturnEvidenceNames((prev) => [...prev, file.name]);
+      };
+      reader.readAsDataURL(file);
+    });
   };
 
   const handleSendOrderClarification = async (orderId: string) => {
@@ -106,17 +151,64 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
   const loadOrders = async () => {
     try {
-      const [data, tasks] = await Promise.all([
+      const [data, tasks, returnsData, refundsData] = await Promise.all([
         api.getCustomerOrders(currentUser.id),
         api.getDeliveryTasks().catch(() => []),
+        api.getMyReturnRequests().catch(() => []),
+        api.getComplianceRefunds().catch(() => []),
       ]);
       setOrders(data);
       setDeliveryTasks(tasks);
-      if (data.length > 0) {
+      setMyReturns(returnsData);
+      setMyRefunds(refundsData);
+      if (data.length > 0 && !selectedOrder) {
         setSelectedOrder(data[0]);
+      } else if (data.length > 0 && selectedOrder) {
+        const refreshed = data.find((d) => d.id === selectedOrder.id);
+        if (refreshed) setSelectedOrder(refreshed);
       }
     } catch (err) {
       console.error('Failed to load orders:', err);
+    }
+  };
+
+  const handleSubmitReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || returnDescription.trim().length < 5) return;
+    setIsSubmittingReturn(true);
+    setOrderErrorNotice(null);
+    try {
+      const totalKes = selectedOrder.total_amount ?? (selectedOrder as any).total_kes ?? 0;
+      const res = await api.submitReturnRequest({
+        order_id: selectedOrder.id,
+        order_type: 'otc',
+        category: returnCategory,
+        description: returnDescription.trim(),
+        affected_items: (selectedOrder.items || []).map((it: any) => ({
+          item_id: it.inventory_id || it.item_id,
+          inventory_id: it.inventory_id,
+          item_name: it.medicine_name || it.brand_name || 'Medication',
+          quantity: it.quantity || 1,
+          amount_kes: it.total_price ?? (it.unit_price || 0) * (it.quantity || 1),
+        })),
+        evidence_urls: returnEvidenceUrls,
+        evidence_names: returnEvidenceNames,
+        requested_resolution: returnResolution,
+        requested_refund_kes: totalKes,
+      });
+      setMyReturns((prev) => [res.returnRequest, ...prev]);
+      setShowReturnModal(false);
+      setReturnDescription('');
+      setReturnEvidenceUrls([]);
+      setReturnEvidenceNames([]);
+      setOrderReplyNotice(
+        `Return / issue report ${res.returnRequest.return_code} submitted successfully. The dispensing pharmacy has been alerted.`
+      );
+      setTimeout(() => setOrderReplyNotice(null), 6000);
+    } catch (err: any) {
+      setOrderErrorNotice(err.message || 'Failed to submit return or issue report.');
+    } finally {
+      setIsSubmittingReturn(false);
     }
   };
 
@@ -228,21 +320,45 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
         <div className="lg:col-span-7">
           {selectedOrder ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-6">
+              {orderErrorNotice && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{orderErrorNotice}</span>
+                </div>
+              )}
+
               {/* Top Summary */}
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">Order #{selectedOrder.order_number}</h3>
                   <p className="text-xs text-slate-500">
                     From: {getPharmacyName(selectedOrder.pharmacy_id)} • Placed {new Date(selectedOrder.created_at).toLocaleString()}
                   </p>
                 </div>
-                <div className="text-right">
-                  <div className="text-sm font-extrabold text-emerald-700">
-                    KES {(selectedOrder.total_amount ?? 0).toLocaleString()}
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReturnCategory('damaged_product');
+                      setReturnResolution('refund');
+                      setReturnDescription('');
+                      setReturnEvidenceUrls([]);
+                      setReturnEvidenceNames([]);
+                      setShowReturnModal(true);
+                    }}
+                    className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Request Return / Report Issue</span>
+                  </button>
+                  <div className="text-right">
+                    <div className="text-sm font-extrabold text-emerald-700">
+                      KES {(selectedOrder.total_amount ?? 0).toLocaleString()}
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
+                      {selectedOrder.payment_status.toUpperCase()}
+                    </span>
                   </div>
-                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
-                    {selectedOrder.payment_status.toUpperCase()}
-                  </span>
                 </div>
               </div>
 
@@ -659,6 +775,164 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   }
                 />
               </div>
+              {/* Returns, Medicine Quality Cases & Refund Tracking for Selected Order */}
+              {(() => {
+                const orderReturns = myReturns.filter((r) => r.order_id === selectedOrder.id);
+                const orderRefunds = myRefunds.filter((rf) => rf.order_id === selectedOrder.id);
+                if (orderReturns.length === 0 && orderRefunds.length === 0) return null;
+
+                return (
+                  <div className="pt-4 border-t border-slate-200 space-y-3">
+                    <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Return, Quality &amp; Refund Cases ({orderReturns.length})</span>
+                    </h4>
+
+                    {orderReturns.map((ret) => (
+                      <div key={ret.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900">{ret.return_code}</span>
+                            <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-800 text-[10px] font-semibold uppercase">
+                              {ret.category.replace(/_/g, ' ')}
+                            </span>
+                            {ret.is_medicine_quality_incident && (
+                              <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                Batch Quality Quarantine Review
+                              </span>
+                            )}
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 text-[10px] font-bold uppercase">
+                            {ret.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+
+                        <p className="text-slate-700">{ret.description}</p>
+                        {ret.pharmacy_response && (
+                          <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-[11px] text-slate-700">
+                            <strong className="text-slate-900">Pharmacy Assessment:</strong> {ret.pharmacy_response}
+                          </div>
+                        )}
+                        {ret.rejection_reason && (
+                          <div className="p-2.5 bg-rose-50 rounded-lg border border-rose-200 text-[11px] text-rose-800">
+                            <strong>Rejection Reason:</strong> {ret.rejection_reason}
+                          </div>
+                        )}
+
+                        {ret.thread && ret.thread.length > 0 && (
+                          <div className="space-y-1.5 pt-2 border-t border-slate-200 max-h-40 overflow-y-auto">
+                            {ret.thread.map((msg) => (
+                              <div key={msg.id} className="p-2 rounded bg-white border border-slate-200 text-[11px]">
+                                <div className="flex justify-between text-[10px] text-slate-400">
+                                  <span className="font-bold text-slate-700">
+                                    {msg.sender_name} ({msg.sender_role})
+                                  </span>
+                                  <span>{new Date(msg.timestamp).toLocaleString()}</span>
+                                </div>
+                                <p className="text-slate-800 mt-0.5">{msg.message}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Reply & Escalation */}
+                        <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={returnReplyInputs[ret.id] || ''}
+                            onChange={(e) =>
+                              setReturnReplyInputs((prev) => ({ ...prev, [ret.id]: e.target.value }))
+                            }
+                            placeholder="Add follow-up details for pharmacy / compliance..."
+                            className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const msg = (returnReplyInputs[ret.id] || '').trim();
+                              if (!msg) return;
+                              const res = await api.replyToReturnRequest(ret.id, msg);
+                              setMyReturns((prev) =>
+                                prev.map((r) => (r.id === res.returnRequest.id ? res.returnRequest : r))
+                              );
+                              setReturnReplyInputs((prev) => ({ ...prev, [ret.id]: '' }));
+                            }}
+                            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            Send Reply
+                          </button>
+                          {ret.status !== 'ESCALATED_TO_KLINIK' && ret.status !== 'RESOLVED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEscalatingId(ret.id);
+                                setEscalationReason('');
+                              }}
+                              className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Flag className="w-3 h-3" />
+                              <span>Escalate to Klinik</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {escalatingId === ret.id && (
+                          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg space-y-2">
+                            <input
+                              type="text"
+                              value={escalationReason}
+                              onChange={(e) => setEscalationReason(e.target.value)}
+                              placeholder="Reason for escalating to Klinik compliance support..."
+                              className="w-full px-2.5 py-1.5 border border-amber-300 rounded bg-white text-xs"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEscalatingId(null)}
+                                className="px-2.5 py-1 text-[11px] text-slate-600"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (escalationReason.trim().length < 3) return;
+                                  const res = await api.escalateReturnRequest(ret.id, escalationReason.trim());
+                                  setMyReturns((prev) =>
+                                    prev.map((r) => (r.id === res.returnRequest.id ? res.returnRequest : r))
+                                  );
+                                  setEscalatingId(null);
+                                }}
+                                className="px-3 py-1 bg-amber-600 text-white rounded text-[11px] font-bold cursor-pointer"
+                              >
+                                Confirm Escalation
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    {orderRefunds.map((rf) => (
+                      <div key={rf.id} className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-emerald-950">
+                            Refund KES {rf.refund_amount_kes.toLocaleString()} ·{' '}
+                            <span className="uppercase">{rf.status.replace(/_/g, ' ')}</span>
+                          </div>
+                          <div className="text-[11px] text-emerald-800">
+                            Settlement Type:{' '}
+                            {rf.payment_recipient_type === 'pharmacy_direct'
+                              ? 'Direct Pharmacy M-Pesa Reversal'
+                              : 'Klinik SasaPay / Gateway Reversal'}
+                            {rf.refund_tx_ref ? ` · Ref: ${rf.refund_tx_ref}` : ' · Expected SLA: 5–7 business days'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="p-10 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-400">
@@ -667,6 +941,124 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Request Return / Report Issue Modal */}
+      {showReturnModal && selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200 my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Request Return, Cancellation or Report Issue
+                </h3>
+                <p className="text-[11px] text-slate-500">Order #{selectedOrder.order_number}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReturnModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                <span>48-Hour Reporting Window &amp; Statutory Consumer Rights</span>
+              </div>
+              <p className="leading-relaxed">
+                Please submit return or quality complaints within 48 hours of delivery/collection where possible.
+                This operational window does not limit your non-excludable statutory rights under the Consumer Protection Act, 2012 (Kenya). Approved refunds follow the 5–7 business day SLA via original payment channel.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmitReturn} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Issue / Return Category *</label>
+                <select
+                  value={returnCategory}
+                  onChange={(e) => setReturnCategory(e.target.value as ReturnRequestCategory)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="incorrect_product">Incorrect Product Delivered</option>
+                  <option value="damaged_product">Damaged Product / Broken Packaging</option>
+                  <option value="expired_product">Expired Product (Medicine Safety)</option>
+                  <option value="defective_product">Defective Product</option>
+                  <option value="incomplete_order">Incomplete Order / Missing Items</option>
+                  <option value="suspected_counterfeit">Suspected Counterfeit / Tampered Seal</option>
+                  <option value="quality_concern">Medicine Quality Concern</option>
+                  <option value="cancellation_request">Order Cancellation Request</option>
+                  <option value="refund_request">Refund Request</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Preferred Resolution *</label>
+                <select
+                  value={returnResolution}
+                  onChange={(e) =>
+                    setReturnResolution(e.target.value as ReturnRequest['requested_resolution'])
+                  }
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
+                >
+                  <option value="refund">Refund to Original Payment Method</option>
+                  <option value="replacement">Replacement Product Dispatch</option>
+                  <option value="cancellation">Cancel Order &amp; Reverse Payment</option>
+                  <option value="investigation">Clinical Quality &amp; Safety Investigation</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Description of Issue *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={returnDescription}
+                  onChange={(e) => setReturnDescription(e.target.value)}
+                  placeholder="Describe what happened, batch number if visible, or missing items..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Supporting Evidence (Photos / Receipt PDF - optional)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  multiple
+                  onChange={handleReturnEvidenceChange}
+                  className="w-full text-[11px] text-slate-600"
+                />
+                {returnEvidenceNames.length > 0 && (
+                  <div className="text-[11px] text-emerald-700 mt-1">
+                    Attached: {returnEvidenceNames.join(', ')}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowReturnModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingReturn || returnDescription.trim().length < 5}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
+                >
+                  {isSubmittingReturn ? 'Submitting...' : 'Submit Return / Issue'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

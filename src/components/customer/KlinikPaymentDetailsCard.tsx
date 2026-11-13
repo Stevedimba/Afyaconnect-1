@@ -9,7 +9,12 @@ import {
   Smartphone,
   Info,
   Send,
+  FileText,
+  X,
 } from 'lucide-react';
+import { api } from '../../services/api';
+import { LegalDocumentSlug, LegalDocumentVersion } from '../../types';
+import { getDefaultPolicyBySlug } from '../../data/defaultLegalPolicies';
 
 export interface KlinikPaymentDetailsCardProps {
   amount: number;
@@ -62,6 +67,35 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
   const [phoneInput, setPhoneInput] = useState(defaultPhone);
   const [bankRefInput, setBankRefInput] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<LegalDocumentVersion | null>(null);
+
+  const openPolicyPreview = async (slug: LegalDocumentSlug) => {
+    const fb = getDefaultPolicyBySlug(slug).version;
+    setPreviewDoc(fb);
+    try {
+      const res = await api.getPublicLegalDocument(slug);
+      if (res?.document) setPreviewDoc(res.document);
+    } catch {
+      // keep baseline
+    }
+  };
+
+  const recordCheckoutConsent = async () => {
+    try {
+      await api.recordConsents({
+        source: 'checkout',
+        order_or_ticket_id: referenceId || undefined,
+        consents: [
+          { policy_type: 'terms_of_service', consent_purpose: 'Checkout order acceptance' },
+          { policy_type: 'privacy_policy', consent_purpose: 'Checkout health & delivery data notice' },
+          { policy_type: 'return_refund_policy', consent_purpose: 'Checkout return & refund terms acceptance' },
+        ],
+      });
+    } catch {
+      // non-blocking if session absent during preview
+    }
+  };
 
   const accountRef = referenceId || KLINIK_PAYMENT_DETAILS.mpesa.defaultAccount;
 
@@ -294,7 +328,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
 
               {/* Instant STK Push Box */}
               {onSimulateMpesaStk && (
-                <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-2">
+                <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-2.5">
                   <label className="block text-[11px] font-semibold text-slate-300">
                     Fast Checkout: Send STK Push to Phone
                   </label>
@@ -308,9 +342,12 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
                     />
                     <button
                       type="button"
-                      disabled={isLoading || !phoneInput.trim()}
-                      onClick={() => onSimulateMpesaStk(phoneInput)}
-                      className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
+                      disabled={isLoading || !phoneInput.trim() || !checkoutConsentAccepted}
+                      onClick={async () => {
+                        await recordCheckoutConsent();
+                        await onSimulateMpesaStk(phoneInput);
+                      }}
+                      className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all whitespace-nowrap"
                     >
                       <Smartphone className="w-3.5 h-3.5" />
                       <span>{isLoading ? 'Sending STK Prompt...' : `Pay KES ${amount.toLocaleString()}`}</span>
@@ -409,9 +446,12 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
                     />
                     <button
                       type="button"
-                      disabled={isLoading || !bankRefInput.trim()}
-                      onClick={() => onConfirmBankReference(bankRefInput)}
-                      className="w-full sm:w-auto px-4 py-2 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-60 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
+                      disabled={isLoading || !bankRefInput.trim() || !checkoutConsentAccepted}
+                      onClick={async () => {
+                        await recordCheckoutConsent();
+                        await onConfirmBankReference(bankRefInput);
+                      }}
+                      className="w-full sm:w-auto px-4 py-2 bg-cyan-700 hover:bg-cyan-600 disabled:opacity-50 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all whitespace-nowrap"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>{isLoading ? 'Verifying...' : 'Submit Bank Reference'}</span>
@@ -421,6 +461,91 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
               )}
             </div>
           )}
+
+          {/* Mandatory Checkout Policy Consent */}
+          {(onSimulateMpesaStk || onConfirmBankReference) && (
+            <label className="flex items-start gap-2.5 p-3 bg-white/5 border border-white/15 rounded-xl cursor-pointer text-[11px] text-slate-200 leading-relaxed">
+              <input
+                type="checkbox"
+                checked={checkoutConsentAccepted}
+                onChange={(e) => setCheckoutConsentAccepted(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded text-emerald-500 shrink-0 cursor-pointer"
+                required
+              />
+              <span>
+                I have reviewed the order summary and agree to the AfyaConnect{' '}
+                <button
+                  type="button"
+                  onClick={() => openPolicyPreview('terms-of-service')}
+                  className="text-cyan-300 underline font-semibold cursor-pointer"
+                >
+                  Terms of Service
+                </button>
+                ,{' '}
+                <button
+                  type="button"
+                  onClick={() => openPolicyPreview('privacy-policy')}
+                  className="text-cyan-300 underline font-semibold cursor-pointer"
+                >
+                  Privacy Policy
+                </button>
+                , and{' '}
+                <button
+                  type="button"
+                  onClick={() => openPolicyPreview('return-refund-policy')}
+                  className="text-cyan-300 underline font-semibold cursor-pointer"
+                >
+                  Return, Cancellation and Refund Policy
+                </button>
+                .
+              </span>
+            </label>
+          )}
+        </div>
+      )}
+
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <FileText className="w-4 h-4 text-[#00A3FF]" />
+                <span>{previewDoc.document_title} (v{previewDoc.version})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="p-1 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="text-[11px] text-slate-500 font-mono">
+                Effective: {previewDoc.effective_date} · Last Updated: {previewDoc.last_updated_date}
+              </div>
+              {previewDoc.sections.map((s) => (
+                <div key={s.id} className="space-y-1.5">
+                  <h4 className="font-bold text-slate-900">{s.number}. {s.title}</h4>
+                  {s.content && <p className="text-slate-700 leading-relaxed">{s.content}</p>}
+                  {s.bullets && s.bullets.length > 0 && (
+                    <ul className="list-disc pl-4 space-y-1 text-slate-600">
+                      {s.bullets.map((b, i) => <li key={i}>{b}</li>)}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="px-4 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                Close Policy Preview
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -21,9 +21,10 @@ import { RoleReportsView } from './components/reports/RoleReportsView';
 import { CustomerPortalDashboard } from './components/customer/CustomerPortalDashboard';
 import { CourierPortal } from './components/courier/CourierPortal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { Role, PharmacyTenant, PatientRecord, UserSession } from './types';
+import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
 import { SkeletonPage } from './components/common/SkeletonLoader';
+import { PublicLegalPage } from './components/legal/PublicLegalPage';
 
 export default function App() {
   const initialSession = getSession();
@@ -50,6 +51,40 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [notification, setNotification] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserSession>(initialSession);
+  const [publicLegalSlug, setPublicLegalSlug] = useState<LegalDocumentSlug | null>(() => {
+    const p = typeof window !== 'undefined' ? window.location.pathname : '';
+    if (p === '/privacy-policy') return 'privacy-policy';
+    if (p === '/terms-of-service') return 'terms-of-service';
+    if (p === '/return-refund-policy') return 'return-refund-policy';
+    return null;
+  });
+  const [pendingReconsentPolicies, setPendingReconsentPolicies] = useState<
+    Array<{ slug: LegalDocumentSlug; policy_type: string; title: string; required_version: string; change_summary: string }>
+  >([]);
+  const [reconsentChecked, setReconsentChecked] = useState(false);
+
+  useEffect(() => {
+    const syncPath = () => {
+      const p = window.location.pathname;
+      if (p === '/privacy-policy') setPublicLegalSlug('privacy-policy');
+      else if (p === '/terms-of-service') setPublicLegalSlug('terms-of-service');
+      else if (p === '/return-refund-policy') setPublicLegalSlug('return-refund-policy');
+      else setPublicLegalSlug(null);
+    };
+    window.addEventListener('popstate', syncPath);
+    return () => window.removeEventListener('popstate', syncPath);
+  }, []);
+
+  const navigatePublicLegal = (slug: LegalDocumentSlug | null) => {
+    if (slug) {
+      window.history.pushState({}, '', `/${slug}`);
+      setPublicLegalSlug(slug);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.history.pushState({}, '', '/');
+      setPublicLegalSlug(null);
+    }
+  };
 
   // 1-minute inactivity timeout configuration (60,000 ms)
   const INACTIVITY_TIMEOUT_MS = 60 * 1000;
@@ -173,6 +208,21 @@ export default function App() {
       setActiveTab('home');
     } else if (user.role === 'courier') {
       setActiveTab('courier:home');
+    }
+
+    // Check if any updated policies require customer re-consent
+    if (user.role === 'patient') {
+      api
+        .getReconsentStatus()
+        .then((res) => {
+          if (res?.requires_reconsent && res.pending_policies?.length > 0) {
+            setPendingReconsentPolicies(res.pending_policies);
+            setReconsentChecked(false);
+          } else {
+            setPendingReconsentPolicies([]);
+          }
+        })
+        .catch(() => {});
     }
 
     setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
@@ -329,6 +379,16 @@ export default function App() {
     }
   };
 
+  if (publicLegalSlug) {
+    return (
+      <PublicLegalPage
+        slug={publicLegalSlug}
+        onNavigateSlug={(slug) => navigatePublicLegal(slug)}
+        onBack={() => navigatePublicLegal(null)}
+      />
+    );
+  }
+
   if (isLoggedOut) {
     return (
       <>
@@ -372,6 +432,69 @@ export default function App() {
           }}
           onLogout={handleLogout}
         />
+        {pendingReconsentPolicies.length > 0 && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs shadow-2xl">
+              <h3 className="text-base font-bold text-slate-900">
+                Updated Legal Policy Notice — Re-Consent Required
+              </h3>
+              <p className="text-slate-600 leading-relaxed">
+                AfyaConnect has published material updates to the following platform policies. Please review and confirm acceptance to continue using your customer portal:
+              </p>
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {pendingReconsentPolicies.map((pol) => (
+                  <div key={pol.policy_type} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900">{pol.title} (v{pol.required_version})</span>
+                      <button
+                        type="button"
+                        onClick={() => navigatePublicLegal(pol.slug)}
+                        className="text-[#00A3FF] font-semibold hover:underline cursor-pointer"
+                      >
+                        Read Policy →
+                      </button>
+                    </div>
+                    <p className="text-slate-600 text-[11px]">{pol.change_summary}</p>
+                  </div>
+                ))}
+              </div>
+              <label className="flex items-start gap-2.5 p-3 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reconsentChecked}
+                  onChange={(e) => setReconsentChecked(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-emerald-600"
+                />
+                <span className="text-slate-800 leading-relaxed">
+                  I have reviewed and accept the updated AfyaConnect policy version(s) listed above.
+                </span>
+              </label>
+              <button
+                type="button"
+                disabled={!reconsentChecked}
+                onClick={async () => {
+                  try {
+                    await api.recordConsents({
+                      source: 'reconsent',
+                      consents: pendingReconsentPolicies.map((p) => ({
+                        policy_type: p.policy_type as any,
+                        policy_version: p.required_version,
+                      })),
+                    });
+                    setPendingReconsentPolicies([]);
+                    setNotification('Thank you. Your updated policy consent has been recorded.');
+                    setTimeout(() => setNotification(null), 3500);
+                  } catch (err: any) {
+                    setNotification(err.message || 'Failed to record re-consent');
+                  }
+                }}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
+              >
+                Confirm &amp; Continue
+              </button>
+            </div>
+          </div>
+        )}
       </>
     );
   }

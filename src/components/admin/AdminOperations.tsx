@@ -97,6 +97,7 @@ import {
 import { PurchaseOrder, PurchaseOrderStatus } from '../../types/purchaseOrder';
 import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicketManagement';
 import { DeliveryPricingSettings } from './DeliveryPricingSettings';
+import { PharmacyComplianceAndReturns } from '../pharmacy/PharmacyComplianceAndReturns';
 
 interface AdminOperationsProps {
   patients: PatientRecord[];
@@ -654,6 +655,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const isDeliveryPricingSection =
     activeSection === 'settings:delivery_pricing' ||
     activeSection === 'delivery_pricing';
+  const isComplianceReturnsSection = activeSection === 'compliance_returns';
 
   return (
     <div className="space-y-6">
@@ -3042,6 +3044,15 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* PHARMACY COMPLIANCE, LICENSES, RETURNS & REFUNDS */}
+      {isComplianceReturnsSection && (
+        <PharmacyComplianceAndReturns
+          activePharmacy={activePharmacy}
+          currentUser={activeUser}
+          onRefreshParent={onRefresh}
+        />
       )}
 
       {/* Pharmacy Logo Upload Modal */}

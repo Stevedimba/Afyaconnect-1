@@ -35,9 +35,37 @@ interface StoredOtp {
   expires_at: number;
   attempts: number;
   last_sent_at: number;
+  send_count?: number;
+  window_start?: number;
   verified: boolean;
 }
 const otpStore = new Map<string, StoredOtp>();
+
+function recordAuthAuditLog(
+  pharmacyId: string,
+  userId: string,
+  userName: string,
+  userRole: UserSession['role'],
+  event: string,
+  severity: 'low' | 'medium' | 'high' | 'critical',
+  details: string,
+  ip = '127.0.0.1'
+) {
+  const db = storageManager.getState();
+  if (!db.auditLogs) db.auditLogs = [];
+  db.auditLogs.unshift({
+    id: `aud-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    pharmacy_id: pharmacyId || 'klinik_platform',
+    user_id: userId,
+    user_name: userName,
+    user_role: userRole,
+    event: event as any,
+    severity,
+    details,
+    ip_address: ip,
+    timestamp: new Date().toISOString(),
+  });
+}
 
 // Helper to get or create DB collections
 function getCustomerCollections() {
@@ -292,15 +320,52 @@ customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response)
   }
 
   const now = Date.now();
-  // Standard predictable test OTP: 123456
-  const code = '123456';
-  otpStore.set(normalizedId, {
-    code,
-    expires_at: now + 30 * 60 * 1000, // 30 minutes
-    attempts: 0,
-    last_sent_at: now,
-    verified: false,
-  });
+  const existingOtp = otpStore.get(normalizedId);
+
+  // Enforce OTP request rate limiting (cooldown & 15-minute window ceiling)
+  if (existingOtp) {
+    const windowStart = existingOtp.window_start || existingOtp.last_sent_at;
+    const withinWindow = now - windowStart < 15 * 60 * 1000;
+    const sendCount = withinWindow ? (existingOtp.send_count || 1) : 0;
+
+    if (sendCount >= 8) {
+      const retryAfterSec = Math.ceil((windowStart + 15 * 60 * 1000 - now) / 1000);
+      return res.status(429).json({
+        error: `Too many verification code requests. For your security, please wait ${Math.max(1, Math.ceil(retryAfterSec / 60))} minute(s) before trying again.`,
+        retry_after_seconds: retryAfterSec,
+      });
+    }
+
+    if (sendCount >= 2 && now - existingOtp.last_sent_at < 15 * 1000) {
+      const waitSec = Math.ceil((15 * 1000 - (now - existingOtp.last_sent_at)) / 1000);
+      return res.status(429).json({
+        error: `Please wait ${waitSec} seconds before requesting another verification code.`,
+        retry_after_seconds: waitSec,
+      });
+    }
+
+    // Standard predictable test OTP: 123456
+    otpStore.set(normalizedId, {
+      code: '123456',
+      expires_at: now + 30 * 60 * 1000,
+      attempts: 0,
+      last_sent_at: now,
+      send_count: sendCount + 1,
+      window_start: withinWindow ? windowStart : now,
+      verified: false,
+    });
+  } else {
+    // Standard predictable test OTP: 123456
+    otpStore.set(normalizedId, {
+      code: '123456',
+      expires_at: now + 30 * 60 * 1000, // 30 minutes
+      attempts: 0,
+      last_sent_at: now,
+      send_count: 1,
+      window_start: now,
+      verified: false,
+    });
+  }
 
   res.json({
     success: true,
@@ -394,6 +459,11 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
     preferred_pharmacy_id,
     allergies = [],
     chronic_conditions = [],
+    terms_accepted,
+    privacy_accepted,
+    marketing_consent,
+    consent_version = '2026.1',
+    consent_timestamp,
   } = req.body;
 
   let resolvedName = (name || fullName || '').toString().trim();
@@ -550,18 +620,87 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
     })),
     adherence_rate: 100,
     consent: {
-      privacy_notice_acknowledged: true,
-      healthcare_processing: true,
+      privacy_notice_acknowledged: privacy_accepted !== false,
+      healthcare_processing: terms_accepted !== false,
       sms_consent: true,
-      whatsapp_consent: true,
-      sponsor_consent: true,
-      consent_date: now,
-      version: '2026.1',
+      whatsapp_consent: Boolean(marketing_consent),
+      marketing_consent: Boolean(marketing_consent),
+      sponsor_consent: false,
+      consent_date: consent_timestamp || now,
+      version: consent_version || '2026.1',
       captured_by: 'Customer Self-Registration',
-    },
+    } as any,
     created_at: now,
   };
   patients.push(newPatient);
+
+  // 4. Append immutable UserConsentRecord entries for Terms, Privacy, Health Processing & Optional Marketing
+  const dbState = storageManager.getState();
+  if (!dbState.userConsents) dbState.userConsents = [];
+  const baseConsentMeta = {
+    user_id: userId,
+    customer_id: customerId,
+    user_name: resolvedName,
+    user_email: normalizedEmail,
+    user_phone: normalizedPhone,
+    source: 'registration' as const,
+    ip_address: req.ip || '127.0.0.1',
+    user_agent: (req.headers['user-agent'] as string) || 'AfyaConnect Customer Portal',
+    accepted_at: consent_timestamp || now,
+  };
+  if (terms_accepted !== false) {
+    dbState.userConsents.unshift({
+      id: `cons-tos-${Date.now()}-1`,
+      ...baseConsentMeta,
+      policy_type: 'terms_of_service',
+      policy_version: consent_version || '1.0',
+      consent_purpose: 'Acceptance of AfyaConnect Terms of Service',
+      consent_status: 'granted',
+      marketing_consent: false,
+    });
+  }
+  if (privacy_accepted !== false) {
+    dbState.userConsents.unshift({
+      id: `cons-pp-${Date.now()}-2`,
+      ...baseConsentMeta,
+      policy_type: 'privacy_policy',
+      policy_version: consent_version || '1.0',
+      consent_purpose: 'Acknowledgement of AfyaConnect Privacy Policy',
+      consent_status: 'granted',
+      marketing_consent: false,
+    });
+    dbState.userConsents.unshift({
+      id: `cons-hd-${Date.now()}-3`,
+      ...baseConsentMeta,
+      policy_type: 'health_data_processing',
+      policy_version: consent_version || '1.0',
+      consent_purpose: 'Explicit consent for processing sensitive personal health data (Kenya DPA s.44)',
+      consent_status: 'granted',
+      marketing_consent: false,
+    });
+  }
+  if (marketing_consent) {
+    dbState.userConsents.unshift({
+      id: `cons-mkt-${Date.now()}-3`,
+      ...baseConsentMeta,
+      policy_type: 'marketing_communications',
+      policy_version: consent_version || '1.0',
+      consent_purpose: 'Optional promotional SMS, email, and WhatsApp communications',
+      consent_status: 'granted',
+      marketing_consent: true,
+    });
+  }
+
+  recordAuthAuditLog(
+    preferred_pharmacy_id || 'klinik_platform',
+    userId,
+    resolvedName,
+    'patient',
+    'CUSTOMER_REGISTERED',
+    'low',
+    `New customer profile registered (${customerId}). Essential terms consent accepted (${consent_timestamp || now}, v${consent_version}); optional marketing consent: ${Boolean(marketing_consent)}.`,
+    req.ip || '127.0.0.1'
+  );
 
   storageManager.saveImmediate();
 
@@ -848,11 +987,21 @@ customerRouter.post('/api/facility/auth/forgot-password', (req: Request, res: Re
   const resetToken = `RST-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
   (user as any).reset_token = resetToken;
   (user as any).reset_token_expires = Date.now() + 3600000; // 1 hour
+  recordAuthAuditLog(
+    user.pharmacy_id || 'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'PASSWORD_RESET_REQUESTED',
+    'medium',
+    `Password reset token generated for ${user.role} account (${cleanEmail}).`,
+    req.ip || '127.0.0.1'
+  );
   storageManager.saveImmediate();
 
   return res.json({
     success: true,
-    message: `Password reset instructions dispatched to ${cleanEmail}. Please enter the verification token.`,
+    message: `If an authorised account exists for ${cleanEmail}, password reset instructions have been dispatched.`,
     devToken: resetToken,
   });
 });
@@ -870,7 +1019,7 @@ customerRouter.post('/api/facility/auth/reset-password', (req: Request, res: Res
   const { users } = getCustomerCollections();
   const user = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
 
-  if (!user || (user as any).reset_token !== reset_token.trim()) {
+  if (!user || (user as any).reset_token !== reset_token.trim() || Date.now() > ((user as any).reset_token_expires || 0)) {
     return res.status(400).json({ error: 'Invalid or expired password reset token.' });
   }
 
@@ -879,11 +1028,21 @@ customerRouter.post('/api/facility/auth/reset-password', (req: Request, res: Res
   user.must_change_password = false;
   delete (user as any).reset_token;
   delete (user as any).reset_token_expires;
+  recordAuthAuditLog(
+    user.pharmacy_id || 'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'PASSWORD_RESET_COMPLETED',
+    'medium',
+    `Password successfully updated via token verification for ${user.role} account (${cleanEmail}).`,
+    req.ip || '127.0.0.1'
+  );
   storageManager.saveImmediate();
 
   return res.json({
     success: true,
-    message: 'Facility staff password has been successfully reset. You can now sign in.',
+    message: 'Password has been successfully reset. You can now sign in.',
     user,
   });
 });
@@ -893,21 +1052,39 @@ customerRouter.post('/api/facility/auth/reset-password', (req: Request, res: Res
 // ==========================================
 
 /**
- * Get Customer Profile
+ * Get Customer Profile (Isolated to owning authenticated customer or authorized facility oversight)
  */
 customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
-  const userId = (req.query.user_id as string) || (req.headers['x-user-id'] as string);
+  const requestedCustomerId = req.query.customer_id as string | undefined;
+  const headerCustomerId = req.headers['x-customer-id'] as string | undefined;
+  const customerId = requestedCustomerId || headerCustomerId;
+  const headerUserId = req.headers['x-user-id'] as string | undefined;
+  const headerRole = (req.headers['x-user-role'] as string | undefined)?.toLowerCase();
+  const userId = (req.query.user_id as string) || headerUserId;
 
   const { customerProfiles, customerDependants } = getCustomerCollections();
-  let profile = customerProfiles.find((p) => p.id === customerId || p.user_id === userId);
+  let profile = customerProfiles.find((p) => (customerId && p.id === customerId) || (userId && p.user_id === userId));
 
   if (!profile) {
-    profile = customerProfiles[0];
+    return res.status(404).json({ error: 'Customer profile not found.' });
   }
 
-  if (!profile) {
-    return res.status(404).json({ error: 'Profile not found.' });
+  // Enforce strict customer-to-customer isolation (Customer cannot read another customer's profile)
+  if (headerRole === 'patient' && headerUserId && profile.user_id !== headerUserId) {
+    recordAuthAuditLog(
+      'klinik_platform',
+      headerUserId,
+      headerUserId,
+      'patient',
+      'ACCESS_BLOCKED',
+      'high',
+      `Blocked cross-customer profile access attempt targeting ${profile.id}.`,
+      req.ip || '127.0.0.1'
+    );
+    storageManager.saveImmediate();
+    return res.status(403).json({
+      error: 'FORBIDDEN: You are only authorised to view and manage your own customer profile.',
+    });
   }
 
   const dependants = customerDependants.filter((d) => d.customer_id === profile!.id);
@@ -1150,7 +1327,9 @@ customerRouter.get('/api/customer/pharmacies/:id/inventory', (req: Request, res:
     return res.status(404).json({ error: 'Pharmacy facility not found.' });
   }
 
-  let items = inventory.filter((item) => item.pharmacy_id === id && item.current_stock > 0);
+  let items = inventory.filter(
+    (item) => item.pharmacy_id === id && item.current_stock > 0 && item.status !== 'quarantined' && item.status !== 'expired'
+  );
 
   if (category && category !== 'all') {
     items = items.filter((i) => (i.category || '').toLowerCase() === (category as string).toLowerCase());
@@ -2960,6 +3139,16 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   const { customerOrders, pharmacies, inventory, customerNotifications } = getCustomerCollections();
   const ph = pharmacies.find((p) => p.id === pharmacy_id);
   const pharmacyName = ph ? ph.name : 'AfyaCare Chemist';
+
+  // Quarantine Gate: Reject any order item that has been locked in Medicine Quality Quarantine
+  for (const item of items) {
+    const invItem = inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id);
+    if (invItem && invItem.status === 'quarantined') {
+      return res.status(409).json({
+        error: `QUARANTINE BLOCKED: "${invItem.brand_name}" (Batch ${invItem.batch_number}) is currently under medicine quality Quarantine and unavailable for order.`,
+      });
+    }
+  }
 
   const orderId = `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = new Date().toISOString();

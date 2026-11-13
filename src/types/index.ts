@@ -675,6 +675,7 @@ export interface PatientConsent {
   sms_consent: boolean;
   whatsapp_consent: boolean;
   sponsor_consent: boolean;
+  marketing_consent?: boolean;
   consent_date: string;
   version: string;
   captured_by: string;
@@ -941,7 +942,11 @@ export interface InventoryItem {
   batch_number: string;
   expiry_date: string;
   storage_condition: string;
-  status: 'in_stock' | 'low_stock' | 'critical' | 'expired';
+  status: 'in_stock' | 'low_stock' | 'critical' | 'expired' | 'quarantined';
+  quarantine_reason?: string;
+  quarantined_at?: string;
+  quarantined_by?: string;
+  quarantine_return_id?: string;
   serving_size?: string;
   dietary_flags?: string[];
   is_prescription_required?: boolean;
@@ -1371,7 +1376,26 @@ export interface AuditLog {
     | 'COURIER_DELETED'
     | 'USER_CREATED'
     | 'PRESCRIPTION_DISPENSED'
-    | 'SECURITY_INCIDENT';
+    | 'SECURITY_INCIDENT'
+    | 'LEGAL_POLICY_DRAFT_SAVED'
+    | 'LEGAL_POLICY_PUBLISHED'
+    | 'LEGAL_POLICY_ARCHIVED'
+    | 'COMPLIANCE_SETTINGS_UPDATED'
+    | 'CONSENT_WITHDRAWN'
+    | 'PHARMACY_COMPLIANCE_UPDATED'
+    | 'PHARMACY_COMPLIANCE_VERIFIED'
+    | 'PHARMACY_COMPLIANCE_SUSPENDED'
+    | 'RETURN_REQUEST_SUBMITTED'
+    | 'RETURN_REQUEST_UPDATED'
+    | 'MEDICINE_BATCH_QUARANTINED'
+    | 'MEDICINE_BATCH_RELEASED'
+    | 'REFUND_INITIATED'
+    | 'REFUND_COMPLETED'
+    | 'REFUND_REJECTED'
+    | 'DELIVERY_INCIDENT_REPORTED'
+    | 'DELIVERY_INCIDENT_RESOLVED'
+    | 'PRIVACY_REQUEST_SUBMITTED'
+    | 'PRIVACY_REQUEST_UPDATED';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;
@@ -2823,3 +2847,355 @@ export interface CourierDashboardSummary {
   avg_rating: number;
   ratings_count: number;
 }
+
+// ==========================================
+// AFYACONNECT LEGAL, PRIVACY, RISK & COMPLIANCE MODULE TYPES
+// ==========================================
+
+export type LegalDocumentSlug = 'privacy-policy' | 'terms-of-service' | 'return-refund-policy';
+
+export type LegalPolicyStatus = 'draft' | 'published' | 'archived';
+
+export interface LegalPolicySection {
+  id: string;
+  number?: string;
+  title: string;
+  content: string;
+  subsections?: Array<{
+    subtitle: string;
+    content: string;
+    bullets?: string[];
+  }>;
+  bullets?: string[];
+}
+
+export interface LegalDocumentVersion {
+  id: string;
+  slug: LegalDocumentSlug;
+  document_title: string;
+  version: string;
+  status: LegalPolicyStatus;
+  effective_date: string;
+  last_updated_date: string;
+  change_summary: string;
+  is_material_change: boolean;
+  requires_reconsent: boolean;
+  approved_by_id?: string;
+  approved_by_name?: string;
+  published_at?: string;
+  sections: LegalPolicySection[];
+  created_at: string;
+}
+
+export interface LegalDocumentSummary {
+  id: string;
+  slug: LegalDocumentSlug;
+  title: string;
+  subtitle: string;
+  current_version: string;
+  effective_date: string;
+  last_updated_date: string;
+  jurisdiction: string;
+  requires_reconsent_version?: string;
+  updated_at: string;
+}
+
+export type ConsentPolicyType =
+  | 'terms_of_service'
+  | 'privacy_policy'
+  | 'return_refund_policy'
+  | 'health_data_processing'
+  | 'marketing_communications';
+
+export interface UserConsentRecord {
+  id: string;
+  user_id: string;
+  customer_id?: string;
+  user_name?: string;
+  user_email?: string;
+  user_phone?: string;
+  policy_type: ConsentPolicyType;
+  policy_version: string;
+  consent_purpose: string;
+  consent_status: 'granted' | 'withdrawn';
+  marketing_consent: boolean;
+  source: 'registration' | 'checkout' | 'reconsent' | 'profile';
+  order_or_ticket_id?: string;
+  ip_address?: string;
+  user_agent?: string;
+  accepted_at: string;
+  withdrawn_at?: string;
+}
+
+export type PharmacyComplianceStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'SUSPENDED';
+
+export interface ComplianceSupportingDocument {
+  id: string;
+  pharmacy_id: string;
+  doc_type: 'ppb_premise_license' | 'pharmacist_license' | 'business_registration' | 'kra_pin_cert' | 'other';
+  doc_label: string;
+  file_name: string;
+  file_url: string;
+  mime_type: string;
+  size_bytes?: number;
+  uploaded_by_id: string;
+  uploaded_by_name: string;
+  uploaded_at: string;
+  verification_status: 'pending' | 'verified' | 'rejected';
+  reviewer_notes?: string;
+}
+
+export interface PharmacyComplianceProfile {
+  id: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  legal_entity_name: string;
+  kra_pin?: string;
+  ppb_premise_license_no: string;
+  ppb_license_expiry_date: string;
+  superintendent_pharmacist_name: string;
+  superintendent_reg_no: string;
+  superintendent_license_expiry_date: string;
+  physical_address: string;
+  county?: string;
+  emergency_contact_phone: string;
+  direct_mpesa_paybill_or_till?: string;
+  direct_mpesa_account_owner?: string;
+  compliance_status: PharmacyComplianceStatus;
+  review_notes?: string;
+  verified_by_id?: string;
+  verified_by_name?: string;
+  verified_at?: string;
+  submitted_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ReturnRequestCategory =
+  | 'incorrect_product'
+  | 'damaged_product'
+  | 'expired_product'
+  | 'defective_product'
+  | 'incomplete_order'
+  | 'suspected_counterfeit'
+  | 'cancellation_request'
+  | 'quality_concern'
+  | 'refund_request';
+
+export type ReturnRequestStatus =
+  | 'SUBMITTED'
+  | 'UNDER_PHARMACY_REVIEW'
+  | 'AWAITING_CUSTOMER_INFO'
+  | 'APPROVED_FOR_REPLACEMENT'
+  | 'APPROVED_FOR_REFUND'
+  | 'QUARANTINED'
+  | 'REJECTED'
+  | 'ESCALATED_TO_KLINIK'
+  | 'RESOLVED'
+  | 'CLOSED'
+  | 'CANCELLED_BEFORE_ACCEPTANCE';
+
+export interface ReturnThreadMessage {
+  id: string;
+  sender_role: 'customer' | 'pharmacy' | 'superadmin';
+  sender_id: string;
+  sender_name: string;
+  message: string;
+  attachment_url?: string;
+  attachment_name?: string;
+  timestamp: string;
+}
+
+export interface ReturnRequest {
+  id: string;
+  return_code: string;
+  order_id: string;
+  order_type: 'otc' | 'prescription_ticket';
+  customer_id: string;
+  customer_name: string;
+  customer_phone?: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  category: ReturnRequestCategory;
+  description: string;
+  affected_items?: Array<{
+    item_id?: string;
+    inventory_id?: string;
+    item_name: string;
+    batch_number?: string;
+    quantity: number;
+    amount_kes: number;
+  }>;
+  evidence_urls: string[];
+  evidence_names?: string[];
+  is_medicine_quality_incident: boolean;
+  quarantined_inventory_ids?: string[];
+  within_48_hours: boolean;
+  statutory_rights_note: string;
+  status: ReturnRequestStatus;
+  requested_resolution: 'refund' | 'replacement' | 'cancellation' | 'investigation';
+  requested_refund_kes?: number;
+  pharmacy_response?: string;
+  rejection_reason?: string;
+  escalation_reason?: string;
+  resolution_notes?: string;
+  thread: ReturnThreadMessage[];
+  created_at: string;
+  updated_at: string;
+  resolved_at?: string;
+}
+
+export type PaymentRecipientType = 'pharmacy_direct' | 'klinik_sasapay' | 'intermediary';
+
+export type RefundTransactionStatus =
+  | 'PENDING_APPROVAL'
+  | 'DIRECT_PHARMACY_INSTRUCTED'
+  | 'INITIATED'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'REJECTED';
+
+export interface RefundTransaction {
+  id: string;
+  idempotency_key: string;
+  return_request_id: string;
+  order_id: string;
+  customer_id: string;
+  customer_name: string;
+  pharmacy_id: string;
+  pharmacy_name: string;
+  payment_recipient_type: PaymentRecipientType;
+  payment_channel: 'mpesa_paybill_direct' | 'mpesa_till_direct' | 'klinik_sasapay_stk' | 'klinik_bank' | 'other';
+  original_tx_ref?: string;
+  refund_amount_kes: number;
+  refund_channel: 'original_mpesa' | 'bank_reversal' | 'direct_pharmacy_reversal' | 'store_credit_optional';
+  status: RefundTransactionStatus;
+  approved_by_id?: string;
+  approved_by_name?: string;
+  approved_at?: string;
+  initiated_by_id?: string;
+  initiated_by_name?: string;
+  initiated_at?: string;
+  refund_tx_ref?: string;
+  completed_at?: string;
+  failure_reason?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type DeliveryIncidentType =
+  | 'order_not_delivered'
+  | 'wrong_recipient'
+  | 'wrong_delivery_address'
+  | 'damaged_package'
+  | 'tampered_package'
+  | 'missing_package'
+  | 'delivery_delay'
+  | 'customer_unavailable'
+  | 'courier_misconduct';
+
+export interface DeliveryIncident {
+  id: string;
+  incident_code: string;
+  delivery_task_id: string;
+  order_id?: string;
+  order_code: string;
+  courier_id?: string;
+  courier_name?: string;
+  pharmacy_id: string;
+  pharmacy_name?: string;
+  customer_id?: string;
+  customer_name?: string;
+  incident_type: DeliveryIncidentType;
+  reported_by_role: 'courier' | 'pharmacy' | 'customer' | 'superadmin';
+  reported_by_id: string;
+  reported_by_name: string;
+  description: string;
+  evidence_url?: string;
+  evidence_name?: string;
+  status: 'OPEN' | 'UNDER_INVESTIGATION' | 'RESOLVED' | 'CLOSED';
+  responsible_party?: 'courier_partner' | 'pharmacy_partner' | 'customer' | 'platform' | 'undetermined';
+  investigation_outcome?: string;
+  resolution?: string;
+  resolved_by_id?: string;
+  resolved_by_name?: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PrivacyRequestType =
+  | 'access_data'
+  | 'correct_data'
+  | 'delete_data'
+  | 'withdraw_consent'
+  | 'restrict_processing'
+  | 'data_portability'
+  | 'privacy_complaint';
+
+export interface PrivacyRequest {
+  id: string;
+  request_code: string;
+  user_id: string;
+  customer_id?: string;
+  requester_name: string;
+  requester_email?: string;
+  requester_phone?: string;
+  request_type: PrivacyRequestType;
+  details: string;
+  identity_verified: boolean;
+  identity_verified_by?: string;
+  identity_verified_at?: string;
+  status: 'SUBMITTED' | 'IDENTITY_VERIFIED' | 'UNDER_REVIEW' | 'COMPLETED' | 'PARTIALLY_FULFILLED' | 'REJECTED_STATUTORY_RETENTION';
+  assigned_to_id?: string;
+  assigned_to_name?: string;
+  lawful_retention_basis?: string;
+  response_summary?: string;
+  due_date: string;
+  completed_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ComplianceSettings {
+  id: string;
+  registered_legal_entity: string;
+  registered_office_address: string;
+  dpo_name_or_title: string;
+  dpo_email: string;
+  dpo_phone: string;
+  support_email: string;
+  support_phone: string;
+  website_url: string;
+  odpc_registration_status: string;
+  odpc_registration_reference: string;
+  ppb_regulatory_status: string;
+  ppb_reference: string;
+  updated_by_id?: string;
+  updated_by_name?: string;
+  updated_at: string;
+}
+
+export interface ComplianceNotification {
+  id: string;
+  recipient_role: 'customer' | 'pharmacy' | 'courier' | 'superadmin';
+  recipient_user_id?: string;
+  pharmacy_id?: string;
+  category: 'policy_update' | 'reconsent_required' | 'license_expiry' | 'return_complaint' | 'medicine_quarantine' | 'refund_status' | 'delivery_incident' | 'privacy_request';
+  severity: 'info' | 'warning' | 'urgent';
+  title: string;
+  message: string;
+  action_url?: string;
+  reference_id?: string;
+  is_read: boolean;
+  created_at: string;
+}
+

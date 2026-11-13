@@ -245,6 +245,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'pharmacy:dispensing', label: 'Dispensing', icon: <Pill className="w-4 h-4" /> },
             { id: 'inventory', label: 'Dispensary Stock & Pricing', icon: <Layers className="w-4 h-4" /> },
             { id: 'delivery', label: 'Deliveries & Logistics', icon: <Truck className="w-4 h-4" /> },
+            { id: 'compliance_returns', label: 'Compliance & Returns', icon: <ShieldCheck className="w-4 h-4" /> },
           ],
         },
         {
@@ -316,6 +317,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> },
             { id: 'branches', label: 'Branch Management', icon: <Building2 className="w-4 h-4" /> },
             { id: 'subscription', label: 'Subscription & Billing', icon: <CreditCard className="w-4 h-4" /> },
+            { id: 'compliance_returns', label: 'Compliance & Returns', icon: <ShieldCheck className="w-4 h-4" /> },
           ],
         },
         {
@@ -395,6 +397,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'security', label: 'Security Operations', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'access_review', label: 'Access Review', icon: <UserCheck className="w-4 h-4" /> },
             { id: 'governance', label: 'Data Governance', icon: <FileText className="w-4 h-4" /> },
+            { id: 'legal_compliance', label: 'Legal & Compliance', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'certification', label: 'Health Certification', icon: <FileCheck className="w-4 h-4" /> },
           ],
         },
@@ -457,6 +460,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'data_flow' && currentTab === 'data_flow') return true;
     if (itemId === 'access_review' && currentTab === 'access_review') return true;
     if (itemId === 'governance' && currentTab === 'governance') return true;
+    if (itemId === 'legal_compliance' && currentTab === 'legal_compliance') return true;
+    if (itemId === 'compliance_returns' && currentTab === 'compliance_returns') return true;
     if (itemId === 'certification' && currentTab === 'certification') return true;
     if (itemId === 'telephony' && (currentTab === 'telephony' || currentTab.startsWith('telephony:'))) return true;
     return false;

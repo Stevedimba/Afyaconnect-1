@@ -21,11 +21,17 @@ import {
   Sparkles,
   MapPin,
   Truck,
+  CheckCircle2,
+  FileText,
+  BarChart3,
+  Package,
+  X,
 } from 'lucide-react';
 import { UserSession, PharmacyTenant } from '../../types';
 import { api, clearSession } from '../../services/api';
 import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
 import { CustomerAuthModal } from './CustomerAuthModal';
+import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
 
 interface LoginScreenProps {
   onLogin: (user: UserSession) => void;
@@ -46,9 +52,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   }, [activePortalDoor]);
 
   // Facility Login state
-  const [emailInput, setEmailInput] = useState('');
+  const [emailInput, setEmailInput] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('afyaconnect_remember_facility_email') || '';
+    }
+    return '';
+  });
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberFacility, setRememberFacility] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return Boolean(localStorage.getItem('afyaconnect_remember_facility_email'));
+    }
+    return true;
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isSelfSignUpOpen, setIsSelfSignUpOpen] = useState(false);
@@ -58,15 +75,106 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [detectedCourierAccount, setDetectedCourierAccount] = useState<{ email: string; message: string } | null>(null);
 
   // Courier Login state
-  const [courierInput, setCourierInput] = useState('');
+  const [courierInput, setCourierInput] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('afyaconnect_remember_courier_id') || '';
+    }
+    return '';
+  });
   const [courierPassword, setCourierPassword] = useState('');
   const [showCourierPassword, setShowCourierPassword] = useState(false);
+  const [rememberCourier, setRememberCourier] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return Boolean(localStorage.getItem('afyaconnect_remember_courier_id'));
+    }
+    return true;
+  });
   const [isCourierSubmitting, setIsCourierSubmitting] = useState(false);
   const [courierError, setCourierError] = useState<string | null>(null);
   const [detectedStaffAccount, setDetectedStaffAccount] = useState<{ identifier: string; message: string; recommended_portal?: string } | null>(null);
 
+  // Legal & Privacy Modals
+  const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  const [showTermsModal, setShowTermsModal] = useState(false);
+
+  // Facility / Courier Password Reset Modal state
+  const [resetModalPortal, setResetModalPortal] = useState<'facility' | 'courier' | null>(null);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm' | 'done'>('request');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
+  const [resetDevToken, setResetDevToken] = useState<string | null>(null);
+
+  const openPasswordResetModal = (portal: 'facility' | 'courier') => {
+    setResetModalPortal(portal);
+    setResetEmail(portal === 'facility' ? emailInput : courierInput);
+    setResetToken('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setResetStep('request');
+    setResetError(null);
+    setResetSuccessMsg(null);
+    setResetDevToken(null);
+  };
+
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetEmail.trim()) {
+      setResetError('Please enter your registered email address.');
+      return;
+    }
+    setResetLoading(true);
+    setResetError(null);
+    try {
+      const res = await api.requestFacilityPasswordReset(resetEmail.trim());
+      setResetSuccessMsg(res.message);
+      setResetDevToken(res.devToken || null);
+      setResetStep('confirm');
+    } catch (err: any) {
+      setResetError(err.message || 'Unable to process password reset request.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetToken.trim()) {
+      setResetError('Please enter the verification token sent to your account.');
+      return;
+    }
+    if (resetNewPassword.length < 6) {
+      setResetError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+    setResetLoading(true);
+    setResetError(null);
+    try {
+      const res = await api.resetFacilityPassword({
+        email: resetEmail.trim(),
+        reset_token: resetToken.trim(),
+        new_password: resetNewPassword,
+      });
+      setResetSuccessMsg(res.message);
+      setResetStep('done');
+    } catch (err: any) {
+      setResetError(err.message || 'Failed to update password. Please verify your token.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   const handleCourierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCourierSubmitting) return;
     setIsCourierSubmitting(true);
     setCourierError(null);
     setDetectedStaffAccount(null);
@@ -76,6 +184,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         email: courierInput,
         password: courierPassword,
         portal_type: 'courier',
+        rememberMe: rememberCourier,
       });
 
       // Strict role check: Non-courier accounts cannot enter Courier Portal
@@ -83,10 +192,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         clearSession();
         setDetectedStaffAccount({
           identifier: courierInput,
-          message: 'Access Restricted: SuperAdmin credentials cannot be used to sign in to the Courier Portal. SuperAdmin operations are managed via Option A: Facility / Pharmacy Portal.',
-          recommended_portal: 'facility',
+          message: 'Access Restricted: Only authorised Fleet Courier accounts may sign in through the Courier Portal.',
+          recommended_portal: response.user.role === 'patient' ? 'patient' : 'facility',
         });
         return;
+      }
+
+      if (typeof window !== 'undefined') {
+        if (rememberCourier) {
+          localStorage.setItem('afyaconnect_remember_courier_id', courierInput.trim());
+        } else {
+          localStorage.removeItem('afyaconnect_remember_courier_id');
+        }
       }
 
       onLogin(response.user);
@@ -94,20 +211,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       if (err.recommended_portal === 'facility' || ['superadmin', 'admin', 'pharmacist', 'assistant', 'cashier'].includes(err.account_type)) {
         setDetectedStaffAccount({
           identifier: courierInput,
-          message: err.message || 'Access Restricted: SuperAdmin and Pharmacy Facility staff accounts cannot sign in to the Courier Portal. Please sign in via Option A (Facility / Admin Login).',
+          message: err.message || 'Access Restricted: Pharmacy and Facility staff accounts cannot sign in to the Courier Portal. Please sign in via Option A: Pharmacy & Facility Portal.',
           recommended_portal: 'facility',
         });
         setCourierError(null);
       } else if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
         setDetectedStaffAccount({
           identifier: courierInput,
-          message: err.message || 'Access Restricted: Patient accounts cannot sign in to the Courier Portal. Please sign in via Option B: Customer / Patient Portal.',
+          message: err.message || 'Access Restricted: Patient accounts cannot sign in to the Courier Portal. Please sign in via Option B: Customer & Patient Portal.',
           recommended_portal: 'patient',
         });
         setCourierError(null);
       } else {
         setDetectedStaffAccount(null);
-        setCourierError(err.message || 'Authentication failed. Please verify your courier credentials or contact your fleet manager.');
+        setCourierError(err.message || 'Authentication failed. Please verify your courier credentials or contact your fleet administrator.');
       }
     } finally {
       setIsCourierSubmitting(false);
@@ -120,6 +237,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const handleFacilitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setLoginError(null);
     setRejectedPharmacy(null);
@@ -132,14 +250,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         email: emailInput,
         password: passwordInput,
         portal_type: 'facility',
+        rememberMe: rememberFacility,
       });
+
+      if (typeof window !== 'undefined') {
+        if (rememberFacility) {
+          localStorage.setItem('afyaconnect_remember_facility_email', emailInput.trim());
+        } else {
+          localStorage.removeItem('afyaconnect_remember_facility_email');
+        }
+      }
 
       onLogin(response.user);
     } catch (err: any) {
       if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
         setDetectedPatientAccount({
           email: emailInput,
-          message: err.message || 'This credential belongs to a Customer / Patient account. Patient credentials cannot access the Facility / Pharmacy Portal.',
+          message: err.message || 'This credential belongs to a Customer / Patient account. Patient credentials cannot access the Pharmacy & Facility Portal.',
         });
         setDetectedCourierAccount(null);
         setLoginError(null);
@@ -147,7 +274,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       } else if (err.recommended_portal === 'courier' || err.account_type === 'courier') {
         setDetectedCourierAccount({
           email: emailInput,
-          message: err.message || 'Access Restricted: Fleet Courier accounts cannot access the Pharmacy Facility Portal. Please sign in through Option C: Fleet Courier Portal.',
+          message: err.message || 'Access Restricted: Fleet Courier accounts cannot access the Pharmacy & Facility Portal. Please sign in through Option C: Fleet Courier & Rider Portal.',
         });
         setDetectedPatientAccount(null);
         setLoginError(null);
@@ -183,7 +310,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
       {/* Top Bar Brand with Klinik Telehealth Logo */}
-      <header className="max-w-6xl w-full mx-auto flex items-center justify-between pb-6 border-b border-slate-800/80">
+      <header className="max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-800/80">
         <div className="flex items-center gap-3.5">
           <div className="bg-white rounded-xl p-1.5 shadow-md border border-slate-700/60 flex items-center justify-center shrink-0">
             <img
@@ -193,13 +320,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-white">AfyaConnect</h1>
-              <span className="text-[10px] font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 px-2.5 py-0.5 rounded-full">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-extrabold tracking-tight bg-white px-2.5 py-0.5 rounded-lg shadow-sm leading-tight">
+                <span className="text-black">Afya</span>
+                <span className="text-[#00A3FF]">Connect</span>
+              </h1>
+              <span className="text-[11px] font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 px-2.5 py-0.5 rounded-full">
                 Powered by Klinik Telehealth
               </span>
             </div>
-            <p className="text-xs text-slate-400">Integrated Clinical Pharmacy &amp; Patient Telehealth Portal</p>
+            <p className="text-xs text-slate-300 mt-0.5">Integrated Clinical Pharmacy &amp; Patient Telehealth Platform</p>
           </div>
         </div>
 
@@ -215,17 +345,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setDetectedStaffAccount(null);
                 setCourierError(null);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 font-medium transition-colors cursor-pointer text-xs"
+              className="flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700/80 font-medium transition-colors cursor-pointer text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-slate-400" />
-              <span>← Back to Portal Selection</span>
+              <span>Back to Portal Selection</span>
             </button>
           )}
 
-          <div className="hidden sm:flex items-center gap-1.5 text-slate-400 text-xs pl-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Kenya ODPC &amp; PPB Compliant</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowPrivacyModal(true)}
+            className="flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 text-slate-300 hover:text-white text-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+            aria-label="Open Privacy and Security Information"
+          >
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="hidden md:inline">Privacy &amp; Security Information</span>
+            <span className="md:hidden">Privacy &amp; Security</span>
+          </button>
         </div>
       </header>
 
@@ -367,12 +503,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {/* Login Form */}
               <form onSubmit={handleFacilitySubmit} className="space-y-4 mt-5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Email or Staff Username
+                  <label htmlFor="facility-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Registered Email Address or Staff Username
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     <input
+                      id="facility-email"
                       type="text"
                       value={emailInput}
                       onChange={(e) => {
@@ -380,7 +517,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         if (detectedPatientAccount) setDetectedPatientAccount(null);
                       }}
                       placeholder="pharmacist@pharmacy.co.ke"
-                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-red-600 focus:ring-1 focus:ring-red-600 focus:outline-none"
+                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-red-600 focus:ring-2 focus:ring-red-600/20 focus:outline-none"
                       required
                       autoComplete="username"
                       autoFocus
@@ -389,12 +526,22 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="facility-password" className="block text-xs font-semibold text-slate-700">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => openPasswordResetModal('facility')}
+                      className="text-xs text-red-600 hover:text-red-700 font-semibold hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
                   <div className="relative">
-                    <Key className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <Key className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     <input
+                      id="facility-password"
                       type={showPassword ? 'text' : 'password'}
                       value={passwordInput}
                       onChange={(e) => {
@@ -402,24 +549,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         if (detectedPatientAccount) setDetectedPatientAccount(null);
                       }}
                       placeholder="Enter staff password"
-                      className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-red-600 focus:ring-1 focus:ring-red-600 focus:outline-none"
+                      className="w-full min-h-[44px] pl-10 pr-11 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-red-600 focus:ring-2 focus:ring-red-600/20 focus:outline-none"
                       required
                       autoComplete="current-password"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 cursor-pointer p-1.5 rounded-md"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberFacility}
+                    onChange={(e) => setRememberFacility(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
+                  />
+                  <span className="text-xs text-slate-600">
+                    Remember me on this facility device
+                  </span>
+                </label>
+
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 disabled:opacity-60 text-white font-semibold rounded-lg transition-all shadow-md shadow-red-950/40 flex items-center justify-center gap-2 cursor-pointer text-sm"
+                  className="w-full min-h-[44px] py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 disabled:opacity-60 text-white font-semibold rounded-lg transition-all shadow-md shadow-red-950/40 flex items-center justify-center gap-2 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                 >
                   <span>{isSubmitting ? 'Authenticating Staff...' : 'Sign In to Facility Workspace'}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -554,75 +714,79 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {/* Login Form */}
               <form onSubmit={handleCourierSubmit} className="space-y-4 pt-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Courier ID, Phone (+254) or Email *
+                  <label htmlFor="courier-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Registered Mobile Number (+254) or Rider ID *
                   </label>
                   <div className="relative">
-                    <Truck className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Truck className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
                     <input
+                      id="courier-identifier"
                       type="text"
                       required
                       value={courierInput}
                       onChange={(e) => setCourierInput(e.target.value)}
-                      placeholder="e.g. CR-1048 or rider@bodamed.co.ke or 0712345678"
-                      className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-medium"
+                      placeholder="e.g. CR-1048 or +254 712 345 678"
+                      className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-medium text-slate-900"
+                      autoComplete="username"
                     />
                   </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Use your assigned Courier ID or registered phone number.
+                  <span className="text-[11px] text-slate-500 mt-1 block">
+                    Enter your approved Rider ID, registered mobile number, or courier email.
                   </span>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label htmlFor="courier-password" className="block text-xs font-semibold text-slate-700">
                       Password *
                     </label>
-                    <span className="text-[10px] text-slate-500">
-                      Initial password provided by Fleet Admin
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openPasswordResetModal('courier')}
+                      className="text-xs text-emerald-700 hover:text-emerald-800 font-semibold hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
                   </div>
                   <div className="relative">
-                    <Key className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Key className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
                     <input
+                      id="courier-password"
                       type={showCourierPassword ? 'text' : 'password'}
                       required
                       value={courierPassword}
                       onChange={(e) => setCourierPassword(e.target.value)}
                       placeholder="••••••••••••"
-                      className="w-full pl-9 pr-9 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono"
+                      className="w-full min-h-[44px] pl-9 pr-11 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono text-slate-900"
+                      autoComplete="current-password"
                     />
                     <button
                       type="button"
                       onClick={() => setShowCourierPassword(!showCourierPassword)}
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label={showCourierPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 cursor-pointer p-1.5 rounded-md"
                     >
                       {showCourierPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                {/* Quick Test Credential Auto-fill Button */}
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-xs flex items-center justify-between">
-                  <div className="text-[11px] text-slate-600">
-                    <span className="font-semibold text-slate-800">Test Rider Demo:</span> Peter Mwangi (CR-1048)
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCourierInput('rider@bodamed.co.ke');
-                      setCourierPassword('Afya#2026');
-                    }}
-                    className="px-2 py-1 text-[10px] font-bold bg-emerald-100 text-emerald-800 hover:bg-emerald-200 rounded cursor-pointer transition-colors"
-                  >
-                    Quick Fill
-                  </button>
-                </div>
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={rememberCourier}
+                    onChange={(e) => setRememberCourier(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <span className="text-xs text-slate-600">
+                    Remember my Rider ID on this device
+                  </span>
+                </label>
 
                 <button
                   type="submit"
                   disabled={isCourierSubmitting}
-                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs mt-2"
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs mt-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
                 >
                   <span>{isCourierSubmitting ? 'Authenticating Courier...' : 'Sign in to Courier Workspace'}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -631,15 +795,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               {/* Bottom Actions */}
               <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-                <div className="text-[11px] text-slate-500">
-                  New rider? Registration is managed via your Fleet Dispatcher.
+                <div className="text-[11px] text-slate-600">
+                  Invitation-only portal: Courier accounts are provisioned &amp; approved by your Fleet Administrator or SuperAdmin.
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     setActivePortalDoor('selector');
                   }}
-                  className="text-emerald-700 hover:text-emerald-800 font-medium hover:underline cursor-pointer"
+                  className="text-emerald-700 hover:text-emerald-800 font-medium hover:underline cursor-pointer shrink-0"
                 >
                   ← Other Portals
                 </button>
@@ -667,52 +831,73 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <div className="w-full animate-in fade-in duration-200">
             {/* HERO INTRO */}
             <div className="text-center mb-8">
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-                Welcome to AfyaConnect
+              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+                WELCOME TO AFYACONNECT
               </h2>
-              <p className="text-sm text-slate-400 max-w-2xl mx-auto mt-2">
-                One unified healthcare cloud. Select your portal door below to access dispensary operations, patient telemedicine, or dedicated fleet delivery dispatch.
+              <p className="text-sm sm:text-base text-slate-300 max-w-2xl mx-auto mt-2.5">
+                Your connected platform for pharmacy services, healthcare access and medicine delivery.
+              </p>
+              <p className="text-xs sm:text-sm font-medium text-cyan-300/90 mt-2">
+                Choose how you want to use AfyaConnect.
               </p>
             </div>
 
-            {/* THREE-DOOR ACCESS CARDS */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* OPTION A: Facility / Pharmacy Portal */}
-              <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-rose-950/30 border border-rose-900/40 hover:border-red-500/80 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-red-950/30 relative group">
+            {/* THREE-DOOR ACCESS CARDS
+                Mobile stacking order: 1. Customer (order-1), 2. Pharmacy (order-2), 3. Courier (order-3)
+                Desktop horizontal order: 1. Pharmacy (lg:order-1), 2. Customer (lg:order-2), 3. Courier (lg:order-3)
+            */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+              {/* OPTION A: Pharmacy & Facility Portal */}
+              <section
+                aria-label="Pharmacy and Facility Portal"
+                className="order-2 lg:order-1 h-full bg-gradient-to-b from-slate-900 via-slate-900 to-rose-950/30 border border-rose-900/40 hover:border-red-500/80 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-red-950/30 relative group"
+              >
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-red-500/10 border border-red-500/25 text-red-500 flex items-center justify-center shadow-inner">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="w-12 h-12 rounded-xl bg-red-500/10 border border-red-500/25 text-red-500 flex items-center justify-center shadow-inner shrink-0">
                       <Building2 className="w-6 h-6" />
                     </div>
                     <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-red-950/80 text-red-300 rounded-full border border-red-800/70">
-                      Option A · Pharmacy Premise
+                      Option A · Facility Portal
                     </span>
                   </div>
 
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-[10px] text-red-300 font-medium mb-2">
-                      <span>Facility Credentials Required</span>
+                      <span>Authorised Facility Staff</span>
                     </div>
                     <h3 className="text-lg font-bold text-white group-hover:text-red-400 transition-colors">
-                      Facility / Pharmacy Login
+                      PHARMACY &amp; FACILITY PORTAL
                     </h3>
-                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                      For pharmacy owners, administrators, clinical pharmacists, dispensary technicians, and facility assistants.
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                      For pharmacy owners, administrators, clinical pharmacists, dispensary technicians and authorised facility assistants.
                     </p>
                   </div>
 
-                  <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
-                    <li className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-red-400 shrink-0" />
-                      <span>Email &amp; password authentication</span>
+                  <ul className="space-y-2 text-xs text-slate-300 pt-3 border-t border-slate-800/80">
+                    <li className="flex items-start gap-2">
+                      <ShieldCheck className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Secure facility-specific authentication</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-red-400 shrink-0" />
-                      <span>Isolated multi-tenant POS &amp; stock</span>
+                    <li className="flex items-start gap-2">
+                      <Lock className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Multi-tenant pharmacy operations</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <UserCheck className="w-4 h-4 text-red-400 shrink-0" />
-                      <span>SuperAdmin, Admin &amp; Pharmacist access</span>
+                    <li className="flex items-start gap-2">
+                      <Package className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Inventory, POS and stock management</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Pill className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Prescription management and dispensing</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <FileText className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Customer orders and communication</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <BarChart3 className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Facility analytics and reports</span>
                     </li>
                   </ul>
                 </div>
@@ -721,30 +906,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setActivePortalDoor('facility')}
-                    className="w-full py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-semibold rounded-xl transition-all shadow-lg shadow-red-950/50 flex items-center justify-center gap-2 cursor-pointer text-sm"
+                    className="w-full min-h-[44px] py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-semibold rounded-xl transition-all shadow-lg shadow-red-950/50 flex items-center justify-center gap-2 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
                   >
-                    <span>Continue as Pharmacy</span>
+                    <span>CONTINUE AS PHARMACY</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
 
-                  <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+                  <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
                     <span>New facility?</span>
                     <button
                       type="button"
                       onClick={() => setIsSelfSignUpOpen(true)}
-                      className="text-red-400 hover:text-red-300 font-semibold hover:underline cursor-pointer"
+                      className="text-red-400 hover:text-red-300 font-semibold hover:underline cursor-pointer py-1 px-1.5 rounded focus-visible:outline-2 focus-visible:outline-red-400"
                     >
-                      Register facility →
+                      REGISTER FACILITY →
                     </button>
                   </div>
                 </div>
-              </div>
+              </section>
 
-              {/* OPTION B: Customer / Patient Portal */}
-              <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-cyan-950/35 border border-cyan-800/40 hover:border-[#00A3FF]/90 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-cyan-950/40 relative group">
+              {/* OPTION B: Customer & Patient Portal (Order 1 on mobile, Order 2 on desktop) */}
+              <section
+                aria-label="Customer and Patient Portal"
+                className="order-1 lg:order-2 h-full bg-gradient-to-b from-slate-900 via-slate-900 to-cyan-950/35 border border-cyan-800/40 hover:border-[#00A3FF]/90 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-cyan-950/40 relative group"
+              >
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-[#00A3FF] flex items-center justify-center shadow-inner">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-[#00A3FF] flex items-center justify-center shadow-inner shrink-0">
                       <HeartPulse className="w-6 h-6" />
                     </div>
                     <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-cyan-950/80 text-cyan-300 rounded-full border border-cyan-800/70">
@@ -754,28 +942,40 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-[10px] text-cyan-300 font-medium mb-2">
-                      <span>Unique Personal Credentials</span>
+                      <span>Personal Health Account</span>
                     </div>
                     <h3 className="text-lg font-bold text-white group-hover:text-[#00A3FF] transition-colors">
-                      Customer / Patient Portal
+                      CUSTOMER &amp; PATIENT PORTAL
                     </h3>
-                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                      For individual customers seeking prescription medicines, doctor consultations, and health services.
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                      Access medicines, upload prescriptions, connect with healthcare professionals and manage your healthcare journey from one account.
                     </p>
                   </div>
 
-                  <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
-                    <li className="flex items-center gap-2">
-                      <Smartphone className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Login with Kenyan Phone (+254) or Email</span>
+                  <ul className="space-y-2 text-xs text-slate-300 pt-3 border-t border-slate-800/80">
+                    <li className="flex items-start gap-2">
+                      <Smartphone className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>Secure personal account</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <Pill className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Prescription uploads &amp; medicine orders</span>
+                    <li className="flex items-start gap-2">
+                      <Pill className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>Prescription uploads and medicine orders</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <Stethoscope className="w-4 h-4 text-cyan-400 shrink-0" />
-                      <span>Live tracking &amp; secure delivery OTP</span>
+                    <li className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>Nearby participating pharmacies</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Stethoscope className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>Doctor consultations</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <HeartPulse className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>Health and wellness services</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Truck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                      <span>Order and delivery tracking</span>
                     </li>
                   </ul>
                 </div>
@@ -784,9 +984,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => openCustomerAuth('login-password')}
-                    className="w-full py-3 px-4 bg-gradient-to-r from-[#00A3FF] via-cyan-500 to-teal-500 hover:from-[#0092ee] hover:to-teal-400 text-white font-bold rounded-xl transition-all shadow-lg shadow-cyan-950/60 flex items-center justify-center gap-2 cursor-pointer text-sm"
+                    className="w-full min-h-[44px] py-3 px-4 bg-gradient-to-r from-[#00A3FF] via-cyan-500 to-teal-500 hover:from-[#0092ee] hover:to-teal-400 text-white font-bold rounded-xl transition-all shadow-lg shadow-cyan-950/60 flex items-center justify-center gap-2 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
                   >
-                    <span>Continue as Customer</span>
+                    <span>CONTINUE AS CUSTOMER</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
 
@@ -794,50 +994,65 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => openCustomerAuth('register')}
-                      className="w-full py-2 px-3 border border-[#00A3FF]/40 hover:bg-cyan-950/40 text-cyan-300 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                      className="w-full min-h-[40px] py-2 px-3 border border-[#00A3FF]/40 hover:bg-cyan-950/40 text-cyan-300 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                       <span>Create Free Account →</span>
                     </button>
                   </div>
                 </div>
-              </div>
+              </section>
 
               {/* OPTION C: Fleet Courier & Rider Portal */}
-              <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-emerald-950/35 border border-emerald-800/40 hover:border-emerald-500/90 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-emerald-950/40 relative group">
+              <section
+                aria-label="Fleet Courier and Rider Portal"
+                className="order-3 lg:order-3 h-full bg-gradient-to-b from-slate-900 via-slate-900 to-emerald-950/35 border border-emerald-800/40 hover:border-emerald-500/90 rounded-2xl p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-emerald-950/40 relative group"
+              >
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center justify-center shadow-inner">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center justify-center shadow-inner shrink-0">
                       <Truck className="w-6 h-6" />
                     </div>
                     <span className="text-[11px] font-semibold tracking-wide uppercase px-2.5 py-1 bg-emerald-950/80 text-emerald-300 rounded-full border border-emerald-800/70">
-                      Option C · Fleet Courier Portal
+                      Option C · Courier Portal
                     </span>
                   </div>
 
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-300 font-medium mb-2">
-                      <span>Rider ID &amp; Fleet Clearance</span>
+                      <span>Invitation &amp; Fleet Clearance Required</span>
                     </div>
                     <h3 className="text-lg font-bold text-white group-hover:text-emerald-400 transition-colors">
-                      Fleet Courier &amp; Rider Portal
+                      FLEET COURIER &amp; RIDER PORTAL
                     </h3>
-                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                      For contracted fleet logistics riders, boda-boda dispatch, and delivery partners fulfilling pharmacy orders.
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                      A dedicated delivery management portal for authorised pharmacy delivery partners, fleet operators and approved riders.
                     </p>
                   </div>
 
-                  <ul className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
-                    <li className="flex items-center gap-2">
-                      <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>Mobile-first dashboard with audio alert chimes</span>
+                  <ul className="space-y-2 text-xs text-slate-300 pt-3 border-t border-slate-800/80">
+                    <li className="flex items-start gap-2">
+                      <Truck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>Assigned delivery orders</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>2-Stage verification: Handover code &amp; Customer OTP</span>
+                    <li className="flex items-start gap-2">
+                      <UserCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>Accept or reject delivery assignments</span>
                     </li>
-                    <li className="flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <li className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>Delivery instructions &amp; order status updates</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>Handover verification &amp; delivery fee tracking</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <FileText className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      <span>Delivery history</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Lock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                       <span>Strict patient privacy (no clinical record access)</span>
                     </li>
                   </ul>
@@ -847,34 +1062,219 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setActivePortalDoor('courier')}
-                    className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl transition-all shadow-lg shadow-emerald-950/60 flex items-center justify-center gap-2 cursor-pointer text-sm"
+                    className="w-full min-h-[44px] py-3 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl transition-all shadow-lg shadow-emerald-950/60 flex items-center justify-center gap-2 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
                   >
-                    <span>Continue as Courier Rider</span>
+                    <span>CONTINUE AS COURIER RIDER</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
 
-                  <div className="text-center pt-1 text-xs text-slate-400">
-                    <span>Partnered with BodaMed &amp; Certified Fleets</span>
+                  <div className="text-center pt-1 text-[11px] text-slate-400">
+                    <span>Approved fleet partners &amp; verified riders only</span>
                   </div>
                 </div>
-              </div>
+              </section>
             </div>
           </div>
         )}
       </main>
 
       {/* Footer */}
-      <footer className="max-w-6xl w-full mx-auto pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
-        <div>© 2026 Klinik Telehealth Ltd • AfyaConnect Platform</div>
-        <div className="flex items-center gap-3 text-[11px] text-slate-400">
-          <span className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Kenya Data Protection (ODPC) Certified
+      <footer className="max-w-6xl w-full mx-auto pt-6 border-t border-slate-800/80 flex flex-col md:flex-row items-center justify-between text-xs text-slate-400 gap-3">
+        <div className="text-center md:text-left">
+          © 2026 Klinik Telehealth Ltd • AfyaConnect Platform
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-400">
+          <span className="flex items-center gap-1.5 text-slate-300">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Built with Kenya healthcare privacy and regulatory requirements in mind.</span>
           </span>
-          <span className="text-slate-600">•</span>
-          <span>Pharmacy &amp; Poisons Board (PPB) Compliant</span>
+          <span className="hidden sm:inline text-slate-600">•</span>
+          <div className="flex items-center gap-3">
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/privacy-policy');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer"
+            >
+              Privacy Policy
+            </a>
+            <span className="text-slate-600">•</span>
+            <a
+              href="/terms-of-service"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/terms-of-service');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer"
+            >
+              Terms of Service
+            </a>
+            <span className="text-slate-600">•</span>
+            <a
+              href="/return-refund-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/return-refund-policy');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-cyan-400 hover:text-cyan-300 hover:underline font-medium cursor-pointer"
+            >
+              Return &amp; Refund Policy
+            </a>
+          </div>
         </div>
       </footer>
+
+      {/* Facility / Courier Password Reset Modal */}
+      {resetModalPortal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Password Reset"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+        >
+          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className={`p-5 text-white flex items-center justify-between ${resetModalPortal === 'facility' ? 'bg-gradient-to-r from-red-600 to-rose-700' : 'bg-gradient-to-r from-emerald-600 to-teal-700'}`}>
+              <div className="flex items-center gap-2.5">
+                <Key className="w-5 h-5" />
+                <div>
+                  <h3 className="font-bold text-sm">
+                    {resetModalPortal === 'facility' ? 'Reset Facility Staff Password' : 'Reset Fleet Courier Password'}
+                  </h3>
+                  <p className="text-[11px] text-white/85">
+                    Secure token-verified credential recovery
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalPortal(null)}
+                aria-label="Close password reset dialog"
+                className="p-1 rounded-full hover:bg-white/20 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs">
+              {resetError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{resetError}</span>
+                </div>
+              )}
+
+              {resetSuccessMsg && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p>{resetSuccessMsg}</p>
+                    {resetDevToken && (
+                      <p className="font-mono text-[11px] bg-white px-2 py-1 rounded border border-emerald-200">
+                        Verification Token: <strong>{resetDevToken}</strong>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {resetStep === 'request' && (
+                <form onSubmit={handleRequestPasswordReset} className="space-y-4">
+                  <div>
+                    <label htmlFor="reset-email-input" className="block font-semibold text-slate-700 mb-1.5">
+                      Registered Email Address
+                    </label>
+                    <input
+                      id="reset-email-input"
+                      type="email"
+                      required
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                      placeholder={resetModalPortal === 'facility' ? 'pharmacist@pharmacy.co.ke' : 'rider@fleet.co.ke'}
+                      className="w-full min-h-[44px] px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={resetLoading}
+                    className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm cursor-pointer disabled:opacity-60 ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+                  >
+                    {resetLoading ? 'Sending Reset Token...' : 'Request Reset Token'}
+                  </button>
+                </form>
+              )}
+
+              {resetStep === 'confirm' && (
+                <form onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
+                  <div>
+                    <label htmlFor="reset-token-input" className="block font-semibold text-slate-700 mb-1">
+                      Reset Verification Token
+                    </label>
+                    <input
+                      id="reset-token-input"
+                      type="text"
+                      required
+                      value={resetToken}
+                      onChange={(e) => setResetToken(e.target.value)}
+                      placeholder="RST-..."
+                      className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reset-new-password" className="block font-semibold text-slate-700 mb-1">
+                      New Password (min 6 characters)
+                    </label>
+                    <input
+                      id="reset-new-password"
+                      type="password"
+                      required
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reset-confirm-password" className="block font-semibold text-slate-700 mb-1">
+                      Confirm New Password
+                    </label>
+                    <input
+                      id="reset-confirm-password"
+                      type="password"
+                      required
+                      value={resetConfirmPassword}
+                      onChange={(e) => setResetConfirmPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={resetLoading}
+                    className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm cursor-pointer disabled:opacity-60 ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+                  >
+                    {resetLoading ? 'Updating Password...' : 'Confirm Password Reset'}
+                  </button>
+                </form>
+              )}
+
+              {resetStep === 'done' && (
+                <button
+                  type="button"
+                  onClick={() => setResetModalPortal(null)}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-sm cursor-pointer"
+                >
+                  Return to Sign In
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pharmacy Self Sign-Up Wizard Modal */}
       <PharmacySelfSignUpModal
@@ -906,6 +1306,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           onLogin(user);
         }}
       />
+
+      {/* Privacy Policy & Terms of Service Modals */}
+      <PrivacyPolicyModal isOpen={showPrivacyModal} onClose={() => setShowPrivacyModal(false)} />
+      <TermsOfServiceModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />
     </div>
   );
 };

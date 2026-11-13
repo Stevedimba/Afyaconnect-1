@@ -65,7 +65,23 @@ import {
   DeliveryException,
   CourierEarning,
   CourierNotification,
+  LegalDocumentSummary,
+  LegalDocumentVersion,
+  UserConsentRecord,
+  PharmacyComplianceProfile,
+  ComplianceSupportingDocument,
+  ReturnRequest,
+  RefundTransaction,
+  DeliveryIncident,
+  PrivacyRequest,
+  ComplianceSettings,
+  ComplianceNotification,
 } from '../types';
+import {
+  DEFAULT_COMPLIANCE_SETTINGS,
+  DEFAULT_LEGAL_DOCUMENT_SUMMARIES,
+  DEFAULT_LEGAL_DOCUMENT_VERSIONS,
+} from '../data/defaultLegalPolicies';
 import {
   INITIAL_PHARMACIES,
   INITIAL_USERS,
@@ -175,6 +191,17 @@ export interface DatabaseState {
   deliveryExceptions?: DeliveryException[];
   courierEarnings?: CourierEarning[];
   courierNotifications?: CourierNotification[];
+  legalDocuments?: LegalDocumentSummary[];
+  legalDocumentVersions?: LegalDocumentVersion[];
+  userConsents?: UserConsentRecord[];
+  pharmacyComplianceProfiles?: PharmacyComplianceProfile[];
+  complianceDocuments?: ComplianceSupportingDocument[];
+  returnRequests?: ReturnRequest[];
+  refundTransactions?: RefundTransaction[];
+  deliveryIncidents?: DeliveryIncident[];
+  privacyRequests?: PrivacyRequest[];
+  complianceSettings?: ComplianceSettings;
+  complianceNotifications?: ComplianceNotification[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -321,6 +348,17 @@ class StorageManager {
       clinicalRecordShares: [],
       customerReminders: [],
       customerNotifications: [],
+      legalDocuments: JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_SUMMARIES)),
+      legalDocumentVersions: JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_VERSIONS)),
+      userConsents: [],
+      pharmacyComplianceProfiles: [],
+      complianceDocuments: [],
+      returnRequests: [],
+      refundTransactions: [],
+      deliveryIncidents: [],
+      privacyRequests: [],
+      complianceSettings: { ...DEFAULT_COMPLIANCE_SETTINGS },
+      complianceNotifications: [],
     };
   }
 
@@ -378,6 +416,17 @@ class StorageManager {
       couriers: JSON.parse(JSON.stringify(INITIAL_COURIERS)),
       operatingExpenses: [],
       scheduledReports: [],
+      legalDocuments: JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_SUMMARIES)),
+      legalDocumentVersions: JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_VERSIONS)),
+      userConsents: [],
+      pharmacyComplianceProfiles: [],
+      complianceDocuments: [],
+      returnRequests: [],
+      refundTransactions: [],
+      deliveryIncidents: [],
+      privacyRequests: [],
+      complianceSettings: { ...DEFAULT_COMPLIANCE_SETTINGS },
+      complianceNotifications: [],
     };
   }
 
@@ -421,6 +470,23 @@ class StorageManager {
         if (!this.state.deliveryExceptions) this.state.deliveryExceptions = [];
         if (!this.state.courierEarnings) this.state.courierEarnings = [];
         if (!this.state.courierNotifications) this.state.courierNotifications = [];
+        if (!this.state.legalDocuments || this.state.legalDocuments.length === 0) {
+          this.state.legalDocuments = JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_SUMMARIES));
+        }
+        if (!this.state.legalDocumentVersions || this.state.legalDocumentVersions.length === 0) {
+          this.state.legalDocumentVersions = JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_VERSIONS));
+        }
+        if (!this.state.userConsents) this.state.userConsents = [];
+        if (!this.state.pharmacyComplianceProfiles) this.state.pharmacyComplianceProfiles = [];
+        if (!this.state.complianceDocuments) this.state.complianceDocuments = [];
+        if (!this.state.returnRequests) this.state.returnRequests = [];
+        if (!this.state.refundTransactions) this.state.refundTransactions = [];
+        if (!this.state.deliveryIncidents) this.state.deliveryIncidents = [];
+        if (!this.state.privacyRequests) this.state.privacyRequests = [];
+        if (!this.state.complianceSettings) {
+          this.state.complianceSettings = { ...DEFAULT_COMPLIANCE_SETTINGS };
+        }
+        if (!this.state.complianceNotifications) this.state.complianceNotifications = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {

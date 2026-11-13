@@ -61,6 +61,7 @@ import { CustomerManagementView } from './CustomerManagementView';
 import { SuperAdminTicketAnalytics } from './SuperAdminTicketAnalytics';
 import { FleetManagementView } from './FleetManagementView';
 import { PlatformHardeningConsole } from './PlatformHardeningConsole';
+import { LegalComplianceDashboard } from './LegalComplianceDashboard';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -298,6 +299,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: ShieldCheck, badge: 'Hardened' },
             { id: 'access_review', label: 'Access Review', icon: Users, badge: 'MFA' },
             { id: 'governance', label: 'Data Governance', icon: Lock, badge: 'DSR' },
+            { id: 'legal_compliance', label: 'Legal & Compliance', icon: ShieldCheck, badge: 'ODPC/PPB' },
             { id: 'certification', label: 'Health Certification', icon: FileCheck2, badge: 'PPB' },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -363,6 +365,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         />
       ) : effectiveTab === 'governance' ? (
         <DataGovernanceSuite pharmacies={pharmacies} />
+      ) : effectiveTab === 'legal_compliance' ? (
+        <LegalComplianceDashboard onRefreshParent={onRefresh} />
       ) : effectiveTab === 'integrations' ? (
         <IntegrationHealthView />
       ) : effectiveTab === 'data_flow' ? (

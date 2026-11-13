@@ -40,6 +40,7 @@ import {
   CourierNotification,
   CourierDashboardSummary,
   DeliveryException,
+  DeliveryIncidentType,
 } from '../../types';
 import { api } from '../../services/api';
 
@@ -108,8 +109,11 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
   const [recipientNameInput, setRecipientNameInput] = useState('');
   const [podNotes, setPodNotes] = useState('');
   const [showExceptionModal, setShowExceptionModal] = useState(false);
-  const [exceptionReason, setExceptionReason] = useState('customer_unavailable');
+  const [exceptionReason, setExceptionReason] = useState<DeliveryIncidentType>('customer_unavailable');
   const [exceptionNotes, setExceptionNotes] = useState('');
+  const [exceptionEvidenceUrl, setExceptionEvidenceUrl] = useState<string>('');
+  const [exceptionEvidenceName, setExceptionEvidenceName] = useState<string>('');
+  const [exceptionEvidenceMime, setExceptionEvidenceMime] = useState<string>('');
 
   // Password Reset Modal (First Login Enforcement)
   const [showPasswordModal, setShowPasswordModal] = useState(currentUser.must_change_password || false);
@@ -346,18 +350,34 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
     if (!selectedTaskForAction) return;
     setIsActionPending(true);
     try {
-      const res = await api.courierReportException(selectedTaskForAction.id, {
-        reason: exceptionReason,
-        notes: exceptionNotes,
-      });
-      setFeedbackMessage({ type: 'success', message: res.message || 'Exception logged. Dispensary alerted.' });
+      const [res] = await Promise.all([
+        api.courierReportException(selectedTaskForAction.id, {
+          reason: exceptionReason,
+          notes: exceptionNotes,
+        }),
+        api.reportCourierDeliveryIncident({
+          delivery_task_id: selectedTaskForAction.id,
+          order_id: selectedTaskForAction.order_id,
+          order_code: selectedTaskForAction.task_code,
+          pharmacy_id: selectedTaskForAction.pharmacy_id,
+          incident_type: exceptionReason,
+          description: exceptionNotes.trim() || `Courier reported ${exceptionReason.replace(/_/g, ' ')}`,
+          evidence_url: exceptionEvidenceUrl || undefined,
+          evidence_name: exceptionEvidenceName || undefined,
+          evidence_mime_type: exceptionEvidenceMime || undefined,
+        }),
+      ]);
+      setFeedbackMessage({ type: 'success', message: res.message || 'Delivery incident logged. Pharmacy & SuperAdmin alerted.' });
       setShowExceptionModal(false);
       setSelectedTaskForAction(null);
       setExceptionNotes('');
+      setExceptionEvidenceUrl('');
+      setExceptionEvidenceName('');
+      setExceptionEvidenceMime('');
       setTimeout(() => setFeedbackMessage(null), 4000);
       await loadData();
     } catch (e: any) {
-      setFeedbackMessage({ type: 'error', message: e.message || 'Failed to submit exception report.' });
+      setFeedbackMessage({ type: 'error', message: e.message || 'Failed to submit delivery incident report.' });
     } finally {
       setIsActionPending(false);
     }
@@ -1558,34 +1578,61 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="text-slate-400 block mb-1">Exception Category *</label>
+                <label className="text-slate-400 block mb-1">Delivery Incident Category *</label>
                 <select
                   value={exceptionReason}
-                  onChange={(e) => setExceptionReason(e.target.value)}
+                  onChange={(e) => setExceptionReason(e.target.value as DeliveryIncidentType)}
                   className="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white"
                 >
-                  <option value="customer_unavailable">Customer Unavailable / Not Home</option>
-                  <option value="incorrect_address">Incorrect / Incomplete Delivery Address</option>
-                  <option value="customer_unreachable">Customer Phone Switched Off / Unreachable</option>
-                  <option value="package_not_ready">Pharmacy Package Not Ready Upon Arrival</option>
-                  <option value="package_damaged">Package Seal Damaged Before Handover</option>
-                  <option value="vehicle_breakdown">Vehicle Mechanical Breakdown</option>
-                  <option value="emergency">Personal Accident or Emergency</option>
-                  <option value="area_inaccessible">Delivery Area Inaccessible (Security / Flooding)</option>
-                  <option value="customer_refused">Customer Refuses Order</option>
-                  <option value="other">Other Unforeseen Exception</option>
+                  <option value="customer_unavailable">Customer Unavailable / Unreachable</option>
+                  <option value="order_not_delivered">Order Not Delivered</option>
+                  <option value="wrong_recipient">Wrong Recipient</option>
+                  <option value="wrong_delivery_address">Wrong / Incomplete Delivery Address</option>
+                  <option value="damaged_package">Damaged Package</option>
+                  <option value="tampered_package">Tampered Package Seal</option>
+                  <option value="missing_package">Missing Package</option>
+                  <option value="delivery_delay">Delivery Delay (Traffic / Breakdown)</option>
+                  <option value="courier_misconduct">Courier / Handover Conduct Escalation</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-slate-400 block mb-1">Supporting Field Notes</label>
+                <label className="text-slate-400 block mb-1">Supporting Field Notes *</label>
                 <textarea
                   rows={3}
                   value={exceptionNotes}
                   onChange={(e) => setExceptionNotes(e.target.value)}
-                  placeholder="Provide brief details to help the dispensary team resolve this issue..."
+                  placeholder="Provide factual operational notes without recording clinical details..."
                   className="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white resize-none"
                 />
+              </div>
+
+              <div>
+                <label className="text-slate-400 block mb-1">
+                  Package Condition Photo (Optional — Exterior Packaging Only)
+                </label>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,application/pdf"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file || file.size > 5 * 1024 * 1024) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      setExceptionEvidenceUrl(reader.result as string);
+                      setExceptionEvidenceName(file.name);
+                      setExceptionEvidenceMime(file.type);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                  className="w-full text-[11px] text-slate-300"
+                />
+                {exceptionEvidenceName && (
+                  <p className="text-[11px] text-emerald-400 mt-1">Attached: {exceptionEvidenceName}</p>
+                )}
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Privacy notice: Do not photograph patient faces, IDs, or prescriptions.
+                </p>
               </div>
             </div>
 

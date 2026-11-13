@@ -88,6 +88,18 @@ import {
   CourierEarning,
   CourierNotification,
   CourierDashboardSummary,
+  LegalDocumentSlug,
+  LegalDocumentSummary,
+  LegalDocumentVersion,
+  UserConsentRecord,
+  PharmacyComplianceProfile,
+  ComplianceSupportingDocument,
+  ReturnRequest,
+  RefundTransaction,
+  DeliveryIncident,
+  PrivacyRequest,
+  ComplianceSettings,
+  ComplianceNotification,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -123,12 +135,22 @@ let currentSession: UserSession = getStoredSession();
 
 export const getSession = (): UserSession => currentSession;
 
-export const setSession = (user: UserSession) => {
+export const setSession = (user: UserSession, rememberMe?: boolean) => {
   currentSession = user;
   if (typeof window !== 'undefined') {
     try {
+      if (rememberMe === false) {
+        sessionStorage.setItem('afyaconnect_ephemeral_only', '1');
+      } else if (rememberMe === true) {
+        sessionStorage.removeItem('afyaconnect_ephemeral_only');
+      }
+      const isEphemeralOnly = sessionStorage.getItem('afyaconnect_ephemeral_only') === '1';
       sessionStorage.setItem('afyaconnect_session', JSON.stringify(user));
-      localStorage.setItem('afyaconnect_session', JSON.stringify(user));
+      if (isEphemeralOnly) {
+        localStorage.removeItem('afyaconnect_session');
+      } else {
+        localStorage.setItem('afyaconnect_session', JSON.stringify(user));
+      }
     } catch (e) {
       console.warn('[AfyaConnect Auth] Could not persist session to browser storage:', e);
     }
@@ -140,6 +162,7 @@ export const clearSession = () => {
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem('afyaconnect_session');
+      sessionStorage.removeItem('afyaconnect_ephemeral_only');
       localStorage.removeItem('afyaconnect_session');
     } catch (e) {
       console.warn('[AfyaConnect Auth] Could not clear stored session:', e);
@@ -2337,7 +2360,7 @@ export const api = {
     return res.json();
   },
 
-  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' | 'courier' }): Promise<{ user: UserSession; environment: string; token: string }> {
+  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' | 'courier'; rememberMe?: boolean }): Promise<{ user: UserSession; environment: string; token: string }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: {
@@ -2360,7 +2383,7 @@ export const api = {
       throw customErr;
     }
     const data = await res.json();
-    setSession(data.user);
+    setSession(data.user, credentials.rememberMe ?? true);
     return data;
   },
 
@@ -3793,6 +3816,530 @@ export const api = {
 
   async rateCourierDelivery(id: string, payload: { rating: number; feedback?: string }): Promise<{ success: boolean; message: string }> {
     return this.rateDelivery(id, payload.rating, payload.feedback);
+  },
+
+  // ==========================================
+  // LEGAL, PRIVACY, RISK & COMPLIANCE MODULE
+  // ==========================================
+
+  async getPublicLegalDocuments(): Promise<{
+    success: boolean;
+    documents: LegalDocumentSummary[];
+    settings: ComplianceSettings;
+  }> {
+    const res = await fetch('/api/legal/documents');
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getPublicLegalDocument(
+    slug: LegalDocumentSlug,
+    version?: string
+  ): Promise<{
+    success: boolean;
+    summary?: LegalDocumentSummary;
+    document: LegalDocumentVersion;
+    version_history: Array<{
+      id: string;
+      version: string;
+      status: string;
+      effective_date: string;
+      last_updated_date: string;
+      change_summary: string;
+      published_at?: string;
+      approved_by_name?: string;
+    }>;
+    settings: ComplianceSettings;
+  }> {
+    const qs = version ? `?version=${encodeURIComponent(version)}` : '';
+    const res = await fetch(`/api/legal/documents/${slug}${qs}`);
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getReconsentStatus(): Promise<{
+    success: boolean;
+    requires_reconsent: boolean;
+    pending_policies: Array<{
+      slug: LegalDocumentSlug;
+      policy_type: string;
+      title: string;
+      required_version: string;
+      change_summary: string;
+      published_at?: string;
+    }>;
+  }> {
+    const res = await fetch('/api/legal/reconsent-status', { headers: getHeaders() });
+    if (!res.ok) return { success: false, requires_reconsent: false, pending_policies: [] };
+    return res.json();
+  },
+
+  async recordConsents(payload: {
+    user_id?: string;
+    customer_id?: string;
+    user_name?: string;
+    user_email?: string;
+    user_phone?: string;
+    source: 'registration' | 'checkout' | 'reconsent' | 'profile';
+    order_or_ticket_id?: string;
+    consents: Array<{
+      policy_type: 'terms_of_service' | 'privacy_policy' | 'return_refund_policy' | 'health_data_processing' | 'marketing_communications';
+      policy_version?: string;
+      consent_purpose?: string;
+      marketing_consent?: boolean;
+    }>;
+  }): Promise<{ success: boolean; consents: UserConsentRecord[] }> {
+    const res = await fetch('/api/consents', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async withdrawConsent(payload: {
+    policy_type: string;
+    reason?: string;
+  }): Promise<{ success: boolean; withdrawal: UserConsentRecord }> {
+    const res = await fetch('/api/consents/withdraw', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getMyConsents(): Promise<UserConsentRecord[]> {
+    const res = await fetch('/api/consents/my', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.consents || [];
+  },
+
+  async getAllConsents(params?: { policy_type?: string; source?: string; q?: string }): Promise<UserConsentRecord[]> {
+    const sp = new URLSearchParams();
+    if (params?.policy_type) sp.set('policy_type', params.policy_type);
+    if (params?.source) sp.set('source', params.source);
+    if (params?.q) sp.set('q', params.q);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    const res = await fetch(`/api/compliance/consents${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.consents || [];
+  },
+
+  async getCompliancePolicies(): Promise<{
+    success: boolean;
+    documents: LegalDocumentSummary[];
+    versions: LegalDocumentVersion[];
+    settings: ComplianceSettings;
+  }> {
+    const res = await fetch('/api/compliance/policies', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async saveCompliancePolicyDraft(
+    slug: LegalDocumentSlug,
+    payload: Partial<LegalDocumentVersion>
+  ): Promise<{ success: boolean; version: LegalDocumentVersion }> {
+    const res = await fetch(`/api/compliance/policies/${slug}/draft`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async publishCompliancePolicyVersion(
+    slug: LegalDocumentSlug,
+    version_id: string
+  ): Promise<{ success: boolean; published: LegalDocumentVersion }> {
+    const res = await fetch(`/api/compliance/policies/${slug}/publish`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ version_id, confirm_publish: true }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getComplianceSettings(): Promise<ComplianceSettings> {
+    const res = await fetch('/api/compliance/settings', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.settings;
+  },
+
+  async updateComplianceSettings(payload: Partial<ComplianceSettings>): Promise<{ success: boolean; settings: ComplianceSettings }> {
+    const res = await fetch('/api/compliance/settings', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPharmacyCompliance(pharmacyId?: string): Promise<{
+    success: boolean;
+    profiles: PharmacyComplianceProfile[];
+    documents: ComplianceSupportingDocument[];
+    pharmacies?: PharmacyTenant[];
+  }> {
+    const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/compliance/pharmacies${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async updatePharmacyCompliance(
+    pharmacyId: string,
+    payload: Partial<PharmacyComplianceProfile> & { submit_for_review?: boolean }
+  ): Promise<{ success: boolean; profile: PharmacyComplianceProfile }> {
+    const res = await fetch(`/api/compliance/pharmacies/${pharmacyId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async uploadPharmacyComplianceDocument(
+    pharmacyId: string,
+    payload: {
+      doc_type: ComplianceSupportingDocument['doc_type'];
+      doc_label: string;
+      file_name: string;
+      file_url: string;
+      mime_type: string;
+      size_bytes?: number;
+    }
+  ): Promise<{ success: boolean; document: ComplianceSupportingDocument }> {
+    const res = await fetch(`/api/compliance/pharmacies/${pharmacyId}/documents`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async verifyPharmacyCompliance(
+    pharmacyId: string,
+    payload: { status: PharmacyComplianceProfile['compliance_status']; review_notes?: string }
+  ): Promise<{ success: boolean; profile: PharmacyComplianceProfile; pharmacy_status: string }> {
+    const res = await fetch(`/api/compliance/pharmacies/${pharmacyId}/verify`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async submitReturnRequest(payload: {
+    order_id: string;
+    order_type?: 'otc' | 'prescription_ticket';
+    category: ReturnRequest['category'];
+    description: string;
+    affected_items?: any[];
+    evidence_urls?: string[];
+    evidence_names?: string[];
+    requested_resolution?: ReturnRequest['requested_resolution'];
+    requested_refund_kes?: number;
+  }): Promise<{ success: boolean; returnRequest: ReturnRequest }> {
+    const res = await fetch('/api/returns', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getMyReturnRequests(): Promise<ReturnRequest[]> {
+    const res = await fetch('/api/returns/my', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.returns || [];
+  },
+
+  async getPharmacyReturnRequests(pharmacyId?: string): Promise<ReturnRequest[]> {
+    const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/pharmacy/returns${qs}`, { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.returns || [];
+  },
+
+  async getAllReturnRequests(): Promise<ReturnRequest[]> {
+    const res = await fetch('/api/compliance/returns', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.returns || [];
+  },
+
+  async replyToReturnRequest(id: string, message: string): Promise<{ success: boolean; returnRequest: ReturnRequest }> {
+    const res = await fetch(`/api/returns/${id}/reply`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ message }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async performPharmacyReturnAction(
+    id: string,
+    payload: {
+      status: ReturnRequest['status'];
+      pharmacy_response?: string;
+      rejection_reason?: string;
+      inventory_ids_to_quarantine?: string[];
+    }
+  ): Promise<{ success: boolean; returnRequest: ReturnRequest }> {
+    const res = await fetch(`/api/returns/${id}/pharmacy-action`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async escalateReturnRequest(id: string, escalation_reason: string): Promise<{ success: boolean; returnRequest: ReturnRequest }> {
+    const res = await fetch(`/api/returns/${id}/escalate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ escalation_reason }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async unquarantineInventoryItem(id: string, reason: string): Promise<{ success: boolean; item: InventoryItem }> {
+    const res = await fetch(`/api/inventory/${id}/unquarantine`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getComplianceRefunds(): Promise<RefundTransaction[]> {
+    const res = await fetch('/api/compliance/refunds', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.refunds || [];
+  },
+
+  async initiateRefund(
+    returnId: string,
+    payload: {
+      payment_recipient_type: RefundTransaction['payment_recipient_type'];
+      payment_channel?: RefundTransaction['payment_channel'];
+      original_tx_ref?: string;
+      refund_amount_kes: number;
+      refund_channel?: RefundTransaction['refund_channel'];
+      idempotency_key?: string;
+      notes?: string;
+    }
+  ): Promise<{ success: boolean; refund: RefundTransaction }> {
+    const res = await fetch(`/api/refunds/${returnId}/initiate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async confirmRefundPayment(
+    refundId: string,
+    payload: { refund_tx_ref: string; notes?: string }
+  ): Promise<{ success: boolean; refund: RefundTransaction }> {
+    const res = await fetch(`/api/refunds/${refundId}/confirm-payment`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async reportCourierDeliveryIncident(payload: {
+    delivery_task_id?: string;
+    order_id?: string;
+    order_code?: string;
+    pharmacy_id?: string;
+    incident_type: DeliveryIncident['incident_type'];
+    description: string;
+    evidence_url?: string;
+    evidence_name?: string;
+    evidence_mime_type?: string;
+  }): Promise<{ success: boolean; incident: DeliveryIncident }> {
+    const res = await fetch('/api/courier/incidents', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getDeliveryIncidents(): Promise<DeliveryIncident[]> {
+    const res = await fetch('/api/compliance/delivery-incidents', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.incidents || [];
+  },
+
+  async updateDeliveryIncident(
+    id: string,
+    payload: {
+      status?: DeliveryIncident['status'];
+      responsible_party?: DeliveryIncident['responsible_party'];
+      investigation_outcome?: string;
+      resolution?: string;
+    }
+  ): Promise<{ success: boolean; incident: DeliveryIncident }> {
+    const res = await fetch(`/api/compliance/delivery-incidents/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async submitPrivacyRequest(payload: {
+    request_type: PrivacyRequest['request_type'];
+    details: string;
+  }): Promise<{ success: boolean; privacyRequest: PrivacyRequest }> {
+    const res = await fetch('/api/privacy-requests', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getMyPrivacyRequests(): Promise<PrivacyRequest[]> {
+    const res = await fetch('/api/privacy-requests/my', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.requests || [];
+  },
+
+  async getAllPrivacyRequests(): Promise<PrivacyRequest[]> {
+    const res = await fetch('/api/compliance/privacy-requests', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.requests || [];
+  },
+
+  async updatePrivacyRequest(
+    id: string,
+    payload: {
+      identity_verified?: boolean;
+      status?: PrivacyRequest['status'];
+      assigned_to_name?: string;
+      lawful_retention_basis?: string;
+      response_summary?: string;
+    }
+  ): Promise<{ success: boolean; privacyRequest: PrivacyRequest }> {
+    const res = await fetch(`/api/compliance/privacy-requests/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getComplianceNotifications(): Promise<ComplianceNotification[]> {
+    const res = await fetch('/api/compliance/notifications', { headers: getHeaders() });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.notifications || [];
+  },
+
+  async markComplianceNotificationRead(id: string): Promise<void> {
+    await fetch(`/api/compliance/notifications/${id}/read`, {
+      method: 'POST',
+      headers: getHeaders(),
+    }).catch(() => {});
+  },
+
+  async getComplianceAuditLogs(): Promise<AuditLog[]> {
+    const res = await fetch('/api/compliance/audit-logs', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    return data.logs || [];
   },
 
   getSession,

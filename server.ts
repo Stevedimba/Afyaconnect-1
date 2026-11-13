@@ -91,6 +91,7 @@ import {
 import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
 import { customerRouter } from './src/server/customerRouter.ts';
+import { complianceRouter } from './src/server/complianceRouter.ts';
 import {
   securityHeadersMiddleware,
   apiRateLimiterMiddleware,
@@ -127,7 +128,7 @@ app.use(apiRateLimiterMiddleware);
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-user-id, x-user-role, x-pharmacy-id');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-user-id, x-user-role, x-pharmacy-id, x-customer-id');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(200);
   }
@@ -384,6 +385,7 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
 };
 
 app.use(resolveUserSession);
+app.use(complianceRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
@@ -967,7 +969,10 @@ app.get('/api/system/vulnerability-register', (req: AuthenticatedRequest, res: R
 
 // Get all pharmacies (SuperAdmin) or own pharmacy (Admin)
 app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
+  const user = req.user;
+  if (!user) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
+  }
   if (user.role === 'superadmin') {
     return res.json(pharmacies);
   }
@@ -980,7 +985,10 @@ app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
 
 // Get single pharmacy details (Tenant isolated)
 app.get('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
+  const user = req.user;
+  if (!user) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
+  }
   const targetId = req.params.id;
 
   if (user.role !== 'superadmin' && user.pharmacy_id !== targetId) {
@@ -3491,9 +3499,12 @@ export function evaluateAuthorizationPipeline(
 // Critical Tenant Isolation & Role Gate:
 // Patient MUST NEVER access /patients -> 403 Forbidden!
 app.get('/api/patients', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
+  const user = req.user;
+  if (!user) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
+  }
 
-  if (user.role === 'patient') {
+  if (user.role === 'patient' || user.role === 'courier') {
     logAuditEvent(
       user.pharmacy_id,
       user.id,
@@ -3501,10 +3512,13 @@ app.get('/api/patients', (req: AuthenticatedRequest, res: Response) => {
       user.role,
       'IDOR_ATTEMPT_BLOCKED',
       'critical',
-      `Patient ${user.name} attempted illegal access to global /api/patients`
+      `${user.role === 'courier' ? 'Courier' : 'Patient'} ${user.name} attempted restricted access to /api/patients`
     );
     return res.status(403).json({
-      error: 'Access restricted: You can only access your own health information under /my-health',
+      error:
+        user.role === 'courier'
+          ? 'Access restricted: Fleet couriers are not permitted to access patient clinical records.'
+          : 'Access restricted: You can only access your own health information under /my-health',
     });
   }
 
@@ -3539,7 +3553,24 @@ app.get('/api/patients', (req: AuthenticatedRequest, res: Response) => {
 
 // Get single patient record (Strict Tenant & IDOR Protection)
 app.get('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
+  const user = req.user;
+  if (!user) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
+  }
+  if (user.role === 'courier') {
+    logAuditEvent(
+      user.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'critical',
+      `Courier ${user.name} attempted restricted access to patient record ${req.params.id}`
+    );
+    return res.status(403).json({
+      error: 'Access restricted: Fleet couriers cannot view individual patient clinical profiles.',
+    });
+  }
   const targetId = req.params.id;
 
   const targetPatient = patients.find((p) => p.id === targetId);
@@ -4348,6 +4379,16 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     return res.status(400).json({ error: 'Cannot complete sale with empty items' });
   }
 
+  // Medicine Quality & Safety Quarantine Lock: Prevent quarantined batches from being sold at POS
+  for (const cartItem of items) {
+    const invCheck = inventory.find((i) => i.id === cartItem.inventory_id);
+    if (invCheck && invCheck.status === 'quarantined') {
+      return res.status(409).json({
+        error: `QUARANTINE BLOCKED: "${invCheck.brand_name}" (Batch ${invCheck.batch_number}) is currently under medicine quality Quarantine and cannot be sold or dispensed.`,
+      });
+    }
+  }
+
   // Calculate totals and deduct stock
   let subtotal = 0;
   const processedItems = items.map((cartItem: any) => {
@@ -4432,7 +4473,25 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
 
 // Get prescriptions (Tenant scoped)
 app.get('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
+  const user = req.user;
+  if (!user) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
+  }
+
+  if (user.role === 'courier') {
+    logAuditEvent(
+      user.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'critical',
+      `Courier ${user.name} attempted restricted access to /api/prescriptions`
+    );
+    return res.status(403).json({
+      error: 'Access restricted: Fleet couriers cannot access patient prescriptions or clinical orders.',
+    });
+  }
 
   if (user.role === 'patient') {
     const own = prescriptions.filter((rx) => rx.patient_id === user.associated_patient_id);

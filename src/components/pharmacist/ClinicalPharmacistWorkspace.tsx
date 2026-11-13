@@ -56,6 +56,7 @@ import { PatientFormModal } from '../patient/PatientFormModal';
 import { RoleReportsView } from '../reports/RoleReportsView';
 import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicketManagement';
 import { DeliveryReportView } from '../delivery/DeliveryReportView';
+import { PharmacyComplianceAndReturns } from '../pharmacy/PharmacyComplianceAndReturns';
 
 interface ClinicalPharmacistWorkspaceProps {
   patients: PatientRecord[];
@@ -82,7 +83,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [activePharmacy, setActivePharmacy] = useState<any>(propActivePharmacy || null);
   const [currentPlan, setCurrentPlan] = useState<SubscriptionTier>('standard');
   const [workspaceMode, setWorkspaceMode] = useState<
-    'dashboard' | 'patient360' | 'action_queue' | 'care_plans' | 'prescriptions' | 'reports' | 'delivery'
+    'dashboard' | 'patient360' | 'action_queue' | 'care_plans' | 'prescriptions' | 'reports' | 'delivery' | 'compliance_returns'
   >(
     activePatientId
       ? 'patient360'
@@ -100,6 +101,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       ? 'reports'
       : activeTab === 'delivery'
       ? 'delivery'
+      : activeTab === 'compliance_returns'
+      ? 'compliance_returns'
       : 'dashboard'
   );
   const [rxSubTab, setRxSubTab] = useState<'tickets' | 'queue'>(
@@ -223,6 +226,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setWorkspaceMode('reports');
     } else if (activeTab === 'delivery') {
       setWorkspaceMode('delivery');
+    } else if (activeTab === 'compliance_returns') {
+      setWorkspaceMode('compliance_returns');
     }
   }, [activeTab]);
 
@@ -1404,6 +1409,12 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
           patients={patients}
           pharmacy={activePharmacy || (currentUser.pharmacy_id ? { id: currentUser.pharmacy_id, name: 'Assigned Pharmacy' } as any : null)}
           onRefresh={onRefresh}
+        />
+      ) : workspaceMode === 'compliance_returns' ? (
+        <PharmacyComplianceAndReturns
+          activePharmacy={activePharmacy}
+          currentUser={currentUser}
+          onRefreshParent={onRefresh}
         />
       ) : workspaceMode === 'dashboard' ? (
         <PharmacistDashboard
