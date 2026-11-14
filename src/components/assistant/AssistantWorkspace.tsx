@@ -47,6 +47,7 @@ import {
   Users,
   BarChart3,
   Pill,
+  KeyRound,
 } from 'lucide-react';
 import { PatientRecord, DeliveryTask, VitalSign, Role, PharmacyTenant, UserSession } from '../../types';
 import { api, getSession } from '../../services/api';
@@ -168,6 +169,10 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [isMaskedPhone, setIsMaskedPhone] = useState(true);
+  const [otpModalTask, setOtpModalTask] = useState<DeliveryTask | null>(null);
+  const [otpCodeInput, setOtpCodeInput] = useState('');
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpLoading, setOtpLoading] = useState(false);
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
 
   // Modals & Panels
@@ -322,6 +327,34 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
     } catch (e) {
       console.error('Failed to load delivery tasks', e);
       setTasks([]);
+    }
+  };
+
+  const handleGenerateAssistantPickupOtp = async (taskId: string) => {
+    try {
+      const res = await api.generateDeliveryPickupOtp(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
+      showFeedback(res.message);
+    } catch (err: any) {
+      showFeedback(err.message || 'Failed to generate Rider Handover OTP.');
+    }
+  };
+
+  const handleValidateAssistantPickupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpModalTask) return;
+    setOtpLoading(true);
+    setOtpError(null);
+    try {
+      const res = await api.validateDeliveryPickupOtp(otpModalTask.id, otpCodeInput.trim());
+      setTasks((prev) => prev.map((t) => (t.id === otpModalTask.id ? res.task : t)));
+      setOtpModalTask(null);
+      setOtpCodeInput('');
+      showFeedback(res.message);
+    } catch (err: any) {
+      setOtpError(err.message || 'Invalid Rider Handover OTP.');
+    } finally {
+      setOtpLoading(false);
     }
   };
 
@@ -1907,6 +1940,40 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 <span>RP Digital Voice Dialer</span>
               </button>
 
+              <div className="p-3 bg-cyan-50/70 rounded-lg border border-cyan-200 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-cyan-950 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-cyan-700" />
+                    <span>Rider Handover OTP</span>
+                  </span>
+                  <span className="font-mono font-bold text-cyan-900 bg-white px-2 py-0.5 rounded border border-cyan-200">
+                    {activeTask.pickup_code || '----'}
+                  </span>
+                </div>
+                {activeTask.status !== 'delivered' && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateAssistantPickupOtp(activeTask.id)}
+                      className="flex-1 py-1.5 px-2.5 text-[11px] font-bold text-cyan-900 bg-white hover:bg-cyan-100 border border-cyan-300 rounded-lg cursor-pointer"
+                    >
+                      {activeTask.pickup_code ? 'Regen Rider OTP' : 'Generate Rider OTP'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOtpModalTask(activeTask);
+                        setOtpCodeInput('');
+                        setOtpError(null);
+                      }}
+                      className="flex-1 py-1.5 px-2.5 text-[11px] font-bold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg cursor-pointer"
+                    >
+                      Validate Rider OTP
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {activeTask.status === 'pending' && (
                 <button
                   onClick={() => handleStartDelivery(activeTask.id)}
@@ -2601,6 +2668,74 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+      {/* Validate Rider Dispatch OTP Modal */}
+      {otpModalTask && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-cyan-600" />
+                <span>Validate Rider Dispatch OTP — {otpModalTask.task_code}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOtpModalTask(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <p><strong>Recipient:</strong> {otpModalTask.patient_name}</p>
+              <p>
+                <strong>Active Rider Handover OTP:</strong>{' '}
+                <span className="font-mono font-bold text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                  {otpModalTask.pickup_code || 'Not generated'}
+                </span>
+              </p>
+            </div>
+            {otpError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
+                {otpError}
+              </div>
+            )}
+            <form onSubmit={handleValidateAssistantPickupOtp} className="space-y-3 text-xs">
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={otpCodeInput}
+                onChange={(e) => setOtpCodeInput(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="Enter 4-digit Rider OTP"
+                className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateAssistantPickupOtp(otpModalTask.id)}
+                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer"
+                >
+                  {otpModalTask.pickup_code ? 'Regenerate' : 'Generate'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOtpModalTask(null)}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={otpLoading}
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {otpLoading ? 'Validating...' : 'Validate & Dispatch'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

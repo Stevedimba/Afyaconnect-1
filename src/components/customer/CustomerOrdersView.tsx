@@ -26,6 +26,8 @@ import {
   AlertTriangle,
   X,
   Flag,
+  Key,
+  RefreshCw,
 } from 'lucide-react';
 import {
   CustomerOrder,
@@ -81,6 +83,8 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   const [returnReplyInputs, setReturnReplyInputs] = useState<Record<string, string>>({});
   const [escalatingId, setEscalatingId] = useState<string | null>(null);
   const [escalationReason, setEscalationReason] = useState<string>('');
+  const [isGeneratingOtp, setIsGeneratingOtp] = useState<boolean>(false);
+  const [otpStatusNotice, setOtpStatusNotice] = useState<string | null>(null);
 
   const handleOrderReplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -216,12 +220,54 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
     return allPharmacies.find((p) => p.id === id)?.name || 'AfyaConnect Pharmacy';
   };
 
-  const matchedDeliveryTask = deliveryTasks.find(
-    (t) =>
-      t.customer_id === currentUser.id ||
-      t.order_id === selectedOrder?.id ||
-      (selectedOrder && (selectedOrder as any).task_id === t.id)
-  ) || deliveryTasks[0];
+  const matchedDeliveryTask = selectedOrder
+    ? deliveryTasks.find(
+        (t) =>
+          t.order_id === selectedOrder.id ||
+          (selectedOrder.delivery_task_id && t.id === selectedOrder.delivery_task_id) ||
+          (selectedOrder.prescription_id && t.prescription_id === selectedOrder.prescription_id)
+      )
+    : undefined;
+
+  const handleGenerateOrderDeliveryOtp = async (order: CustomerOrder) => {
+    setIsGeneratingOtp(true);
+    setOrderErrorNotice(null);
+    try {
+      const res = await api.generateOrderDeliveryOtp(order.id, { user_name: currentUser.name });
+      setSelectedOrder(res.order);
+      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      if (res.task) {
+        setDeliveryTasks((prev) => {
+          const exists = prev.some((t) => t.id === res.task!.id);
+          return exists ? prev.map((t) => (t.id === res.task!.id ? res.task! : t)) : [res.task!, ...prev];
+        });
+      }
+      setOtpStatusNotice(`Delivery Confirmation OTP (${res.delivery_otp}) is ready. Share it with your rider upon receiving your sealed package.`);
+      setTimeout(() => setOtpStatusNotice(null), 6000);
+    } catch (err: any) {
+      setOrderErrorNotice(err.message || 'Failed to generate Delivery Confirmation OTP.');
+      setTimeout(() => setOrderErrorNotice(null), 5000);
+    } finally {
+      setIsGeneratingOtp(false);
+    }
+  };
+
+  const handleGenerateOrderPickupOtp = async (order: CustomerOrder) => {
+    setIsGeneratingOtp(true);
+    setOrderErrorNotice(null);
+    try {
+      const res = await api.generateOrderPickupOtp(order.id, { user_name: currentUser.name });
+      setSelectedOrder(res.order);
+      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      setOtpStatusNotice(`In-Store Pickup PIN (${res.pickup_code}) generated. Present this code at the pharmacy counter.`);
+      setTimeout(() => setOtpStatusNotice(null), 6000);
+    } catch (err: any) {
+      setOrderErrorNotice(err.message || 'Failed to generate In-Store Pickup PIN.');
+      setTimeout(() => setOrderErrorNotice(null), 5000);
+    } finally {
+      setIsGeneratingOtp(false);
+    }
+  };
 
   const handleRateCourier = async () => {
     if (!matchedDeliveryTask) return;
@@ -509,55 +555,155 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                 </div>
               )}
 
-              {/* Mandatory Handover OTP Card (Visible to Customer for Secure Delivery Proof) */}
-              {matchedDeliveryTask && matchedDeliveryTask.delivery_otp && matchedDeliveryTask.status !== 'delivered' && (
-                <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border-2 border-emerald-400 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-5 h-5 text-emerald-700" />
-                      <span className="font-extrabold text-xs text-emerald-950 uppercase tracking-wider">
-                        Customer Delivery Handover PIN (OTP)
-                      </span>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold bg-emerald-200 text-emerald-900 px-2.5 py-0.5 rounded">
-                      6-DIGIT SECURE CODE
-                    </span>
-                  </div>
-
-                  <div className="bg-white rounded-xl p-3 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] text-slate-500 block mb-0.5">
-                        Share this PIN with the rider when receiving your medicine package:
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-3xl font-black text-emerald-800 tracking-widest bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200">
-                          {matchedDeliveryTask.delivery_otp}
-                        </span>
-                        <span className="text-[11px] text-emerald-700 font-medium">
-                          ✓ Single-use delivery proof
-                        </span>
-                      </div>
-                    </div>
-
-                    {matchedDeliveryTask.assigned_courier_name && (
-                      <div className="sm:border-l sm:border-slate-100 sm:pl-4 text-xs space-y-1">
-                        <span className="text-slate-400 text-[10px] uppercase font-bold block">Assigned Fleet Courier:</span>
-                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                          <Truck className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>{matchedDeliveryTask.assigned_courier_name}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          Plate: {matchedDeliveryTask.courier_vehicle_plate || 'KMDE 482B'} · {matchedDeliveryTask.courier_phone || '+254 712 345 678'}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    🛡️ <strong>Safety Advisory:</strong> Only read out this 6-digit PIN to the courier after you have visually confirmed that the tamper-evident pharmacy seal on your medication package is intact.
-                  </p>
+              {otpStatusNotice && (
+                <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{otpStatusNotice}</span>
                 </div>
               )}
+
+              {/* Mandatory Delivery Confirmation OTP Card (Customer Generates / Shares with Rider) */}
+              {selectedOrder.delivery_type === 'delivery' &&
+                !['delivered', 'completed', 'cancelled'].includes(selectedOrder.status) &&
+                matchedDeliveryTask?.status !== 'delivered' && (() => {
+                  const activeDeliveryOtp = selectedOrder.delivery_otp || matchedDeliveryTask?.delivery_otp;
+                  const courierName = matchedDeliveryTask?.assigned_courier_name || selectedOrder.assigned_courier_name;
+                  const fleetName = matchedDeliveryTask?.fleet_partner_name || selectedOrder.assigned_fleet_name;
+                  const courierPhone = matchedDeliveryTask?.courier_phone || selectedOrder.assigned_courier_phone;
+                  const vehiclePlate = matchedDeliveryTask?.courier_vehicle_plate;
+                  const sealNumber = matchedDeliveryTask?.tamper_seal_number;
+
+                  return (
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border-2 border-emerald-400 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                          <span className="font-extrabold text-xs text-emerald-950 uppercase tracking-wider">
+                            Customer Delivery Confirmation OTP
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono font-bold bg-emerald-200 text-emerald-900 px-2.5 py-0.5 rounded">
+                            6-DIGIT PROOF OF DELIVERY
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isGeneratingOtp}
+                            onClick={() => handleGenerateOrderDeliveryOtp(selectedOrder)}
+                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${isGeneratingOtp ? 'animate-spin' : ''}`} />
+                            <span>
+                              {isGeneratingOtp
+                                ? 'Generating...'
+                                : activeDeliveryOtp
+                                ? 'Regenerate Delivery OTP'
+                                : 'Generate Delivery OTP'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-xl p-3 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-1">
+                            {activeDeliveryOtp
+                              ? 'Give this 6-digit OTP to the rider when confirming successful delivery of your package:'
+                              : 'Click "Generate Delivery OTP" to create a 6-digit handover PIN for your rider.'}
+                          </span>
+                          {activeDeliveryOtp ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-3xl font-black text-emerald-800 tracking-widest bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200">
+                                {activeDeliveryOtp}
+                              </span>
+                              <span className="text-[11px] text-emerald-700 font-medium">
+                                Single-use delivery confirmation code
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-xs text-amber-700 font-semibold">
+                              No Delivery OTP active yet — generate one when ready to receive your package.
+                            </div>
+                          )}
+                        </div>
+
+                        {(courierName || fleetName) && (
+                          <div className="sm:border-l sm:border-slate-100 sm:pl-4 text-xs space-y-1 shrink-0">
+                            <span className="text-slate-400 text-[10px] uppercase font-bold block">Assigned Courier:</span>
+                            <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                              <Truck className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>{courierName || fleetName}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              {vehiclePlate ? `Plate: ${vehiclePlate}` : fleetName || 'Dispatch Assigned'}
+                              {courierPhone ? ` · ${courierPhone}` : ''}
+                            </div>
+                            {sealNumber && (
+                              <div className="text-[10px] font-mono text-emerald-700 font-semibold">
+                                Tamper Seal: {sealNumber}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <p className="text-[11px] text-emerald-800 leading-relaxed">
+                        <strong>Safety Advisory:</strong> Only read out this 6-digit OTP to the courier after confirming your sealed package is intact and matches Order #{selectedOrder.order_number}.
+                      </p>
+                    </div>
+                  );
+                })()}
+
+              {/* In-Store Pickup Verification PIN Card (For Self-Collection Orders) */}
+              {(selectedOrder.delivery_type === 'collection' || selectedOrder.delivery_type === 'pickup') &&
+                !['delivered', 'completed', 'cancelled'].includes(selectedOrder.status) && (
+                  <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 border-2 border-indigo-300 shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Key className="w-5 h-5 text-indigo-700" />
+                        <span className="font-extrabold text-xs text-indigo-950 uppercase tracking-wider">
+                          In-Store Pharmacy Pickup PIN
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isGeneratingOtp}
+                        onClick={() => handleGenerateOrderPickupOtp(selectedOrder)}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isGeneratingOtp ? 'animate-spin' : ''}`} />
+                        <span>
+                          {isGeneratingOtp
+                            ? 'Generating...'
+                            : selectedOrder.pickup_verification_code
+                            ? 'Refresh Pickup PIN'
+                            : 'Generate Pickup PIN'}
+                        </span>
+                      </button>
+                    </div>
+                    <div className="bg-white rounded-xl p-3 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] text-slate-500 block mb-1">
+                          Present this 6-digit verification PIN at <strong>{getPharmacyName(selectedOrder.pharmacy_id)}</strong> counter to collect your medicines:
+                        </span>
+                        {selectedOrder.pickup_verification_code ? (
+                          <span className="font-mono text-3xl font-black text-indigo-800 tracking-widest bg-indigo-50 px-3 py-1 rounded-lg border border-indigo-200 inline-block">
+                            {selectedOrder.pickup_verification_code}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-amber-700">
+                            Click &quot;Generate Pickup PIN&quot; to create your counter collection code.
+                          </span>
+                        )}
+                      </div>
+                      {selectedOrder.pickup_verification_status === 'verified' && (
+                        <span className="text-xs font-bold bg-emerald-100 text-emerald-800 px-3 py-1 rounded-lg">
+                          Counter Verified
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
               {/* Courier Completed & Rating Widget */}
               {matchedDeliveryTask && matchedDeliveryTask.status === 'delivered' && (

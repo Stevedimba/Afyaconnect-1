@@ -32,6 +32,8 @@ import {
   Download,
   Image as ImageIcon,
   Trash2,
+  Key,
+  RefreshCw,
 } from 'lucide-react';
 import {
   PrescriptionUploadSubmission,
@@ -116,6 +118,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
   // Lightbox prescription preview
   const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [isGeneratingTicketOtp, setIsGeneratingTicketOtp] = useState(false);
 
   useEffect(() => {
     loadPrescriptionData();
@@ -423,6 +426,50 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setErrorMessage(err.message || 'Bank payment processing failed');
     } finally {
       setIsPayingQuote(false);
+    }
+  };
+
+  // 6. Customer generates Delivery Confirmation OTP to give to rider
+  const handleGenerateTicketDeliveryOtp = async (ticketId: string) => {
+    setIsGeneratingTicketOtp(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.generateTicketDeliveryOtp(ticketId, {
+        user_name: customer?.name || currentUser.name,
+        user_role: 'customer',
+      });
+      setSelectedTicketForReview(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setUploadNotice(
+        `Delivery Confirmation OTP (${res.delivery_otp}) generated! Share this 6-digit code with your rider only when confirming successful delivery.`
+      );
+      setTimeout(() => setUploadNotice(null), 7000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to generate Delivery Confirmation OTP.');
+    } finally {
+      setIsGeneratingTicketOtp(false);
+    }
+  };
+
+  // 7. Customer generates or refreshes In-Store Pickup PIN
+  const handleGenerateTicketPickupOtp = async (ticketId: string) => {
+    setIsGeneratingTicketOtp(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.generateTicketPickupOtp(ticketId, {
+        user_name: customer?.name || currentUser.name,
+        user_role: 'customer',
+      });
+      setSelectedTicketForReview(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setUploadNotice(
+        `In-Store Pickup PIN (${res.pickup_verification_code}) ready. Present this 6-digit code at ${res.ticket.pharmacy_name} counter.`
+      );
+      setTimeout(() => setUploadNotice(null), 7000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to generate In-Store Pickup PIN.');
+    } finally {
+      setIsGeneratingTicketOtp(false);
     }
   };
 
@@ -826,6 +873,126 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                     </span>
                   </div>
                 </div>
+
+                {/* CUSTOMER DELIVERY CONFIRMATION OTP OR IN-STORE PICKUP PIN */}
+                {['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY'].includes(
+                  selectedTicketForReview.status
+                ) &&
+                  (selectedTicketForReview.delivery_type === 'delivery' ? (
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border-2 border-emerald-400 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-5 h-5 text-emerald-700" />
+                          <span className="font-extrabold text-xs text-emerald-950 uppercase tracking-wider">
+                            Customer Delivery Confirmation OTP
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isGeneratingTicketOtp}
+                          onClick={() => handleGenerateTicketDeliveryOtp(selectedTicketForReview.id)}
+                          className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isGeneratingTicketOtp ? 'animate-spin' : ''}`} />
+                          <span>
+                            {isGeneratingTicketOtp
+                              ? 'Generating...'
+                              : selectedTicketForReview.delivery_otp
+                              ? 'Regenerate Delivery OTP'
+                              : 'Generate Delivery OTP'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="bg-white rounded-xl p-3 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-1">
+                            {selectedTicketForReview.delivery_otp
+                              ? 'Provide this 6-digit OTP to the rider only when confirming successful delivery:'
+                              : 'Click "Generate Delivery OTP" to create a 6-digit Proof of Delivery PIN for the rider.'}
+                          </span>
+                          {selectedTicketForReview.delivery_otp ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-3xl font-black text-emerald-800 tracking-widest bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200">
+                                {selectedTicketForReview.delivery_otp}
+                              </span>
+                              <span className="text-[11px] text-emerald-700 font-medium">
+                                6-Digit Proof of Delivery PIN
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-semibold text-amber-700">
+                              No Delivery OTP generated yet.
+                            </span>
+                          )}
+                        </div>
+
+                        {(selectedTicketForReview.assigned_courier_name || selectedTicketForReview.assigned_fleet_name) && (
+                          <div className="sm:border-l sm:border-slate-100 sm:pl-4 text-xs space-y-1 shrink-0">
+                            <span className="text-slate-400 text-[10px] uppercase font-bold block">Assigned Courier</span>
+                            <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                              <Truck className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>
+                                {selectedTicketForReview.assigned_courier_name || selectedTicketForReview.assigned_fleet_name}
+                              </span>
+                            </div>
+                            {selectedTicketForReview.assigned_fleet_name && (
+                              <div className="text-[11px] text-slate-500">
+                                Fleet: {selectedTicketForReview.assigned_fleet_name}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-50 via-blue-50 to-indigo-50 border-2 border-indigo-300 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Key className="w-5 h-5 text-indigo-700" />
+                          <span className="font-extrabold text-xs text-indigo-950 uppercase tracking-wider">
+                            In-Store Pharmacy Pickup PIN
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isGeneratingTicketOtp}
+                          onClick={() => handleGenerateTicketPickupOtp(selectedTicketForReview.id)}
+                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isGeneratingTicketOtp ? 'animate-spin' : ''}`} />
+                          <span>
+                            {isGeneratingTicketOtp
+                              ? 'Generating...'
+                              : selectedTicketForReview.pickup_verification_code
+                              ? 'Refresh Pickup PIN'
+                              : 'Generate Pickup PIN'}
+                          </span>
+                        </button>
+                      </div>
+                      <div className="bg-white rounded-xl p-3 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block mb-1">
+                            Present this 6-digit PIN at <strong>{selectedTicketForReview.pharmacy_name}</strong> counter to collect your prescription:
+                          </span>
+                          {selectedTicketForReview.pickup_verification_code ? (
+                            <span className="font-mono text-3xl font-black text-indigo-800 tracking-widest bg-indigo-50 px-3 py-1 rounded-lg border border-indigo-200 inline-block">
+                              {selectedTicketForReview.pickup_verification_code}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-semibold text-amber-700">
+                              Click &quot;Generate Pickup PIN&quot; when ready to collect at the pharmacy.
+                            </span>
+                          )}
+                        </div>
+                        {selectedTicketForReview.pickup_verification_status === 'verified' && (
+                          <span className="text-xs font-bold bg-emerald-100 text-emerald-800 px-3 py-1 rounded-lg">
+                            Counter Verified
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
 
                 {/* PROMINENT PHARMACIST CLARIFICATION NOTIFICATION BANNER */}
                 {(() => {
@@ -1280,19 +1447,46 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                       <KlinikPaymentDetailsCard
                         amount={selectedTicketForReview.quotation.grand_total_kes}
                         referenceId={selectedTicketForReview.id}
-                        isPaid={['PAID', 'DISPENSED', 'FULFILLED', 'DELIVERED', 'COMPLETED'].includes(selectedTicketForReview.status)}
+                        isPaid={[
+                          'PAID',
+                          'PROCESSING',
+                          'READY FOR COLLECTION',
+                          'OUT FOR DELIVERY',
+                          'DISPENSED',
+                          'FULFILLED',
+                          'DELIVERED',
+                          'COMPLETED',
+                        ].includes(selectedTicketForReview.status)}
                         mpesaReceipt={selectedTicketForReview.id ? `SASAPAY-${selectedTicketForReview.id}` : undefined}
                         defaultPhone={mpesaPhone}
                         onSimulateMpesaStk={() => handleSimulatePayment(selectedTicketForReview.id)}
                         onConfirmBankReference={(refCode) => handleBankPaymentConfirmation(selectedTicketForReview.id, refCode)}
                         isLoading={isPayingQuote}
                         title={
-                          ['PAID', 'DISPENSED', 'FULFILLED', 'DELIVERED', 'COMPLETED'].includes(selectedTicketForReview.status)
+                          [
+                            'PAID',
+                            'PROCESSING',
+                            'READY FOR COLLECTION',
+                            'OUT FOR DELIVERY',
+                            'DISPENSED',
+                            'FULFILLED',
+                            'DELIVERED',
+                            'COMPLETED',
+                          ].includes(selectedTicketForReview.status)
                             ? 'Klinik Payment Receipt & Verified Settlement Channels'
                             : 'Klinik Payment Details (M-Pesa & Bank)'
                         }
                         subtitle={
-                          ['PAID', 'DISPENSED', 'FULFILLED', 'DELIVERED', 'COMPLETED'].includes(selectedTicketForReview.status)
+                          [
+                            'PAID',
+                            'PROCESSING',
+                            'READY FOR COLLECTION',
+                            'OUT FOR DELIVERY',
+                            'DISPENSED',
+                            'FULFILLED',
+                            'DELIVERED',
+                            'COMPLETED',
+                          ].includes(selectedTicketForReview.status)
                             ? 'Official settlement details for insurance, reimbursement, and dispensary clearance'
                             : 'Pay securely via Safaricom M-Pesa or Diamond Trust Bank (DTB) to confirm order'
                         }

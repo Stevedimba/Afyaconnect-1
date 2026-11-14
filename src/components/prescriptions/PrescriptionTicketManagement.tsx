@@ -137,6 +137,12 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [pharmacistPickupNotes, setPharmacistPickupNotes] = useState<string>('');
   const [isValidatingPickup, setIsValidatingPickup] = useState<boolean>(false);
 
+  // Rider Dispatch OTP Generate & Validate modal state
+  const [showDispatchOtpModal, setShowDispatchOtpModal] = useState<boolean>(false);
+  const [enteredDispatchOtp, setEnteredDispatchOtp] = useState<string>('');
+  const [isGeneratingOtp, setIsGeneratingOtp] = useState<boolean>(false);
+  const [isValidatingDispatchOtp, setIsValidatingDispatchOtp] = useState<boolean>(false);
+
   // Synchronize initialStatusFilter prop
   useEffect(() => {
     if (initialStatusFilter) {
@@ -478,7 +484,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     setShowCourierModal(true);
     setErrorMessage(null);
     try {
-      const res = await api.getAvailableCouriers();
+      const res = await api.getAvailableCouriers(selectedTicket?.pharmacy_id);
       if (res && res.couriers && res.couriers.length > 0) {
         setAvailableCouriers(res.couriers);
         setAvailableFleets(res.fleets || []);
@@ -528,10 +534,76 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     }
   };
 
+  const handleGenerateDispatchOtp = async () => {
+    if (!selectedTicket) return;
+    setIsGeneratingOtp(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.generateTicketDispatchOtp(selectedTicket.id, {
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setStatusMessage(res.message);
+      setTimeout(() => setStatusMessage(null), 5000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to generate Rider Dispatch OTP.');
+    } finally {
+      setIsGeneratingOtp(false);
+    }
+  };
+
+  const handleConfirmValidateDispatchOtp = async () => {
+    if (!selectedTicket || !enteredDispatchOtp.trim()) {
+      setErrorMessage('Please enter the 4-digit Rider Dispatch OTP.');
+      return;
+    }
+    setIsValidatingDispatchOtp(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.validateTicketDispatchOtp(selectedTicket.id, {
+        pickup_code: enteredDispatchOtp.trim(),
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setShowDispatchOtpModal(false);
+      setEnteredDispatchOtp('');
+      setStatusMessage(res.message);
+      setTimeout(() => setStatusMessage(null), 5000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Invalid Rider Dispatch OTP.');
+    } finally {
+      setIsValidatingDispatchOtp(false);
+    }
+  };
+
+  const handleGeneratePickupOtp = async () => {
+    if (!selectedTicket) return;
+    setIsGeneratingOtp(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.generateTicketPickupOtp(selectedTicket.id, {
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setStatusMessage(res.message);
+      setTimeout(() => setStatusMessage(null), 5000);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to generate In-Store Pickup OTP.');
+    } finally {
+      setIsGeneratingOtp(false);
+    }
+  };
+
   // Self-Pickup Client Validation Framework (PPB GPP)
   const handleOpenPickupModal = () => {
     if (!selectedTicket) return;
-    setEnteredPickupPin(selectedTicket.pickup_verification_code || '');
+    setEnteredPickupPin('');
     setCollectorNationalId(selectedTicket.pickup_id_document || '');
     setCollectorName(selectedTicket.customer_name || '');
     setGppPharmacistChecked(true);
@@ -1704,23 +1776,45 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                           </button>
 
                           {selectedTicket.delivery_type === 'delivery' ? (
-                            <button
-                              type="button"
-                              onClick={handleOpenCourierModal}
-                              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
-                            >
-                              <Truck className="w-4 h-4 text-emerald-400" />
-                              <span>2. Attach Courier Rider &amp; Dispatch →</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleOpenCourierModal}
+                                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <Truck className="w-4 h-4 text-emerald-400" />
+                                <span>2. Attach Courier Rider &amp; Dispatch →</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isGeneratingOtp}
+                                onClick={handleGenerateDispatchOtp}
+                                className="px-3.5 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <KeyRound className="w-4 h-4" />
+                                <span>{selectedTicket.dispatch_pickup_code ? 'Regen Rider OTP' : 'Generate Rider OTP'}</span>
+                              </button>
+                            </>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={handleOpenPickupModal}
-                              className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
-                            >
-                              <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                              <span>2. Validate Client Self-Pickup &amp; Hand Over →</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={isGeneratingOtp}
+                                onClick={handleGeneratePickupOtp}
+                                className="px-3.5 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <KeyRound className="w-4 h-4" />
+                                <span>{selectedTicket.pickup_verification_code ? 'Regen Pickup OTP' : 'Generate Pickup OTP'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleOpenPickupModal}
+                                className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                                <span>2. Validate Client Self-Pickup &amp; Hand Over →</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -1733,17 +1827,49 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                             <span className="font-bold text-slate-900">Medication Safely Packed</span>
                             <span className="text-slate-500"> • Packed by {selectedTicket.packed_by || 'Dispensary Pharmacist'}</span>
                             <p className="text-[11px] text-slate-600 mt-0.5">
-                              Consignment is sealed in tamper-evident packaging. Ready to attach courier rider for road delivery.
+                              Consignment is sealed in tamper-evident packaging.
+                              {selectedTicket.dispatch_pickup_code && (
+                                <span className="ml-1.5">
+                                  Rider Dispatch OTP:{' '}
+                                  <strong className="font-mono text-cyan-800 bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-200">
+                                    {selectedTicket.dispatch_pickup_code}
+                                  </strong>
+                                </span>
+                              )}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handleOpenCourierModal}
-                            className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 shrink-0"
-                          >
-                            <Truck className="w-4 h-4" />
-                            <span>Attach Courier Rider &amp; Dispatch →</span>
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isGeneratingOtp}
+                              onClick={handleGenerateDispatchOtp}
+                              className="px-3 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                            >
+                              <KeyRound className="w-4 h-4" />
+                              <span>{selectedTicket.dispatch_pickup_code ? 'Regen Rider OTP' : 'Generate Rider OTP'}</span>
+                            </button>
+                            {selectedTicket.dispatch_pickup_code && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEnteredDispatchOtp('');
+                                  setShowDispatchOtpModal(true);
+                                }}
+                                className="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <ShieldCheck className="w-4 h-4" />
+                                <span>Validate Rider OTP</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleOpenCourierModal}
+                              className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                            >
+                              <Truck className="w-4 h-4" />
+                              <span>Attach Courier Rider &amp; Dispatch →</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1756,18 +1882,29 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                             <p className="text-[11px] text-slate-600 mt-0.5">
                               Medication is safely packed. Customer’s verified PIN on record is:{' '}
                               <strong className="font-mono text-emerald-800 text-xs px-1.5 py-0.5 rounded bg-emerald-100">
-                                {selectedTicket.pickup_verification_code || '---'}
+                                {selectedTicket.pickup_verification_code || 'Not generated'}
                               </strong>
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={handleOpenPickupModal}
-                            className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 shrink-0"
-                          >
-                            <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                            <span>Validate Client PIN &amp; Hand Over →</span>
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isGeneratingOtp}
+                              onClick={handleGeneratePickupOtp}
+                              className="px-3 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                            >
+                              <KeyRound className="w-4 h-4" />
+                              <span>{selectedTicket.pickup_verification_code ? 'Regen Pickup OTP' : 'Generate Pickup OTP'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleOpenPickupModal}
+                              className="px-4 py-2 bg-teal-800 hover:bg-teal-900 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                            >
+                              <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                              <span>Validate Client PIN &amp; Hand Over →</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1777,20 +1914,48 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                         <div className="text-xs bg-white/90 p-3 rounded-lg border border-purple-200 space-y-2">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div>
-                              <span className="font-bold text-purple-950">Courier In Transit</span>
+                              <span className="font-bold text-purple-950">Courier Assigned / In Transit</span>
                               <p className="text-[11px] text-slate-600 mt-0.5">
                                 Rider: <strong>{selectedTicket.assigned_courier_name || 'Express Rider'}</strong> • Fleet:{' '}
                                 {selectedTicket.assigned_fleet_name || 'BodaMed Rapid Logistics Ltd'} • Task: {selectedTicket.delivery_task_id || 'N/A'}
                               </p>
+                              <p className="text-[11px] text-slate-600 mt-1">
+                                Rider Handover OTP:{' '}
+                                <strong className="font-mono text-cyan-800 bg-cyan-50 px-1.5 py-0.5 rounded border border-cyan-200">
+                                  {selectedTicket.dispatch_pickup_code || 'Not generated'}
+                                </strong>
+                              </p>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleStatusProgression('COMPLETED', `Courier delivered consignment to ${selectedTicket.customer_name}.`)}
-                              className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 shrink-0"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                              <span>Mark Delivered &amp; Completed</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isGeneratingOtp}
+                                onClick={handleGenerateDispatchOtp}
+                                className="px-3 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <KeyRound className="w-4 h-4" />
+                                <span>{selectedTicket.dispatch_pickup_code ? 'Regen Rider OTP' : 'Generate Rider OTP'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEnteredDispatchOtp('');
+                                  setShowDispatchOtpModal(true);
+                                }}
+                                className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                                <span>Validate Rider OTP</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStatusProgression('COMPLETED', `Courier delivered consignment to ${selectedTicket.customer_name}.`)}
+                                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-sm cursor-pointer flex items-center gap-1.5"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                                <span>Mark Delivered &amp; Completed</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -2336,6 +2501,79 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                 <PauseCircle className="w-4 h-4" />
                 <span>{isHolding ? 'Holding...' : 'Confirm Hold Status'}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 11. VALIDATE RIDER DISPATCH OTP MODAL */}
+      {showDispatchOtpModal && selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-cyan-900 font-bold text-base">
+                <KeyRound className="w-5 h-5 text-cyan-600" />
+                <span>Validate Rider Dispatch OTP</span>
+              </div>
+              <button
+                onClick={() => setShowDispatchOtpModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-cyan-50 rounded-xl border border-cyan-200 text-xs text-cyan-950 space-y-1">
+              <div><strong>Ticket:</strong> {selectedTicket.ticket_number}</div>
+              <div><strong>Courier Rider:</strong> {selectedTicket.assigned_courier_name || 'Assigned Rider'}</div>
+              <div>
+                <strong>Active Rider Handover OTP:</strong>{' '}
+                <span className="font-mono font-bold px-2 py-0.5 rounded bg-white border border-cyan-300">
+                  {selectedTicket.dispatch_pickup_code || 'Not generated'}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1">
+                Enter 4-Digit Rider Dispatch Handover OTP <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                maxLength={6}
+                value={enteredDispatchOtp}
+                onChange={(e) => setEnteredDispatchOtp(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="Enter 4-digit OTP confirmed with rider"
+                className="w-full px-3 py-2.5 border-2 border-slate-300 rounded-xl text-center text-base font-mono tracking-widest font-bold focus:border-cyan-600 focus:outline-none text-slate-900"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isGeneratingOtp}
+                onClick={handleGenerateDispatchOtp}
+                className="px-3 py-2 text-xs font-semibold text-cyan-800 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 rounded-xl cursor-pointer"
+              >
+                {selectedTicket.dispatch_pickup_code ? 'Regenerate OTP' : 'Generate OTP'}
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDispatchOtpModal(false)}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isValidatingDispatchOtp || !enteredDispatchOtp.trim()}
+                  onClick={handleConfirmValidateDispatchOtp}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>{isValidatingDispatchOtp ? 'Validating...' : 'Confirm & Release Goods'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

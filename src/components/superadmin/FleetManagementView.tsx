@@ -3,48 +3,81 @@ import {
   Truck,
   Users,
   Building2,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
   Plus,
   Search,
-  Filter,
   DollarSign,
-  ShieldCheck,
   Phone,
-  Mail,
   MapPin,
-  ExternalLink,
-  ChevronRight,
-  RotateCcw,
   Key,
-  Lock,
   X,
-  FileText,
-  TrendingUp,
+  Edit3,
+  KeyRound,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   FleetPartner,
   CourierProfile,
   DeliveryTask,
   CourierEarning,
+  PharmacyTenant,
 } from '../../types';
 import { api } from '../../services/api';
 
-export const FleetManagementView: React.FC = () => {
+interface FleetManagementViewProps {
+  mode?: 'superadmin' | 'admin';
+  pharmacyId?: string;
+  pharmacyName?: string;
+  pharmacies?: PharmacyTenant[];
+}
+
+export const FleetManagementView: React.FC<FleetManagementViewProps> = ({
+  mode = 'superadmin',
+  pharmacyId,
+  pharmacyName,
+  pharmacies: propPharmacies,
+}) => {
+  const isSuperAdmin = mode === 'superadmin';
   const [activeSubTab, setActiveSubTab] = useState<'fleets' | 'couriers' | 'dispatch' | 'settlement'>('fleets');
   const [fleets, setFleets] = useState<FleetPartner[]>([]);
   const [couriers, setCouriers] = useState<CourierProfile[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryTask[]>([]);
   const [earnings, setEarnings] = useState<CourierEarning[]>([]);
+  const [allPharmacies, setAllPharmacies] = useState<PharmacyTenant[]>(propPharmacies || []);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pharmacyFilter, setPharmacyFilter] = useState<string>('all');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Modals
   const [showCreateFleetModal, setShowCreateFleetModal] = useState(false);
   const [showCreateCourierModal, setShowCreateCourierModal] = useState(false);
-  const [createdCourierCreds, setCreatedCourierCreds] = useState<any>(null);
+  const [editingFleet, setEditingFleet] = useState<FleetPartner | null>(null);
+  const [editingCourier, setEditingCourier] = useState<CourierProfile | null>(null);
+  const [assigningTarget, setAssigningTarget] = useState<{
+    type: 'fleet' | 'courier';
+    id: string;
+    name: string;
+    selectedIds: string[];
+    primaryId?: string;
+  } | null>(null);
+  const [resetTarget, setResetTarget] = useState<{
+    type: 'fleet' | 'courier';
+    id: string;
+    name: string;
+    email: string;
+  } | null>(null);
+  const [resetCustomPassword, setResetCustomPassword] = useState('');
+  const [resetRequireChange, setResetRequireChange] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [credentialsBanner, setCredentialsBanner] = useState<{
+    title: string;
+    email: string;
+    phone?: string;
+    provisional_password: string;
+    must_change_password?: boolean;
+  } | null>(null);
 
   // New Fleet Form
   const [fleetForm, setFleetForm] = useState({
@@ -56,6 +89,21 @@ export const FleetManagementView: React.FC = () => {
     operating_counties: 'Nairobi County, Kiambu County',
     commission_rate_pct: 15,
     notes: '',
+    assigned_pharmacy_ids: pharmacyId && !isSuperAdmin ? [pharmacyId] : ([] as string[]),
+  });
+
+  // Edit Fleet Form
+  const [editFleetForm, setEditFleetForm] = useState({
+    fleet_name: '',
+    business_registration: '',
+    contact_person: '',
+    phone: '',
+    email: '',
+    operating_counties: '',
+    commission_rate_pct: 15,
+    notes: '',
+    status: 'active' as 'active' | 'suspended' | 'inactive',
+    assigned_pharmacy_ids: [] as string[],
   });
 
   // New Courier Form
@@ -70,21 +118,56 @@ export const FleetManagementView: React.FC = () => {
     emergency_contact_name: '',
     emergency_contact_phone: '',
     emergency_contact_rel: 'Next of Kin',
+    assigned_pharmacy_ids: pharmacyId && !isSuperAdmin ? [pharmacyId] : ([] as string[]),
   });
+
+  // Edit Courier Form
+  const [editCourierForm, setEditCourierForm] = useState({
+    full_name: '',
+    phone: '',
+    email: '',
+    fleet_partner_id: '',
+    vehicle_type: 'motorbike' as 'motorbike' | 'bicycle' | 'car' | 'other',
+    vehicle_registration: '',
+    operating_area: '',
+    status: 'active' as 'active' | 'suspended' | 'inactive',
+    assigned_pharmacy_ids: [] as string[],
+  });
+
+  useEffect(() => {
+    if (propPharmacies && propPharmacies.length > 0) {
+      setAllPharmacies(propPharmacies);
+    }
+  }, [propPharmacies]);
 
   const loadData = async () => {
     try {
-      const [fleetList, courierList, deliveryList, earningsRes] = await Promise.all([
-        api.getFleetPartners().catch(() => []),
-        api.getFleetCouriers().catch(() => []),
+      const scopedPharmacyId = !isSuperAdmin ? pharmacyId : pharmacyFilter !== 'all' ? pharmacyFilter : undefined;
+      const [fleetList, courierList, deliveryList, earningsRes, fetchedPharmacies] = await Promise.all([
+        api.getFleetPartners(scopedPharmacyId).catch(() => []),
+        api.getFleetCouriers(undefined, scopedPharmacyId).catch(() => []),
         api.getDeliveryTasks().catch(() => []),
         api.getCourierEarnings().catch(() => ({ success: false, earnings: [] })),
+        isSuperAdmin && (!propPharmacies || propPharmacies.length === 0)
+          ? api.getPharmacies().catch(() => [])
+          : Promise.resolve(propPharmacies || []),
       ]);
 
       setFleets(fleetList || []);
       setCouriers(courierList || []);
-      setDeliveries(deliveryList || []);
-      setEarnings(earningsRes?.earnings || []);
+      setDeliveries(
+        !isSuperAdmin && pharmacyId
+          ? (deliveryList || []).filter((d) => d.pharmacy_id === pharmacyId)
+          : deliveryList || []
+      );
+      setEarnings(
+        !isSuperAdmin && pharmacyId
+          ? (earningsRes?.earnings || []).filter((e) => e.pharmacy_id === pharmacyId)
+          : earningsRes?.earnings || []
+      );
+      if (isSuperAdmin && Array.isArray(fetchedPharmacies) && fetchedPharmacies.length > 0) {
+        setAllPharmacies(fetchedPharmacies);
+      }
     } catch (err) {
       console.error('Error loading fleet operations data:', err);
     } finally {
@@ -94,15 +177,26 @@ export const FleetManagementView: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [pharmacyId, pharmacyFilter, isSuperAdmin]);
+
+  const toggleSelection = (list: string[], id: string): string[] =>
+    list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
   const handleCreateFleetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIsSubmitting(true);
     try {
       const counties = fleetForm.operating_counties.split(',').map((c) => c.trim()).filter(Boolean);
       const res = await api.createFleetPartner({
-        ...fleetForm,
+        fleet_name: fleetForm.fleet_name,
+        business_registration: fleetForm.business_registration,
+        contact_person: fleetForm.contact_person,
+        phone: fleetForm.phone,
+        email: fleetForm.email,
         operating_counties: counties,
+        commission_rate_pct: fleetForm.commission_rate_pct,
+        notes: fleetForm.notes,
+        assigned_pharmacy_ids: !isSuperAdmin && pharmacyId ? [pharmacyId] : fleetForm.assigned_pharmacy_ids,
       });
       setFeedback({ type: 'success', message: res.message || 'Fleet partner successfully registered!' });
       setShowCreateFleetModal(false);
@@ -115,16 +209,68 @@ export const FleetManagementView: React.FC = () => {
         operating_counties: 'Nairobi County, Kiambu County',
         commission_rate_pct: 15,
         notes: '',
+        assigned_pharmacy_ids: pharmacyId && !isSuperAdmin ? [pharmacyId] : [],
       });
       await loadData();
       setTimeout(() => setFeedback(null), 4000);
     } catch (e: any) {
       setFeedback({ type: 'error', message: e.message || 'Failed to create fleet partner' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const openEditFleetModal = (fleet: FleetPartner) => {
+    setEditingFleet(fleet);
+    setEditFleetForm({
+      fleet_name: fleet.fleet_name,
+      business_registration: fleet.business_registration || '',
+      contact_person: fleet.contact_person,
+      phone: fleet.phone,
+      email: fleet.email,
+      operating_counties: (fleet.operating_counties || []).join(', '),
+      commission_rate_pct: fleet.commission_rate_pct ?? 15,
+      notes: fleet.notes || '',
+      status: fleet.status || 'active',
+      assigned_pharmacy_ids: fleet.assigned_pharmacy_ids || [],
+    });
+  };
+
+  const handleEditFleetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingFleet) return;
+    setIsSubmitting(true);
+    try {
+      const counties = editFleetForm.operating_counties.split(',').map((c) => c.trim()).filter(Boolean);
+      const payload: Partial<FleetPartner> = {
+        fleet_name: editFleetForm.fleet_name,
+        business_registration: editFleetForm.business_registration,
+        contact_person: editFleetForm.contact_person,
+        phone: editFleetForm.phone,
+        email: editFleetForm.email,
+        operating_counties: counties,
+        commission_rate_pct: editFleetForm.commission_rate_pct,
+        notes: editFleetForm.notes,
+        status: editFleetForm.status,
+      };
+      if (isSuperAdmin) {
+        payload.assigned_pharmacy_ids = editFleetForm.assigned_pharmacy_ids;
+      }
+      const res = await api.updateFleetPartner(editingFleet.id, payload);
+      setFeedback({ type: 'success', message: res.message || 'Fleet partner updated.' });
+      setEditingFleet(null);
+      await loadData();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (e: any) {
+      setFeedback({ type: 'error', message: e.message || 'Failed to update fleet partner' });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCreateCourierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIsSubmitting(true);
     try {
       const res = await api.createFleetCourier({
         full_name: courierForm.full_name,
@@ -139,9 +285,16 @@ export const FleetManagementView: React.FC = () => {
           phone: courierForm.emergency_contact_phone || courierForm.phone,
           relationship: courierForm.emergency_contact_rel || 'Next of Kin',
         },
+        assigned_pharmacy_ids: !isSuperAdmin && pharmacyId ? [pharmacyId] : courierForm.assigned_pharmacy_ids,
       });
 
-      setCreatedCourierCreds(res.provisional_credentials);
+      setCredentialsBanner({
+        title: `New Courier Credentials — ${res.courier.full_name}`,
+        email: res.provisional_credentials.email,
+        phone: res.provisional_credentials.phone,
+        provisional_password: res.provisional_credentials.provisional_password,
+        must_change_password: res.provisional_credentials.must_change_password,
+      });
       setFeedback({ type: 'success', message: res.message || 'Courier account successfully created!' });
       setShowCreateCourierModal(false);
       setCourierForm({
@@ -155,10 +308,116 @@ export const FleetManagementView: React.FC = () => {
         emergency_contact_name: '',
         emergency_contact_phone: '',
         emergency_contact_rel: 'Next of Kin',
+        assigned_pharmacy_ids: pharmacyId && !isSuperAdmin ? [pharmacyId] : [],
       });
       await loadData();
     } catch (e: any) {
       setFeedback({ type: 'error', message: e.message || 'Failed to register courier profile' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const openEditCourierModal = (c: CourierProfile) => {
+    setEditingCourier(c);
+    setEditCourierForm({
+      full_name: c.full_name,
+      phone: c.phone,
+      email: c.email,
+      fleet_partner_id: c.fleet_partner_id || 'independent',
+      vehicle_type: c.vehicle_type || 'motorbike',
+      vehicle_registration: c.vehicle_registration || '',
+      operating_area: c.operating_area || '',
+      status: c.status || 'active',
+      assigned_pharmacy_ids: c.assigned_pharmacy_ids || [],
+    });
+  };
+
+  const handleEditCourierSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCourier) return;
+    setIsSubmitting(true);
+    try {
+      const payload: Partial<CourierProfile> = {
+        full_name: editCourierForm.full_name,
+        phone: editCourierForm.phone,
+        email: editCourierForm.email,
+        fleet_partner_id: editCourierForm.fleet_partner_id,
+        vehicle_type: editCourierForm.vehicle_type,
+        vehicle_registration: editCourierForm.vehicle_registration,
+        operating_area: editCourierForm.operating_area,
+        status: editCourierForm.status,
+      };
+      if (isSuperAdmin) {
+        payload.assigned_pharmacy_ids = editCourierForm.assigned_pharmacy_ids;
+      }
+      const res = await api.updateFleetCourier(editingCourier.id, payload);
+      setFeedback({ type: 'success', message: res.message || 'Courier profile updated.' });
+      setEditingCourier(null);
+      await loadData();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (e: any) {
+      setFeedback({ type: 'error', message: e.message || 'Failed to update courier profile' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assigningTarget) return;
+    setIsSubmitting(true);
+    try {
+      if (assigningTarget.type === 'fleet') {
+        const res = await api.assignFleetPartnerPharmacies(assigningTarget.id, assigningTarget.selectedIds);
+        setFeedback({ type: 'success', message: res.message });
+      } else {
+        const res = await api.assignFleetCourierPharmacies(assigningTarget.id, {
+          assigned_pharmacy_ids: assigningTarget.selectedIds,
+          primary_pharmacy_id: assigningTarget.primaryId || assigningTarget.selectedIds[0],
+        });
+        setFeedback({ type: 'success', message: res.message });
+      }
+      setAssigningTarget(null);
+      await loadData();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (e: any) {
+      setFeedback({ type: 'error', message: e.message || 'Failed to update pharmacy assignment' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        new_password: resetCustomPassword.trim() || undefined,
+        require_change: resetRequireChange,
+      };
+      const res =
+        resetTarget.type === 'fleet'
+          ? await api.resetFleetPartnerPassword(resetTarget.id, payload)
+          : await api.resetFleetCourierPassword(resetTarget.id, payload);
+
+      setCredentialsBanner({
+        title: `Password Reset — ${resetTarget.name} (${resetTarget.type === 'fleet' ? 'Fleet Partner' : 'Courier Rider'})`,
+        email: res.credentials.email,
+        phone: res.credentials.phone,
+        provisional_password: res.credentials.provisional_password,
+        must_change_password: res.credentials.must_change_password,
+      });
+      setFeedback({ type: 'success', message: res.message });
+      setResetTarget(null);
+      setResetCustomPassword('');
+      setResetRequireChange(true);
+      await loadData();
+    } catch (e: any) {
+      setFeedback({ type: 'error', message: e.message || 'Failed to reset password' });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -186,6 +445,16 @@ export const FleetManagementView: React.FC = () => {
     }
   };
 
+  const handleGenerateDispatchOtp = async (taskId: string) => {
+    try {
+      const res = await api.generateDeliveryPickupOtp(taskId);
+      setFeedback({ type: 'success', message: res.message });
+      await loadData();
+    } catch (e: any) {
+      setFeedback({ type: 'error', message: e.message || 'Failed to generate OTP' });
+    }
+  };
+
   // Filtered Couriers
   const filteredCouriers = couriers.filter((c) => {
     const q = searchQuery.toLowerCase();
@@ -193,9 +462,82 @@ export const FleetManagementView: React.FC = () => {
       c.full_name.toLowerCase().includes(q) ||
       c.courier_id_code.toLowerCase().includes(q) ||
       c.phone.includes(q) ||
+      c.email.toLowerCase().includes(q) ||
       c.fleet_partner_name.toLowerCase().includes(q)
     );
   });
+
+  const renderPharmacyBadges = (assignedPharmacies?: FleetPartner['assigned_pharmacies'], assignedIds?: string[]) => {
+    if (assignedPharmacies && assignedPharmacies.length > 0) {
+      return (
+        <div className="flex flex-wrap gap-1 mt-1.5">
+          {assignedPharmacies.map((ph) => (
+            <span
+              key={ph.id}
+              className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
+            >
+              {ph.name}
+            </span>
+          ))}
+        </div>
+      );
+    }
+    if (assignedIds && assignedIds.length > 0) {
+      return (
+        <div className="flex flex-wrap gap-1 mt-1.5">
+          {assignedIds.map((pid) => {
+            const ph = allPharmacies.find((p) => p.id === pid);
+            return (
+              <span
+                key={pid}
+                className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold"
+              >
+                {ph?.name || pid}
+              </span>
+            );
+          })}
+        </div>
+      );
+    }
+    return (
+      <span className="inline-block mt-1.5 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-medium">
+        All Pharmacies (Global Network)
+      </span>
+    );
+  };
+
+  const renderPharmacyChecklist = (selectedIds: string[], onToggle: (id: string) => void) => (
+    <div className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2 max-h-44 overflow-y-auto">
+      <p className="text-[11px] text-slate-500">
+        Leave unchecked for global access across all pharmacies, or select specific pharmacies:
+      </p>
+      {allPharmacies.length === 0 ? (
+        <p className="text-[11px] text-slate-400 italic">No pharmacy tenants loaded.</p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {allPharmacies.map((ph) => {
+            const checked = selectedIds.includes(ph.id);
+            return (
+              <label
+                key={ph.id}
+                className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                  checked ? 'bg-blue-50 border-blue-300 text-blue-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => onToggle(ph.id)}
+                  className="rounded border-slate-300 text-blue-600"
+                />
+                <span className="truncate">{ph.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -211,20 +553,36 @@ export const FleetManagementView: React.FC = () => {
                 Fleet Logistics &amp; Courier Portal Management
               </h2>
               <p className="text-xs text-slate-500">
-                Centralized SuperAdmin governance over Courier Fleet Partners, Rider accounts, OTP proof of delivery, and payout reconciliation.
+                {isSuperAdmin
+                  ? 'Centralized governance over Fleet Courier Partners, Rider accounts, pharmacy assignments, password resets, and OTP dispatch.'
+                  : `Facility fleet logistics for ${pharmacyName || 'your pharmacy'}: create, edit, and reset credentials for fleet partners & assigned couriers.`}
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isSuperAdmin && allPharmacies.length > 0 && (
+            <select
+              value={pharmacyFilter}
+              onChange={(e) => setPharmacyFilter(e.target.value)}
+              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+            >
+              <option value="all">Filter: All Pharmacies</option>
+              {allPharmacies.map((ph) => (
+                <option key={ph.id} value={ph.id}>
+                  {ph.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => setShowCreateFleetModal(true)}
             className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Create Fleet Partner</span>
+            <span>Create Fleet Partner</span>
           </button>
           <button
             type="button"
@@ -232,7 +590,7 @@ export const FleetManagementView: React.FC = () => {
             className="px-3.5 py-2 bg-orange-600 hover:bg-orange-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Register Courier Rider</span>
+            <span>Register Courier Account</span>
           </button>
         </div>
       </div>
@@ -252,35 +610,44 @@ export const FleetManagementView: React.FC = () => {
         </div>
       )}
 
-      {/* Provisional Credentials Popup Banner */}
-      {createdCourierCreds && (
+      {/* Credentials Popup Banner (Creation & Password Reset) */}
+      {credentialsBanner && (
         <div className="p-4 bg-orange-50 border-2 border-orange-300 rounded-2xl space-y-2 text-xs text-slate-800">
           <div className="flex items-center justify-between">
             <span className="font-bold text-orange-950 flex items-center gap-1.5">
               <Key className="w-4 h-4 text-orange-600" />
-              <span>New Courier Provisional Credentials Generated</span>
+              <span>{credentialsBanner.title}</span>
             </span>
             <button
-              onClick={() => setCreatedCourierCreds(null)}
+              onClick={() => setCredentialsBanner(null)}
               className="text-xs text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
             >
               Dismiss ✕
             </button>
           </div>
           <p className="text-slate-600">
-            Share these login credentials with the courier rider. A password change will be enforced on first login:
+            Share these Courier Portal credentials securely with the account holder:
           </p>
           <div className="p-3 bg-white rounded-xl border border-orange-200 font-mono text-xs space-y-1">
-            <p><strong>Username / Email:</strong> {createdCourierCreds.email}</p>
-            <p><strong>Mobile Phone:</strong> {createdCourierCreds.phone}</p>
-            <p><strong>Temporary Password:</strong> <span className="bg-orange-100 px-2 py-0.5 rounded text-orange-950 font-bold">{createdCourierCreds.provisional_password}</span></p>
-            <p className="text-[11px] text-slate-500 font-sans pt-1">Rider Portal Login: Select "Option C: Courier &amp; Rider Portal" on AfyaConnect login page.</p>
+            <p><strong>Username / Email:</strong> {credentialsBanner.email}</p>
+            {credentialsBanner.phone && <p><strong>Mobile Phone:</strong> {credentialsBanner.phone}</p>}
+            <p>
+              <strong>Temporary / Reset Password:</strong>{' '}
+              <span className="bg-orange-100 px-2 py-0.5 rounded text-orange-950 font-bold">
+                {credentialsBanner.provisional_password}
+              </span>
+            </p>
+            <p className="text-[11px] text-slate-500 font-sans pt-1">
+              {credentialsBanner.must_change_password
+                ? 'Password change will be enforced on next Courier Portal login.'
+                : 'Account can sign in immediately with this password.'}
+            </p>
           </div>
         </div>
       )}
 
       {/* Subtab Navigation Strip */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         <button
           onClick={() => setActiveSubTab('fleets')}
           className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 ${
@@ -301,7 +668,7 @@ export const FleetManagementView: React.FC = () => {
           }`}
         >
           <Users className="w-3.5 h-3.5" />
-          <span>Courier Profiles ({couriers.length})</span>
+          <span>Courier Accounts ({couriers.length})</span>
         </button>
         <button
           onClick={() => setActiveSubTab('dispatch')}
@@ -332,61 +699,126 @@ export const FleetManagementView: React.FC = () => {
       {/* ========================================================================= */}
       {activeSubTab === 'fleets' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {fleets.map((fleet) => (
-              <div
-                key={fleet.id}
-                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between space-y-4"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-bold text-slate-900 text-sm">{fleet.fleet_name}</h3>
-                      <span className="font-mono text-[10px] text-slate-400 block mt-0.5">{fleet.business_registration}</span>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        fleet.status === 'active'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-700 border border-amber-200'
-                      }`}
-                    >
-                      {fleet.status.toUpperCase()}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 space-y-1.5 text-xs text-slate-600">
-                    <p className="flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Contact: <strong>{fleet.contact_person}</strong></span>
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{fleet.phone}</span>
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{fleet.operating_counties.join(', ')}</span>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+          {isLoading ? (
+            <div className="p-8 text-center text-xs text-slate-500">Loading fleet courier partners...</div>
+          ) : fleets.length === 0 ? (
+            <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+              No Fleet Courier Partners found for this view. Click "Create Fleet Partner" to register one.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {fleets.map((fleet) => (
+                <div
+                  key={fleet.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between space-y-4"
+                >
                   <div>
-                    <span className="text-slate-400 text-[11px]">Commission:</span>
-                    <strong className="text-slate-900 ml-1">{fleet.commission_rate_pct}%</strong>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-sm">{fleet.fleet_name}</h3>
+                        <span className="font-mono text-[10px] text-slate-400 block mt-0.5">{fleet.business_registration}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          fleet.status === 'active'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}
+                      >
+                        {fleet.status.toUpperCase()}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 space-y-1.5 text-xs text-slate-600">
+                      <p className="flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Contact: <strong>{fleet.contact_person}</strong></span>
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{fleet.phone} · {fleet.email}</span>
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{fleet.operating_counties.join(', ')}</span>
+                      </p>
+                    </div>
+
+                    <div className="mt-3 pt-2 border-t border-slate-100">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                        Assigned Pharmacies
+                      </span>
+                      {renderPharmacyBadges(fleet.assigned_pharmacies, fleet.assigned_pharmacy_ids)}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleFleetStatus(fleet)}
-                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer transition-colors"
-                  >
-                    {fleet.status === 'active' ? 'Suspend Fleet' : 'Activate Fleet'}
-                  </button>
+
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <div>
+                        <span className="text-slate-400 text-[11px]">Commission:</span>
+                        <strong className="text-slate-900 ml-1">{fleet.commission_rate_pct}%</strong>
+                      </div>
+                      {fleet.password_reset_at && (
+                        <span className="text-[10px] text-slate-400">
+                          Pwd Reset: {new Date(fleet.password_reset_at).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditFleetModal(fleet)}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setResetTarget({
+                            type: 'fleet',
+                            id: fleet.id,
+                            name: fleet.fleet_name,
+                            email: fleet.email,
+                          })
+                        }
+                        className="px-2.5 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>Reset Password</span>
+                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAssigningTarget({
+                              type: 'fleet',
+                              id: fleet.id,
+                              name: fleet.fleet_name,
+                              selectedIds: fleet.assigned_pharmacy_ids || [],
+                            })
+                          }
+                          className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Building2 className="w-3 h-3" />
+                          <span>Assign Pharmacies</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFleetStatus(fleet)}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer ml-auto"
+                      >
+                        {fleet.status === 'active' ? 'Suspend' : 'Activate'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -400,13 +832,13 @@ export const FleetManagementView: React.FC = () => {
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Search couriers by name, ID, phone..."
+                placeholder="Search couriers by name, ID, email, phone..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-4 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800"
               />
             </div>
-            <span className="text-xs text-slate-500 font-mono">{filteredCouriers.length} Riders Active</span>
+            <span className="text-xs text-slate-500 font-mono">{filteredCouriers.length} Rider Accounts</span>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
@@ -415,12 +847,11 @@ export const FleetManagementView: React.FC = () => {
                 <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <tr>
                     <th className="py-3 px-4 font-semibold">Courier ID</th>
-                    <th className="py-3 px-4 font-semibold">Full Name</th>
+                    <th className="py-3 px-4 font-semibold">Full Name &amp; Contact</th>
                     <th className="py-3 px-4 font-semibold">Fleet Partner</th>
+                    <th className="py-3 px-4 font-semibold">Assigned Pharmacies</th>
                     <th className="py-3 px-4 font-semibold">Vehicle</th>
-                    <th className="py-3 px-4 font-semibold">Operating Area</th>
                     <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Rating</th>
                     <th className="py-3 px-4 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
@@ -430,16 +861,19 @@ export const FleetManagementView: React.FC = () => {
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{c.courier_id_code}</td>
                       <td className="py-3 px-4">
                         <span className="font-bold text-slate-900 block">{c.full_name}</span>
-                        <span className="text-slate-400 text-[11px]">{c.phone}</span>
+                        <span className="text-slate-500 text-[11px] block">{c.phone}</span>
+                        <span className="text-slate-400 text-[10px] font-mono">{c.email}</span>
                       </td>
                       <td className="py-3 px-4 text-slate-700">{c.fleet_partner_name}</td>
+                      <td className="py-3 px-4">
+                        {renderPharmacyBadges(c.assigned_pharmacies, c.assigned_pharmacy_ids)}
+                      </td>
                       <td className="py-3 px-4">
                         <span className="capitalize">{c.vehicle_type}</span>
                         {c.vehicle_registration && (
                           <span className="block font-mono text-[10px] text-slate-500">{c.vehicle_registration}</span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-600">{c.operating_area}</td>
                       <td className="py-3 px-4">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -456,20 +890,67 @@ export const FleetManagementView: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-amber-600">
-                        ⭐ {c.avg_rating || 5.0} ({c.ratings_count || 0})
-                      </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleCourierStatus(c)}
-                          className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"
-                        >
-                          {c.status === 'active' ? 'Suspend' : 'Activate'}
-                        </button>
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditCourierModal(c)}
+                            className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setResetTarget({
+                                type: 'courier',
+                                id: c.id,
+                                name: c.full_name,
+                                email: c.email,
+                              })
+                            }
+                            className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Reset Pwd</span>
+                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAssigningTarget({
+                                  type: 'courier',
+                                  id: c.id,
+                                  name: c.full_name,
+                                  selectedIds: c.assigned_pharmacy_ids || [],
+                                  primaryId: c.primary_pharmacy_id,
+                                })
+                              }
+                              className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Building2 className="w-3 h-3" />
+                              <span>Assign</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCourierStatus(c)}
+                            className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"
+                          >
+                            {c.status === 'active' ? 'Suspend' : 'Activate'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
+                  {filteredCouriers.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        No individual courier accounts match your current filter.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -484,8 +965,10 @@ export const FleetManagementView: React.FC = () => {
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-slate-900 text-xs">Live Cross-Facility Delivery Orders</h3>
-              <p className="text-[11px] text-slate-500">Track handover codes, customer OTP verification and courier assignments</p>
+              <h3 className="font-bold text-slate-900 text-xs">Synchronized Delivery Operations &amp; OTP Verification</h3>
+              <p className="text-[11px] text-slate-500">
+                Real-time view of pharmacy origin, order references, rider dispatch OTPs, and customer POD OTPs
+              </p>
             </div>
             <span className="text-xs text-slate-600 font-mono">{deliveries.length} Total Orders</span>
           </div>
@@ -494,20 +977,28 @@ export const FleetManagementView: React.FC = () => {
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <tr>
-                  <th className="py-3 px-4 font-semibold">Order</th>
+                  <th className="py-3 px-4 font-semibold">Task / Order Ref</th>
                   <th className="py-3 px-4 font-semibold">Dispensary</th>
                   <th className="py-3 px-4 font-semibold">Recipient</th>
                   <th className="py-3 px-4 font-semibold">Courier Assigned</th>
-                  <th className="py-3 px-4 font-semibold">Handover Code</th>
-                  <th className="py-3 px-4 font-semibold">Customer OTP</th>
+                  <th className="py-3 px-4 font-semibold">Rider Dispatch OTP</th>
+                  <th className="py-3 px-4 font-semibold">Customer POD OTP</th>
                   <th className="py-3 px-4 font-semibold">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {deliveries.slice(0, 25).map((del) => (
                   <tr key={del.id} className="hover:bg-slate-50/60">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{del.task_code || '#AC-ORDER'}</td>
-                    <td className="py-3 px-4 text-slate-700">{del.pharmacy_name || 'AfyaConnect'}</td>
+                    <td className="py-3 px-4">
+                      <span className="font-mono font-bold text-slate-900 block">{del.task_code || '#AC-ORDER'}</span>
+                      <span className="text-[10px] text-slate-500 font-mono">
+                        {del.order_number || del.ticket_number || ''}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="font-semibold text-slate-800 block">{del.pharmacy_name || 'AfyaConnect'}</span>
+                      <span className="text-[10px] text-slate-400">{del.pharmacy_code || del.pharmacy_phone || ''}</span>
+                    </td>
                     <td className="py-3 px-4">
                       <span className="font-bold text-slate-900 block">{del.recipient_name}</span>
                       <span className="text-slate-400 text-[11px] truncate max-w-[160px] block">{del.delivery_address}</span>
@@ -519,11 +1010,24 @@ export const FleetManagementView: React.FC = () => {
                         <span className="text-amber-600 font-semibold">Unassigned / In Queue</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 font-mono font-bold text-cyan-800">
-                      {del.pickup_code || '1048'}
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                          {del.pickup_code || '----'}
+                        </span>
+                        {del.status !== 'delivered' && (
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateDispatchOtp(del.id)}
+                            className="text-[10px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                          >
+                            {del.pickup_code ? 'Regen' : 'Generate'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-emerald-800">
-                      {del.delivery_otp || '123456'}
+                      {del.delivery_otp || 'Pending'}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -531,10 +1035,10 @@ export const FleetManagementView: React.FC = () => {
                           del.status === 'delivered'
                             ? 'bg-emerald-100 text-emerald-800'
                             : del.status === 'out_for_delivery'
-                            ? 'bg-orange-100 text-orange-800'
-                            : del.status === 'accepted'
-                            ? 'bg-purple-100 text-purple-800'
-                            : 'bg-slate-100 text-slate-700'
+                              ? 'bg-orange-100 text-orange-800'
+                              : del.status === 'accepted' || del.status === 'assigned'
+                                ? 'bg-purple-100 text-purple-800'
+                                : 'bg-slate-100 text-slate-700'
                         }`}
                       >
                         {del.status.toUpperCase()}
@@ -581,8 +1085,8 @@ export const FleetManagementView: React.FC = () => {
 
       {/* MODAL: CREATE FLEET PARTNER */}
       {showCreateFleetModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-8">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-sm">Create Fleet Courier Partner</h3>
               <button onClick={() => setShowCreateFleetModal(false)} className="text-slate-400 hover:text-slate-700">
@@ -675,6 +1179,15 @@ export const FleetManagementView: React.FC = () => {
                 />
               </div>
 
+              {isSuperAdmin && (
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Assign to Specific Pharmacies</label>
+                  {renderPharmacyChecklist(fleetForm.assigned_pharmacy_ids, (id) =>
+                    setFleetForm({ ...fleetForm, assigned_pharmacy_ids: toggleSelection(fleetForm.assigned_pharmacy_ids, id) })
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-2 pt-3">
                 <button
                   type="button"
@@ -685,9 +1198,147 @@ export const FleetManagementView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md disabled:opacity-50"
                 >
-                  Save Fleet Partner
+                  {isSubmitting ? 'Saving...' : 'Save Fleet Partner'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT FLEET PARTNER */}
+      {editingFleet && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm">Edit Fleet Partner — {editingFleet.fleet_name}</h3>
+              <button onClick={() => setEditingFleet(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditFleetSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="text-slate-700 block mb-1 font-semibold">Fleet Company Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={editFleetForm.fleet_name}
+                  onChange={(e) => setEditFleetForm({ ...editFleetForm, fleet_name: e.target.value })}
+                  className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Business Reg / ID</label>
+                  <input
+                    type="text"
+                    value={editFleetForm.business_registration}
+                    onChange={(e) => setEditFleetForm({ ...editFleetForm, business_registration: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Commission %</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={editFleetForm.commission_rate_pct}
+                    onChange={(e) => setEditFleetForm({ ...editFleetForm, commission_rate_pct: Number(e.target.value) })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Contact Person *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editFleetForm.contact_person}
+                    onChange={(e) => setEditFleetForm({ ...editFleetForm, contact_person: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Account Status</label>
+                  <select
+                    value={editFleetForm.status}
+                    onChange={(e) => setEditFleetForm({ ...editFleetForm, status: e.target.value as any })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  >
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Phone *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editFleetForm.phone}
+                    onChange={(e) => setEditFleetForm({ ...editFleetForm, phone: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editFleetForm.email}
+                    onChange={(e) => setEditFleetForm({ ...editFleetForm, email: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-slate-700 block mb-1 font-semibold">Operating Counties</label>
+                <input
+                  type="text"
+                  value={editFleetForm.operating_counties}
+                  onChange={(e) => setEditFleetForm({ ...editFleetForm, operating_counties: e.target.value })}
+                  className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                />
+              </div>
+
+              {isSuperAdmin && (
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Assigned Pharmacies</label>
+                  {renderPharmacyChecklist(editFleetForm.assigned_pharmacy_ids, (id) =>
+                    setEditFleetForm({
+                      ...editFleetForm,
+                      assigned_pharmacy_ids: toggleSelection(editFleetForm.assigned_pharmacy_ids, id),
+                    })
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingFleet(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md disabled:opacity-50"
+                >
+                  {isSubmitting ? 'Updating...' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -697,8 +1348,8 @@ export const FleetManagementView: React.FC = () => {
 
       {/* MODAL: REGISTER COURIER PROFILE */}
       {showCreateCourierModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-8">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="font-bold text-slate-900 text-sm">Register Individual Courier Account</h3>
               <button onClick={() => setShowCreateCourierModal(false)} className="text-slate-400 hover:text-slate-700">
@@ -746,13 +1397,13 @@ export const FleetManagementView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-slate-700 block mb-1 font-semibold">Fleet Partner *</label>
+                  <label className="text-slate-700 block mb-1 font-semibold">Fleet Partner</label>
                   <select
                     value={courierForm.fleet_partner_id}
                     onChange={(e) => setCourierForm({ ...courierForm, fleet_partner_id: e.target.value })}
                     className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
                   >
-                    <option value="">Select Fleet Partner</option>
+                    <option value="">Independent / Default Fleet</option>
                     {fleets.map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.fleet_name}
@@ -798,6 +1449,15 @@ export const FleetManagementView: React.FC = () => {
                 </div>
               </div>
 
+              {isSuperAdmin && (
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Assign to Specific Pharmacies</label>
+                  {renderPharmacyChecklist(courierForm.assigned_pharmacy_ids, (id) =>
+                    setCourierForm({ ...courierForm, assigned_pharmacy_ids: toggleSelection(courierForm.assigned_pharmacy_ids, id) })
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center gap-2 pt-3">
                 <button
                   type="button"
@@ -808,9 +1468,281 @@ export const FleetManagementView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md disabled:opacity-50"
                 >
-                  Create Courier Account
+                  {isSubmitting ? 'Creating...' : 'Create Courier Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT COURIER PROFILE */}
+      {editingCourier && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm">
+                Edit Courier Account — {editingCourier.full_name} ({editingCourier.courier_id_code})
+              </h3>
+              <button onClick={() => setEditingCourier(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditCourierSubmit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editCourierForm.full_name}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, full_name: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Account Status</label>
+                  <select
+                    value={editCourierForm.status}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, status: e.target.value as any })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  >
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Mobile Phone *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editCourierForm.phone}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, phone: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Login Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editCourierForm.email}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, email: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Fleet Partner</label>
+                  <select
+                    value={editCourierForm.fleet_partner_id}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, fleet_partner_id: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  >
+                    <option value="independent">Independent Courier</option>
+                    {fleets.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.fleet_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Vehicle Type</label>
+                  <select
+                    value={editCourierForm.vehicle_type}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, vehicle_type: e.target.value as any })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  >
+                    <option value="motorbike">Motorbike (Boda)</option>
+                    <option value="bicycle">Bicycle</option>
+                    <option value="car">Car / Van</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Vehicle Registration</label>
+                  <input
+                    type="text"
+                    value={editCourierForm.vehicle_registration}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, vehicle_registration: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Operating Area</label>
+                  <input
+                    type="text"
+                    value={editCourierForm.operating_area}
+                    onChange={(e) => setEditCourierForm({ ...editCourierForm, operating_area: e.target.value })}
+                    className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900"
+                  />
+                </div>
+              </div>
+
+              {isSuperAdmin && (
+                <div>
+                  <label className="text-slate-700 block mb-1 font-semibold">Assigned Pharmacies</label>
+                  {renderPharmacyChecklist(editCourierForm.assigned_pharmacy_ids, (id) =>
+                    setEditCourierForm({
+                      ...editCourierForm,
+                      assigned_pharmacy_ids: toggleSelection(editCourierForm.assigned_pharmacy_ids, id),
+                    })
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingCourier(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md disabled:opacity-50"
+                >
+                  {isSubmitting ? 'Saving...' : 'Update Courier Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ASSIGN / REASSIGN PHARMACIES */}
+      {assigningTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm">
+                Assign / Reassign Pharmacies — {assigningTarget.name}
+              </h3>
+              <button onClick={() => setAssigningTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAssignSubmit} className="space-y-4 text-xs">
+              <p className="text-slate-600">
+                Select which pharmacies this {assigningTarget.type === 'fleet' ? 'Fleet Courier Partner' : 'Individual Courier'} is assigned to serve. Leave all unchecked to allow global dispatch across all facilities.
+              </p>
+
+              {renderPharmacyChecklist(assigningTarget.selectedIds, (id) =>
+                setAssigningTarget({
+                  ...assigningTarget,
+                  selectedIds: toggleSelection(assigningTarget.selectedIds, id),
+                })
+              )}
+
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setAssigningTarget({ ...assigningTarget, selectedIds: [] })}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                >
+                  Clear All (Set Global Availability)
+                </button>
+                <span className="text-xs font-semibold text-blue-700">
+                  {assigningTarget.selectedIds.length} Selected
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAssigningTarget(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSubmitting ? 'Saving...' : 'Save Pharmacy Assignment'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PASSWORD RESET FOR FLEET OR COURIER */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span>Reset Password — {resetTarget.name}</span>
+              </h3>
+              <button onClick={() => setResetTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleResetPasswordSubmit} className="space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-slate-500 block">Account Login Email</span>
+                <strong className="font-mono text-slate-900">{resetTarget.email}</strong>
+              </div>
+
+              <div>
+                <label className="text-slate-700 block mb-1 font-semibold">
+                  New Password (optional — leave blank to auto-generate)
+                </label>
+                <input
+                  type="text"
+                  value={resetCustomPassword}
+                  onChange={(e) => setResetCustomPassword(e.target.value)}
+                  placeholder="Minimum 6 characters or leave blank"
+                  className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 font-mono"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resetRequireChange}
+                  onChange={(e) => setResetRequireChange(e.target.checked)}
+                  className="rounded border-amber-300"
+                />
+                <span>Require password change on next Courier Portal sign-in</span>
+              </label>
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResetTarget(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl text-xs cursor-pointer shadow-md disabled:opacity-50"
+                >
+                  {isSubmitting ? 'Resetting...' : 'Confirm Password Reset'}
                 </button>
               </div>
             </form>

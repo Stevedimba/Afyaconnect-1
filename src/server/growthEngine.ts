@@ -511,6 +511,7 @@ function buildOrEvaluateParticipantJourney(
       updated_at: nowIso,
       deleted_at: null,
     };
+    if (!db.participantJourneys) db.participantJourneys = [];
     db.participantJourneys.push(journey);
   }
 
@@ -587,6 +588,7 @@ function buildOrEvaluateParticipantJourney(
             !t.deleted_at
         );
         if (!taskExists) {
+          if (!db.onboardingTasks) db.onboardingTasks = [];
           db.onboardingTasks.unshift({
             id: `task-auto-${participantType}-${participantId}-${m.stage_key}`,
             task_code: `TSK-${Date.now().toString().slice(-5)}-${Math.floor(100 + Math.random() * 899)}`,
@@ -667,13 +669,14 @@ export function syncGrowthCentreFromProductionData(): UnifiedParticipantCrmRecor
     const completedConsults = custConsults.filter((c) => c.status === 'completed');
     const totalFulfilled = completedOrders.length + completedTickets.length + completedConsults.length;
 
+    const paidTicketStatuses = ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'];
     const paidOrders = custOrders.filter((o) => o.payment_status === 'paid');
-    const paidTickets = custTickets.filter((t) => t.payment_status === 'paid');
+    const paidTickets = custTickets.filter((t) => paidTicketStatuses.includes(t.status) || (t as any).payment_status === 'paid');
     const paidConsults = custConsults.filter((c) => c.payment_status === 'paid');
 
     const totalRevenue =
       paidOrders.reduce((s, o) => s + Number(o.total_kes || o.total_amount || 0), 0) +
-      paidTickets.reduce((s, t) => s + Number(t.quotation?.grand_total_kes || t.quoted_price || 0), 0) +
+      paidTickets.reduce((s, t) => s + Number(t.quotation?.grand_total_kes || (t as any).quoted_price || 0), 0) +
       paidConsults.reduce((s, c) => s + Number(c.fee_kes || c.fee_amount || 0), 0);
 
     const consents = (db.userConsents || []).filter((c) => c.user_id === user.id || c.customer_id === custId);
@@ -808,10 +811,11 @@ export function syncGrowthCentreFromProductionData(): UnifiedParticipantCrmRecor
       phPos.length;
 
     const totalOrders = phOrders.length + phTickets.length + phPos.length;
+    const paidTicketStatuses = ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'];
     const gmv =
       phOrders.filter((o) => o.payment_status === 'paid').reduce((s, o) => s + Number(o.total_kes || o.total_amount || 0), 0) +
-      phTickets.filter((t) => t.payment_status === 'paid').reduce((s, t) => s + Number(t.quotation?.grand_total_kes || 0), 0) +
-      phPos.reduce((s, p) => s + Number(p.total_amount || 0), 0);
+      phTickets.filter((t) => paidTicketStatuses.includes(t.status) || (t as any).payment_status === 'paid').reduce((s, t) => s + Number(t.quotation?.grand_total_kes || 0), 0) +
+      phPos.reduce((s, p) => s + Number(p.total_kes || 0), 0);
 
     const openComplaints =
       (db.participantFeedback || []).filter(
@@ -835,7 +839,7 @@ export function syncGrowthCentreFromProductionData(): UnifiedParticipantCrmRecor
     if ((ph.branches && ph.branches.length > 0) || ph.address) {
       sat.set('PHARM_BRANCH_PROFILE_SETUP', { at: enrolledAt, evidence: `${ph.branches?.length || 1} branch(es)` });
     }
-    if (comp?.direct_mpesa_paybill_or_till || (db.sasapayConfigs || []).some((s) => s.pharmacy_id === ph.id)) {
+    if (comp?.direct_mpesa_paybill_or_till || (db.sasapayConfigs || []).some((s) => s.pharmacy_tenant_id === ph.id)) {
       sat.set('PHARM_PAYMENT_SETTLEMENT_CONFIGURED', { at: comp?.updated_at || enrolledAt, evidence: 'Payment channel configured' });
     }
     if (invCount > 0) {
@@ -950,7 +954,7 @@ export function syncGrowthCentreFromProductionData(): UnifiedParticipantCrmRecor
       sat.set('COUR_FIRST_ONLINE_SHIFT', { at: cp.current_location?.last_updated || enrolledAt, evidence: cp.operating_area });
     }
     if (tasks.length > 0) {
-      sat.set('COUR_FIRST_DELIVERY_ACCEPTED', { at: tasks[0].created_at, evidence: `${tasks.length} dispatch(es)` });
+      sat.set('COUR_FIRST_DELIVERY_ACCEPTED', { at: tasks[0].accepted_at || tasks[0].scheduled_date, evidence: `${tasks.length} dispatch(es)` });
     }
     if (completedDeliveries > 0) {
       sat.set('COUR_FIRST_DELIVERY_COMPLETED', { at: proofs[0]?.delivered_at || nowIso, evidence: `${completedDeliveries} POD(s)` });
@@ -1277,12 +1281,13 @@ export async function dispatchGrowthCommunication(params: {
           db.inAppNotifications = db.inAppNotifications || [];
           db.inAppNotifications.unshift({
             id: `notif-g-${Date.now()}`,
+            recipient_role: 'admin',
             pharmacy_id: params.participant_id,
+            category: 'info',
             title: safeSubject,
             message: safeBody,
-            type: 'info',
-            is_read: false,
-            created_at: nowIso,
+            timestamp: nowIso,
+            read: false,
           });
         }
         providerRef = `INAPP-${Date.now()}`;
@@ -1461,22 +1466,23 @@ export function calculateCommercialKpis(windowDays: 7 | 30 | 60 | 90 = 30): Comm
     ...(db.customerOrders || []).filter((o) => inWindow(o.created_at)),
     ...(db.prescriptionTickets || []).filter((t) => inWindow(t.created_at)),
   ];
+  const paidTicketStatuses = ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'];
   const paidCustomerRevenue =
     (db.customerOrders || [])
       .filter((o) => o.payment_status === 'paid' && inWindow(o.created_at))
       .reduce((s, o) => s + Number(o.total_kes || o.total_amount || 0), 0) +
     (db.prescriptionTickets || [])
-      .filter((t) => t.payment_status === 'paid' && inWindow(t.created_at))
+      .filter((t) => (paidTicketStatuses.includes(t.status) || (t as any).payment_status === 'paid') && inWindow(t.created_at))
       .reduce((s, t) => s + Number(t.quotation?.grand_total_kes || 0), 0);
 
   const subRevenue = (db.paymentTransactions || [])
-    .filter((tx) => tx.status === 'paid' && inWindow(tx.paid_at || tx.created_at))
-    .reduce((s, tx) => s + Number(tx.amount_kes || 0), 0);
+    .filter((tx) => tx.payment_status === 'SUCCEEDED' && inWindow(tx.verified_at || tx.created_at))
+    .reduce((s, tx) => s + Number(tx.amount || 0), 0);
   const consultRevenue = (db.customerConsultations || [])
     .filter((c) => c.payment_status === 'paid' && inWindow(c.created_at))
     .reduce((s, c) => s + Number(c.fee_kes || c.fee_amount || 0), 0);
 
-  const deliveryTasksWin = (db.deliveryTasks || []).filter((d) => inWindow(d.created_at));
+  const deliveryTasksWin = (db.deliveryTasks || []).filter((d) => inWindow(d.accepted_at || d.scheduled_date || d.delivered_at));
   const deliveredWin = deliveryTasksWin.filter((d) => d.status === 'delivered');
 
   const consultsWin = (db.customerConsultations || []).filter((c) => inWindow(c.created_at));
@@ -1536,7 +1542,7 @@ export function calculateCommercialKpis(windowDays: 7 | 30 | 60 | 90 = 30): Comm
         100
       : null;
 
-  const pharmPaidInvoices = (db.invoices || []).filter((inv) => inv.status === 'paid' && inWindow(inv.paid_at || inv.created_at));
+  const pharmPaidInvoices = (db.invoices || []).filter((inv) => inv.status === 'PAID' && inWindow(inv.paid_at || inv.created_at));
   const refundsTotalKes = (db.refundTransactions || [])
     .filter((r) => r.status === 'COMPLETED' && inWindow(r.completed_at || r.created_at))
     .reduce((s, r) => s + Number(r.refund_amount_kes || 0), 0);

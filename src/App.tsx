@@ -256,27 +256,25 @@ export default function App() {
     setLoading(true);
     setDbError(null);
     try {
-      const [envData, phList] = await Promise.all([
-        api.getEnvironment().catch(() => null),
-        api.getPharmacies(),
-      ]);
-
+      const envData = await api.getEnvironment().catch(() => null);
       if (envData) {
         setEnvironment(envData.environment);
       }
 
-      setPharmacies(phList);
-      if (phList.length > 0) {
-        setActivePharmacy(phList[0]);
-      } else {
-        setActivePharmacy(null);
-      }
+      if (!isLoggedOut) {
+        const phList = await api.getPharmacies();
+        setPharmacies(phList);
+        if (phList.length > 0) {
+          setActivePharmacy(phList[0]);
+        } else {
+          setActivePharmacy(null);
+        }
 
-      // Load patients based on initial role
-      const s = getSession();
-      if (s.role !== 'superadmin' && s.role !== 'patient') {
-        const ptList = await api.getPatients().catch(() => []);
-        setPatients(ptList);
+        const s = getSession();
+        if (s.role !== 'superadmin' && s.role !== 'patient') {
+          const ptList = await api.getPatients().catch(() => []);
+          setPatients(ptList);
+        }
       }
     } catch (e: any) {
       console.error('[AfyaConnect] Error loading initial pharmacy records:', e);

@@ -31,6 +31,8 @@ import {
   BarChart3,
   Snowflake,
   MapPin,
+  KeyRound,
+  X,
 } from 'lucide-react';
 import {
   PatientRecord,
@@ -170,6 +172,22 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [deliverySearchQuery, setDeliverySearchQuery] = useState('');
   const [showScheduleDeliveryModal, setShowScheduleDeliveryModal] = useState(false);
   const [deliveryFeedback, setDeliveryFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [taskOtpModalTask, setTaskOtpModalTask] = useState<DeliveryTask | null>(null);
+  const [taskOtpInput, setTaskOtpInput] = useState('');
+  const [taskOtpError, setTaskOtpError] = useState<string | null>(null);
+  const [taskOtpLoading, setTaskOtpLoading] = useState(false);
+
+  // OTC Order Dispatch & OTP controls
+  const [orderCourierModalOrder, setOrderCourierModalOrder] = useState<any | null>(null);
+  const [availableOrderCouriers, setAvailableOrderCouriers] = useState<any[]>([]);
+  const [selectedOrderCourierId, setSelectedOrderCourierId] = useState('');
+  const [isAttachingOrderCourier, setIsAttachingOrderCourier] = useState(false);
+  const [orderOtpModalOrder, setOrderOtpModalOrder] = useState<any | null>(null);
+  const [orderOtpInput, setOrderOtpInput] = useState('');
+  const [orderIdDocInput, setOrderIdDocInput] = useState('');
+  const [orderOtpError, setOrderOtpError] = useState<string | null>(null);
+  const [orderOtpLoading, setOrderOtpLoading] = useState(false);
+  const [orderFeedback, setOrderFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // New Delivery Schedule Form
   const [newDeliveryForm, setNewDeliveryForm] = useState({
@@ -273,6 +291,113 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     } catch (err: any) {
       setDeliveryFeedback({ type: 'error', message: err.message || 'Failed to update delivery status' });
       setTimeout(() => setDeliveryFeedback(null), 3500);
+    }
+  };
+
+  const handleGenerateDeliveryPickupOtp = async (taskId: string) => {
+    try {
+      const res = await api.generateDeliveryPickupOtp(taskId);
+      setDeliveryTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
+      setDeliveryFeedback({ type: 'success', message: res.message });
+      setTimeout(() => setDeliveryFeedback(null), 5000);
+    } catch (err: any) {
+      setDeliveryFeedback({ type: 'error', message: err.message || 'Failed to generate Rider Handover OTP.' });
+      setTimeout(() => setDeliveryFeedback(null), 4000);
+    }
+  };
+
+  const handleValidateDeliveryPickupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!taskOtpModalTask) return;
+    setTaskOtpLoading(true);
+    setTaskOtpError(null);
+    try {
+      const res = await api.validateDeliveryPickupOtp(taskOtpModalTask.id, taskOtpInput.trim());
+      setDeliveryTasks((prev) => prev.map((t) => (t.id === taskOtpModalTask.id ? res.task : t)));
+      setTaskOtpModalTask(null);
+      setTaskOtpInput('');
+      setDeliveryFeedback({ type: 'success', message: res.message });
+      setTimeout(() => setDeliveryFeedback(null), 5000);
+    } catch (err: any) {
+      setTaskOtpError(err.message || 'Invalid Rider Handover OTP.');
+    } finally {
+      setTaskOtpLoading(false);
+    }
+  };
+
+  const handleOpenOrderCourierModal = async (ord: any) => {
+    setOrderCourierModalOrder(ord);
+    try {
+      const res = await api.getAvailableCouriers(ord.pharmacy_id || currentUser.pharmacy_id);
+      const list = res?.couriers || [];
+      setAvailableOrderCouriers(list);
+      if (list.length > 0) setSelectedOrderCourierId(list[0].id);
+    } catch {
+      setAvailableOrderCouriers([]);
+    }
+  };
+
+  const handleConfirmAttachOrderCourier = async () => {
+    if (!orderCourierModalOrder || !selectedOrderCourierId) return;
+    setIsAttachingOrderCourier(true);
+    try {
+      const matched = availableOrderCouriers.find((c) => c.id === selectedOrderCourierId);
+      const res = await api.attachCustomerOrderCourier(orderCourierModalOrder.id, {
+        courier_id: selectedOrderCourierId,
+        courier_name: matched?.full_name,
+        fleet_id: matched?.fleet_partner_id,
+        fleet_name: matched?.fleet_partner_name,
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+      setCustomerOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      if (res.delivery_task) {
+        setDeliveryTasks((prev) => [res.delivery_task, ...prev.filter((t) => t.id !== res.delivery_task.id)]);
+      }
+      setOrderCourierModalOrder(null);
+      setOrderFeedback({ type: 'success', message: res.message });
+      setTimeout(() => setOrderFeedback(null), 5000);
+    } catch (err: any) {
+      setOrderFeedback({ type: 'error', message: err.message || 'Failed to attach courier.' });
+      setTimeout(() => setOrderFeedback(null), 4500);
+    } finally {
+      setIsAttachingOrderCourier(false);
+    }
+  };
+
+  const handleGenerateOrderOtp = async (orderId: string) => {
+    try {
+      const res = await api.generateOrderPickupOtp(orderId, { user_name: currentUser.name });
+      setCustomerOrders((prev) => prev.map((o) => (o.id === orderId ? res.order : o)));
+      setOrderFeedback({ type: 'success', message: res.message });
+      setTimeout(() => setOrderFeedback(null), 5000);
+    } catch (err: any) {
+      setOrderFeedback({ type: 'error', message: err.message || 'Failed to generate OTP.' });
+      setTimeout(() => setOrderFeedback(null), 4000);
+    }
+  };
+
+  const handleValidateOrderOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orderOtpModalOrder) return;
+    setOrderOtpLoading(true);
+    setOrderOtpError(null);
+    try {
+      const res = await api.validateOrderPickupOtp(orderOtpModalOrder.id, {
+        pickup_code: orderOtpInput.trim(),
+        id_document_number: orderIdDocInput.trim() || undefined,
+        user_name: currentUser.name,
+      });
+      setCustomerOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      setOrderOtpModalOrder(null);
+      setOrderOtpInput('');
+      setOrderIdDocInput('');
+      setOrderFeedback({ type: 'success', message: res.message });
+      setTimeout(() => setOrderFeedback(null), 5000);
+    } catch (err: any) {
+      setOrderOtpError(err.message || 'Invalid OTP code.');
+    } finally {
+      setOrderOtpLoading(false);
     }
   };
 
@@ -857,6 +982,21 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 </span>
               </div>
 
+              {orderFeedback && (
+                <div
+                  className={`mb-3 p-3 rounded-xl border text-xs font-semibold flex items-center justify-between ${
+                    orderFeedback.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  <span>{orderFeedback.message}</span>
+                  <button type="button" onClick={() => setOrderFeedback(null)} className="text-xs underline cursor-pointer">
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               {customerOrders.length === 0 && customerRxUploads.length === 0 ? (
                 <div className="p-6 bg-slate-50 rounded-xl text-center text-xs text-slate-400">
                   No online patient orders received yet for this pharmacy branch.
@@ -869,6 +1009,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                     const deliveryFee = ord.delivery_fee_kes ?? ord.delivery_fee ?? (ord.delivery_type === 'delivery' ? 150 : 0);
                     const serviceFee = ord.service_fee_kes ?? 30;
                     const totalBill = ord.total_amount ?? ord.total_kes ?? (productFees + deliveryFee + serviceFee);
+                    const isDeliveryOrder = ord.delivery_type === 'delivery';
+                    const activeOrderOtp = isDeliveryOrder ? ord.dispatch_pickup_code : ord.pickup_verification_code;
 
                     return (
                       <div key={ord.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
@@ -883,6 +1025,9 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-50 text-blue-800 border border-blue-200">
                               {ord.order_type === 'prescription' ? 'Prescription Order' : 'OTC Medicine Order'}
                             </span>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-700 border border-slate-200">
+                              {isDeliveryOrder ? 'Delivery' : 'In-Store Pickup'}
+                            </span>
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
                               {ord.status}
                             </span>
@@ -893,7 +1038,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                         <div className="divide-y divide-slate-200/60 bg-white rounded-lg border border-slate-200 px-3 py-2">
                           {(ord.items || []).map((it: any, i: number) => (
                             <div key={i} className="py-1 flex justify-between items-center text-slate-700">
-                              <span>{it.medicine_name || it.brand_name} × {it.quantity}</span>
+                              <span>{it.medicine_name || it.product_name || it.brand_name || it.name} × {it.quantity}</span>
                               <span className="font-semibold text-slate-900">KES {(it.total_price ?? it.total_kes ?? 0).toLocaleString()}</span>
                             </div>
                           ))}
@@ -917,7 +1062,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                               <span>Delivery fees (to be paid to the rider)</span>
                             </span>
                             <span className="font-semibold text-slate-900">
-                              {ord.delivery_type === 'delivery' ? `KES ${deliveryFee.toLocaleString()} (Rider)` : 'KES 0 (Pickup)'}
+                              {isDeliveryOrder ? `KES ${deliveryFee.toLocaleString()} (Rider)` : 'KES 0 (Pickup)'}
                             </span>
                           </div>
                           <div className="flex justify-between items-center text-slate-700">
@@ -932,6 +1077,62 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                             <span className="text-emerald-700 text-sm">KES {totalBill.toLocaleString()}</span>
                           </div>
                         </div>
+
+                        {/* OTP & Dispatch Action Bar */}
+                        {ord.status !== 'delivered' && ord.status !== 'completed' && ord.status !== 'cancelled' && (
+                          <div className="p-3 bg-white rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-slate-600">
+                                {isDeliveryOrder ? 'Rider Dispatch OTP:' : 'Customer In-Store Pickup OTP:'}{' '}
+                                <strong className="font-mono text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                                  {activeOrderOtp || 'Not generated'}
+                                </strong>
+                              </div>
+                              {ord.assigned_courier_name && (
+                                <div className="text-[11px] text-slate-500">
+                                  Courier: <strong>{ord.assigned_courier_name}</strong> ({ord.assigned_fleet_name || 'Express'})
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isDeliveryOrder && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenOrderCourierModal(ord)}
+                                  className="px-3 py-1.5 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1"
+                                >
+                                  <Truck className="w-3.5 h-3.5" />
+                                  <span>{ord.assigned_courier_name ? 'Reassign Courier' : 'Attach Courier'}</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleGenerateOrderOtp(ord.id)}
+                                className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                                <span>
+                                  {activeOrderOtp
+                                    ? isDeliveryOrder ? 'Regen Rider OTP' : 'Regen Pickup OTP'
+                                    : isDeliveryOrder ? 'Generate Rider OTP' : 'Generate Pickup OTP'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOrderOtpModalOrder(ord);
+                                  setOrderOtpInput('');
+                                  setOrderIdDocInput('');
+                                  setOrderOtpError(null);
+                                }}
+                                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>{isDeliveryOrder ? 'Validate Rider OTP' : 'Validate Pickup OTP'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1160,6 +1361,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                         <th className="py-3 px-4">Medication Summary</th>
                         <th className="py-3 px-4">Delivery Address</th>
                         <th className="py-3 px-4">Assigned Courier Partner</th>
+                        <th className="py-3 px-4">Rider Handover OTP</th>
                         <th className="py-3 px-4">Window &amp; Status</th>
                         <th className="py-3 px-4 text-right">Actions</th>
                       </tr>
@@ -1190,7 +1392,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono mt-0.5">
                                 <span className="font-bold text-slate-600">{task.task_code || `#AC-${task.id.slice(-5)}`}</span>
-                                {task.patient_number && <span> • {task.patient_number}</span>}
+                                {task.order_number && <span> • {task.order_number}</span>}
                               </div>
                             </td>
 
@@ -1223,10 +1425,32 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <div className="flex items-center gap-1.5 font-medium text-slate-900">
                                 <Truck className="w-3.5 h-3.5 text-slate-500" />
-                                <span>{task.courier_name || 'In-House Courier'}</span>
+                                <span>{task.courier_name || 'Pending Rider'}</span>
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono pl-5">
                                 {task.courier_phone || 'Fleet Dispatch'}
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="flex flex-col gap-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="px-2 py-0.5 bg-cyan-50 border border-cyan-200 text-cyan-900 font-mono font-bold rounded text-[11px]">
+                                    {task.pickup_code || '----'}
+                                  </span>
+                                  {task.pickup_code_verified_at && (
+                                    <span className="text-[10px] font-bold text-emerald-700">✓ Verified</span>
+                                  )}
+                                </div>
+                                {task.status !== 'delivered' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleGenerateDeliveryPickupOtp(task.id)}
+                                    className="text-[10px] font-semibold text-blue-700 hover:underline text-left cursor-pointer"
+                                  >
+                                    {task.pickup_code ? 'Regen Rider OTP' : 'Generate Rider OTP'}
+                                  </button>
+                                )}
                               </div>
                             </td>
 
@@ -1245,20 +1469,25 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                                    PENDING
+                                    {task.status.replace(/_/g, ' ').toUpperCase()}
                                   </span>
                                 )}
                               </div>
                             </td>
 
                             <td className="py-3.5 px-4 whitespace-nowrap text-right">
-                              {task.status === 'pending' && (
+                              {task.status !== 'out_for_delivery' && task.status !== 'dispatched' && task.status !== 'delivered' && (
                                 <button
-                                  onClick={() => handleUpdateDeliveryStatus(task.id, 'out_for_delivery')}
+                                  type="button"
+                                  onClick={() => {
+                                    setTaskOtpModalTask(task);
+                                    setTaskOtpInput('');
+                                    setTaskOtpError(null);
+                                  }}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors"
                                 >
-                                  <Truck className="w-3.5 h-3.5" />
-                                  <span>Dispatch</span>
+                                  <KeyRound className="w-3.5 h-3.5 text-cyan-300" />
+                                  <span>Validate &amp; Dispatch</span>
                                 </button>
                               )}
                               {(task.status === 'out_for_delivery' || task.status === 'dispatched') && (
@@ -2136,6 +2365,230 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
           setWorkspaceMode('patient360');
         }}
       />
+      {/* Delivery Task Rider Handover OTP Validation Modal */}
+      {taskOtpModalTask && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-cyan-600" />
+                <span>Validate Rider Dispatch OTP — {taskOtpModalTask.task_code}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTaskOtpModalTask(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <p><strong>Recipient:</strong> {taskOtpModalTask.patient_name}</p>
+              <p><strong>Courier:</strong> {taskOtpModalTask.courier_name || 'Assigned Rider'}</p>
+              <p>
+                <strong>Expected Counter Handover OTP:</strong>{' '}
+                <span className="font-mono font-bold text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                  {taskOtpModalTask.pickup_code || 'Not generated'}
+                </span>
+              </p>
+            </div>
+            {taskOtpError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
+                {taskOtpError}
+              </div>
+            )}
+            <form onSubmit={handleValidateDeliveryPickupOtp} className="space-y-3 text-xs">
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={taskOtpInput}
+                onChange={(e) => setTaskOtpInput(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="Enter 4-digit Rider OTP"
+                className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
+              />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateDeliveryPickupOtp(taskOtpModalTask.id)}
+                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer"
+                >
+                  {taskOtpModalTask.pickup_code ? 'Regenerate' : 'Generate'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTaskOtpModalTask(null)}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={taskOtpLoading}
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {taskOtpLoading ? 'Validating...' : 'Validate & Release'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* OTC Order Courier Attachment Modal */}
+      {orderCourierModalOrder && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <Truck className="w-4 h-4 text-purple-600" />
+                <span>Attach Courier to Order #{orderCourierModalOrder.order_number}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOrderCourierModalOrder(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-600 space-y-1 bg-purple-50 p-3 rounded-xl border border-purple-200">
+              <p><strong>Customer:</strong> {orderCourierModalOrder.customer_name}</p>
+              <p><strong>Destination:</strong> {orderCourierModalOrder.delivery_address || 'Customer Address'}</p>
+            </div>
+            <div className="text-xs">
+              <label className="block font-bold text-slate-700 mb-1">Select Assigned Courier Rider</label>
+              <select
+                value={selectedOrderCourierId}
+                onChange={(e) => setSelectedOrderCourierId(e.target.value)}
+                className="w-full p-2.5 border border-slate-300 rounded-xl text-slate-900 bg-white"
+              >
+                {availableOrderCouriers.length === 0 ? (
+                  <option value="">No active couriers available for this pharmacy</option>
+                ) : (
+                  availableOrderCouriers.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.full_name} ({c.phone}) • {c.fleet_partner_name || 'Express'}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setOrderCourierModalOrder(null)}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isAttachingOrderCourier || !selectedOrderCourierId}
+                onClick={handleConfirmAttachOrderCourier}
+                className="flex-1 py-2.5 bg-purple-700 hover:bg-purple-800 text-white font-bold rounded-xl text-xs cursor-pointer disabled:opacity-50"
+              >
+                {isAttachingOrderCourier ? 'Attaching...' : 'Confirm & Sync Task'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* OTC Order Pickup / Rider OTP Validation Modal */}
+      {orderOtpModalOrder && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>
+                  {orderOtpModalOrder.delivery_type === 'delivery'
+                    ? 'Validate Rider Dispatch OTP'
+                    : 'Validate Customer In-Store Pickup OTP'}{' '}
+                  — #{orderOtpModalOrder.order_number}
+                </span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOrderOtpModalOrder(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <p><strong>Customer:</strong> {orderOtpModalOrder.customer_name}</p>
+              <p>
+                <strong>Expected OTP:</strong>{' '}
+                <span className="font-mono font-bold text-cyan-800 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200">
+                  {(orderOtpModalOrder.delivery_type === 'delivery'
+                    ? orderOtpModalOrder.dispatch_pickup_code
+                    : orderOtpModalOrder.pickup_verification_code) || 'Not generated'}
+                </span>
+              </p>
+            </div>
+            {orderOtpError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
+                {orderOtpError}
+              </div>
+            )}
+            <form onSubmit={handleValidateOrderOtp} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Enter {orderOtpModalOrder.delivery_type === 'delivery' ? '4-Digit Rider OTP' : '6-Digit Customer Pickup PIN'} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  value={orderOtpInput}
+                  onChange={(e) => setOrderOtpInput(e.target.value.replace(/[^0-9]/g, ''))}
+                  placeholder="Enter OTP code"
+                  className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
+                />
+              </div>
+              {orderOtpModalOrder.delivery_type !== 'delivery' && (
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Customer ID / Passport Number (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={orderIdDocInput}
+                    onChange={(e) => setOrderIdDocInput(e.target.value)}
+                    placeholder="e.g. 28491024"
+                    className="w-full p-2.5 border border-slate-300 rounded-xl font-mono text-slate-900"
+                  />
+                </div>
+              )}
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateOrderOtp(orderOtpModalOrder.id)}
+                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer"
+                >
+                  Generate / Regen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrderOtpModalOrder(null)}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={orderOtpLoading}
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {orderOtpLoading ? 'Validating...' : 'Confirm Validation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

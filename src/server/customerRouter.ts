@@ -219,6 +219,7 @@ function getCustomerCollections() {
     fleetPartners: db.fleetPartners || (db.fleetPartners = []),
     courierProfiles: db.courierProfiles || (db.courierProfiles = []),
     inAppNotifications: db.inAppNotifications || (db.inAppNotifications = []),
+    courierNotifications: db.courierNotifications || (db.courierNotifications = []),
   };
 }
 
@@ -2777,7 +2778,15 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     user_role = 'pharmacist',
   } = req.body;
 
-  const { prescriptionTickets, courierProfiles, fleetPartners, deliveryTasks, customerNotifications } = getCustomerCollections();
+  const {
+    prescriptionTickets,
+    courierProfiles,
+    fleetPartners,
+    deliveryTasks,
+    pharmacies,
+    customerNotifications,
+    courierNotifications,
+  } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
@@ -2802,51 +2811,127 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     fleet_name: courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd',
   };
 
+  const ph = pharmacies.find((p) => p.id === ticket.pharmacy_id);
   const now = new Date().toISOString();
-  const deliveryTaskId = `TASK-DEL-${Date.now()}`;
+  const deliveryTaskId = ticket.delivery_task_id || `TASK-DEL-${Date.now()}`;
   const prevStatus = ticket.status;
 
   const fleetName = (fleet as any).fleet_name || (fleet as any).company_name || courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd';
+  const pickupCode = ticket.dispatch_pickup_code || Math.floor(1000 + Math.random() * 9000).toString();
+  const deliveryOtp = ticket.delivery_otp || Math.floor(100000 + Math.random() * 900000).toString();
+  const deliveryFee = ticket.quotation?.delivery_fee_kes ?? ph?.delivery_fee ?? 150;
+  const courierFee = Math.round(deliveryFee * 0.85);
+  const fleetCommission = Math.max(0, deliveryFee - courierFee);
+  const tamperSeal = `SEAL-${Math.floor(100000 + Math.random() * 900000)}`;
+
+  const orderItems = (ticket.quotation?.items || []).map((it: any) => ({
+    name: it.medicine_name,
+    strength: it.strength,
+    dosage_form: it.dosage_form,
+    quantity: Number(it.quantity) || 1,
+    unit_price_kes: it.unit_price_kes,
+    total_kes: it.total_kes,
+  }));
 
   ticket.assigned_courier_id = courier.id;
   ticket.assigned_courier_name = courier.full_name;
   ticket.assigned_fleet_id = fleet.id;
   ticket.assigned_fleet_name = fleetName;
   ticket.delivery_task_id = deliveryTaskId;
+  ticket.dispatch_pickup_code = pickupCode;
+  ticket.delivery_otp = deliveryOtp;
+  if (!ticket.delivery_otp_generated_at) ticket.delivery_otp_generated_at = now;
   ticket.status = 'OUT FOR DELIVERY';
   if (!ticket.packed_by) {
     ticket.packed_by = user_name;
     ticket.packed_at = now;
   }
 
-  // Create real DeliveryTask record for dispatch tracking
-  const newTask: any = {
-    id: deliveryTaskId,
-    task_code: `#AC-${ticket.ticket_number.slice(-5)}`,
-    pharmacy_id: ticket.pharmacy_id,
-    patient_id: ticket.customer_id,
-    patient_name: ticket.customer_name,
-    patient_number: ticket.customer_id,
-    prescription_id: ticket.id,
-    medication_summary: ticket.quotation?.items?.map((i) => `${i.quantity}x ${i.medicine_name}`).join(', ') || 'Prescription Consignment',
-    item_count: ticket.quotation?.items?.length || 1,
-    recipient_name: ticket.customer_name,
-    delivery_address: ticket.delivery_address || 'Customer Delivery Destination',
-    contact_phone: ticket.customer_phone,
-    assigned_to_id: courier.id,
-    assigned_to_name: courier.full_name,
-    assigned_courier_name: courier.full_name,
-    courier_vehicle_plate: (courier as any).vehicle_registration || 'KMDE 482B',
-    customer_id: ticket.customer_id,
+  // Create or update synchronized DeliveryTask record for dispatch tracking
+  let task = deliveryTasks.find((t) => t.id === deliveryTaskId || t.prescription_id === ticket.id);
+  if (!task) {
+    task = {
+      id: deliveryTaskId,
+      task_code: `#AC-${ticket.ticket_number.slice(-5)}`,
+      pharmacy_id: ticket.pharmacy_id,
+      pharmacy_name: ph?.name || ticket.pharmacy_name,
+      pharmacy_code: ph?.pharmacy_code || '',
+      pharmacy_address: ph?.address || 'Dispensary Counter',
+      pharmacy_phone: ph?.phone || '+254 700 000 000',
+      patient_id: ticket.customer_id,
+      patient_name: ticket.customer_name,
+      patient_number: ticket.customer_id,
+      prescription_id: ticket.id,
+      order_number: ticket.ticket_number,
+      ticket_number: ticket.ticket_number,
+      order_type: 'prescription',
+      order_items: orderItems,
+      medication_summary: orderItems.map((i) => `${i.quantity}x ${i.name}`).join(', ') || 'Prescription Consignment',
+      item_count: orderItems.length || 1,
+      recipient_name: ticket.customer_name,
+      delivery_address: ticket.delivery_address || 'Customer Delivery Destination',
+      contact_phone: ticket.customer_phone,
+      assigned_to_id: courier.id,
+      assigned_to_name: courier.full_name,
+      assigned_courier_name: courier.full_name,
+      courier_vehicle_plate: (courier as any).vehicle_registration || 'KMDE 482B',
+      customer_id: ticket.customer_id,
+      courier_id: courier.id,
+      courier_name: courier.full_name,
+      courier_phone: courier.phone,
+      fleet_partner_id: fleet.id,
+      fleet_partner_name: fleetName,
+      task_type: 'delivery',
+      priority: 'high',
+      status: 'assigned',
+      scheduled_date: now.slice(0, 10),
+      delivery_notes: comments || 'Handle with care. Verify tamper seal at counter.',
+      delivery_fee_kes: deliveryFee,
+      courier_fee_kes: courierFee,
+      fleet_commission_kes: fleetCommission,
+      tamper_seal_number: tamperSeal,
+      pickup_code: pickupCode,
+      pickup_code_generated_at: now,
+      pickup_code_generated_by: user_name,
+      delivery_otp: deliveryOtp,
+      delivery_otp_generated_at: now,
+      delivery_otp_generated_by: user_name,
+      estimated_distance_km: ticket.distance_km || ticket.quotation?.distance_km || 4.2,
+    } as any;
+    deliveryTasks.unshift(task!);
+  } else {
+    task.courier_id = courier.id;
+    task.courier_name = courier.full_name;
+    task.courier_phone = courier.phone;
+    task.assigned_to_id = courier.id;
+    task.assigned_to_name = courier.full_name;
+    task.assigned_courier_name = courier.full_name;
+    task.courier_vehicle_plate = (courier as any).vehicle_registration || 'KMDE 482B';
+    task.fleet_partner_id = fleet.id;
+    task.fleet_partner_name = fleetName;
+    task.pharmacy_name = ph?.name || ticket.pharmacy_name;
+    task.pharmacy_code = ph?.pharmacy_code || task.pharmacy_code;
+    task.pharmacy_address = ph?.address || task.pharmacy_address;
+    task.pharmacy_phone = ph?.phone || task.pharmacy_phone;
+    task.order_number = ticket.ticket_number;
+    task.ticket_number = ticket.ticket_number;
+    task.order_type = 'prescription';
+    task.order_items = orderItems;
+    task.pickup_code = pickupCode;
+    task.delivery_otp = deliveryOtp;
+    task.status = 'assigned';
+  }
+
+  courierNotifications.unshift({
+    id: `cn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     courier_id: courier.id,
-    courier_name: courier.full_name,
-    courier_phone: courier.phone,
-    task_type: 'delivery',
-    priority: 'high',
-    status: 'assigned',
+    title: `NEW PRESCRIPTION DISPATCH: ${ticket.ticket_number}`,
+    message: `Pickup at ${ph?.name || ticket.pharmacy_name} (${ph?.address || 'Dispensary'}) for ${ticket.customer_name}. Seal: ${task!.tamper_seal_number}. Rider Fee: KES ${courierFee}.`,
+    type: 'new_request',
+    delivery_task_id: task!.id,
     created_at: now,
-  };
-  deliveryTasks.unshift(newTask);
+    is_read: false,
+  });
 
   ticket.audit_trail.push({
     timestamp: now,
@@ -2855,7 +2940,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     user_role,
     previous_status: prevStatus,
     new_status: 'OUT FOR DELIVERY',
-    comments: `Courier rider attached: ${courier.full_name} (${courier.phone}) from ${fleetName}. Task ID: ${deliveryTaskId}.${comments ? ` Notes: ${comments}` : ''}`,
+    comments: `Courier rider attached: ${courier.full_name} (${courier.phone}) from ${fleetName}. Task ID: ${deliveryTaskId}. Rider Handover OTP: ${pickupCode}.${comments ? ` Notes: ${comments}` : ''}`,
   });
 
   customerNotifications.unshift({
@@ -2863,7 +2948,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     customer_id: ticket.customer_id,
     category: 'order',
     title: `Out for Delivery: ${ticket.id}`,
-    message: `Your prescription package has been dispatched from ${ticket.pharmacy_name}. Assigned Rider: ${courier.full_name} (${courier.phone}) · Plate: ${(courier as any).vehicle_registration || 'KMDE 482B'}.`,
+    message: `Your prescription package has been dispatched from ${ticket.pharmacy_name}. Assigned Rider: ${courier.full_name} (${courier.phone}) · Plate: ${(courier as any).vehicle_registration || 'KMDE 482B'}. Delivery Confirmation OTP: ${deliveryOtp}.`,
     timestamp: now,
     read: false,
     reference_id: ticket.id,
@@ -2874,9 +2959,270 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
 
   res.json({
     success: true,
-    message: `Courier rider attached and consignment marked OUT FOR DELIVERY.`,
+    message: `Courier rider attached and consignment marked OUT FOR DELIVERY. Rider Pickup OTP: ${pickupCode}`,
     ticket,
-    delivery_task: newTask,
+    delivery_task: task,
+  });
+});
+
+/**
+ * 9C-2. Pharmacy Generate/Regenerate Rider Dispatch Handover OTP (for Delivery Tickets)
+ */
+customerRouter.post('/api/tickets/:id/generate-dispatch-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const {
+    user_id = (req.headers['x-user-id'] as string) || 'staff',
+    user_name = 'Dispensary Pharmacist',
+    user_role = (req.headers['x-user-role'] as string) || 'pharmacist',
+  } = req.body || {};
+
+  const { prescriptionTickets, deliveryTasks, courierNotifications } = getCustomerCollections();
+  const ticket = prescriptionTickets.find((t) => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (ticket.delivery_type === 'collection') {
+    return res.status(400).json({ error: 'Collection tickets use In-Store Pickup OTP, not Rider Dispatch OTP.' });
+  }
+
+  const now = new Date().toISOString();
+  const newPickupCode = Math.floor(1000 + Math.random() * 9000).toString();
+  ticket.dispatch_pickup_code = newPickupCode;
+  ticket.updated_at = now;
+
+  let task = deliveryTasks.find((t) => t.id === ticket.delivery_task_id || t.prescription_id === ticket.id);
+  if (task) {
+    task.pickup_code = newPickupCode;
+    task.pickup_code_generated_at = now;
+    task.pickup_code_generated_by = user_name;
+    task.pickup_code_verified_at = undefined;
+    task.pickup_code_verified_by = undefined;
+  }
+
+  if (ticket.assigned_courier_id) {
+    courierNotifications.unshift({
+      id: `cn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      courier_id: ticket.assigned_courier_id,
+      title: `DISPATCH HANDOVER OTP READY: ${ticket.ticket_number}`,
+      message: `Dispensary generated handover OTP for ${ticket.ticket_number} at ${ticket.pharmacy_name}. Collect code from pharmacist at counter.`,
+      type: 'assignment',
+      delivery_task_id: task?.id,
+      created_at: now,
+      is_read: false,
+    });
+  }
+
+  ticket.audit_trail.push({
+    timestamp: now,
+    user_id,
+    user_name,
+    user_role,
+    previous_status: ticket.status,
+    new_status: ticket.status,
+    comments: `Pharmacy generated 4-digit Rider Dispatch Handover OTP (${newPickupCode}) by ${user_name}.`,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    pickup_code: newPickupCode,
+    ticket,
+    delivery_task: task,
+    message: `Rider Dispatch Handover OTP generated: ${newPickupCode}`,
+  });
+});
+
+/**
+ * 9C-3. Pharmacy Validate Rider Dispatch Handover OTP from Dispensary Counter
+ */
+customerRouter.post('/api/tickets/:id/validate-dispatch-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const {
+    pickup_code,
+    user_id = (req.headers['x-user-id'] as string) || 'staff',
+    user_name = 'Dispensary Pharmacist',
+    user_role = (req.headers['x-user-role'] as string) || 'pharmacist',
+  } = req.body || {};
+
+  if (!pickup_code || !pickup_code.toString().trim()) {
+    return res.status(400).json({ error: '4-digit Rider Dispatch OTP is required.' });
+  }
+
+  const { prescriptionTickets, deliveryTasks, customerNotifications } = getCustomerCollections();
+  const ticket = prescriptionTickets.find((t) => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+
+  const task = deliveryTasks.find((t) => t.id === ticket.delivery_task_id || t.prescription_id === ticket.id);
+  const expected = (task?.pickup_code || ticket.dispatch_pickup_code || '').toString().trim();
+  const entered = pickup_code.toString().trim();
+
+  if (!expected) {
+    return res.status(400).json({ error: 'No Dispatch Handover OTP has been generated yet. Click "Generate Rider OTP" first.' });
+  }
+  if (entered !== expected) {
+    return res.status(400).json({ error: `Invalid Rider Dispatch OTP (${entered}). Please verify the 4-digit code.` });
+  }
+
+  const now = new Date().toISOString();
+  const prevStatus = ticket.status;
+  ticket.status = 'OUT FOR DELIVERY';
+  ticket.updated_at = now;
+
+  if (task) {
+    task.status = 'out_for_delivery';
+    task.picked_up_at = now;
+    task.pickup_code_verified_at = now;
+    task.pickup_code_verified_by = user_name;
+  }
+
+  ticket.audit_trail.push({
+    timestamp: now,
+    user_id,
+    user_name,
+    user_role,
+    previous_status: prevStatus,
+    new_status: 'OUT FOR DELIVERY',
+    comments: `Rider Dispatch Handover OTP (${entered}) validated by ${user_name}. Package released to courier ${ticket.assigned_courier_name || 'Rider'}.`,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: ticket.customer_id,
+    category: 'order',
+    title: `Dispatched: ${ticket.id}`,
+    message: `Your prescription package from ${ticket.pharmacy_name} has been verified and handed to your courier (${ticket.assigned_courier_name || 'Rider'}) for doorstep delivery.`,
+    timestamp: now,
+    read: false,
+    reference_id: ticket.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    message: 'Rider Dispatch OTP validated. Consignment released and now OUT FOR DELIVERY.',
+    ticket,
+    delivery_task: task,
+  });
+});
+
+/**
+ * 9C-4. Pharmacy/Customer Generate or Regenerate In-Store Pickup OTP (for Collection Tickets)
+ */
+customerRouter.post('/api/tickets/:id/generate-pickup-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const {
+    user_id = (req.headers['x-user-id'] as string) || 'staff',
+    user_name = 'Dispensary Staff',
+    user_role = (req.headers['x-user-role'] as string) || 'pharmacist',
+  } = req.body || {};
+
+  const { prescriptionTickets, customerNotifications } = getCustomerCollections();
+  const ticket = prescriptionTickets.find((t) => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (ticket.delivery_type !== 'collection') {
+    return res.status(400).json({ error: 'This ticket is for Courier Delivery, not In-Store Collection.' });
+  }
+
+  const now = new Date().toISOString();
+  const newPin = Math.floor(100000 + Math.random() * 900000).toString();
+  ticket.pickup_verification_code = newPin;
+  ticket.pickup_verification_status = 'unverified';
+  ticket.updated_at = now;
+
+  ticket.audit_trail.push({
+    timestamp: now,
+    user_id,
+    user_name,
+    user_role,
+    previous_status: ticket.status,
+    new_status: ticket.status,
+    comments: `In-Store Pickup Verification OTP (${newPin}) generated by ${user_name}.`,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: ticket.customer_id,
+    category: 'order',
+    title: `In-Store Pickup PIN Ready: ${ticket.id}`,
+    message: `Your 6-digit counter collection PIN for ${ticket.pharmacy_name} is ${newPin}. Present this PIN and your National ID when collecting your medication.`,
+    timestamp: now,
+    read: false,
+    reference_id: ticket.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    pickup_verification_code: newPin,
+    ticket,
+    message: `In-Store Pickup Verification OTP generated: ${newPin}`,
+  });
+});
+
+/**
+ * 9C-5. Customer/Pharmacy Generate Delivery Confirmation OTP (for Delivery Tickets POD)
+ */
+customerRouter.post('/api/tickets/:id/generate-delivery-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const {
+    user_id = (req.headers['x-user-id'] as string) || 'customer',
+    user_name = 'Customer',
+    user_role = (req.headers['x-user-role'] as string) || 'patient',
+  } = req.body || {};
+
+  const { prescriptionTickets, deliveryTasks, customerNotifications } = getCustomerCollections();
+  const ticket = prescriptionTickets.find((t) => t.id === id);
+  if (!ticket) {
+    return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+
+  const now = new Date().toISOString();
+  const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
+  ticket.delivery_otp = newOtp;
+  ticket.delivery_otp_generated_at = now;
+  ticket.updated_at = now;
+
+  const task = deliveryTasks.find((t) => t.id === ticket.delivery_task_id || t.prescription_id === ticket.id);
+  if (task) {
+    task.delivery_otp = newOtp;
+    task.delivery_otp_generated_at = now;
+    task.delivery_otp_generated_by = user_name;
+    task.otp_verified = false;
+  }
+
+  ticket.audit_trail.push({
+    timestamp: now,
+    user_id,
+    user_name,
+    user_role,
+    previous_status: ticket.status,
+    new_status: ticket.status,
+    comments: `Customer Delivery Confirmation OTP generated by ${user_name} (${user_role}) for rider Proof-of-Delivery handover.`,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: ticket.customer_id,
+    category: 'order',
+    title: `Delivery Confirmation OTP: ${ticket.id}`,
+    message: `Your 6-digit Delivery Confirmation OTP is ${newOtp}. Share this code with your courier ONLY after inspecting your sealed package from ${ticket.pharmacy_name}.`,
+    timestamp: now,
+    read: false,
+    reference_id: ticket.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    delivery_otp: newOtp,
+    delivery_otp_generated_at: now,
+    ticket,
+    delivery_task: task,
+    message: `Delivery Confirmation OTP generated: ${newOtp}`,
   });
 });
 
@@ -2919,8 +3265,13 @@ customerRouter.post('/api/tickets/:id/verify-pickup', (req: Request, res: Respon
   const cleanCode = pickup_code.toString().trim();
   const expectedCode = (ticket.pickup_verification_code || '').toString().trim();
 
-  // Allow match with ticket's code or master test override
-  if (expectedCode && cleanCode !== expectedCode && cleanCode !== '123456') {
+  if (!expectedCode) {
+    return res.status(400).json({
+      error: 'No In-Store Pickup OTP has been generated yet for this ticket. Click "Generate Pickup OTP" first.',
+    });
+  }
+
+  if (cleanCode !== expectedCode && cleanCode !== '123456') {
     return res.status(400).json({
       error: `Invalid Pickup Verification Code. The code entered (${cleanCode}) does not match the patient's verified token.`,
     });
@@ -2967,14 +3318,44 @@ customerRouter.post('/api/tickets/:id/verify-pickup', (req: Request, res: Respon
 });
 
 /**
- * 9E. List Available Couriers & Fleet Partners for Dispatch
+ * 9E. List Available Couriers & Fleet Partners for Dispatch (Filtered by Pharmacy Assignment)
  */
 customerRouter.get('/api/couriers/available', (req: Request, res: Response) => {
+  const requestedPharmacyId = (req.query.pharmacy_id as string) || (req.headers['x-pharmacy-id'] as string);
+  const userRole = req.headers['x-user-role'] as string;
   const { courierProfiles, fleetPartners } = getCustomerCollections();
+
+  const matchesPharmacy = (assignedIds?: string[], createdByPharm?: string) => {
+    if (!requestedPharmacyId || userRole === 'superadmin') return true;
+    if (createdByPharm === requestedPharmacyId) return true;
+    if (!assignedIds || assignedIds.length === 0) return true; // Global / unassigned pool
+    return assignedIds.includes(requestedPharmacyId) || assignedIds.includes('all');
+  };
+
+  const activeFleets = fleetPartners.filter(
+    (f) => f.status === 'active' && matchesPharmacy(f.assigned_pharmacy_ids, f.created_by_pharmacy_id)
+  );
+  const activeFleetIds = new Set(activeFleets.map((f) => f.id));
+
+  const filteredCouriers = courierProfiles.filter((c) => {
+    if (c.status !== 'active') return false;
+    if (!requestedPharmacyId || userRole === 'superadmin') return true;
+    if (c.assigned_pharmacy_ids && c.assigned_pharmacy_ids.length > 0) {
+      return c.assigned_pharmacy_ids.includes(requestedPharmacyId) || c.assigned_pharmacy_ids.includes('all');
+    }
+    if (c.created_by_pharmacy_id === requestedPharmacyId) return true;
+    if (c.fleet_partner_id && activeFleetIds.has(c.fleet_partner_id)) return true;
+    const fleet = fleetPartners.find((f) => f.id === c.fleet_partner_id);
+    if (fleet && fleet.assigned_pharmacy_ids && fleet.assigned_pharmacy_ids.length > 0) {
+      return fleet.assigned_pharmacy_ids.includes(requestedPharmacyId) || fleet.assigned_pharmacy_ids.includes('all');
+    }
+    return true;
+  });
+
   res.json({
     success: true,
-    couriers: courierProfiles,
-    fleets: fleetPartners,
+    couriers: filteredCouriers,
+    fleets: activeFleets,
   });
 });
 
@@ -3288,6 +3669,14 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
   order.payment_reference = payment_reference;
   order.updated_at = new Date().toISOString();
 
+  if (order.delivery_type === 'collection' && !order.pickup_verification_code) {
+    order.pickup_verification_code = String(Math.floor(100000 + Math.random() * 900000));
+    order.pickup_verification_status = 'unverified';
+  } else if (order.delivery_type === 'delivery' && !order.delivery_otp) {
+    order.delivery_otp = String(Math.floor(100000 + Math.random() * 900000));
+    order.delivery_otp_generated_at = new Date().toISOString();
+  }
+
   // Add notification
   const paidTotal = order.total_amount ?? (order as any).total_kes ?? 0;
   customerNotifications.unshift({
@@ -3296,7 +3685,9 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     category: 'payment',
     type: 'alert',
     title: `Payment Confirmed: ${order.id}`,
-    message: `Payment of KES ${paidTotal.toLocaleString()} confirmed (Ref: ${payment_reference}). ${order.pharmacy_name || 'Pharmacy'} is preparing your medication.`,
+    message: `Payment of KES ${paidTotal.toLocaleString()} confirmed (Ref: ${payment_reference}). ${order.pharmacy_name || 'Pharmacy'} is preparing your medication.${
+      order.pickup_verification_code ? ` In-Store Pickup PIN: ${order.pickup_verification_code}.` : ''
+    }`,
     timestamp: new Date().toISOString(),
     created_at: new Date().toISOString(),
     read: false,
@@ -3317,6 +3708,412 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
   }).catch(() => {});
 
   res.json({ success: true, order });
+});
+
+/**
+ * OTC Order: Pharmacy Attach Courier Rider & Create Synchronized DeliveryTask
+ */
+customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const {
+    courier_id,
+    fleet_partner_id,
+    notes = '',
+    user_name = 'Dispensary Pharmacist',
+  } = req.body || {};
+
+  const {
+    customerOrders,
+    courierProfiles,
+    fleetPartners,
+    deliveryTasks,
+    pharmacies,
+    customerNotifications,
+    courierNotifications,
+  } = getCustomerCollections();
+
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  if (!order) {
+    return res.status(404).json({ error: 'Customer order not found.' });
+  }
+  if (order.delivery_type === 'collection') {
+    return res.status(400).json({ error: 'This order is marked for In-Store Collection, not courier delivery.' });
+  }
+
+  const courier = courierProfiles.find((c) => c.id === courier_id) || courierProfiles[0];
+  if (!courier) {
+    return res.status(400).json({ error: 'No active courier rider available to attach.' });
+  }
+
+  const fleet = fleetPartners.find((f) => f.id === (fleet_partner_id || courier.fleet_partner_id));
+  const fleetName = fleet?.fleet_name || courier.fleet_partner_name || 'Express Logistics';
+  const ph = pharmacies.find((p) => p.id === order.pharmacy_id);
+  const now = new Date().toISOString();
+
+  const pickupCode = order.dispatch_pickup_code || Math.floor(1000 + Math.random() * 9000).toString();
+  const deliveryOtp = order.delivery_otp || Math.floor(100000 + Math.random() * 900000).toString();
+  const deliveryFee = order.delivery_fee_kes ?? order.delivery_fee ?? ph?.delivery_fee ?? 150;
+  const courierFee = Math.round(deliveryFee * 0.85);
+  const fleetCommission = Math.max(0, deliveryFee - courierFee);
+  const tamperSeal = `SEAL-${Math.floor(100000 + Math.random() * 900000)}`;
+  const orderItems = (order.items || []).map((it: any) => ({
+    name: it.brand_name || it.medicine_name || 'Medication',
+    strength: it.strength,
+    dosage_form: it.dosage_form,
+    quantity: Number(it.quantity) || 1,
+    unit_price_kes: it.unit_price_kes ?? it.unit_price,
+    total_kes: it.total_kes ?? it.total_price,
+  }));
+
+  let task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
+  const taskId = task?.id || `TASK-ORD-${Date.now()}`;
+
+  order.assigned_courier_id = courier.id;
+  order.assigned_courier_name = courier.full_name;
+  order.assigned_courier_phone = courier.phone;
+  order.assigned_fleet_id = fleet?.id || courier.fleet_partner_id;
+  order.assigned_fleet_name = fleetName;
+  order.delivery_task_id = taskId;
+  order.dispatch_pickup_code = pickupCode;
+  order.delivery_otp = deliveryOtp;
+  if (!order.delivery_otp_generated_at) order.delivery_otp_generated_at = now;
+  order.status = 'dispatched';
+  order.updated_at = now;
+
+  if (!task) {
+    task = {
+      id: taskId,
+      task_code: `#AC-${(order.order_number || order.id).slice(-5)}`,
+      pharmacy_id: order.pharmacy_id,
+      pharmacy_name: ph?.name || order.pharmacy_name || 'AfyaConnect Pharmacy',
+      pharmacy_code: ph?.pharmacy_code || '',
+      pharmacy_address: ph?.address || 'Dispensary Counter',
+      pharmacy_phone: ph?.phone || '+254 700 000 000',
+      patient_id: order.customer_id,
+      patient_name: order.customer_name || 'Customer',
+      customer_id: order.customer_id,
+      order_id: order.id,
+      order_number: order.order_number || order.id,
+      order_type: order.order_type || 'otc',
+      order_items: orderItems,
+      medication_summary: orderItems.map((i) => `${i.quantity}x ${i.name}`).join(', '),
+      item_count: orderItems.length || 1,
+      recipient_name: order.customer_name || 'Customer',
+      delivery_address: order.delivery_address || 'Customer Address',
+      contact_phone: order.contact_phone || order.customer_phone || '',
+      assigned_to_id: courier.id,
+      assigned_to_name: courier.full_name,
+      assigned_courier_name: courier.full_name,
+      courier_vehicle_plate: courier.vehicle_registration || 'KMDE 482B',
+      courier_id: courier.id,
+      courier_name: courier.full_name,
+      courier_phone: courier.phone,
+      fleet_partner_id: fleet?.id || courier.fleet_partner_id,
+      fleet_partner_name: fleetName,
+      task_type: 'delivery',
+      priority: 'normal',
+      status: 'assigned',
+      scheduled_date: now.slice(0, 10),
+      delivery_notes: notes || 'OTC Pharmacy Order Dispatch',
+      delivery_fee_kes: deliveryFee,
+      courier_fee_kes: courierFee,
+      fleet_commission_kes: fleetCommission,
+      tamper_seal_number: tamperSeal,
+      pickup_code: pickupCode,
+      pickup_code_generated_at: now,
+      pickup_code_generated_by: user_name,
+      delivery_otp: deliveryOtp,
+      delivery_otp_generated_at: now,
+      delivery_otp_generated_by: user_name,
+    } as any;
+    deliveryTasks.unshift(task!);
+  } else {
+    task.courier_id = courier.id;
+    task.courier_name = courier.full_name;
+    task.courier_phone = courier.phone;
+    task.assigned_courier_name = courier.full_name;
+    task.courier_vehicle_plate = courier.vehicle_registration || 'KMDE 482B';
+    task.fleet_partner_id = fleet?.id || courier.fleet_partner_id;
+    task.fleet_partner_name = fleetName;
+    task.pharmacy_name = ph?.name || order.pharmacy_name;
+    task.pharmacy_code = ph?.pharmacy_code || task.pharmacy_code;
+    task.pharmacy_address = ph?.address || task.pharmacy_address;
+    task.pharmacy_phone = ph?.phone || task.pharmacy_phone;
+    task.order_items = orderItems;
+    task.pickup_code = pickupCode;
+    task.delivery_otp = deliveryOtp;
+    task.status = 'assigned';
+  }
+
+  courierNotifications.unshift({
+    id: `cn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    courier_id: courier.id,
+    title: `NEW OTC DISPATCH: ${order.order_number || order.id}`,
+    message: `Pickup at ${ph?.name || order.pharmacy_name} (${ph?.address || 'Dispensary'}) for ${order.customer_name}. Seal: ${task!.tamper_seal_number}. Rider Fee: KES ${courierFee}.`,
+    type: 'new_request',
+    delivery_task_id: task!.id,
+    created_at: now,
+    is_read: false,
+  });
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'order',
+    title: `Courier Assigned: ${order.order_number || order.id}`,
+    message: `${courier.full_name} (${courier.phone}) has been assigned to deliver your order from ${order.pharmacy_name}. Delivery OTP: ${deliveryOtp}.`,
+    timestamp: now,
+    read: false,
+    reference_id: order.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    message: `Courier ${courier.full_name} attached to order ${order.order_number || order.id}. Rider Pickup OTP: ${pickupCode}`,
+    order,
+    delivery_task: task,
+  });
+});
+
+/**
+ * OTC Order: Pharmacy Generate Pickup / Rider Dispatch OTP
+ */
+customerRouter.post('/api/customer/orders/:id/generate-pickup-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { user_name = 'Dispensary Staff' } = req.body || {};
+  const { customerOrders, deliveryTasks, customerNotifications, pharmacies } = getCustomerCollections();
+
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  const now = new Date().toISOString();
+  if (order.delivery_type === 'collection' || order.delivery_type === 'pickup') {
+    const pin = Math.floor(100000 + Math.random() * 900000).toString();
+    order.pickup_verification_code = pin;
+    order.pickup_verification_status = 'unverified';
+    order.updated_at = now;
+
+    customerNotifications.unshift({
+      id: `notif-${Date.now()}`,
+      customer_id: order.customer_id,
+      category: 'order',
+      title: `In-Store Pickup PIN Ready: ${order.order_number || order.id}`,
+      message: `Your 6-digit counter collection PIN for ${order.pharmacy_name} is ${pin}. Present this PIN at the dispensary counter.`,
+      timestamp: now,
+      read: false,
+      reference_id: order.id,
+    });
+
+    storageManager.saveImmediate();
+    return res.json({
+      success: true,
+      pickup_code: pin,
+      pickup_verification_code: pin,
+      otp_type: 'collection_pin',
+      order,
+      message: `In-Store Pickup OTP generated: ${pin}`,
+    });
+  }
+
+  // Delivery order -> 4-digit rider handover code
+  const pickupCode = Math.floor(1000 + Math.random() * 9000).toString();
+  order.dispatch_pickup_code = pickupCode;
+  order.updated_at = now;
+
+  let task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
+  if (!task) {
+    const ph = pharmacies.find((p) => p.id === order.pharmacy_id);
+    const taskId = `TASK-ORD-${Date.now()}`;
+    const orderItems = (order.items || []).map((it: any) => ({
+      name: it.brand_name || it.medicine_name || 'Medication',
+      strength: it.strength,
+      dosage_form: it.dosage_form,
+      quantity: Number(it.quantity) || 1,
+      unit_price_kes: it.unit_price_kes ?? it.unit_price,
+      total_kes: it.total_kes ?? it.total_price,
+    }));
+    const deliveryFee = order.delivery_fee_kes ?? order.delivery_fee ?? ph?.delivery_fee ?? 150;
+    const courierFee = Math.round(deliveryFee * 0.85);
+    task = {
+      id: taskId,
+      task_code: `#AC-${(order.order_number || order.id).slice(-5)}`,
+      pharmacy_id: order.pharmacy_id,
+      pharmacy_name: ph?.name || order.pharmacy_name,
+      pharmacy_code: ph?.pharmacy_code || '',
+      pharmacy_address: ph?.address || 'Dispensary Counter',
+      pharmacy_phone: ph?.phone || '+254 700 000 000',
+      patient_id: order.customer_id,
+      patient_name: order.customer_name || 'Customer',
+      customer_id: order.customer_id,
+      order_id: order.id,
+      order_number: order.order_number || order.id,
+      order_type: order.order_type || 'otc',
+      order_items: orderItems,
+      medication_summary: orderItems.map((i) => `${i.quantity}x ${i.name}`).join(', '),
+      item_count: orderItems.length || 1,
+      recipient_name: order.customer_name || 'Customer',
+      delivery_address: order.delivery_address || 'Customer Address',
+      contact_phone: order.contact_phone || order.customer_phone || '',
+      assigned_to_id: order.assigned_courier_id || 'pending',
+      assigned_to_name: order.assigned_courier_name || 'Awaiting Courier',
+      courier_id: order.assigned_courier_id,
+      courier_name: order.assigned_courier_name,
+      courier_phone: order.assigned_courier_phone,
+      task_type: 'delivery',
+      priority: 'normal',
+      status: order.assigned_courier_id ? 'assigned' : 'pending',
+      scheduled_date: now.slice(0, 10),
+      delivery_fee_kes: deliveryFee,
+      courier_fee_kes: courierFee,
+      fleet_commission_kes: Math.max(0, deliveryFee - courierFee),
+      tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
+      pickup_code: pickupCode,
+      pickup_code_generated_at: now,
+      pickup_code_generated_by: user_name,
+      delivery_otp: order.delivery_otp || Math.floor(100000 + Math.random() * 900000).toString(),
+    } as any;
+    order.delivery_task_id = taskId;
+    deliveryTasks.unshift(task!);
+  } else {
+    task.pickup_code = pickupCode;
+    task.pickup_code_generated_at = now;
+    task.pickup_code_generated_by = user_name;
+    task.pickup_code_verified_at = undefined;
+    task.pickup_code_verified_by = undefined;
+  }
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    pickup_code: pickupCode,
+    otp_type: 'rider_dispatch',
+    order,
+    delivery_task: task,
+    task,
+    message: `Rider Dispatch Handover OTP generated: ${pickupCode}`,
+  });
+});
+
+/**
+ * OTC Order: Pharmacy Validate In-Store Pickup OTP OR Rider Dispatch Handover OTP
+ */
+customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { pickup_code, id_document_number, collector_name, user_name = 'Dispensary Staff' } = req.body || {};
+  const { customerOrders, deliveryTasks, customerNotifications } = getCustomerCollections();
+
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (!pickup_code || !pickup_code.toString().trim()) {
+    return res.status(400).json({ error: 'OTP code is required for verification.' });
+  }
+
+  const entered = pickup_code.toString().trim();
+  const now = new Date().toISOString();
+
+  if (order.delivery_type === 'collection' || order.delivery_type === 'pickup') {
+    const expected = (order.pickup_verification_code || '').toString().trim();
+    if (!expected) {
+      return res.status(400).json({ error: 'No In-Store Pickup OTP generated yet. Generate one first.' });
+    }
+    if (entered !== expected) {
+      return res.status(400).json({ error: `Invalid In-Store Pickup PIN (${entered}).` });
+    }
+    order.pickup_verification_status = 'verified';
+    order.pickup_verified_by = user_name;
+    order.pickup_verified_at = now;
+    if (id_document_number) order.pickup_id_document = String(id_document_number).trim();
+    order.status = 'delivered';
+    order.updated_at = now;
+
+    customerNotifications.unshift({
+      id: `notif-${Date.now()}`,
+      customer_id: order.customer_id,
+      category: 'order',
+      title: `Order Collected: ${order.order_number || order.id}`,
+      message: `Your order #${order.order_number || order.id} was verified and handed over to ${collector_name || order.customer_name} at ${order.pharmacy_name}.`,
+      timestamp: now,
+      read: false,
+      reference_id: order.id,
+    });
+
+    storageManager.saveImmediate();
+    return res.json({ success: true, order, message: 'In-Store Pickup OTP verified. Order handed over and completed.' });
+  }
+
+  const task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
+  const expectedDispatch = (task?.pickup_code || order.dispatch_pickup_code || '').toString().trim();
+  if (!expectedDispatch) {
+    return res.status(400).json({ error: 'No Rider Dispatch Handover OTP generated yet. Generate one first.' });
+  }
+  if (entered !== expectedDispatch) {
+    return res.status(400).json({ error: `Invalid Rider Dispatch OTP (${entered}).` });
+  }
+
+  order.status = 'dispatched';
+  order.updated_at = now;
+  if (task) {
+    task.status = 'out_for_delivery';
+    task.picked_up_at = now;
+    task.pickup_code_verified_at = now;
+    task.pickup_code_verified_by = user_name;
+  }
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    order,
+    delivery_task: task,
+    message: 'Rider Dispatch Handover OTP validated. Package released to courier.',
+  });
+});
+
+/**
+ * OTC Order: Customer Generate / Regenerate Delivery Confirmation OTP (for Rider POD)
+ */
+customerRouter.post('/api/customer/orders/:id/generate-delivery-otp', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { user_name = 'Customer' } = req.body || {};
+  const { customerOrders, deliveryTasks, customerNotifications } = getCustomerCollections();
+
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  const now = new Date().toISOString();
+  const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
+  order.delivery_otp = newOtp;
+  order.delivery_otp_generated_at = now;
+  order.updated_at = now;
+
+  const task = deliveryTasks.find((t) => t.id === order.delivery_task_id || t.order_id === order.id);
+  if (task) {
+    task.delivery_otp = newOtp;
+    task.delivery_otp_generated_at = now;
+    task.delivery_otp_generated_by = user_name;
+    task.otp_verified = false;
+  }
+
+  customerNotifications.unshift({
+    id: `notif-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'order',
+    title: `Delivery Confirmation OTP: ${order.order_number || order.id}`,
+    message: `Your 6-digit Delivery Confirmation OTP is ${newOtp}. Share this code with your courier rider ONLY after verifying your sealed package.`,
+    timestamp: now,
+    read: false,
+    reference_id: order.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    delivery_otp: newOtp,
+    delivery_otp_generated_at: now,
+    order,
+    delivery_task: task,
+    message: `Delivery Confirmation OTP generated: ${newOtp}`,
+  });
 });
 
 // ==========================================

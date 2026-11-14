@@ -310,6 +310,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'DAILY OPERATIONS',
           items: [
             { id: 'delivery', label: 'Deliveries', icon: <Truck className="w-4 h-4" /> },
+            { id: 'fleets', label: 'Fleet & Courier Portal', icon: <Truck className="w-4 h-4" /> },
             { id: 'staff', label: 'Staff Management', icon: <UserCheck className="w-4 h-4" /> },
             { id: 'tasks', label: 'Tasks', icon: <CheckSquare className="w-4 h-4" /> },
             { id: 'communications', label: 'Messages & Notifications', icon: <MessageSquare className="w-4 h-4" /> },

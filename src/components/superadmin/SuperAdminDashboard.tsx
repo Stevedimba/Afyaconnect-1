@@ -345,7 +345,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           onNavigateSubView={(sub) => handleTabClick(`growth:${sub}`)}
         />
       ) : effectiveTab === 'fleets' || effectiveTab === 'fleet-couriers' || effectiveTab === 'couriers' ? (
-        <FleetManagementView />
+        <FleetManagementView mode="superadmin" pharmacies={pharmacies} />
       ) : effectiveTab === 'tickets:analytics' || effectiveTab === 'tickets' || effectiveTab === 'prescription_tickets' ? (
         <SuperAdminTicketAnalytics allPharmacies={pharmacies} />
       ) : effectiveTab === 'subscriptions' ? (

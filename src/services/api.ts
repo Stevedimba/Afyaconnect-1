@@ -132,6 +132,8 @@ const DEFAULT_SESSION: UserSession = {
   employee_id: 'AFYA-HQ-001',
 };
 
+let hasActiveSession = false;
+
 const getStoredSession = (): UserSession => {
   if (typeof window === 'undefined') return DEFAULT_SESSION;
   try {
@@ -139,12 +141,14 @@ const getStoredSession = (): UserSession => {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.id && parsed.role) {
+        hasActiveSession = true;
         return parsed;
       }
     }
   } catch (e) {
     console.warn('[AfyaConnect Auth] Could not restore stored session:', e);
   }
+  hasActiveSession = false;
   return DEFAULT_SESSION;
 };
 
@@ -154,6 +158,7 @@ export const getSession = (): UserSession => currentSession;
 
 export const setSession = (user: UserSession, rememberMe?: boolean) => {
   currentSession = user;
+  hasActiveSession = Boolean(user && user.id && user.role);
   if (typeof window !== 'undefined') {
     try {
       if (rememberMe === false) {
@@ -176,6 +181,7 @@ export const setSession = (user: UserSession, rememberMe?: boolean) => {
 
 export const clearSession = () => {
   currentSession = DEFAULT_SESSION;
+  hasActiveSession = false;
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem('afyaconnect_session');
@@ -189,9 +195,13 @@ export const clearSession = () => {
 
 const getHeaders = (overrideHeaders?: Record<string, string>) => ({
   'Content-Type': 'application/json',
-  'x-user-id': currentSession.id,
-  'x-user-role': currentSession.role,
-  'x-pharmacy-id': currentSession.pharmacy_id,
+  ...(hasActiveSession
+    ? {
+        'x-user-id': currentSession.id,
+        'x-user-role': currentSession.role,
+        'x-pharmacy-id': currentSession.pharmacy_id,
+      }
+    : {}),
   ...overrideHeaders,
 });
 
@@ -1054,6 +1064,46 @@ export const api = {
       body: JSON.stringify({ status }),
     });
     if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async generateDeliveryPickupOtp(taskId: string): Promise<{ success: boolean; pickup_code: string; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/delivery-tasks/${taskId}/generate-pickup-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async validateDeliveryPickupOtp(
+    taskId: string,
+    pickup_code: string
+  ): Promise<{ success: boolean; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/delivery-tasks/${taskId}/validate-pickup-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ pickup_code }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async generateDeliveryCustomerOtp(taskId: string): Promise<{ success: boolean; delivery_otp: string; task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/delivery-tasks/${taskId}/generate-delivery-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
     return res.json();
   },
 
@@ -3258,8 +3308,73 @@ export const api = {
     return res.json();
   },
 
-  async getAvailableCouriers(): Promise<{ success: boolean; couriers: any[]; fleets: any[] }> {
-    const res = await fetch('/api/couriers/available', { headers: getHeaders() });
+  async generateTicketDispatchOtp(
+    id: string,
+    payload?: { user_name?: string; user_role?: string }
+  ): Promise<{ success: boolean; pickup_code: string; ticket: PrescriptionTicket; task?: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/tickets/${id}/generate-dispatch-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async validateTicketDispatchOtp(
+    id: string,
+    payload: { pickup_code: string; user_name?: string; user_role?: string }
+  ): Promise<{ success: boolean; ticket: PrescriptionTicket; task?: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/tickets/${id}/validate-dispatch-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async generateTicketPickupOtp(
+    id: string,
+    payload?: { user_name?: string; user_role?: string }
+  ): Promise<{ success: boolean; pickup_verification_code: string; ticket: PrescriptionTicket; message: string }> {
+    const res = await fetch(`/api/tickets/${id}/generate-pickup-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async generateTicketDeliveryOtp(
+    id: string,
+    payload?: { user_name?: string; user_role?: string }
+  ): Promise<{ success: boolean; delivery_otp: string; ticket: PrescriptionTicket; task?: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/tickets/${id}/generate-delivery-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getAvailableCouriers(pharmacyId?: string): Promise<{ success: boolean; couriers: any[]; fleets: any[] }> {
+    const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/couriers/available${qs}`, { headers: getHeaders() });
     if (!res.ok) return { success: false, couriers: [], fleets: [] };
     return res.json();
   },
@@ -3325,6 +3440,78 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({ payment_reference }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async attachCustomerOrderCourier(
+    orderId: string,
+    payload: {
+      courier_id?: string;
+      courier_name?: string;
+      fleet_id?: string;
+      fleet_name?: string;
+      tamper_seal_number?: string;
+      user_name?: string;
+      user_role?: string;
+    }
+  ): Promise<{ success: boolean; order: CustomerOrder; delivery_task: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/customer/orders/${orderId}/attach-courier`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async generateOrderPickupOtp(
+    orderId: string,
+    payload?: { user_name?: string }
+  ): Promise<{ success: boolean; pickup_code: string; otp_type: string; order: CustomerOrder; task?: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/customer/orders/${orderId}/generate-pickup-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async validateOrderPickupOtp(
+    orderId: string,
+    payload: { pickup_code: string; id_document_number?: string; user_name?: string }
+  ): Promise<{ success: boolean; order: CustomerOrder; task?: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/customer/orders/${orderId}/validate-pickup-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async generateOrderDeliveryOtp(
+    orderId: string,
+    payload?: { user_name?: string }
+  ): Promise<{ success: boolean; delivery_otp: string; order: CustomerOrder; task?: DeliveryTask; message: string }> {
+    const res = await fetch(`/api/customer/orders/${orderId}/generate-delivery-otp`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -3529,8 +3716,9 @@ export const api = {
   // FLEET COURIER PORTAL & DELIVERY CLIENT API
   // ==========================================
 
-  async getFleetPartners(): Promise<FleetPartner[]> {
-    const res = await fetch('/api/fleet-partners', { headers: getHeaders() });
+  async getFleetPartners(pharmacyId?: string): Promise<FleetPartner[]> {
+    const qs = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/fleet-partners${qs}`, { headers: getHeaders() });
     if (!res.ok) return [];
     const data = await res.json();
     return data.fleet_partners || [];
@@ -3562,6 +3750,38 @@ export const api = {
     return res.json();
   },
 
+  async assignFleetPartnerPharmacies(
+    id: string,
+    assigned_pharmacy_ids: string[]
+  ): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
+    const res = await fetch(`/api/fleet-partners/${id}/assign-pharmacies`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ assigned_pharmacy_ids }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async resetFleetPartnerPassword(
+    id: string,
+    payload?: { new_password?: string; require_change?: boolean }
+  ): Promise<{ success: boolean; fleet_partner: FleetPartner; credentials: any; message: string }> {
+    const res = await fetch(`/api/fleet-partners/${id}/reset-password`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   async updateFleetPartnerStatus(id: string, status: 'active' | 'suspended' | 'inactive'): Promise<{ success: boolean; fleet_partner: FleetPartner; message: string }> {
     const res = await fetch(`/api/fleet-partners/${id}/status`, {
       method: 'PATCH',
@@ -3575,8 +3795,11 @@ export const api = {
     return res.json();
   },
 
-  async getFleetCouriers(fleetId?: string): Promise<CourierProfile[]> {
-    const query = fleetId ? `?fleet_id=${encodeURIComponent(fleetId)}` : '';
+  async getFleetCouriers(fleetId?: string, pharmacyId?: string): Promise<CourierProfile[]> {
+    const params = new URLSearchParams();
+    if (fleetId) params.set('fleet_id', fleetId);
+    if (pharmacyId) params.set('pharmacy_id', pharmacyId);
+    const query = params.toString() ? `?${params.toString()}` : '';
     const res = await fetch(`/api/fleet-couriers${query}`, { headers: getHeaders() });
     if (!res.ok) return [];
     const data = await res.json();
@@ -3606,6 +3829,38 @@ export const api = {
       method: 'PUT',
       headers: getHeaders(),
       body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async assignFleetCourierPharmacies(
+    id: string,
+    payload: { assigned_pharmacy_ids: string[]; primary_pharmacy_id?: string }
+  ): Promise<{ success: boolean; courier: CourierProfile; message: string }> {
+    const res = await fetch(`/api/fleet-couriers/${id}/assign-pharmacies`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async resetFleetCourierPassword(
+    id: string,
+    payload?: { new_password?: string; require_change?: boolean }
+  ): Promise<{ success: boolean; courier: CourierProfile; credentials: any; message: string }> {
+    const res = await fetch(`/api/fleet-couriers/${id}/reset-password`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload || {}),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));

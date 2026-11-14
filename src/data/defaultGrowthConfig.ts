@@ -23,7 +23,7 @@ export const DEFAULT_JOURNEY_DEFINITIONS: JourneyDefinition[] = [
     is_active: true,
     version: '1.0',
     created_at: NOW,
-    updated_at: NOW(),
+    updated_at: NOW,
     deleted_at: null,
   },
   {
@@ -39,7 +39,7 @@ export const DEFAULT_JOURNEY_DEFINITIONS: JourneyDefinition[] = [
     is_active: true,
     version: '1.0',
     created_at: NOW,
-    updated_at: NOW(),
+    updated_at: NOW,
     deleted_at: null,
   },
   {
@@ -55,7 +55,7 @@ export const DEFAULT_JOURNEY_DEFINITIONS: JourneyDefinition[] = [
     is_active: true,
     version: '1.0',
     created_at: NOW,
-    updated_at: NOW(),
+    updated_at: NOW,
     deleted_at: null,
   },
   {
@@ -71,7 +71,7 @@ export const DEFAULT_JOURNEY_DEFINITIONS: JourneyDefinition[] = [
     is_active: true,
     version: '1.0',
     created_at: NOW,
-    updated_at: NOW(),
+    updated_at: NOW,
     deleted_at: null,
   },
 ];

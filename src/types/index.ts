@@ -1286,11 +1286,30 @@ export interface DeliveryTask {
   fleet_partner_id?: string;
   fleet_partner_name?: string;
   pharmacy_name?: string;
+  pharmacy_code?: string;
+  pharmacy_branch_name?: string;
   pharmacy_phone?: string;
   pharmacy_address?: string;
+  order_number?: string;
+  ticket_number?: string;
+  order_type?: 'otc' | 'prescription' | 'manual';
+  order_items?: Array<{
+    name: string;
+    strength?: string;
+    dosage_form?: string;
+    quantity: number;
+    unit_price_kes?: number;
+    total_kes?: number;
+  }>;
   estimated_distance_km?: number;
   pickup_code?: string; // 4-digit verification code given by pharmacist upon handover
+  pickup_code_generated_at?: string;
+  pickup_code_generated_by?: string;
+  pickup_code_verified_at?: string;
+  pickup_code_verified_by?: string;
   delivery_otp?: string; // 6-digit verification OTP given by customer upon doorstep arrival
+  delivery_otp_generated_at?: string;
+  delivery_otp_generated_by?: string;
   otp_verified?: boolean;
   accepted_at?: string;
   arrived_at_pickup_at?: string;
@@ -2388,6 +2407,20 @@ export interface CustomerOrder {
   payment_status: 'unpaid' | 'paid' | 'pending' | 'refunded';
   created_at: string;
   updated_at?: string;
+  delivery_task_id?: string;
+  assigned_courier_id?: string;
+  assigned_courier_name?: string;
+  assigned_courier_phone?: string;
+  assigned_fleet_id?: string;
+  assigned_fleet_name?: string;
+  dispatch_pickup_code?: string;
+  pickup_verification_code?: string;
+  pickup_verification_status?: 'unverified' | 'verified';
+  pickup_verified_by?: string;
+  pickup_verified_at?: string;
+  pickup_id_document?: string;
+  delivery_otp?: string;
+  delivery_otp_generated_at?: string;
   clarification_thread?: TicketClarificationMessage[];
   clarification_status?:
     | 'none'
@@ -2679,6 +2712,9 @@ export interface PrescriptionTicket {
   assigned_fleet_id?: string;
   assigned_fleet_name?: string;
   delivery_task_id?: string;
+  dispatch_pickup_code?: string;
+  delivery_otp?: string;
+  delivery_otp_generated_at?: string;
   packed_by?: string;
   packed_at?: string;
   created_at: string;
@@ -2688,6 +2724,13 @@ export interface PrescriptionTicket {
 // ==========================================
 // AFYACONNECT FLEET COURIER PORTAL TYPES
 // ==========================================
+
+export interface AssignedPharmacyRef {
+  id: string;
+  name: string;
+  pharmacy_code?: string;
+  assigned_at?: string;
+}
 
 export interface FleetPartner {
   id: string;
@@ -2703,6 +2746,14 @@ export interface FleetPartner {
   active_deliveries_count?: number;
   total_deliveries?: number;
   notes?: string;
+  assigned_pharmacy_ids?: string[];
+  assigned_pharmacies?: AssignedPharmacyRef[];
+  created_by_id?: string;
+  created_by_name?: string;
+  created_by_role?: string;
+  created_by_pharmacy_id?: string;
+  portal_user_id?: string;
+  password_reset_at?: string;
   created_at: string;
   updated_at?: string;
 }
@@ -2733,6 +2784,11 @@ export interface CourierProfile {
     last_updated: string;
     address?: string;
   };
+  assigned_pharmacy_ids?: string[];
+  assigned_pharmacies?: AssignedPharmacyRef[];
+  primary_pharmacy_id?: string;
+  created_by_pharmacy_id?: string;
+  password_reset_at?: string;
   acceptance_rate_pct?: number;
   completion_rate_pct?: number;
   average_delivery_minutes?: number;
