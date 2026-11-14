@@ -100,6 +100,23 @@ import {
   PrivacyRequest,
   ComplianceSettings,
   ComplianceNotification,
+  GrowthParticipantType,
+  GrowthOwnerTeam,
+  GrowthCommunicationChannel,
+  JourneyDefinition,
+  JourneyMilestoneDefinition,
+  ParticipantJourney,
+  JourneyEvent,
+  OnboardingTask,
+  GrowthCommunicationTemplate,
+  GrowthCommunicationLog,
+  ParticipantHealthScore,
+  GrowthHealthWeightConfig,
+  ParticipantFeedback,
+  AccountManagerAssignment,
+  ReferralRecord,
+  CommercialKpiSnapshot,
+  UnifiedParticipantCrmRecord,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -4340,6 +4357,381 @@ export const api = {
     if (!res.ok) throw new Error(await res.text());
     const data = await res.json();
     return data.logs || [];
+  },
+
+  // ====================================================
+  // AFYACONNECT 90-DAY GROWTH & SUCCESS CENTRE APIs
+  // ====================================================
+
+  async getGrowthOverview(windowDays: 7 | 30 | 60 | 90 = 30): Promise<{
+    window_days: 7 | 30 | 60 | 90;
+    kpi_snapshot: CommercialKpiSnapshot;
+    summary_counts: Record<string, number>;
+    health_breakdown: Record<string, number>;
+    privacy_banner: string;
+  }> {
+    const res = await fetch(`/api/growth/overview?window_days=${windowDays}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async syncGrowthCentre(): Promise<{ success: boolean; synced_count: number }> {
+    const res = await fetch('/api/growth/sync', { method: 'POST', headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthParticipants(filters?: {
+    type?: GrowthParticipantType;
+    status?: string;
+    health_band?: string;
+    county?: string;
+    owner_team?: string;
+    cohort?: string;
+    search?: string;
+  }): Promise<{ participants: UnifiedParticipantCrmRecord[]; total: number }> {
+    const qs = new URLSearchParams();
+    if (filters?.type) qs.set('type', filters.type);
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.health_band) qs.set('health_band', filters.health_band);
+    if (filters?.county) qs.set('county', filters.county);
+    if (filters?.owner_team) qs.set('owner_team', filters.owner_team);
+    if (filters?.cohort) qs.set('cohort', filters.cohort);
+    if (filters?.search) qs.set('search', filters.search);
+    const res = await fetch(`/api/growth/participants?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthParticipantDetail(
+    type: GrowthParticipantType,
+    id: string
+  ): Promise<{
+    participant: UnifiedParticipantCrmRecord;
+    milestones: JourneyMilestoneDefinition[];
+    events: JourneyEvent[];
+    tasks: OnboardingTask[];
+    communication_logs: GrowthCommunicationLog[];
+    feedback: ParticipantFeedback[];
+    referrals: ReferralRecord[];
+  }> {
+    const res = await fetch(`/api/growth/participants/${type}/${encodeURIComponent(id)}`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async assignGrowthOwner(
+    type: GrowthParticipantType,
+    id: string,
+    payload: { owner_team: GrowthOwnerTeam; owner_user_name?: string; notes?: string }
+  ): Promise<{ success: boolean; assignment: AccountManagerAssignment }> {
+    const res = await fetch(`/api/growth/participants/${type}/${encodeURIComponent(id)}/assign-owner`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async executeGrowthJourneyAction(
+    type: GrowthParticipantType,
+    id: string,
+    payload: {
+      action: 'pause' | 'resume' | 'advance_milestone' | 'reverse_milestone' | 'exclude' | 'mark_churned';
+      stage_key?: string;
+      reason: string;
+    }
+  ): Promise<{ success: boolean; journey: ParticipantJourney }> {
+    const res = await fetch(`/api/growth/participants/${type}/${encodeURIComponent(id)}/journey-action`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async triggerGrowthEvent(payload: {
+    event_key: string;
+    participant_type: GrowthParticipantType;
+    participant_id: string;
+    event_type: string;
+    source_system?: string;
+    source_record_id?: string;
+    metadata?: Record<string, any>;
+  }): Promise<{ success: boolean; duplicate: boolean; event: JourneyEvent }> {
+    const res = await fetch('/api/growth/events', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthJourneyDefinitions(): Promise<{
+    definitions: JourneyDefinition[];
+    milestones: JourneyMilestoneDefinition[];
+  }> {
+    const res = await fetch('/api/growth/journeys/definitions', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateGrowthMilestone(
+    id: string,
+    payload: Partial<JourneyMilestoneDefinition>
+  ): Promise<{ success: boolean; milestone: JourneyMilestoneDefinition }> {
+    const res = await fetch(`/api/growth/journeys/milestones/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthHealthWeights(): Promise<{ weights: GrowthHealthWeightConfig[] }> {
+    const res = await fetch('/api/growth/weights', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateGrowthHealthWeights(
+    type: GrowthParticipantType,
+    payload: Omit<GrowthHealthWeightConfig, 'participant_type' | 'updated_at'>
+  ): Promise<{ success: boolean; config: GrowthHealthWeightConfig }> {
+    const res = await fetch(`/api/growth/weights/${type}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthHealthScores(filters?: { type?: GrowthParticipantType; band?: string }): Promise<{
+    health_scores: ParticipantHealthScore[];
+  }> {
+    const qs = new URLSearchParams();
+    if (filters?.type) qs.set('type', filters.type);
+    if (filters?.band) qs.set('band', filters.band);
+    const res = await fetch(`/api/growth/health-scores?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthTasks(filters?: { team?: string; status?: string; participant_type?: string }): Promise<{
+    tasks: OnboardingTask[];
+  }> {
+    const qs = new URLSearchParams();
+    if (filters?.team) qs.set('team', filters.team);
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.participant_type) qs.set('participant_type', filters.participant_type);
+    const res = await fetch(`/api/growth/tasks?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createGrowthTask(payload: {
+    participant_type: GrowthParticipantType;
+    participant_id: string;
+    title: string;
+    description?: string;
+    task_type?: OnboardingTask['task_type'];
+    assigned_team: GrowthOwnerTeam;
+    priority?: OnboardingTask['priority'];
+    due_at?: string;
+  }): Promise<{ success: boolean; task: OnboardingTask }> {
+    const res = await fetch('/api/growth/tasks', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateGrowthTask(
+    id: string,
+    payload: {
+      status?: OnboardingTask['status'];
+      assigned_team?: GrowthOwnerTeam;
+      priority?: OnboardingTask['priority'];
+      resolution_notes?: string;
+    }
+  ): Promise<{ success: boolean; task: OnboardingTask }> {
+    const res = await fetch(`/api/growth/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthTemplates(): Promise<{ templates: GrowthCommunicationTemplate[] }> {
+    const res = await fetch('/api/growth/templates', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateGrowthTemplate(
+    id: string,
+    payload: Partial<GrowthCommunicationTemplate>
+  ): Promise<{ success: boolean; template: GrowthCommunicationTemplate }> {
+    const res = await fetch(`/api/growth/templates/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthCommunications(): Promise<{ logs: GrowthCommunicationLog[] }> {
+    const res = await fetch('/api/growth/communications', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async sendGrowthCommunication(payload: {
+    participant_type: GrowthParticipantType;
+    participant_id: string;
+    template_key?: string;
+    channel?: GrowthCommunicationChannel;
+    message_category?: 'transactional' | 'onboarding' | 'retention' | 'marketing';
+    subject?: string;
+    body_override?: string;
+    dedup_suffix?: string;
+  }): Promise<{ success: boolean; log: GrowthCommunicationLog; suppressed: boolean; deduplicated: boolean }> {
+    const res = await fetch('/api/growth/communications/send', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async retryGrowthCommunication(id: string): Promise<{ success: boolean; log: GrowthCommunicationLog }> {
+    const res = await fetch(`/api/growth/communications/${encodeURIComponent(id)}/retry`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthFeedback(): Promise<{ feedback: ParticipantFeedback[] }> {
+    const res = await fetch('/api/growth/feedback', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async submitGrowthFeedback(payload: {
+    participant_type?: GrowthParticipantType;
+    participant_id?: string;
+    feedback_type: ParticipantFeedback['feedback_type'];
+    rating_1_to_5?: number;
+    nps_score_0_to_10?: number;
+    category: string;
+    comment: string;
+    linked_order_or_ticket_id?: string;
+  }): Promise<{ success: boolean; feedback: ParticipantFeedback }> {
+    const res = await fetch('/api/growth/feedback', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateGrowthFeedback(
+    id: string,
+    payload: { status?: ParticipantFeedback['status']; resolution_notes?: string; suppress_promos?: boolean }
+  ): Promise<{ success: boolean; feedback: ParticipantFeedback }> {
+    const res = await fetch(`/api/growth/feedback/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthReferrals(): Promise<{ referrals: ReferralRecord[] }> {
+    const res = await fetch('/api/growth/referrals', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createGrowthReferral(payload: {
+    referrer_type: GrowthParticipantType;
+    referrer_id: string;
+    referred_type: GrowthParticipantType;
+    referred_name: string;
+    referred_contact: string;
+    reward_type?: ReferralRecord['reward_type'];
+    reward_amount_kes?: number;
+    notes?: string;
+  }): Promise<{ success: boolean; referral: ReferralRecord }> {
+    const res = await fetch('/api/growth/referrals', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateGrowthReferral(
+    id: string,
+    payload: {
+      status?: ReferralRecord['status'];
+      referred_participant_id?: string;
+      reward_amount_kes?: number;
+      notes?: string;
+    }
+  ): Promise<{ success: boolean; referral: ReferralRecord }> {
+    const res = await fetch(`/api/growth/referrals/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthReportsCatalog(): Promise<{ reports: any[] }> {
+    const res = await fetch('/api/growth/reports/catalog', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async exportGrowthReport(
+    reportKey: string,
+    filters?: { county?: string; owner_team?: string; participant_type?: string }
+  ): Promise<{ filename: string; csv: string; row_count: number; report_title: string }> {
+    const qs = new URLSearchParams({ format: 'json' });
+    if (filters?.county) qs.set('county', filters.county);
+    if (filters?.owner_team) qs.set('owner_team', filters.owner_team);
+    if (filters?.participant_type) qs.set('participant_type', filters.participant_type);
+    const res = await fetch(`/api/growth/reports/export/${encodeURIComponent(reportKey)}?${qs.toString()}`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getGrowthAuditLogs(): Promise<{ logs: AuditLog[] }> {
+    const res = await fetch('/api/growth/audit-logs', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
   },
 
   getSession,

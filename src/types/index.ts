@@ -3199,3 +3199,379 @@ export interface ComplianceNotification {
   created_at: string;
 }
 
+// ==========================================
+// AFYACONNECT 90-DAY GROWTH & SUCCESS CENTRE TYPES
+// ==========================================
+
+export type GrowthParticipantType =
+  | 'customer'
+  | 'pharmacy'
+  | 'courier'
+  | 'healthcare_professional';
+
+export type GrowthOwnerTeam =
+  | 'SuperAdmin'
+  | 'Business Development'
+  | 'Customer Success'
+  | 'Pharmacy Operations'
+  | 'Logistics Operations'
+  | 'Clinical Governance'
+  | 'Finance';
+
+export type GrowthJourneyStatus =
+  | 'not_started'
+  | 'in_progress'
+  | 'activated'
+  | 'at_risk'
+  | 'completed'
+  | 'paused'
+  | 'churned'
+  | 'excluded';
+
+export type MilestoneCompletionStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'completed'
+  | 'overdue'
+  | 'skipped'
+  | 'blocked';
+
+export type HealthBand = 'Healthy' | 'Watch' | 'At Risk' | 'Critical';
+
+export type GrowthCommunicationChannel =
+  | 'in_app'
+  | 'sms'
+  | 'whatsapp'
+  | 'email'
+  | 'telephone_task';
+
+export interface JourneyDefinition {
+  id: string;
+  participant_type: GrowthParticipantType;
+  name: string;
+  description: string;
+  window_days: number;
+  activation_milestone_key: string;
+  activation_definition: string;
+  is_active: boolean;
+  version: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+}
+
+export interface JourneyMilestoneDefinition {
+  id: string;
+  journey_id: string;
+  participant_type: GrowthParticipantType;
+  stage_order: number;
+  stage_key: string;
+  title: string;
+  description: string;
+  target_day: number;
+  sla_hours?: number;
+  trigger_event_type: string;
+  is_activation_milestone: boolean;
+  is_mandatory: boolean;
+  owner_team: GrowthOwnerTeam;
+  auto_task_on_overdue: boolean;
+  default_template_key?: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ParticipantMilestoneState {
+  stage_key: string;
+  stage_order: number;
+  title: string;
+  status: MilestoneCompletionStatus;
+  due_at: string;
+  completed_at?: string;
+  evidence_ref?: string;
+  completed_by?: string;
+  override_note?: string;
+}
+
+export interface ParticipantJourney {
+  id: string;
+  journey_id: string;
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  participant_name: string;
+  pharmacy_id?: string;
+  county?: string;
+  enrolled_at: string;
+  cohort_month: string; // e.g. '2026-11'
+  current_stage_key: string;
+  current_day: number;
+  journey_status: GrowthJourneyStatus;
+  is_activated: boolean;
+  activated_at?: string;
+  completed_milestones_count: number;
+  total_milestones_count: number;
+  overdue_milestones_count: number;
+  milestone_states: Record<string, ParticipantMilestoneState>;
+  suppressed_promos_reason?: string | null;
+  paused_reason?: string | null;
+  assigned_owner_team: GrowthOwnerTeam;
+  assigned_owner_id?: string;
+  assigned_owner_name?: string;
+  last_event_at?: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+}
+
+export interface JourneyEvent {
+  id: string;
+  event_key: string; // Idempotency unique key
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  journey_id?: string;
+  event_type: string;
+  source_system: string;
+  source_record_id?: string;
+  milestone_key_matched?: string;
+  metadata: Record<string, string | number | boolean | null>;
+  occurred_at: string;
+  processed_at: string;
+}
+
+export interface OnboardingTask {
+  id: string;
+  task_code: string;
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  participant_name: string;
+  pharmacy_id?: string;
+  journey_id?: string;
+  milestone_key?: string;
+  title: string;
+  description: string;
+  task_type:
+    | 'overdue_milestone'
+    | 'verification_followup'
+    | 'activation_nudge'
+    | 'at_risk_intervention'
+    | 'telephone_checkin'
+    | 'complaint_followup'
+    | 'license_renewal'
+    | 'custom';
+  assigned_team: GrowthOwnerTeam;
+  assigned_user_id?: string;
+  assigned_user_name?: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'open' | 'in_progress' | 'completed' | 'cancelled' | 'escalated';
+  due_at: string;
+  completed_at?: string;
+  resolution_notes?: string;
+  created_by_id: string;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+}
+
+export interface GrowthCommunicationTemplate {
+  id: string;
+  template_key: string;
+  participant_type: GrowthParticipantType;
+  milestone_key?: string;
+  title: string;
+  channel: GrowthCommunicationChannel;
+  message_category: 'transactional' | 'onboarding' | 'retention' | 'marketing';
+  subject?: string;
+  body_template: string;
+  variables: string[];
+  delay_hours_after_trigger: number;
+  is_active: boolean;
+  privacy_checked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GrowthCommunicationLog {
+  id: string;
+  dedup_key: string;
+  template_id?: string;
+  template_key?: string;
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  participant_name: string;
+  channel: GrowthCommunicationChannel;
+  message_category: 'transactional' | 'onboarding' | 'retention' | 'marketing';
+  recipient: string;
+  rendered_subject?: string;
+  rendered_body: string;
+  delivery_status:
+    | 'queued'
+    | 'sent'
+    | 'delivered'
+    | 'failed'
+    | 'suppressed_opt_out'
+    | 'suppressed_complaint'
+    | 'suppressed_dedup';
+  suppression_reason?: string;
+  retry_count: number;
+  provider_ref?: string;
+  timezone: string; // Africa/Nairobi
+  dispatched_at_nairobi: string;
+  dispatched_by_id: string;
+  dispatched_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HealthScoreDimension {
+  key: 'core_activity' | 'engagement' | 'quality' | 'responsiveness' | 'retention';
+  label: string;
+  weight_pct: number;
+  score: number | null; // null = missing data (treated neutrally, does not penalize)
+  available: boolean;
+  rationale: string;
+}
+
+export interface ParticipantHealthScore {
+  id: string;
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  participant_name: string;
+  score: number; // 0-100
+  previous_score?: number;
+  score_delta?: number;
+  band: HealthBand;
+  dimensions: HealthScoreDimension[];
+  missing_dimensions: string[];
+  risk_flags: string[];
+  recommended_actions: string[];
+  assigned_owner_team: GrowthOwnerTeam;
+  clinical_compliance_summary?: {
+    credential_verified: boolean;
+    registration_number_masked?: string;
+    consultation_completion_rate_pct: number | null;
+    patient_rating: number | null;
+    note: string;
+  };
+  calculated_at: string;
+  updated_at: string;
+}
+
+export interface GrowthHealthWeightConfig {
+  participant_type: GrowthParticipantType;
+  core_activity_pct: number;
+  engagement_pct: number;
+  quality_pct: number;
+  responsiveness_pct: number;
+  retention_pct: number;
+  updated_by_name?: string;
+  updated_at: string;
+}
+
+export interface ParticipantFeedback {
+  id: string;
+  feedback_code: string;
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  participant_name: string;
+  pharmacy_id?: string;
+  feedback_type: 'nps' | 'csat' | 'complaint' | 'partner_review' | 'delivery_rating';
+  rating_1_to_5?: number;
+  nps_score_0_to_10?: number;
+  category: string;
+  comment: string;
+  linked_order_or_ticket_id?: string;
+  linked_return_request_id?: string;
+  status: 'open' | 'acknowledged' | 'in_review' | 'resolved' | 'escalated';
+  suppress_promos: boolean;
+  resolution_notes?: string;
+  resolved_by_name?: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountManagerAssignment {
+  id: string;
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  participant_name: string;
+  owner_team: GrowthOwnerTeam;
+  owner_user_id?: string;
+  owner_user_name: string;
+  assigned_by_name: string;
+  notes?: string;
+  assigned_at: string;
+  updated_at: string;
+}
+
+export interface ReferralRecord {
+  id: string;
+  referral_code: string;
+  referrer_type: GrowthParticipantType;
+  referrer_id: string;
+  referrer_name: string;
+  referred_type: GrowthParticipantType;
+  referred_name: string;
+  referred_contact: string;
+  referred_participant_id?: string;
+  status: 'invited' | 'registered' | 'activated' | 'reward_eligible' | 'rewarded' | 'cancelled';
+  reward_type?: 'credit_kes' | 'subscription_discount' | 'commission_bonus' | 'voucher';
+  reward_amount_kes?: number;
+  notes?: string;
+  invited_at: string;
+  registered_at?: string;
+  activated_at?: string;
+  rewarded_at?: string;
+  updated_at: string;
+}
+
+export interface CommercialKpiMetric {
+  kpi_key: string;
+  domain: 'customers' | 'pharmacies' | 'couriers' | 'healthcare_professionals' | 'financial';
+  label: string;
+  window_days: 7 | 30 | 60 | 90;
+  value: number | null;
+  value_display: string; // Formatted figure or 'Not Available'
+  unit: 'count' | 'percent' | 'kes' | 'hours' | 'days' | 'rating';
+  numerator: number | null;
+  denominator: number | null;
+  formula_definition: string;
+  source_tables: string[];
+  calculated_at: string;
+}
+
+export interface CommercialKpiSnapshot {
+  id: string;
+  window_days: 7 | 30 | 60 | 90;
+  metrics: CommercialKpiMetric[];
+  generated_at: string;
+  generated_by_id: string;
+  generated_by_name: string;
+}
+
+export interface UnifiedParticipantCrmRecord {
+  participant_type: GrowthParticipantType;
+  participant_id: string;
+  display_name: string;
+  contact_phone_masked?: string;
+  contact_email?: string;
+  county: string;
+  status: string;
+  verification_status: string;
+  joined_at: string;
+  journey?: ParticipantJourney;
+  health?: ParticipantHealthScore;
+  owner?: AccountManagerAssignment;
+  metrics: {
+    orders_or_tasks_count: number;
+    completed_count: number;
+    revenue_or_gmv_kes: number | null;
+    last_activity_at: string | null;
+    open_complaints_count: number;
+    marketing_opt_in: boolean;
+  };
+  privacy_notice: string; // Strictly zero clinical data exposed
+}
+
+

@@ -40,6 +40,11 @@ import {
   Clock,
   PackageCheck,
   Store,
+  TrendingUp,
+  Zap,
+  Gift,
+  FileSpreadsheet,
+  Stethoscope,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -388,6 +393,25 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'communications', label: 'Carrier Bouquets', icon: <Radio className="w-4 h-4" /> },
             { id: 'integrations', label: 'Integrations', icon: <Layers className="w-4 h-4" /> },
             { id: 'data_flow', label: 'Data Flow Map', icon: <Share2 className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'GROWTH & SUCCESS CENTRE',
+          items: [
+            { id: 'growth:executive', label: 'Executive Commercial Dashboard', icon: <TrendingUp className="w-4 h-4" /> },
+            { id: 'growth:customer', label: 'Customer Journey', icon: <Users className="w-4 h-4" /> },
+            { id: 'growth:pharmacy', label: 'Pharmacy Merchant Journey', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'growth:courier', label: 'Courier/Vendor Journey', icon: <Truck className="w-4 h-4" /> },
+            { id: 'growth:hcp', label: 'Healthcare Professional Journey', icon: <Stethoscope className="w-4 h-4" /> },
+            { id: 'growth:automation', label: 'Journey Automation', icon: <Zap className="w-4 h-4" /> },
+            { id: 'growth:templates', label: 'Communication Templates', icon: <MessageSquare className="w-4 h-4" /> },
+            { id: 'growth:tasks', label: 'Onboarding Task Manager', icon: <CheckSquare className="w-4 h-4" /> },
+            { id: 'growth:health', label: 'Account Health Monitoring', icon: <Activity className="w-4 h-4" /> },
+            { id: 'growth:feedback', label: 'Customer Feedback & Complaints', icon: <AlertTriangle className="w-4 h-4" /> },
+            { id: 'growth:referrals', label: 'Referral Management', icon: <Gift className="w-4 h-4" /> },
+            { id: 'growth:reports', label: 'Commercial Reports', icon: <FileSpreadsheet className="w-4 h-4" /> },
+            { id: 'growth:config', label: 'Journey Configuration', icon: <SlidersHorizontal className="w-4 h-4" /> },
+            { id: 'growth:audit', label: 'Audit Logs', icon: <FileText className="w-4 h-4" /> },
           ],
         },
         {

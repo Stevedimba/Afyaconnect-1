@@ -92,6 +92,8 @@ import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelep
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
 import { customerRouter } from './src/server/customerRouter.ts';
 import { complianceRouter } from './src/server/complianceRouter.ts';
+import { growthRouter } from './src/server/growthRouter.ts';
+import { recordGrowthLifecycleEvent } from './src/server/growthEngine.ts';
 import {
   securityHeadersMiddleware,
   apiRateLimiterMiddleware,
@@ -386,6 +388,7 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
 
 app.use(resolveUserSession);
 app.use(complianceRouter);
+app.use(growthRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
@@ -1946,6 +1949,17 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     console.error('[AfyaConnect DB] Failed to save approved pharmacy to disk:', err);
     return res.status(500).json({ error: 'Database persistence error approving pharmacy.' });
   }
+
+  recordGrowthLifecycleEvent({
+    event_key: `pharm-approved-${pharmacy.id}`,
+    participant_type: 'pharmacy',
+    participant_id: pharmacy.id,
+    event_type: 'pharmacy.approved_live',
+    source_system: 'server_pharmacy_approval',
+    source_record_id: pharmacy.id,
+    metadata: { pharmacy_code: pharmacy.pharmacy_code, county: pharmacy.county },
+    actor: { id: user.id, name: user.name, role: user.role },
+  }).catch(() => {});
 
   res.json({
     success: true,
@@ -8409,6 +8423,17 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
     target_tab: 'delivery',
     reference_id: task.id,
   });
+
+  recordGrowthLifecycleEvent({
+    event_key: `courier-pod-${task.id}`,
+    participant_type: 'courier',
+    participant_id: courierId,
+    event_type: 'courier.first_delivery_completed',
+    source_system: 'server_courier_pod',
+    source_record_id: podRecord.id,
+    metadata: { delivery_task_id: task.id, pharmacy_id: task.pharmacy_id },
+    actor: { id: user.id, name: user.name, role: user.role },
+  }).catch(() => {});
 
   res.json({
     success: true,

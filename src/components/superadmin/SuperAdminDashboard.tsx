@@ -43,6 +43,7 @@ import { ActionRequiredPanel } from './ActionRequiredPanel';
 import { ClickableHierarchyBreadcrumb } from './ClickableHierarchyBreadcrumb';
 import { Tenant360Modal } from './Tenant360Modal';
 import { BranchDetailsModal } from './BranchDetailsModal';
+import { GrowthSuccessCentre, GrowthSubView } from './GrowthSuccessCentre';
 import { SupportModeModal } from './SupportModeModal';
 import { AccessReviewPanel } from './AccessReviewPanel';
 import { OnboardingEngineView } from './OnboardingEngineView';
@@ -287,6 +288,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth text-xs py-0.5">
           {[
             { id: 'tenants', label: 'Facilities & Tenants', icon: Building2 },
+            { id: 'growth:executive', label: 'Growth & Success Centre', icon: TrendingUp, badge: '90-Day CRM' },
             { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText, badge: 'Workflow' },
             { id: 'onboarding', label: 'Onboarding Engine', icon: PlusCircle, badge: '13 Stages' },
             { id: 'subscriptions', label: 'Packages & Billing', icon: Layers, badge: 'KES 1.5k–7.5k' },
@@ -334,7 +336,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       </div>
 
       {/* Main View Router based on effectiveTab */}
-      {effectiveTab === 'fleets' || effectiveTab === 'fleet-couriers' || effectiveTab === 'couriers' ? (
+      {effectiveTab === 'growth' || effectiveTab.startsWith('growth:') ? (
+        <GrowthSuccessCentre
+          activeSubView={
+            ((effectiveTab.startsWith('growth:') ? effectiveTab.split(':')[1] : 'executive') as GrowthSubView) ||
+            'executive'
+          }
+          onNavigateSubView={(sub) => handleTabClick(`growth:${sub}`)}
+        />
+      ) : effectiveTab === 'fleets' || effectiveTab === 'fleet-couriers' || effectiveTab === 'couriers' ? (
         <FleetManagementView />
       ) : effectiveTab === 'tickets:analytics' || effectiveTab === 'tickets' || effectiveTab === 'prescription_tickets' ? (
         <SuperAdminTicketAnalytics allPharmacies={pharmacies} />

@@ -26,6 +26,7 @@ import {
   TicketClarificationMessage,
 } from '../types/index.ts';
 import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
+import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 
 export const customerRouter = Router();
 
@@ -703,6 +704,16 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
   );
 
   storageManager.saveImmediate();
+
+  recordGrowthLifecycleEvent({
+    event_key: `cust-reg-${customerId}`,
+    participant_type: 'customer',
+    participant_id: customerId,
+    event_type: 'customer.registered',
+    source_system: 'customer_registration',
+    source_record_id: userId,
+    metadata: { county: newProfile.county, marketing_consent: Boolean(marketing_consent) },
+  }).catch(() => {});
 
   res.status(201).json({
     success: true,
@@ -3294,6 +3305,17 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
   });
 
   storageManager.saveImmediate();
+
+  recordGrowthLifecycleEvent({
+    event_key: `cust-pay-${order.id}`,
+    participant_type: 'customer',
+    participant_id: order.customer_id,
+    event_type: 'customer.payment_completed',
+    source_system: 'customer_order_payment',
+    source_record_id: order.id,
+    metadata: { pharmacy_id: order.pharmacy_id, amount_kes: paidTotal },
+  }).catch(() => {});
+
   res.json({ success: true, order });
 });
 
@@ -3394,6 +3416,16 @@ customerRouter.post('/api/customer/consultations/book', (req: Request, res: Resp
 
   storageManager.saveImmediate();
 
+  recordGrowthLifecycleEvent({
+    event_key: `hcp-book-${consId}`,
+    participant_type: 'healthcare_professional',
+    participant_id: prof.id,
+    event_type: 'hcp.first_consultation_booked',
+    source_system: 'telehealth_booking',
+    source_record_id: consId,
+    metadata: { channel, fee_kes: prof.fee_kes || 0 },
+  }).catch(() => {});
+
   res.status(201).json({
     success: true,
     message: 'Consultation booked successfully.',
@@ -3486,6 +3518,27 @@ customerRouter.post('/api/customer/consultations/:id/complete', (req: Request, r
   };
 
   storageManager.saveImmediate();
+
+  recordGrowthLifecycleEvent({
+    event_key: `cust-cons-complete-${cons.id}`,
+    participant_type: 'customer',
+    participant_id: cons.customer_id,
+    event_type: 'customer.first_fulfillment_completed',
+    source_system: 'telehealth_completion',
+    source_record_id: cons.id,
+    metadata: { modality: cons.channel || 'chat' },
+  }).catch(() => {});
+
+  recordGrowthLifecycleEvent({
+    event_key: `hcp-cons-complete-${cons.id}`,
+    participant_type: 'healthcare_professional',
+    participant_id: cons.professional_id,
+    event_type: 'hcp.first_consultation_completed',
+    source_system: 'telehealth_completion',
+    source_record_id: cons.id,
+    metadata: { modality: cons.channel || 'chat' },
+  }).catch(() => {});
+
   res.json({ success: true, consultation: cons });
 });
 

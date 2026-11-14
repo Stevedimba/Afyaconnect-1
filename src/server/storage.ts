@@ -76,12 +76,31 @@ import {
   PrivacyRequest,
   ComplianceSettings,
   ComplianceNotification,
+  JourneyDefinition,
+  JourneyMilestoneDefinition,
+  ParticipantJourney,
+  JourneyEvent,
+  OnboardingTask,
+  GrowthCommunicationTemplate,
+  GrowthCommunicationLog,
+  ParticipantHealthScore,
+  GrowthHealthWeightConfig,
+  ParticipantFeedback,
+  AccountManagerAssignment,
+  ReferralRecord,
+  CommercialKpiSnapshot,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
   DEFAULT_LEGAL_DOCUMENT_SUMMARIES,
   DEFAULT_LEGAL_DOCUMENT_VERSIONS,
 } from '../data/defaultLegalPolicies';
+import {
+  DEFAULT_JOURNEY_DEFINITIONS,
+  DEFAULT_JOURNEY_MILESTONES,
+  DEFAULT_GROWTH_COMMUNICATION_TEMPLATES,
+  DEFAULT_HEALTH_WEIGHT_CONFIGS,
+} from '../data/defaultGrowthConfig';
 import {
   INITIAL_PHARMACIES,
   INITIAL_USERS,
@@ -202,6 +221,19 @@ export interface DatabaseState {
   privacyRequests?: PrivacyRequest[];
   complianceSettings?: ComplianceSettings;
   complianceNotifications?: ComplianceNotification[];
+  journeyDefinitions?: JourneyDefinition[];
+  journeyMilestones?: JourneyMilestoneDefinition[];
+  participantJourneys?: ParticipantJourney[];
+  journeyEvents?: JourneyEvent[];
+  onboardingTasks?: OnboardingTask[];
+  growthCommunicationTemplates?: GrowthCommunicationTemplate[];
+  growthCommunicationLogs?: GrowthCommunicationLog[];
+  participantHealthScores?: ParticipantHealthScore[];
+  growthHealthWeightConfigs?: GrowthHealthWeightConfig[];
+  participantFeedback?: ParticipantFeedback[];
+  accountManagerAssignments?: AccountManagerAssignment[];
+  referralRecords?: ReferralRecord[];
+  commercialKpiSnapshots?: CommercialKpiSnapshot[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -359,6 +391,19 @@ class StorageManager {
       privacyRequests: [],
       complianceSettings: { ...DEFAULT_COMPLIANCE_SETTINGS },
       complianceNotifications: [],
+      journeyDefinitions: JSON.parse(JSON.stringify(DEFAULT_JOURNEY_DEFINITIONS)),
+      journeyMilestones: JSON.parse(JSON.stringify(DEFAULT_JOURNEY_MILESTONES)),
+      participantJourneys: [],
+      journeyEvents: [],
+      onboardingTasks: [],
+      growthCommunicationTemplates: JSON.parse(JSON.stringify(DEFAULT_GROWTH_COMMUNICATION_TEMPLATES)),
+      growthCommunicationLogs: [],
+      participantHealthScores: [],
+      growthHealthWeightConfigs: JSON.parse(JSON.stringify(DEFAULT_HEALTH_WEIGHT_CONFIGS)),
+      participantFeedback: [],
+      accountManagerAssignments: [],
+      referralRecords: [],
+      commercialKpiSnapshots: [],
     };
   }
 
@@ -427,6 +472,19 @@ class StorageManager {
       privacyRequests: [],
       complianceSettings: { ...DEFAULT_COMPLIANCE_SETTINGS },
       complianceNotifications: [],
+      journeyDefinitions: JSON.parse(JSON.stringify(DEFAULT_JOURNEY_DEFINITIONS)),
+      journeyMilestones: JSON.parse(JSON.stringify(DEFAULT_JOURNEY_MILESTONES)),
+      participantJourneys: [],
+      journeyEvents: [],
+      onboardingTasks: [],
+      growthCommunicationTemplates: JSON.parse(JSON.stringify(DEFAULT_GROWTH_COMMUNICATION_TEMPLATES)),
+      growthCommunicationLogs: [],
+      participantHealthScores: [],
+      growthHealthWeightConfigs: JSON.parse(JSON.stringify(DEFAULT_HEALTH_WEIGHT_CONFIGS)),
+      participantFeedback: [],
+      accountManagerAssignments: [],
+      referralRecords: [],
+      commercialKpiSnapshots: [],
     };
   }
 
@@ -487,6 +545,27 @@ class StorageManager {
           this.state.complianceSettings = { ...DEFAULT_COMPLIANCE_SETTINGS };
         }
         if (!this.state.complianceNotifications) this.state.complianceNotifications = [];
+        if (!this.state.journeyDefinitions || this.state.journeyDefinitions.length === 0) {
+          this.state.journeyDefinitions = JSON.parse(JSON.stringify(DEFAULT_JOURNEY_DEFINITIONS));
+        }
+        if (!this.state.journeyMilestones || this.state.journeyMilestones.length === 0) {
+          this.state.journeyMilestones = JSON.parse(JSON.stringify(DEFAULT_JOURNEY_MILESTONES));
+        }
+        if (!this.state.participantJourneys) this.state.participantJourneys = [];
+        if (!this.state.journeyEvents) this.state.journeyEvents = [];
+        if (!this.state.onboardingTasks) this.state.onboardingTasks = [];
+        if (!this.state.growthCommunicationTemplates || this.state.growthCommunicationTemplates.length === 0) {
+          this.state.growthCommunicationTemplates = JSON.parse(JSON.stringify(DEFAULT_GROWTH_COMMUNICATION_TEMPLATES));
+        }
+        if (!this.state.growthCommunicationLogs) this.state.growthCommunicationLogs = [];
+        if (!this.state.participantHealthScores) this.state.participantHealthScores = [];
+        if (!this.state.growthHealthWeightConfigs || this.state.growthHealthWeightConfigs.length === 0) {
+          this.state.growthHealthWeightConfigs = JSON.parse(JSON.stringify(DEFAULT_HEALTH_WEIGHT_CONFIGS));
+        }
+        if (!this.state.participantFeedback) this.state.participantFeedback = [];
+        if (!this.state.accountManagerAssignments) this.state.accountManagerAssignments = [];
+        if (!this.state.referralRecords) this.state.referralRecords = [];
+        if (!this.state.commercialKpiSnapshots) this.state.commercialKpiSnapshots = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {
