@@ -483,8 +483,11 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
   const normalizedInput = rawInput.toLowerCase();
 
-  // Find user by email, employee ID, ID, username prefix, or name
-  let matchedUser = users.find((u) => {
+  const portalType = (req.body.portal_type || req.headers['x-portal-type'] || 'facility').toString().toLowerCase();
+  const isPhoneLikeInput = /^[0-9+\-\s()]{9,}$/.test(rawInput);
+
+  // Find user by email, employee ID, ID, username prefix, or normalized phone suffix
+  const matchingUsers = users.filter((u) => {
     const uEmail = (u.email || '').toLowerCase();
     const uEmpId = (u.employee_id || '').toLowerCase();
     const uId = (u.id || '').toLowerCase();
@@ -492,7 +495,11 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     const uPrefix = uEmail.split('@')[0] || '';
     const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
     const cleanInput = normalizedInput.replace(/[^0-9]/g, '');
-    const phoneMatch = cleanInput.length >= 9 && uPhone && (uPhone === cleanInput || uPhone.endsWith(cleanInput) || cleanInput.endsWith(uPhone));
+    const phoneMatch =
+      isPhoneLikeInput &&
+      cleanInput.length >= 9 &&
+      uPhone.length >= 9 &&
+      (uPhone === cleanInput || uPhone.slice(-9) === cleanInput.slice(-9));
 
     // Production credential matching: exact email, employee ID, username, or phone
     if (storageManager.isProduction()) {
@@ -513,9 +520,42 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       uId === normalizedInput ||
       uPrefix === normalizedInput ||
       uName === normalizedInput ||
-      uRole === normalizedInput
+      uRole === normalizedInput ||
+      phoneMatch
     );
   });
+
+  let matchedUser: UserSession | undefined =
+    (portalType === 'courier'
+      ? matchingUsers.find((u) => u.role === 'courier')
+      : portalType === 'patient'
+        ? matchingUsers.find((u) => u.role === 'patient')
+        : matchingUsers.find((u) => u.role !== 'patient' && u.role !== 'courier')) || matchingUsers[0];
+
+  // Fallback for Courier Portal: resolve via courierProfiles (e.g., Rider ID / courier_id_code / phone)
+  if (!matchedUser && portalType === 'courier') {
+    const cleanInput = normalizedInput.replace(/[^0-9]/g, '');
+    const matchedCourierProfile = courierProfiles.find((cp) => {
+      const cpId = (cp.id || '').toLowerCase();
+      const cpCode = (cp.courier_id_code || '').toLowerCase();
+      const cpEmail = (cp.email || '').toLowerCase();
+      const cpPhone = (cp.phone || '').replace(/[^0-9]/g, '');
+      const cpPhoneMatch =
+        isPhoneLikeInput &&
+        cleanInput.length >= 9 &&
+        cpPhone.length >= 9 &&
+        (cpPhone === cleanInput || cpPhone.slice(-9) === cleanInput.slice(-9));
+      return cpId === normalizedInput || cpCode === normalizedInput || cpEmail === normalizedInput || cpPhoneMatch;
+    });
+    if (matchedCourierProfile) {
+      matchedUser = users.find(
+        (u) =>
+          u.id === matchedCourierProfile.user_id ||
+          (u.employee_id || '').toLowerCase() === matchedCourierProfile.id.toLowerCase() ||
+          u.email.toLowerCase() === matchedCourierProfile.email.toLowerCase()
+      );
+    }
+  }
 
   // Strict Production Isolation: Do not create mock users or inject fixtures in production
   if (!matchedUser) {
@@ -605,18 +645,30 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       'klinik_platform',
       'unknown-user',
       email,
-      'admin',
+      portalType === 'courier' ? 'courier' : 'admin',
       'ACCESS_BLOCKED',
       'medium',
-      `Failed sign-in attempt for unregistered email/username: ${email}`
+      `Failed sign-in attempt on ${portalType} portal for unregistered identifier: ${email}`
     );
-    return res.status(401).json({ error: 'Invalid credentials. User not registered in active database. You can register for free or use OTP Login.' });
+    if (portalType === 'courier') {
+      return res.status(401).json({
+        error:
+          'No courier account found matching those credentials. Please check your Rider ID (e.g. CR-1048), registered mobile number (+254 or 07...), or courier email — or contact your Fleet Logistics Partner / AfyaConnect Fleet Operations to register your rider profile.',
+      });
+    }
+    if (portalType === 'patient') {
+      return res.status(401).json({
+        error: 'Invalid credentials. Patient account not found. You can register for free or sign in using Phone OTP.',
+      });
+    }
+    return res.status(401).json({
+      error: 'Invalid credentials. Account not found in the active directory. Please verify your email/staff ID or register your facility.',
+    });
   }
 
   // ==========================================
   // DISTINCT LOGIN RULES: PORTAL ROLE BOUNDARIES
   // ==========================================
-  const portalType = (req.body.portal_type || req.headers['x-portal-type'] || 'facility').toString().toLowerCase();
 
   // Rule 1: Facility Portal rejects Patient and Courier accounts
   if (portalType === 'facility' && matchedUser.role === 'patient') {
@@ -717,7 +769,12 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       'high',
       `Failed sign-in attempt: incorrect password for ${matchedUser.email}`
     );
-    return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
+    return res.status(401).json({
+      error:
+        portalType === 'courier'
+          ? 'Incorrect password for this courier account. Please double-check your password or click "Forgot password?" to reset it.'
+          : 'Invalid credentials. Incorrect password.',
+    });
   }
 
   // Check user account status
@@ -751,7 +808,12 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       'high',
       `Login blocked: user account is suspended for ${matchedUser.email}`
     );
-    return res.status(403).json({ error: 'Account suspended. Please contact your supervising pharmacy administrator.' });
+    return res.status(403).json({
+      error:
+        matchedUser.role === 'courier'
+          ? 'Courier account suspended. Please contact your Fleet Logistics Partner or AfyaConnect Operations to reactivate dispatch access.'
+          : 'Account suspended. Please contact your supervising facility administrator.',
+    });
   }
 
   // Check pharmacy facility status for facility/staff accounts (exclude superadmin and customer patient accounts)

@@ -224,7 +224,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setCourierError(null);
       } else {
         setDetectedStaffAccount(null);
-        setCourierError(err.message || 'Authentication failed. Please verify your courier credentials or contact your fleet administrator.');
+        const rawMsg = String(err?.message || '').trim();
+        const isGenericOrFacilityMsg =
+          !rawMsg ||
+          rawMsg.toLowerCase().includes('user not registered in active database') ||
+          rawMsg.toLowerCase().includes('contact your facility admin') ||
+          rawMsg.toLowerCase().includes('register for free');
+        setCourierError(
+          isGenericOrFacilityMsg
+            ? 'No courier account found matching those credentials. Please check your Rider ID (e.g. CR-1048), registered mobile number (+254 or 07...), or courier email — or contact your Fleet Logistics Partner / AfyaConnect Fleet Operations for rider onboarding.'
+            : rawMsg
+        );
       }
     } finally {
       setIsCourierSubmitting(false);
@@ -705,7 +715,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div className="my-4 p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-800">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
-                    <span className="font-semibold text-rose-950">Courier Authentication Error</span>
+                    <span className="font-semibold text-rose-950">Courier Sign-In Unsuccessful</span>
                     <p className="text-rose-700 text-[11px] leading-relaxed">{courierError}</p>
                   </div>
                 </div>

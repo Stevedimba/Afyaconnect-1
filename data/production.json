@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-15T13:14:39.129Z",
+  "last_updated_at": "2026-11-15T14:13:53.654Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2758,6 +2758,45 @@
   "careCircles": [],
   "deliveryTasks": [],
   "auditLogs": [
+    {
+      "id": "audit-1794752033654-777",
+      "pharmacy_id": "pharmacy-1792052382244-166",
+      "pharmacy_name": "Test Clinic Pharmacy",
+      "user_id": "user-admin-1792052382244-477",
+      "user_name": "Dr. Alice Test",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked admin account alice.test@example.com from courier portal",
+      "timestamp": "2026-11-15T14:13:53.654Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794752033636-232",
+      "pharmacy_id": "all",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-courier-peter",
+      "user_name": "Peter Mwangi",
+      "user_role": "courier",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "Failed sign-in attempt: incorrect password for rider@bodamed.co.ke",
+      "timestamp": "2026-11-15T14:13:53.636Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794752033609-554",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "CR-9999",
+      "user_role": "courier",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on courier portal for unregistered identifier: CR-9999",
+      "timestamp": "2026-11-15T14:13:53.609Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1794748479129-434",
       "pharmacy_id": "all",
