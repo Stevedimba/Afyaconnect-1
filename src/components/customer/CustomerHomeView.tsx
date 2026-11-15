@@ -47,6 +47,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   const [pharmacies, setPharmacies] = useState<PharmacyTenant[]>([]);
   const [prescriptions, setPrescriptions] = useState<PrescriptionUploadSubmission[]>([]);
   const [consultations, setConsultations] = useState<CustomerConsultation[]>([]);
+  const [appointments, setAppointments] = useState<any[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [reminders, setReminders] = useState<CustomerMedicationReminder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,10 +59,11 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   const loadHomeData = async () => {
     setLoading(true);
     try {
-      const [phList, rxList, consultList, orderList, reminderList] = await Promise.all([
+      const [phList, rxList, consultList, apptRes, orderList, reminderList] = await Promise.all([
         api.getCustomerPharmacies().catch(() => []),
         api.getCustomerPrescriptions(currentUser.id).catch(() => []),
         api.getCustomerConsultations(currentUser.id).catch(() => []),
+        api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
         api.getCustomerOrders(currentUser.id).catch(() => []),
         api.getCustomerReminders(currentUser.id).catch(() => []),
       ]);
@@ -69,6 +71,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
       setPharmacies(phList);
       setPrescriptions(rxList);
       setConsultations(consultList);
+      setAppointments(apptRes.appointments || []);
       setOrders(orderList);
       setReminders(reminderList);
     } catch (err) {
@@ -96,7 +99,19 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   const activePrescriptions = prescriptions.filter(
     (p) => p.status !== 'delivered' && p.status !== 'rejected'
   );
-  const upcomingConsultations = consultations.filter((c) => c.status === 'scheduled');
+  const upcomingConsultations = [
+    ...appointments
+      .filter((a) => ['pending_payment', 'confirmed', 'awaiting_consultation', 'in_progress'].includes(a.status))
+      .map((a) => ({
+        id: a.id,
+        professional_name: a.professional_name,
+        specialty: a.professional_category,
+        modality: a.consultation_mode,
+        scheduled_date: a.scheduled_date,
+        scheduled_time: a.scheduled_time,
+      })),
+    ...consultations.filter((c) => c.status === 'scheduled'),
+  ];
   const unpaidOrders = orders.filter((o) => o.payment_status === 'pending');
   const nearestPharmacies = pharmacies.slice(0, 3);
 

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { storageManager } from './storage.ts';
+import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import {
   CustomerProfile,
   CustomerDependant,
@@ -93,107 +94,6 @@ function getCustomerCollections() {
       updated_at: new Date().toISOString(),
       updated_by: 'SuperAdmin System Default',
     };
-  }
-
-  // Seed default licensed professionals if empty
-  if (db.healthcareProfessionals.length === 0) {
-    db.healthcareProfessionals = [
-      {
-        id: 'prof-dr-kamau',
-        name: 'Dr. David Kamau, MBChB, MMed',
-        title: 'Consultant Family Physician',
-        category: 'doctor',
-        registration_number: 'KMPDC/A/7492',
-        specialty: 'Internal Medicine, Hypertension & Diabetes Management',
-        experience_years: 12,
-        qualifications: ['MBChB (UoN)', 'MMed Family Medicine (AKU)'],
-        facility_affiliation: 'Nairobi Hospital Outpatient / AfyaConnect Network',
-        avatar_url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&h=200&fit=crop&crop=face',
-        languages: ['English', 'Swahili'],
-        fee_kes: 1200,
-        available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-        available_hours: '08:00 - 18:00',
-        rating: 4.9,
-        reviews_count: 148,
-        is_verified: true,
-      },
-      {
-        id: 'prof-pharm-amina',
-        name: 'Pharm. Amina Abdi, BPharm, MClinPharm',
-        title: 'Specialist Clinical Pharmacist',
-        category: 'pharmacist',
-        registration_number: 'PPB/R/3829',
-        specialty: 'Medication Therapy Management & Chronic Prescription Review',
-        experience_years: 9,
-        qualifications: ['BPharm (KU)', 'MClinPharm (UoN)'],
-        facility_affiliation: 'AfyaCare Chemist / Telepharmacy Desk',
-        avatar_url: 'https://images.unsplash.com/photo-1594824813515-46b7e651e7f6?w=200&h=200&fit=crop&crop=face',
-        languages: ['English', 'Swahili', 'Somali'],
-        fee_kes: 600,
-        available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-        available_hours: '09:00 - 20:00',
-        rating: 4.95,
-        reviews_count: 210,
-        is_verified: true,
-      },
-      {
-        id: 'prof-co-otieno',
-        name: 'CO Kevin Otieno, BSc ClMed',
-        title: 'Senior Clinical Officer',
-        category: 'clinical_officer',
-        registration_number: 'COC/REG/8812',
-        specialty: 'General Outpatient Care, Infectious Illness & Primary Care',
-        experience_years: 8,
-        qualifications: ['Higher Dip. Clinical Medicine (KMTC)', 'BSc (JKUAT)'],
-        facility_affiliation: 'KNH Private Wing Affiliate',
-        avatar_url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=200&h=200&fit=crop&crop=face',
-        languages: ['English', 'Swahili', 'Luo'],
-        fee_kes: 750,
-        available_days: ['Monday', 'Wednesday', 'Friday', 'Sunday'],
-        available_hours: '08:00 - 17:00',
-        rating: 4.8,
-        reviews_count: 94,
-        is_verified: true,
-      },
-      {
-        id: 'prof-psy-wanjiku',
-        name: 'Grace Wanjiku, MA ClinPsych',
-        title: 'Licensed Counseling Psychologist',
-        category: 'mental_health',
-        registration_number: 'KCPA/PR/2049',
-        specialty: 'Anxiety, Depressive Symptoms & Chronic Illness Wellness',
-        experience_years: 10,
-        qualifications: ['BA Psychology (USIU)', 'MA Clinical Psychology (Daystar)'],
-        facility_affiliation: 'MindCare Clinic Nairobi',
-        avatar_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&h=200&fit=crop&crop=face',
-        languages: ['English', 'Swahili', 'Kikuyu'],
-        fee_kes: 1500,
-        available_days: ['Tuesday', 'Thursday', 'Saturday'],
-        available_hours: '10:00 - 19:00',
-        rating: 4.9,
-        reviews_count: 82,
-        is_verified: true,
-      },
-      {
-        id: 'prof-nutr-hassan',
-        name: 'Fatima Hassan, RD, MSc HumNutr',
-        title: 'Clinical Nutritionist & Dietitian',
-        category: 'nutrition',
-        registration_number: 'KNDI/CLN/1054',
-        specialty: 'Diabetic Nutrition Planning, Hypertension & Renal Diets',
-        experience_years: 7,
-        qualifications: ['BSc Foods & Nutrition (Egerton)', 'MSc Clinical Nutrition (UoN)'],
-        facility_affiliation: 'Aga Khan University Hospital Affiliate',
-        avatar_url: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=200&h=200&fit=crop&crop=face',
-        languages: ['English', 'Swahili', 'Arabic'],
-        fee_kes: 900,
-        available_days: ['Monday', 'Tuesday', 'Thursday', 'Saturday'],
-        available_hours: '08:30 - 16:30',
-        rating: 4.88,
-        reviews_count: 115,
-        is_verified: true,
-      },
-    ];
   }
 
   return {
@@ -3655,18 +3555,68 @@ customerRouter.get('/api/customer/orders', (req: Request, res: Response) => {
  */
 customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response) => {
   const { id } = req.params;
-  const { payment_reference = `MPESA-${Date.now()}` } = req.body;
+  const {
+    payment_reference = `MPESA-${Date.now()}`,
+    payment_method = 'mpesa',
+    corporate_phone,
+    corporate_email,
+    corporate_client_id,
+    copay_reference,
+  } = req.body || {};
 
-  const { customerOrders, customerNotifications } = getCustomerCollections();
+  const { customerOrders, customerNotifications, customerProfiles } = getCustomerCollections();
   const order = customerOrders.find((o) => o.id === id);
 
   if (!order) {
     return res.status(404).json({ error: 'Order not found.' });
   }
 
+  const paidTotal = order.total_amount ?? (order as any).total_kes ?? 0;
+
+  if (payment_method === 'corporate' || payment_method === 'corporate_full' || payment_method === 'corporate_split') {
+    const cust = customerProfiles.find((c) => c.id === order.customer_id);
+    const serviceCat = order.order_type === 'prescription' ? 'prescription_medicines' : 'otc_medicines';
+    const charge = executeAtomicCorporateCharge({
+      facility_id: order.pharmacy_id,
+      phone: corporate_phone || (!corporate_email ? order.customer_phone || cust?.phone : undefined),
+      email: corporate_email || (!corporate_phone ? cust?.email : undefined),
+      corporate_client_id,
+      service_category: serviceCat,
+      reference_type: order.order_type === 'prescription' ? 'prescription_order' : 'otc_order',
+      reference_id: order.id,
+      description: `${order.order_type === 'prescription' ? 'Rx' : 'OTC'} Order ${order.id} at ${order.pharmacy_name}`,
+      gross_amount_kes: paidTotal,
+    });
+
+    if (!charge.success) {
+      return res.status(400).json({
+        error: charge.error,
+        eligibility: charge.eligibility,
+        fallback_to_personal_available: true,
+      });
+    }
+
+    const copayDue = charge.eligibility.customer_copay_kes;
+    if (copayDue > 0 && !copay_reference && !payment_reference) {
+      return res.status(400).json({
+        error: `Corporate plan covers KES ${charge.eligibility.corporate_share_kes.toLocaleString()}. Customer co-payment of KES ${copayDue.toLocaleString()} requires a personal payment reference.`,
+      });
+    }
+
+    order.payment_method = copayDue > 0 ? 'corporate_split' : ('corporate' as any);
+    (order as any).corporate_client_id = charge.eligibility.corporate_client_id;
+    (order as any).corporate_client_name = charge.eligibility.organization_name;
+    (order as any).corporate_member_id = charge.eligibility.corporate_member_id;
+    (order as any).corporate_covered_kes = charge.eligibility.corporate_share_kes;
+    (order as any).customer_copay_kes = copayDue;
+    order.payment_reference = copayDue > 0 ? `${charge.transaction.id} + ${copay_reference || payment_reference}` : charge.transaction.id;
+  } else {
+    order.payment_method = payment_method;
+    order.payment_reference = payment_reference;
+  }
+
   order.status = 'processing';
   order.payment_status = 'paid';
-  order.payment_reference = payment_reference;
   order.updated_at = new Date().toISOString();
 
   if (order.delivery_type === 'collection' && !order.pickup_verification_code) {
@@ -3676,9 +3626,6 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     order.delivery_otp = String(Math.floor(100000 + Math.random() * 900000));
     order.delivery_otp_generated_at = new Date().toISOString();
   }
-
-  // Add notification
-  const paidTotal = order.total_amount ?? (order as any).total_kes ?? 0;
   customerNotifications.unshift({
     id: `notif-${Date.now()}`,
     customer_id: order.customer_id,
@@ -4125,9 +4072,42 @@ customerRouter.post('/api/customer/orders/:id/generate-delivery-otp', (req: Requ
  */
 customerRouter.get('/api/customer/professionals', (req: Request, res: Response) => {
   const { category } = req.query;
-  const { healthcareProfessionals } = getCustomerCollections();
+  const { db, healthcareProfessionals, pharmacies } = getCustomerCollections();
 
-  let list = healthcareProfessionals.filter((p) => p.is_verified);
+  // Combine verified practitioners from the new Professional Centre directory with any legacy verified profiles
+  const centreVerified = (db.professionals || [])
+    .filter((p) => {
+      if (p.verification_status !== 'verified' || p.status !== 'active') return false;
+      const fac = pharmacies.find((f) => f.id === p.facility_id);
+      return Boolean(fac && fac.status === 'active');
+    })
+    .map((p) => ({
+      id: p.id,
+      name: p.full_name,
+      title: p.title || p.category_name,
+      category: p.category_slug,
+      registration_number: p.registration_number,
+      specialty: p.specializations.join(', ') || p.category_name,
+      experience_years: p.years_experience,
+      qualifications: p.qualifications,
+      facility_id: p.facility_id,
+      facility_affiliation: p.facility_name,
+      avatar_url: p.photo_url,
+      languages: p.languages,
+      fee_kes: p.consultation_fee_kes,
+      available_days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+      available_hours: '08:00 - 18:00',
+      physical_enabled: p.physical_enabled,
+      phone_enabled: p.phone_enabled,
+      video_enabled: p.video_enabled,
+      chat_enabled: p.chat_enabled,
+      rating: p.rating || 5.0,
+      reviews_count: p.reviews_count || 0,
+      is_verified: true,
+    }));
+
+  const legacyVerified = healthcareProfessionals.filter((p) => p.is_verified);
+  let list: any[] = [...centreVerified, ...legacyVerified];
   if (category && category !== 'all') {
     list = list.filter((p) => p.category === category);
   }

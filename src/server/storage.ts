@@ -89,6 +89,21 @@ import {
   AccountManagerAssignment,
   ReferralRecord,
   CommercialKpiSnapshot,
+  ProfessionalCategory,
+  PlatformServiceCategory,
+  ProfessionalProfile,
+  ProfessionalCredential,
+  ProfessionalService,
+  ProfessionalAvailabilitySlotRule,
+  ConsultationAppointment,
+  ConsultationSessionRecord,
+  ConsultationMessageRecord,
+  CorporateClient,
+  CorporateMember,
+  CorporateServiceEntitlement,
+  CorporateTransaction,
+  CorporateInvoice,
+  CorporatePayment,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -101,6 +116,10 @@ import {
   DEFAULT_GROWTH_COMMUNICATION_TEMPLATES,
   DEFAULT_HEALTH_WEIGHT_CONFIGS,
 } from '../data/defaultGrowthConfig';
+import {
+  DEFAULT_PLATFORM_SERVICE_CATEGORIES,
+  DEFAULT_PROFESSIONAL_CATEGORIES,
+} from '../data/defaultFacilityConfig';
 import {
   INITIAL_PHARMACIES,
   INITIAL_USERS,
@@ -234,6 +253,21 @@ export interface DatabaseState {
   accountManagerAssignments?: AccountManagerAssignment[];
   referralRecords?: ReferralRecord[];
   commercialKpiSnapshots?: CommercialKpiSnapshot[];
+  professionalCategories?: ProfessionalCategory[];
+  platformServiceCategories?: PlatformServiceCategory[];
+  professionals?: ProfessionalProfile[];
+  professionalCredentials?: ProfessionalCredential[];
+  professionalServices?: ProfessionalService[];
+  professionalAvailability?: ProfessionalAvailabilitySlotRule[];
+  consultationAppointments?: ConsultationAppointment[];
+  consultationSessions?: ConsultationSessionRecord[];
+  consultationMessages?: ConsultationMessageRecord[];
+  corporateClients?: CorporateClient[];
+  corporateMembers?: CorporateMember[];
+  corporateEntitlements?: CorporateServiceEntitlement[];
+  corporateTransactions?: CorporateTransaction[];
+  corporateInvoices?: CorporateInvoice[];
+  corporatePayments?: CorporatePayment[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -404,6 +438,21 @@ class StorageManager {
       accountManagerAssignments: [],
       referralRecords: [],
       commercialKpiSnapshots: [],
+      professionalCategories: JSON.parse(JSON.stringify(DEFAULT_PROFESSIONAL_CATEGORIES)),
+      platformServiceCategories: JSON.parse(JSON.stringify(DEFAULT_PLATFORM_SERVICE_CATEGORIES)),
+      professionals: [],
+      professionalCredentials: [],
+      professionalServices: [],
+      professionalAvailability: [],
+      consultationAppointments: [],
+      consultationSessions: [],
+      consultationMessages: [],
+      corporateClients: [],
+      corporateMembers: [],
+      corporateEntitlements: [],
+      corporateTransactions: [],
+      corporateInvoices: [],
+      corporatePayments: [],
     };
   }
 
@@ -485,6 +534,21 @@ class StorageManager {
       accountManagerAssignments: [],
       referralRecords: [],
       commercialKpiSnapshots: [],
+      professionalCategories: JSON.parse(JSON.stringify(DEFAULT_PROFESSIONAL_CATEGORIES)),
+      platformServiceCategories: JSON.parse(JSON.stringify(DEFAULT_PLATFORM_SERVICE_CATEGORIES)),
+      professionals: [],
+      professionalCredentials: [],
+      professionalServices: [],
+      professionalAvailability: [],
+      consultationAppointments: [],
+      consultationSessions: [],
+      consultationMessages: [],
+      corporateClients: [],
+      corporateMembers: [],
+      corporateEntitlements: [],
+      corporateTransactions: [],
+      corporateInvoices: [],
+      corporatePayments: [],
     };
   }
 
@@ -566,6 +630,25 @@ class StorageManager {
         if (!this.state.accountManagerAssignments) this.state.accountManagerAssignments = [];
         if (!this.state.referralRecords) this.state.referralRecords = [];
         if (!this.state.commercialKpiSnapshots) this.state.commercialKpiSnapshots = [];
+        if (!this.state.professionalCategories || this.state.professionalCategories.length === 0) {
+          this.state.professionalCategories = JSON.parse(JSON.stringify(DEFAULT_PROFESSIONAL_CATEGORIES));
+        }
+        if (!this.state.platformServiceCategories || this.state.platformServiceCategories.length === 0) {
+          this.state.platformServiceCategories = JSON.parse(JSON.stringify(DEFAULT_PLATFORM_SERVICE_CATEGORIES));
+        }
+        if (!this.state.professionals) this.state.professionals = [];
+        if (!this.state.professionalCredentials) this.state.professionalCredentials = [];
+        if (!this.state.professionalServices) this.state.professionalServices = [];
+        if (!this.state.professionalAvailability) this.state.professionalAvailability = [];
+        if (!this.state.consultationAppointments) this.state.consultationAppointments = [];
+        if (!this.state.consultationSessions) this.state.consultationSessions = [];
+        if (!this.state.consultationMessages) this.state.consultationMessages = [];
+        if (!this.state.corporateClients) this.state.corporateClients = [];
+        if (!this.state.corporateMembers) this.state.corporateMembers = [];
+        if (!this.state.corporateEntitlements) this.state.corporateEntitlements = [];
+        if (!this.state.corporateTransactions) this.state.corporateTransactions = [];
+        if (!this.state.corporateInvoices) this.state.corporateInvoices = [];
+        if (!this.state.corporatePayments) this.state.corporatePayments = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {

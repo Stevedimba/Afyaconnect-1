@@ -16,6 +16,25 @@ import {
   DeliveryTask,
   CourierPartner,
   AuditLog,
+  ProfessionalCategory,
+  PlatformServiceCategory,
+  ProfessionalProfile,
+  ProfessionalCredential,
+  ProfessionalService,
+  ProfessionalAvailabilitySlotRule,
+  FacilityConsultationConfig,
+  ConsultationRoom,
+  ConsultationAppointment,
+  ConsultationSessionRecord,
+  ConsultationMessageRecord,
+  ConsultationMode,
+  CorporateClient,
+  CorporateMember,
+  CorporateServiceEntitlement,
+  CorporateEligibilityCheckResult,
+  CorporateTransaction,
+  CorporateInvoice,
+  CorporatePayment,
   PerformanceMetricsData,
   RegulatoryPostureControl,
   ActionRequiredItem,
@@ -3435,15 +3454,31 @@ export const api = {
     return data.orders || [];
   },
 
-  async payCustomerOrder(id: string, payment_reference?: string): Promise<{ success: boolean; order: CustomerOrder }> {
+  async payCustomerOrder(
+    id: string,
+    payment_reference?: string,
+    options?: {
+      payment_method?: string;
+      corporate_phone?: string;
+      corporate_email?: string;
+      corporate_client_id?: string;
+      copay_reference?: string;
+    }
+  ): Promise<{ success: boolean; order: CustomerOrder }> {
     const res = await fetch(`/api/customer/orders/${id}/pay`, {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify({ payment_reference }),
+      body: JSON.stringify({
+        payment_reference,
+        ...(options || {}),
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const e: any = new Error(err.error || `HTTP ${res.status}`);
+      e.eligibility = err.eligibility;
+      e.fallback_to_personal_available = err.fallback_to_personal_available;
+      throw e;
     }
     return res.json();
   },
@@ -3550,7 +3585,7 @@ export const api = {
     return data.consultations || [];
   },
 
-  async sendConsultationMessage(consultationId: string, senderId: string, senderName: string, text: string): Promise<CustomerConsultation> {
+  async sendLegacyConsultationMessage(consultationId: string, senderId: string, senderName: string, text: string): Promise<CustomerConsultation> {
     const res = await fetch(`/api/customer/consultations/${consultationId}/messages`, {
       method: 'POST',
       headers: getHeaders(),
@@ -4989,8 +5024,531 @@ export const api = {
     return res.json();
   },
 
+  // ==========================================
+  // MULTI-FACILITY, PROFESSIONAL CENTRES & CONSULTATIONS
+  // ==========================================
+
+  async getPublicFacilityCategories(): Promise<{
+    facility_types: Array<{ code: string; name: string; description: string }>;
+    professional_categories: ProfessionalCategory[];
+    service_categories: PlatformServiceCategory[];
+  }> {
+    const res = await fetch('/api/public/facility-categories');
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async registerFacility(payload: any): Promise<any> {
+    const res = await fetch('/api/facilities/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getPublicFacilities(params?: { facility_type?: string; county?: string; search?: string }): Promise<{ facilities: any[] }> {
+    const qs = new URLSearchParams();
+    if (params?.facility_type) qs.set('facility_type', params.facility_type);
+    if (params?.county) qs.set('county', params.county);
+    if (params?.search) qs.set('search', params.search);
+    const res = await fetch(`/api/public/facilities?${qs.toString()}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getPublicVerifiedProfessionals(params?: {
+    category_id?: string;
+    category_slug?: string;
+    facility_id?: string;
+    mode?: string;
+    search?: string;
+  }): Promise<{ professionals: Array<ProfessionalProfile & { facility_county: string; facility_address: string; services: ProfessionalService[] }> }> {
+    const qs = new URLSearchParams();
+    if (params?.category_id) qs.set('category_id', params.category_id);
+    if (params?.category_slug) qs.set('category_slug', params.category_slug);
+    if (params?.facility_id) qs.set('facility_id', params.facility_id);
+    if (params?.mode) qs.set('mode', params.mode);
+    if (params?.search) qs.set('search', params.search);
+    const res = await fetch(`/api/public/professionals?${qs.toString()}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getProfessionalAvailableSlots(
+    profId: string,
+    date: string,
+    mode?: ConsultationMode
+  ): Promise<{
+    date: string;
+    professional_id: string;
+    slots: Array<{ time: string; duration_minutes: number; available: boolean; allowed_modes: ConsultationMode[]; consultation_room?: string }>;
+  }> {
+    const qs = new URLSearchParams({ date });
+    if (mode) qs.set('mode', mode);
+    const res = await fetch(`/api/public/professionals/${encodeURIComponent(profId)}/slots?${qs.toString()}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFacilityDashboard(facilityId: string): Promise<{
+    facility: PharmacyTenant;
+    consultation_config: FacilityConsultationConfig;
+    consultation_rooms: ConsultationRoom[];
+    professionals: ProfessionalProfile[];
+    credentials: ProfessionalCredential[];
+    services: ProfessionalService[];
+    availability: ProfessionalAvailabilitySlotRule[];
+    appointments: ConsultationAppointment[];
+    customers: any[];
+    stats: any;
+  }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dashboard`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateFacilityConsultationConfig(
+    facilityId: string,
+    payload: {
+      consultation_config?: Partial<FacilityConsultationConfig>;
+      consultation_rooms?: ConsultationRoom[];
+      address?: string;
+      county?: string;
+      operating_hours?: string;
+    }
+  ): Promise<any> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/consultation-config`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createFacilityProfessional(facilityId: string, payload: any): Promise<{ success: boolean; professional: ProfessionalProfile }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateFacilityProfessional(
+    facilityId: string,
+    profId: string,
+    payload: Partial<ProfessionalProfile>
+  ): Promise<{ success: boolean; professional: ProfessionalProfile }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals/${encodeURIComponent(profId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async uploadProfessionalCredential(
+    facilityId: string,
+    profId: string,
+    payload: Partial<ProfessionalCredential>
+  ): Promise<{ success: boolean; credential: ProfessionalCredential; professional: ProfessionalProfile }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals/${encodeURIComponent(profId)}/credentials`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createFacilityService(facilityId: string, payload: Partial<ProfessionalService>): Promise<{ success: boolean; service: ProfessionalService }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/services`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateFacilityService(
+    facilityId: string,
+    serviceId: string,
+    payload: Partial<ProfessionalService>
+  ): Promise<{ success: boolean; service: ProfessionalService }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/services/${encodeURIComponent(serviceId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async deleteFacilityService(facilityId: string, serviceId: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/services/${encodeURIComponent(serviceId)}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async saveProfessionalAvailability(
+    facilityId: string,
+    profId: string,
+    rules: Partial<ProfessionalAvailabilitySlotRule>[]
+  ): Promise<{ success: boolean; rules: ProfessionalAvailabilitySlotRule[] }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals/${encodeURIComponent(profId)}/availability`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ rules }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getConsultationAppointments(customerId?: string): Promise<{ appointments: ConsultationAppointment[] }> {
+    const res = await fetch('/api/consultations/appointments', {
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async bookConsultationAppointment(
+    payload: any,
+    customerId?: string
+  ): Promise<{ success: boolean; appointment: ConsultationAppointment; session: ConsultationSessionRecord }> {
+    const res = await fetch('/api/consultations/appointments', {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const e: any = new Error(err.error || res.statusText);
+      e.eligibility = err.eligibility;
+      e.fallback_to_personal_available = err.fallback_to_personal_available;
+      throw e;
+    }
+    return res.json();
+  },
+
+  async payConsultationAppointment(
+    apptId: string,
+    payload: { payment_reference: string; payment_method?: string },
+    customerId?: string
+  ): Promise<{ success: boolean; appointment: ConsultationAppointment }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/pay`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateConsultationStatus(
+    apptId: string,
+    payload: any,
+    customerId?: string
+  ): Promise<{ success: boolean; appointment: ConsultationAppointment; session?: ConsultationSessionRecord }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async triggerConsultationPhoneCall(
+    apptId: string,
+    customerId?: string
+  ): Promise<{ success: boolean; appointment: ConsultationAppointment; telephony: any; message: string }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/phone-call`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getConsultationSession(
+    apptId: string,
+    customerId?: string
+  ): Promise<{ appointment: ConsultationAppointment; session: ConsultationSessionRecord; messages: ConsultationMessageRecord[] }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/session`, {
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async sendConsultationMessage(
+    apptId: string,
+    messageText: string,
+    customerId?: string
+  ): Promise<{ success: boolean; message: ConsultationMessageRecord }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/messages`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify({ message_text: messageText }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  // ==========================================
+  // CORPORATE CLIENT MANAGEMENT & BILLING
+  // ==========================================
+
+  async verifyCorporateEligibility(payload: {
+    facility_id: string;
+    service_category: string;
+    gross_amount_kes: number;
+    phone?: string;
+    email?: string;
+    corporate_client_id?: string;
+  }): Promise<CorporateEligibilityCheckResult> {
+    const res = await fetch('/api/corporate/verify-eligibility', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getCorporateClients(facilityId?: string): Promise<{ clients: Array<CorporateClient & { members_count: number; active_members_count: number; entitlements: CorporateServiceEntitlement[]; available_credit_kes: number }> }> {
+    const qs = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
+    const res = await fetch(`/api/corporate/clients${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createCorporateClient(payload: any): Promise<{ success: boolean; client: CorporateClient }> {
+    const res = await fetch('/api/corporate/clients', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateCorporateClient(clientId: string, payload: Partial<CorporateClient>): Promise<{ success: boolean; client: CorporateClient }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateCorporateEntitlements(clientId: string, entitlements: Partial<CorporateServiceEntitlement>[]): Promise<{ success: boolean; entitlements: CorporateServiceEntitlement[] }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/entitlements`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ entitlements }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getCorporateMembers(clientId: string, params?: { status?: string; search?: string }): Promise<{ members: CorporateMember[] }> {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search) qs.set('search', params.search);
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async addCorporateMember(clientId: string, payload: Partial<CorporateMember>): Promise<{ success: boolean; member: CorporateMember }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async bulkImportCorporateMembers(
+    clientId: string,
+    payload: { csv_text?: string; rows?: any[] }
+  ): Promise<{ success: boolean; imported_count: number; skipped_count: number; errors: Array<{ row: number; reason: string }>; members: CorporateMember[] }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members/bulk-import`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateCorporateMember(clientId: string, memberId: string, payload: Partial<CorporateMember>): Promise<{ success: boolean; member: CorporateMember }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members/${encodeURIComponent(memberId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async deleteCorporateMember(clientId: string, memberId: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members/${encodeURIComponent(memberId)}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async removeExpiredCorporateMembers(clientId: string): Promise<{ success: boolean; removed_count: number }> {
+    const res = await fetch(`/api/corporate/clients/${encodeURIComponent(clientId)}/members/remove-expired`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getCorporateTransactions(params?: { facility_id?: string; corporate_client_id?: string; month?: string }): Promise<{ transactions: CorporateTransaction[] }> {
+    const qs = new URLSearchParams();
+    if (params?.facility_id) qs.set('facility_id', params.facility_id);
+    if (params?.corporate_client_id) qs.set('corporate_client_id', params.corporate_client_id);
+    if (params?.month) qs.set('month', params.month);
+    const res = await fetch(`/api/corporate/transactions?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getCorporateInvoices(facilityId?: string): Promise<{ invoices: CorporateInvoice[]; payments: CorporatePayment[] }> {
+    const qs = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
+    const res = await fetch(`/api/corporate/invoices${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createCorporateInvoice(payload: { corporate_client_id: string; billing_period_start?: string; billing_period_end?: string; due_date?: string }): Promise<{ success: boolean; invoice: CorporateInvoice }> {
+    const res = await fetch('/api/corporate/invoices', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async recordCorporateInvoicePayment(
+    invoiceId: string,
+    payload: { amount_kes: number; payment_method: CorporatePayment['payment_method']; payment_reference: string; notes?: string }
+  ): Promise<{ success: boolean; invoice: CorporateInvoice; payment: CorporatePayment; client: CorporateClient }> {
+    const res = await fetch(`/api/corporate/invoices/${encodeURIComponent(invoiceId)}/payments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getCorporateAnalytics(params?: { facility_id?: string; month?: string }): Promise<{ summary: any; by_organization: any[] }> {
+    const qs = new URLSearchParams();
+    if (params?.facility_id) qs.set('facility_id', params.facility_id);
+    if (params?.month) qs.set('month', params.month);
+    const res = await fetch(`/api/corporate/analytics?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  // ==========================================
+  // SUPER ADMIN MULTI-FACILITY GOVERNANCE
+  // ==========================================
+
+  async getSuperAdminCategories(): Promise<{ professional_categories: ProfessionalCategory[]; service_categories: PlatformServiceCategory[] }> {
+    const res = await fetch('/api/superadmin/professional-categories', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createSuperAdminProfessionalCategory(payload: Partial<ProfessionalCategory>): Promise<{ success: boolean; category: ProfessionalCategory }> {
+    const res = await fetch('/api/superadmin/professional-categories', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateSuperAdminProfessionalCategory(id: string, payload: Partial<ProfessionalCategory>): Promise<{ success: boolean; category: ProfessionalCategory }> {
+    const res = await fetch(`/api/superadmin/professional-categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createSuperAdminServiceCategory(payload: Partial<PlatformServiceCategory>): Promise<{ success: boolean; service_category: PlatformServiceCategory }> {
+    const res = await fetch('/api/superadmin/platform-service-categories', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getSuperAdminProfessionals(params?: { verification_status?: string; facility_id?: string }): Promise<{ professionals: Array<ProfessionalProfile & { credentials: ProfessionalCredential[]; facility_status: string }> }> {
+    const qs = new URLSearchParams();
+    if (params?.verification_status) qs.set('verification_status', params.verification_status);
+    if (params?.facility_id) qs.set('facility_id', params.facility_id);
+    const res = await fetch(`/api/superadmin/professionals?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async reviewProfessionalCredentials(
+    profId: string,
+    payload: { action: 'approve' | 'reject'; notes?: string }
+  ): Promise<{ success: boolean; professional: ProfessionalProfile }> {
+    const res = await fetch(`/api/superadmin/professionals/${encodeURIComponent(profId)}/review`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getSuperAdminCorporateOverview(): Promise<{ totals: any; clients: CorporateClient[]; invoices: CorporateInvoice[]; recent_transactions: CorporateTransaction[] }> {
+    const res = await fetch('/api/superadmin/corporate-overview', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getSuperAdminConsultationsOverview(): Promise<{ summary: any; appointments: any[]; privacy_notice: string }> {
+    const res = await fetch('/api/superadmin/consultations-overview', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
   getSession,
   clearSession,
 };
 
 export { supabase, getSupabaseClient, testSupabaseConnection } from './supabaseClient';
+

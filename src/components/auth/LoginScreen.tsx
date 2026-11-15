@@ -864,13 +864,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
                   <div>
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-500/10 border border-red-500/30 text-[10px] text-red-300 font-medium mb-2">
-                      <span>Authorised Facility Staff</span>
+                      <span>Authorised Facility &amp; Clinical Staff</span>
                     </div>
                     <h3 className="text-lg font-bold text-white group-hover:text-red-400 transition-colors">
                       PHARMACY &amp; FACILITY PORTAL
                     </h3>
                     <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                      For pharmacy owners, administrators, clinical pharmacists, dispensary technicians and authorised facility assistants.
+                      For pharmacies, professional healthcare centres, doctors, clinical pharmacists, nutritionists, counsellors and facility administrators.
                     </p>
                   </div>
 
@@ -881,23 +881,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     </li>
                     <li className="flex items-start gap-2">
                       <Lock className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                      <span>Multi-tenant pharmacy operations</span>
+                      <span>Multi-tenant pharmacy &amp; centre operations</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <Package className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                      <span>Inventory, POS and stock management</span>
+                      <span>Inventory, POS, services &amp; stock management</span>
                     </li>
                     <li className="flex items-start gap-2">
-                      <Pill className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                      <span>Prescription management and dispensing</span>
+                      <Stethoscope className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <span>Rx dispensing &amp; physical/virtual consultations</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <FileText className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                      <span>Customer orders and communication</span>
+                      <span>Corporate client whitelisting &amp; billing</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <BarChart3 className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                      <span>Facility analytics and reports</span>
+                      <span>Facility analytics and compliance reports</span>
                     </li>
                   </ul>
                 </div>
@@ -908,12 +908,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     onClick={() => setActivePortalDoor('facility')}
                     className="w-full min-h-[44px] py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-semibold rounded-xl transition-all shadow-lg shadow-red-950/50 flex items-center justify-center gap-2 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400"
                   >
-                    <span>CONTINUE AS PHARMACY</span>
+                    <span>CONTINUE TO FACILITY PORTAL</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
 
                   <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
-                    <span>New facility?</span>
+                    <span>New pharmacy or centre?</span>
                     <button
                       type="button"
                       onClick={() => setIsSelfSignUpOpen(true)}

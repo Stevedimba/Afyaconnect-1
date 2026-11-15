@@ -31,8 +31,22 @@ import {
   Calendar,
   Layers,
   FileText,
+  Stethoscope,
+  Briefcase,
 } from 'lucide-react';
-import { PharmacyTenant, AuditLog, PharmacyBranch, SupportModeSession, UserSession } from '../../types';
+import {
+  PharmacyTenant,
+  AuditLog,
+  PharmacyBranch,
+  SupportModeSession,
+  UserSession,
+  ProfessionalProfile,
+  ProfessionalCredential,
+  ProfessionalCategory,
+  PlatformServiceCategory,
+  CorporateClient,
+  CorporateInvoice,
+} from '../../types';
 import { api } from '../../services/api';
 import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
 import { CreateUserModal } from '../users/CreateUserModal';
@@ -97,6 +111,35 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [resetAdminPharmacyId, setResetAdminPharmacyId] = useState<string | null>(null);
   const [reviewApprovalTarget, setReviewApprovalTarget] = useState<PharmacyTenant | null>(null);
   const [internalTab, setInternalTab] = useState<string>(activeTab || 'tenants');
+  const [facilityTypeFilter, setFacilityTypeFilter] = useState<'all' | 'pharmacy' | 'professional_centre'>('all');
+
+  // Multi-Facility Governance State
+  const [saProfessionals, setSaProfessionals] = useState<
+    Array<ProfessionalProfile & { credentials: ProfessionalCredential[]; facility_status: string }>
+  >([]);
+  const [profStatusFilter, setProfStatusFilter] = useState<string>('all');
+  const [profRejectNotes, setProfRejectNotes] = useState<Record<string, string>>({});
+  const [saCategories, setSaCategories] = useState<{
+    professional_categories: ProfessionalCategory[];
+    service_categories: PlatformServiceCategory[];
+  }>({ professional_categories: [], service_categories: [] });
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryBody, setNewCategoryBody] = useState('');
+  const [newCategoryDesc, setNewCategoryDesc] = useState('');
+  const [newServiceCatName, setNewServiceCatName] = useState('');
+  const [newServiceCatDesc, setNewServiceCatDesc] = useState('');
+  const [saCorporateOverview, setSaCorporateOverview] = useState<{
+    totals: any;
+    clients: CorporateClient[];
+    invoices: CorporateInvoice[];
+    recent_transactions: any[];
+  } | null>(null);
+  const [saConsultOverview, setSaConsultOverview] = useState<{
+    summary: any;
+    appointments: any[];
+    privacy_notice: string;
+  } | null>(null);
+  const [governanceLoading, setGovernanceLoading] = useState(false);
 
   const pendingApprovals = pharmacies.filter(
     (p) => p.status === 'pending_approval' || (p as any).approval_status === 'pending_approval'
@@ -136,6 +179,35 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       }
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (effectiveTab === 'professionals_review') {
+      setGovernanceLoading(true);
+      api
+        .getSuperAdminProfessionals()
+        .then((res) => setSaProfessionals(res.professionals || []))
+        .catch(() => {})
+        .finally(() => setGovernanceLoading(false));
+    } else if (effectiveTab === 'facility_governance') {
+      setGovernanceLoading(true);
+      api
+        .getSuperAdminCategories()
+        .then((res) => setSaCategories(res))
+        .catch(() => {})
+        .finally(() => setGovernanceLoading(false));
+    } else if (effectiveTab === 'corporate_consultations') {
+      setGovernanceLoading(true);
+      Promise.all([
+        api.getSuperAdminCorporateOverview().catch(() => null),
+        api.getSuperAdminConsultationsOverview().catch(() => null),
+      ])
+        .then(([corp, cons]) => {
+          setSaCorporateOverview(corp);
+          setSaConsultOverview(cons);
+        })
+        .finally(() => setGovernanceLoading(false));
+    }
+  }, [effectiveTab]);
 
   // Ensure selectedPharmacy is populated as soon as pharmacies array arrives
   useEffect(() => {
@@ -288,21 +360,24 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth text-xs py-0.5">
           {[
             { id: 'tenants', label: 'Facilities & Tenants', icon: Building2 },
-            { id: 'growth:executive', label: 'Growth & Success Centre', icon: TrendingUp, badge: '90-Day CRM' },
-            { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText, badge: 'Workflow' },
-            { id: 'onboarding', label: 'Onboarding Engine', icon: PlusCircle, badge: '13 Stages' },
-            { id: 'subscriptions', label: 'Packages & Billing', icon: Layers, badge: 'KES 1.5k–7.5k' },
-            { id: 'metrics', label: 'Performance Metrics', icon: BarChart3, badge: 'Recharts' },
-            { id: 'reports', label: 'Platform Reports & Audits', icon: FileText, badge: 'Official' },
-            { id: 'communications', label: 'Carrier Bouquets', icon: Radio, badge: 'RP Digital' },
+            { id: 'professionals_review', label: 'Practitioner Verification', icon: Stethoscope },
+            { id: 'facility_governance', label: 'Categories & Services', icon: Layers },
+            { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: Briefcase },
+            { id: 'growth:executive', label: 'Growth & Success Centre', icon: TrendingUp },
+            { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText },
+            { id: 'onboarding', label: 'Onboarding Engine', icon: PlusCircle },
+            { id: 'subscriptions', label: 'Packages & Billing', icon: Layers },
+            { id: 'metrics', label: 'Performance Metrics', icon: BarChart3 },
+            { id: 'reports', label: 'Platform Reports & Audits', icon: FileText },
+            { id: 'communications', label: 'Carrier Bouquets', icon: Radio },
             { id: 'integrations', label: 'Integrations', icon: Activity },
             { id: 'data_flow', label: 'Data Flow Map', icon: Share2 },
-            { id: 'security', label: 'Security Operations', icon: ShieldCheck, badge: 'Zero-Trust' },
-            { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: ShieldCheck, badge: 'Hardened' },
-            { id: 'access_review', label: 'Access Review', icon: Users, badge: 'MFA' },
-            { id: 'governance', label: 'Data Governance', icon: Lock, badge: 'DSR' },
-            { id: 'legal_compliance', label: 'Legal & Compliance', icon: ShieldCheck, badge: 'ODPC/PPB' },
-            { id: 'certification', label: 'Health Certification', icon: FileCheck2, badge: 'PPB' },
+            { id: 'security', label: 'Security Operations', icon: ShieldCheck },
+            { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: ShieldCheck },
+            { id: 'access_review', label: 'Access Review', icon: Users },
+            { id: 'governance', label: 'Data Governance', icon: Lock },
+            { id: 'legal_compliance', label: 'Legal & Compliance', icon: ShieldCheck },
+            { id: 'certification', label: 'Health Certification', icon: FileCheck2 },
           ].map((tab) => {
             const Icon = tab.icon;
             const isCurrent = effectiveTab === tab.id || (tab.id === 'tenants' && effectiveTab === 'dashboard');
@@ -318,17 +393,6 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
-                {tab.badge && (
-                  <span
-                    className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${
-                      isCurrent
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -468,6 +532,372 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      ) : effectiveTab === 'professionals_review' ? (
+        /* PRACTITIONER CREDENTIAL VERIFICATION QUEUE */
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Practitioner Credential Verification Queue</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Unverified practitioners are hidden from public directories and blocked from accepting bookings until approved here.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              {(['all', 'pending_review', 'verified', 'rejected'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setProfStatusFilter(st)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    profStatusFilter === st ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  {st === 'all' ? 'All' : st.replace('_', ' ').toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {governanceLoading ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Loading practitioners...
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {saProfessionals
+                .filter((p) => profStatusFilter === 'all' || p.verification_status === profStatusFilter)
+                .map((prof) => (
+                  <div
+                    key={prof.id}
+                    className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-bold text-slate-900 text-sm">{prof.full_name}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-emerald-700 font-semibold">{prof.category_name}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-slate-600">{prof.facility_name}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`font-bold uppercase text-[11px] ${
+                            prof.verification_status === 'verified'
+                              ? 'text-emerald-700'
+                              : prof.verification_status === 'rejected'
+                              ? 'text-rose-700'
+                              : 'text-amber-700'
+                          }`}
+                        >
+                          {prof.verification_status.replace('_', ' ')}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600 font-mono">
+                        {prof.licensing_body} · License No: {prof.registration_number} · Fee: KES{' '}
+                        {(prof.consultation_fee_kes || 0).toLocaleString()}
+                      </div>
+                      {prof.credentials && prof.credentials.length > 0 && (
+                        <div className="text-xs text-slate-500 pt-1">
+                          Uploaded Credentials:{' '}
+                          {prof.credentials.map((c) => `${c.document_name} (${c.file_name})`).join(', ')}
+                        </div>
+                      )}
+                      {prof.rejection_reason && (
+                        <div className="text-xs text-rose-700">Rejection Note: {prof.rejection_reason}</div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                      <input
+                        type="text"
+                        value={profRejectNotes[prof.id] || ''}
+                        onChange={(e) =>
+                          setProfRejectNotes((prev) => ({ ...prev, [prof.id]: e.target.value }))
+                        }
+                        placeholder="Verification / rejection note..."
+                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await api.reviewProfessionalCredentials(prof.id, {
+                            action: 'approve',
+                            notes: profRejectNotes[prof.id] || 'Approved by SuperAdmin',
+                          });
+                          setSaProfessionals((prev) =>
+                            prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                          );
+                        }}
+                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap"
+                      >
+                        Approve Practitioner
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await api.reviewProfessionalCredentials(prof.id, {
+                            action: 'reject',
+                            notes: profRejectNotes[prof.id] || 'Incomplete licensing evidence',
+                          });
+                          setSaProfessionals((prev) =>
+                            prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                          );
+                        }}
+                        className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      ) : effectiveTab === 'facility_governance' ? (
+        /* DYNAMIC PRACTITIONER CATEGORIES & SERVICE CATEGORIES */
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Practitioner Categories</h3>
+              <p className="text-xs text-slate-500">
+                Dynamically add or toggle healthcare practitioner categories without code changes.
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newCategoryName.trim()) return;
+                const res = await api.createSuperAdminProfessionalCategory({
+                  name: newCategoryName.trim(),
+                  licensing_body: newCategoryBody.trim() || 'Regulatory Council',
+                  description: newCategoryDesc.trim(),
+                });
+                setSaCategories((prev) => ({
+                  ...prev,
+                  professional_categories: [...prev.professional_categories, res.category],
+                }));
+                setNewCategoryName('');
+                setNewCategoryBody('');
+                setNewCategoryDesc('');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs p-3 bg-slate-50 rounded-lg border border-slate-200"
+            >
+              <input
+                type="text"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="Category Name (e.g. Physiotherapist)"
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                required
+              />
+              <input
+                type="text"
+                value={newCategoryBody}
+                onChange={(e) => setNewCategoryBody(e.target.value)}
+                placeholder="Licensing Body"
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
+              >
+                Add Category
+              </button>
+            </form>
+
+            <div className="divide-y divide-slate-100">
+              {saCategories.professional_categories.map((cat) => (
+                <div key={cat.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-bold text-slate-900">{cat.name}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {cat.licensing_body} · {cat.slug}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await api.updateSuperAdminProfessionalCategory(cat.id, {
+                        is_active: !cat.is_active,
+                      });
+                      setSaCategories((prev) => ({
+                        ...prev,
+                        professional_categories: prev.professional_categories.map((c) =>
+                          c.id === cat.id ? res.category : c
+                        ),
+                      }));
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      cat.is_active
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {cat.is_active ? 'Active' : 'Disabled'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Platform Service Categories</h3>
+              <p className="text-xs text-slate-500">
+                Service domains available for facility service configuration and corporate entitlements.
+              </p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newServiceCatName.trim()) return;
+                const res = await api.createSuperAdminServiceCategory({
+                  name: newServiceCatName.trim(),
+                  description: newServiceCatDesc.trim(),
+                  applicable_facility_types: ['pharmacy', 'professional_centre'],
+                });
+                setSaCategories((prev) => ({
+                  ...prev,
+                  service_categories: [...prev.service_categories, res.service_category],
+                }));
+                setNewServiceCatName('');
+                setNewServiceCatDesc('');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs p-3 bg-slate-50 rounded-lg border border-slate-200"
+            >
+              <input
+                type="text"
+                value={newServiceCatName}
+                onChange={(e) => setNewServiceCatName(e.target.value)}
+                placeholder="Service Category Name"
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                required
+              />
+              <input
+                type="text"
+                value={newServiceCatDesc}
+                onChange={(e) => setNewServiceCatDesc(e.target.value)}
+                placeholder="Description"
+                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
+              >
+                Add Service Category
+              </button>
+            </form>
+
+            <div className="divide-y divide-slate-100">
+              {saCategories.service_categories.map((sc) => (
+                <div key={sc.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="font-bold text-slate-900">{sc.name}</div>
+                    <div className="text-[11px] text-slate-500">{sc.description || sc.code}</div>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-500">{sc.code}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : effectiveTab === 'corporate_consultations' ? (
+        /* CORPORATE BILLING & NON-CLINICAL CONSULTATIONS OVERSIGHT */
+        <div className="space-y-6">
+          <div className="p-4 bg-slate-900 text-white rounded-xl flex items-center gap-3 text-xs">
+            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+            <div>
+              <span className="font-bold block">Clinical Confidentiality Enforcement</span>
+              <span className="text-slate-300">
+                {saConsultOverview?.privacy_notice ||
+                  'SuperAdmin platform oversight only displays aggregate operational counts and billing totals. Confidential clinical notes and private chat transcripts are strictly restricted to the customer and attending professional.'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="text-xs text-slate-500">Corporate Accounts</div>
+              <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                {saCorporateOverview?.totals?.total_clients || 0}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="text-xs text-slate-500">Corporate Billed</div>
+              <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                KES {(saCorporateOverview?.totals?.total_billed_kes || 0).toLocaleString()}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="text-xs text-slate-500">Corporate Collected</div>
+              <div className="text-xl font-bold text-emerald-700 tabular-nums mt-1">
+                KES {(saCorporateOverview?.totals?.total_collected_kes || 0).toLocaleString()}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="text-xs text-slate-500">Platform Consultations</div>
+              <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                {saConsultOverview?.summary?.total_appointments || 0}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Corporate Accounts Across Facilities</h3>
+              <div className="divide-y divide-slate-100 text-xs">
+                {(saCorporateOverview?.clients || []).length === 0 ? (
+                  <p className="py-4 text-slate-400">No corporate client accounts onboarded yet.</p>
+                ) : (
+                  saCorporateOverview?.clients.map((c) => (
+                    <div key={c.id} className="py-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">{c.organization_name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {c.facility_name} · {c.payment_terms} · {c.status}
+                        </div>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <div className="font-bold text-slate-900">
+                          Bal: KES {(c.current_balance_kes || 0).toLocaleString()}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Limit: KES {(c.credit_limit_kes || 0).toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Recent Appointments (Metadata Only)</h3>
+              <div className="divide-y divide-slate-100 text-xs">
+                {(saConsultOverview?.appointments || []).length === 0 ? (
+                  <p className="py-4 text-slate-400">No consultation appointments recorded yet.</p>
+                ) : (
+                  saConsultOverview?.appointments.slice(0, 10).map((a: any) => (
+                    <div key={a.id} className="py-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">
+                          {a.appointment_number} · {a.facility_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {a.consultation_mode?.toUpperCase()} · {a.scheduled_date} {a.scheduled_time} · {a.status}
+                        </div>
+                      </div>
+                      <div className="font-bold text-slate-900 tabular-nums">
+                        KES {(a.fee_kes || 0).toLocaleString()}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       ) : (
         /* FACILITIES & TENANTS OVERVIEW DIRECTORY VIEW */
         <div className="space-y-5 sm:space-y-6">
@@ -503,14 +933,30 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 Cols: Tenants Directory Table */}
           <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-slate-600" />
-                <h2 className="text-sm font-semibold text-slate-900">Tenant Pharmacies Directory</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Registered Facilities Directory</h2>
               </div>
-              <span className="text-xs text-slate-500 font-mono">
-                {pharmacies.length} Independent Facilities ({pharmacies.reduce((sum, p) => sum + (p.branches?.length || 1), 0)} Branches)
-              </span>
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg text-[11px]">
+                  {(['all', 'pharmacy', 'professional_centre'] as const).map((ft) => (
+                    <button
+                      key={ft}
+                      type="button"
+                      onClick={() => setFacilityTypeFilter(ft)}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer whitespace-nowrap ${
+                        facilityTypeFilter === ft ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                      }`}
+                    >
+                      {ft === 'all' ? 'All' : ft === 'pharmacy' ? 'Pharmacies' : 'Centres'}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-slate-500 font-mono tabular-nums">
+                  {pharmacies.length} Facilities
+                </span>
+              </div>
             </div>
 
             {/* Pending Self Sign-Up Approvals Alert Banner */}
@@ -576,9 +1022,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    pharmacies.map((pharmacy) => {
+                    pharmacies
+                      .filter((p) => {
+                        const ft = p.facility_type || 'pharmacy';
+                        return facilityTypeFilter === 'all' || ft === facilityTypeFilter;
+                      })
+                      .map((pharmacy) => {
                     const isSelected = selectedPharmacy?.id === pharmacy.id;
                     const branchCount = pharmacy.branches?.length || 1;
+                    const isCentre = pharmacy.facility_type === 'professional_centre';
                     return (
                       <tr
                         key={pharmacy.id}
@@ -605,8 +1057,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                             </div>
                             <div>
                               <div className="font-bold text-slate-900">{pharmacy.name}</div>
-                              <div className="text-[11px] text-slate-400 font-mono">
-                                {pharmacy.pharmacy_code} · {pharmacy.county}
+                              <div className="text-[11px] text-slate-500 font-mono">
+                                {pharmacy.pharmacy_code} ·{' '}
+                                {isCentre
+                                  ? `Centre (${pharmacy.practice_mode === 'individual' ? 'Individual' : 'Multi'})`
+                                  : 'Pharmacy'}{' '}
+                                · {pharmacy.county}
                               </div>
                             </div>
                           </div>

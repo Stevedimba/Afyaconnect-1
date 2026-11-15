@@ -94,6 +94,8 @@ import { sasaPayService } from './src/server/payments/SasaPayService.ts';
 import { customerRouter } from './src/server/customerRouter.ts';
 import { complianceRouter } from './src/server/complianceRouter.ts';
 import { growthRouter } from './src/server/growthRouter.ts';
+import { corporateRouter } from './src/server/corporateRouter.ts';
+import { facilityRouter } from './src/server/facilityRouter.ts';
 import { recordGrowthLifecycleEvent } from './src/server/growthEngine.ts';
 import {
   securityHeadersMiddleware,
@@ -359,6 +361,38 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
     }
   }
 
+  // 2.5 Resolve Customer Portal Session via x-customer-id or customer Bearer token
+  const requestedCustomerId = req.headers['x-customer-id'] as string | undefined;
+  const resolveCustomerAsUser = (custId: string) => {
+    const cust = (db.customerProfiles || []).find((c) => c.id === custId);
+    if (!cust) return undefined;
+    return {
+      id: cust.id,
+      pharmacy_id: 'customer_portal',
+      name: cust.full_name || 'AfyaConnect Customer',
+      email: cust.email,
+      phone: cust.phone,
+      role: 'patient' as Role,
+      status: 'active' as const,
+      mfa_enabled: false,
+    };
+  };
+  if (requestedCustomerId) {
+    const cUser = resolveCustomerAsUser(requestedCustomerId);
+    if (cUser) {
+      req.user = cUser;
+      return next();
+    }
+  }
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7).trim();
+    const cust = (db.customerProfiles || []).find((c) => token.includes(c.id));
+    if (cust) {
+      req.user = resolveCustomerAsUser(cust.id);
+      return next();
+    }
+  }
+
   // 3. If role is passed directly with facility context
   if (requestedRole) {
     const roleUser = users.find(
@@ -390,6 +424,8 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
 app.use(resolveUserSession);
 app.use(complianceRouter);
 app.use(growthRouter);
+app.use(corporateRouter);
+app.use(facilityRouter);
 
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
@@ -409,6 +445,11 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/subscription/features',
   '/api/subscription/payment-config',
   '/api/auth/github/url',
+  '/api/facilities/register',
+  '/api/public/facility-categories',
+  '/api/public/facilities',
+  '/api/public/professionals',
+  '/api/corporate/verify-eligibility',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -418,6 +459,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const isPublic =
     PUBLIC_SERVER_API_EXACT.has(req.path) ||
     req.path.startsWith('/api/webhooks/') ||
+    req.path.startsWith('/api/public/professionals/') ||
     /^\/api\/pharmacies\/[^/]+\/(resubmit|approval-status)$/.test(req.path) ||
     /^\/api\/pharmacies\/[^/]+\/kyc\/[^/]+\/download$/.test(req.path);
 
@@ -1952,11 +1994,16 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     pharmacy.communications.status = 'active';
   }
 
-  // Find and activate the administrator user for this pharmacy
-  const adminUser = users.find((u) => u.pharmacy_id === pharmacy.id && (u.role === 'admin' || u.role === 'pharmacist'));
-  if (adminUser) {
-    adminUser.status = 'active';
-  }
+  // Find and activate administrator/lead practitioner users for this facility
+  const facilityStaff = users.filter(
+    (u) =>
+      u.pharmacy_id === pharmacy.id &&
+      (u.role === 'admin' || u.role === 'centre_admin' || u.role === 'professional' || u.role === 'pharmacist')
+  );
+  facilityStaff.forEach((u) => {
+    u.status = 'active';
+  });
+  const adminUser = facilityStaff[0];
 
   // Send congratulatory SMS notification via communication router
   const recipientPhone = adminUser?.phone || pharmacy.phone;
@@ -3490,6 +3537,8 @@ export function evaluateAuthorizationPipeline(
   const rolePermissions: Record<Role, string[]> = {
     superadmin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY', 'TRIAGE_ESCALATION'],
     admin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'EXECUTE_DELIVERY'],
+    centre_admin: ['READ_OPERATIONAL', 'READ_CLINICAL'],
+    professional: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
     pharmacist: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
     pharmTech: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS'],
     assistant: ['READ_OPERATIONAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY'], // NO READ_CLINICAL!

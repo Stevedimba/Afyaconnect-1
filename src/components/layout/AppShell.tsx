@@ -269,6 +269,47 @@ export const AppShell: React.FC<AppShellProps> = ({
       ];
     }
 
+    if (
+      currentRole === 'centre_admin' ||
+      currentRole === 'professional' ||
+      (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')
+    ) {
+      return [
+        {
+          title: 'HOME',
+          items: [
+            { id: 'dashboard', label: 'Centre Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'CLINICAL PRACTICE',
+          items: [
+            { id: 'centre:professionals', label: 'Professionals', icon: <Stethoscope className="w-4 h-4" /> },
+            { id: 'centre:services', label: 'Consultation Services', icon: <Layers className="w-4 h-4" /> },
+            { id: 'centre:availability', label: 'Availability & Rooms', icon: <Clock className="w-4 h-4" /> },
+            { id: 'centre:appointments', label: 'Appointments & Consultations', icon: <Calendar className="w-4 h-4" /> },
+            { id: 'centre:customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'CORPORATE BILLING',
+          items: [
+            { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'corporate:billing', label: 'Billing & Analytics', icon: <CreditCard className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'INSIGHTS & SETTINGS',
+          items: [
+            { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'settings', label: 'Centre Settings', icon: <Settings className="w-4 h-4" /> },
+            { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
     if (currentRole === 'admin') {
       return [
         {
@@ -315,6 +356,14 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'tasks', label: 'Tasks', icon: <CheckSquare className="w-4 h-4" /> },
             { id: 'communications', label: 'Messages & Notifications', icon: <MessageSquare className="w-4 h-4" /> },
             { id: 'telephony', label: 'Calls & Phone Settings', icon: <PhoneCall className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'CORPORATE BILLING',
+          items: [
+            { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'corporate:billing', label: 'Corporate Billing & Analytics', icon: <CreditCard className="w-4 h-4" /> },
           ],
         },
         {
@@ -373,6 +422,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'PLATFORM',
           items: [
             { id: 'tenants', label: 'Facilities & Tenants', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'professionals_review', label: 'Practitioner Verification', icon: <Stethoscope className="w-4 h-4" /> },
+            { id: 'facility_governance', label: 'Categories & Services', icon: <Layers className="w-4 h-4" /> },
+            { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: <CreditCard className="w-4 h-4" /> },
             { id: 'fleets', label: 'Fleet Logistics & Couriers', icon: <Truck className="w-4 h-4" /> },
             { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
             { id: 'onboarding', label: 'Onboarding Engine', icon: <Users className="w-4 h-4" /> },
@@ -489,6 +541,11 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'compliance_returns' && currentTab === 'compliance_returns') return true;
     if (itemId === 'certification' && currentTab === 'certification') return true;
     if (itemId === 'telephony' && (currentTab === 'telephony' || currentTab.startsWith('telephony:'))) return true;
+    if (itemId === 'professionals_review' && currentTab === 'professionals_review') return true;
+    if (itemId === 'facility_governance' && currentTab === 'facility_governance') return true;
+    if (itemId === 'corporate_consultations' && currentTab === 'corporate_consultations') return true;
+    if (itemId.startsWith('corporate:') && currentTab === itemId) return true;
+    if (itemId.startsWith('centre:') && currentTab === itemId) return true;
     return false;
   };
 

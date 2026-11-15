@@ -1,0 +1,1396 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Building,
+  Users,
+  FileSpreadsheet,
+  CreditCard,
+  Plus,
+  Search,
+  Upload,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Receipt,
+  BarChart3,
+  Trash2,
+  Edit3,
+  ShieldCheck,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  CorporateClient,
+  CorporateInvoice,
+  CorporateMember,
+  CorporatePayment,
+  CorporateServiceCategory,
+  CorporateServiceEntitlement,
+  CorporateTransaction,
+  FacilityTypeCode,
+} from '../../types';
+import { api } from '../../services/api';
+
+interface CorporateManagementViewProps {
+  facilityId: string;
+  facilityName: string;
+  facilityType?: FacilityTypeCode;
+  initialSubTab?: 'clients' | 'members' | 'billing' | 'analytics';
+}
+
+const SERVICE_CATEGORY_LABELS: Array<{ value: CorporateServiceCategory; label: string }> = [
+  { value: 'all_services', label: 'All Facility Services' },
+  { value: 'consultations', label: 'Healthcare Consultations' },
+  { value: 'prescription_medicines', label: 'Prescription Medicines' },
+  { value: 'otc_medicines', label: 'OTC Medicines & Wellness' },
+  { value: 'diagnostics', label: 'Diagnostics & Screening' },
+  { value: 'delivery', label: 'Courier Delivery Fees' },
+];
+
+export const CorporateManagementView: React.FC<CorporateManagementViewProps> = ({
+  facilityId,
+  facilityName,
+  facilityType = 'pharmacy',
+  initialSubTab = 'clients',
+}) => {
+  const [subTab, setSubTab] = useState<'clients' | 'members' | 'billing' | 'analytics'>(initialSubTab);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [clients, setClients] = useState<
+    Array<
+      CorporateClient & {
+        members_count: number;
+        active_members_count: number;
+        entitlements: CorporateServiceEntitlement[];
+        available_credit_kes: number;
+      }
+    >
+  >([]);
+  const [selectedClientId, setSelectedClientId] = useState<string>('');
+  const [members, setMembers] = useState<CorporateMember[]>([]);
+  const [transactions, setTransactions] = useState<CorporateTransaction[]>([]);
+  const [invoices, setInvoices] = useState<CorporateInvoice[]>([]);
+  const [payments, setPayments] = useState<CorporatePayment[]>([]);
+  const [analytics, setAnalytics] = useState<{ summary: any; by_organization: any[] } | null>(null);
+
+  // Filters
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'active' | 'suspended' | 'expired'>('all');
+  const [monthFilter, setMonthFilter] = useState('');
+
+  // Modals / Drawers
+  const [showClientModal, setShowClientModal] = useState(false);
+  const [clientForm, setClientForm] = useState({
+    organization_name: '',
+    registration_number: '',
+    contact_person: '',
+    corporate_email: '',
+    corporate_phone: '',
+    billing_address: '',
+    billing_contact: '',
+    payment_terms: 'Net 30',
+    credit_limit_kes: '250000',
+    effective_date: new Date().toISOString().slice(0, 10),
+    contract_attachment_name: '',
+    contract_attachment_data_url: '',
+    coverage_percentage: '100',
+    agreed_consultation_rate: '',
+    authorized_category: facilityType === 'professional_centre' ? ('consultations' as CorporateServiceCategory) : ('all_services' as CorporateServiceCategory),
+  });
+
+  const [showEntitlementModal, setShowEntitlementModal] = useState(false);
+  const [entitlementDraft, setEntitlementDraft] = useState<Partial<CorporateServiceEntitlement>[]>([]);
+
+  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [memberForm, setMemberForm] = useState({
+    full_name: '',
+    phone: '',
+    email: '',
+    employee_member_number: '',
+    department: '',
+    benefit_limit_kes: '',
+    start_date: new Date().toISOString().slice(0, 10),
+    expiry_date: '',
+    authorized_services: ['all_services'] as CorporateServiceCategory[],
+  });
+
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [csvText, setCsvText] = useState(
+    'full_name,phone,email,employee_member_number,department,benefit_limit_kes,expiry_date,authorized_services\n'
+  );
+
+  const [showPaymentModal, setShowPaymentModal] = useState<CorporateInvoice | null>(null);
+  const [paymentForm, setPaymentForm] = useState({
+    amount_kes: '',
+    payment_method: 'bank_transfer' as CorporatePayment['payment_method'],
+    payment_reference: '',
+    notes: '',
+  });
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  const loadAll = async () => {
+    if (!facilityId) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const [clientsRes, txRes, invRes, anaRes] = await Promise.all([
+        api.getCorporateClients(facilityId),
+        api.getCorporateTransactions({ facility_id: facilityId, month: monthFilter || undefined }),
+        api.getCorporateInvoices(facilityId),
+        api.getCorporateAnalytics({ facility_id: facilityId, month: monthFilter || undefined }),
+      ]);
+      setClients(clientsRes.clients || []);
+      setTransactions(txRes.transactions || []);
+      setInvoices(invRes.invoices || []);
+      setPayments(invRes.payments || []);
+      setAnalytics(anaRes);
+
+      const firstId = selectedClientId && clientsRes.clients.some((c) => c.id === selectedClientId)
+        ? selectedClientId
+        : clientsRes.clients[0]?.id || '';
+      setSelectedClientId(firstId);
+      if (firstId) {
+        const memRes = await api.getCorporateMembers(firstId, {
+          status: memberStatusFilter !== 'all' ? memberStatusFilter : undefined,
+          search: memberSearch || undefined,
+        });
+        setMembers(memRes.members || []);
+      } else {
+        setMembers([]);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to load corporate client workspace.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [facilityId, monthFilter]);
+
+  useEffect(() => {
+    if (!selectedClientId) {
+      setMembers([]);
+      return;
+    }
+    api
+      .getCorporateMembers(selectedClientId, {
+        status: memberStatusFilter !== 'all' ? memberStatusFilter : undefined,
+        search: memberSearch || undefined,
+      })
+      .then((res) => setMembers(res.members || []))
+      .catch(() => {});
+  }, [selectedClientId, memberStatusFilter, memberSearch]);
+
+  const selectedClient = clients.find((c) => c.id === selectedClientId) || null;
+
+  const notifySuccess = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(null), 4000);
+  };
+
+  const handleCreateClient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    try {
+      const pct = Math.min(100, Math.max(0, Number(clientForm.coverage_percentage) || 100));
+      const res = await api.createCorporateClient({
+        facility_id: facilityId,
+        organization_name: clientForm.organization_name,
+        registration_number: clientForm.registration_number,
+        contact_person: clientForm.contact_person,
+        corporate_email: clientForm.corporate_email,
+        corporate_phone: clientForm.corporate_phone,
+        billing_address: clientForm.billing_address,
+        billing_contact: clientForm.billing_contact,
+        payment_terms: clientForm.payment_terms,
+        credit_limit_kes: Number(clientForm.credit_limit_kes) || 0,
+        effective_date: clientForm.effective_date,
+        contract_attachment_name: clientForm.contract_attachment_name || undefined,
+        contract_attachment_data_url: clientForm.contract_attachment_data_url || undefined,
+        entitlements: [
+          {
+            service_category: clientForm.authorized_category,
+            is_authorized: true,
+            coverage_percentage: pct,
+            agreed_rate_kes: clientForm.agreed_consultation_rate ? Number(clientForm.agreed_consultation_rate) : undefined,
+          },
+        ],
+      });
+      setShowClientModal(false);
+      setClientForm({
+        organization_name: '',
+        registration_number: '',
+        contact_person: '',
+        corporate_email: '',
+        corporate_phone: '',
+        billing_address: '',
+        billing_contact: '',
+        payment_terms: 'Net 30',
+        credit_limit_kes: '250000',
+        effective_date: new Date().toISOString().slice(0, 10),
+        contract_attachment_name: '',
+        contract_attachment_data_url: '',
+        coverage_percentage: '100',
+        agreed_consultation_rate: '',
+        authorized_category: facilityType === 'professional_centre' ? 'consultations' : 'all_services',
+      });
+      setSelectedClientId(res.client.id);
+      notifySuccess(`Corporate client "${res.client.organization_name}" registered.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleToggleClientStatus = async (client: CorporateClient) => {
+    const nextStatus = client.status === 'active' ? 'suspended' : 'active';
+    try {
+      await api.updateCorporateClient(client.id, { status: nextStatus });
+      notifySuccess(`${client.organization_name} marked ${nextStatus}.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleSaveEntitlements = async () => {
+    if (!selectedClient) return;
+    try {
+      await api.updateCorporateEntitlements(selectedClient.id, entitlementDraft);
+      setShowEntitlementModal(false);
+      notifySuccess(`Updated service entitlements & rates for ${selectedClient.organization_name}.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedClientId) return;
+    setErrorMsg(null);
+    try {
+      const res = await api.addCorporateMember(selectedClientId, {
+        ...memberForm,
+        benefit_limit_kes: memberForm.benefit_limit_kes ? Number(memberForm.benefit_limit_kes) : undefined,
+        expiry_date: memberForm.expiry_date || undefined,
+      });
+      setShowMemberModal(false);
+      setMemberForm({
+        full_name: '',
+        phone: '',
+        email: '',
+        employee_member_number: '',
+        department: '',
+        benefit_limit_kes: '',
+        start_date: new Date().toISOString().slice(0, 10),
+        expiry_date: '',
+        authorized_services: ['all_services'],
+      });
+      notifySuccess(`Whitelisted member ${res.member.full_name} added.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleBulkImportCsv = async () => {
+    if (!selectedClientId) return;
+    setErrorMsg(null);
+    try {
+      const res = await api.bulkImportCorporateMembers(selectedClientId, { csv_text: csvText });
+      setShowCsvModal(false);
+      notifySuccess(
+        `Bulk import finished: ${res.imported_count} imported, ${res.skipped_count} skipped.`
+      );
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleMemberStatusToggle = async (member: CorporateMember) => {
+    if (!selectedClientId) return;
+    try {
+      const next = member.status === 'active' ? 'suspended' : 'active';
+      await api.updateCorporateMember(selectedClientId, member.id, { status: next });
+      notifySuccess(`${member.full_name} is now ${next}.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleRemoveMember = async (member: CorporateMember) => {
+    if (!selectedClientId) return;
+    try {
+      await api.deleteCorporateMember(selectedClientId, member.id);
+      notifySuccess(`Removed ${member.full_name} from corporate whitelist.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleRemoveExpired = async () => {
+    if (!selectedClientId) return;
+    try {
+      const res = await api.removeExpiredCorporateMembers(selectedClientId);
+      notifySuccess(`Removed ${res.removed_count} expired corporate member(s).`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleGenerateInvoice = async (clientId: string) => {
+    try {
+      const res = await api.createCorporateInvoice({ corporate_client_id: clientId });
+      notifySuccess(`Invoice ${res.invoice.invoice_number} issued for KES ${res.invoice.total_amount_kes.toLocaleString()}.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!showPaymentModal) return;
+    try {
+      await api.recordCorporateInvoicePayment(showPaymentModal.id, {
+        amount_kes: Number(paymentForm.amount_kes),
+        payment_method: paymentForm.payment_method,
+        payment_reference: paymentForm.payment_reference,
+        notes: paymentForm.notes,
+      });
+      setShowPaymentModal(null);
+      setPaymentForm({ amount_kes: '', payment_method: 'bank_transfer', payment_reference: '', notes: '' });
+      notifySuccess(`Payment recorded against ${showPaymentModal.invoice_number}.`);
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Corporate Client Whitelisting &amp; Receivables · {facilityName}
+          </p>
+          <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+            Corporate Accounts, Whitelisted Members &amp; Credit Billing
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Manage corporate healthcare agreements, employee whitelists, service entitlements, co-payments, and monthly receivables.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={loadAll}
+            className="px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowClientModal(true)}
+            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Corporate Client</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-Navigation */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+        {[
+          { id: 'clients', label: `Corporate Clients (${clients.length})`, icon: Building },
+          { id: 'members', label: 'Whitelisted Members', icon: Users },
+          { id: 'billing', label: `Invoices & Receivables (${invoices.length})`, icon: Receipt },
+          { id: 'analytics', label: 'Utilisation Reports', icon: BarChart3 },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id as any)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                active
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {errorMsg && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between">
+          <span className="font-medium">{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-600 font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {successMsg && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2 font-medium">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* TAB 1: CORPORATE CLIENTS */}
+      {subTab === 'clients' && (
+        <div className="space-y-4">
+          {loading ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
+              Loading corporate organizations...
+            </div>
+          ) : clients.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
+              <Building className="w-8 h-8 text-slate-400 mx-auto" />
+              <p className="text-sm font-bold text-slate-900">No Corporate Clients Configured Yet</p>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Onboard corporate employers, insurers, or NGOs to enable employee whitelisting, corporate rate cards, and direct receivables invoicing.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowClientModal(true)}
+                className="px-4 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                Add First Corporate Client
+              </button>
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="py-3 px-4">Organization</th>
+                      <th className="py-3 px-4">Contact &amp; Terms</th>
+                      <th className="py-3 px-4 text-right">Credit Limit</th>
+                      <th className="py-3 px-4 text-right">Current Balance</th>
+                      <th className="py-3 px-4 text-right">Members</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {clients.map((c) => {
+                      const utilPct = c.credit_limit_kes > 0 ? Math.min(100, Math.round((c.current_balance_kes / c.credit_limit_kes) * 100)) : 0;
+                      return (
+                        <tr key={c.id} className="hover:bg-slate-50/70">
+                          <td className="py-3.5 px-4">
+                            <p className="font-bold text-slate-900">{c.organization_name}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {c.registration_number || 'Reg N/A'} · Effective {c.effective_date}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <p className="font-medium text-slate-800">{c.contact_person}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {c.corporate_phone} · {c.payment_terms}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
+                            KES {c.credit_limit_kes.toLocaleString()}
+                          </td>
+                          <td className="py-3.5 px-4 text-right">
+                            <p className="font-mono tabular-nums font-semibold text-slate-900">
+                              KES {c.current_balance_kes.toLocaleString()}
+                            </p>
+                            <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                              {utilPct}% used · Avail KES {c.available_credit_kes.toLocaleString()}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono tabular-nums">
+                            <span className="font-bold text-slate-900">{c.active_members_count}</span>
+                            <span className="text-slate-400"> / {c.members_count}</span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span
+                              className={`text-[11px] font-semibold uppercase tracking-wide ${
+                                c.status === 'active'
+                                  ? 'text-emerald-700'
+                                  : c.status === 'suspended'
+                                    ? 'text-amber-700'
+                                    : 'text-slate-500'
+                              }`}
+                            >
+                              {c.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedClientId(c.id);
+                                  setSubTab('members');
+                                }}
+                                className="px-2.5 py-1 border border-slate-200 rounded-md text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                Whitelist ({c.members_count})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedClientId(c.id);
+                                  setEntitlementDraft(
+                                    c.entitlements && c.entitlements.length > 0
+                                      ? c.entitlements
+                                      : [{ service_category: 'all_services', is_authorized: true, coverage_percentage: 100 }]
+                                  );
+                                  setShowEntitlementModal(true);
+                                }}
+                                className="px-2.5 py-1 border border-slate-200 rounded-md text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                Rates &amp; Rules
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleClientStatus(c)}
+                                className="px-2.5 py-1 border border-slate-200 rounded-md text-[11px] font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                {c.status === 'active' ? 'Suspend' : 'Activate'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: WHITELISTED MEMBERS */}
+      {subTab === 'members' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                value={selectedClientId}
+                onChange={(e) => setSelectedClientId(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white"
+              >
+                <option value="">-- Select Corporate Organization --</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.organization_name} ({c.status})
+                  </option>
+                ))}
+              </select>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="Search name, phone, email, member ID..."
+                  className="pl-8 pr-3 py-2 border border-slate-300 rounded-lg text-xs w-64"
+                />
+              </div>
+
+              <select
+                value={memberStatusFilter}
+                onChange={(e) => setMemberStatusFilter(e.target.value as any)}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-700 bg-white"
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="expired">Expired</option>
+              </select>
+            </div>
+
+            {selectedClientId && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCsvModal(true)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Bulk CSV Upload</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRemoveExpired}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove Expired</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMemberModal(true)}
+                  className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Whitelist Member</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!selectedClientId ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
+              Select or create a corporate client organization above to manage whitelisted members.
+            </div>
+          ) : members.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
+              No corporate members match the current filter for {selectedClient?.organization_name}.
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="py-3 px-4">Member</th>
+                      <th className="py-3 px-4">Phone / Email</th>
+                      <th className="py-3 px-4">Employee ID / Dept</th>
+                      <th className="py-3 px-4">Authorized Services</th>
+                      <th className="py-3 px-4 text-right">Benefit Used / Cap</th>
+                      <th className="py-3 px-4">Validity</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {members.map((m) => (
+                      <tr key={m.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 font-bold text-slate-900">{m.full_name}</td>
+                        <td className="py-3 px-4">
+                          <p className="font-mono text-slate-800">{m.phone}</p>
+                          <p className="text-[11px] text-slate-500">{m.email || '—'}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-mono text-slate-800">{m.employee_member_number || '—'}</p>
+                          <p className="text-[11px] text-slate-500">{m.department || 'General'}</p>
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-slate-700">
+                          {m.authorized_services.join(', ')}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums">
+                          <span className="font-semibold text-slate-900">
+                            KES {m.used_benefit_kes.toLocaleString()}
+                          </span>
+                          <span className="text-slate-400">
+                            {' '}
+                            / {m.benefit_limit_kes ? `KES ${m.benefit_limit_kes.toLocaleString()}` : 'Org Cap'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-slate-600 font-mono">
+                          {m.start_date} → {m.expiry_date || 'Ongoing'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`text-[11px] font-semibold uppercase ${
+                              m.status === 'active'
+                                ? 'text-emerald-700'
+                                : m.status === 'expired'
+                                  ? 'text-rose-700'
+                                  : 'text-amber-700'
+                            }`}
+                          >
+                            {m.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleMemberStatusToggle(m)}
+                              className="px-2 py-1 border border-slate-200 rounded text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            >
+                              {m.status === 'active' ? 'Suspend' : 'Activate'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMember(m)}
+                              className="px-2 py-1 border border-rose-200 rounded text-[11px] font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: BILLING, INVOICES & RECEIVABLES */}
+      {subTab === 'billing' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Corporate Receivables &amp; Monthly Invoicing</h3>
+              <p className="text-xs text-slate-500">
+                Consolidate posted corporate charges into formal corporate invoices and record incoming settlements.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="month"
+                value={monthFilter}
+                onChange={(e) => setMonthFilter(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+              />
+              {selectedClient && (
+                <button
+                  type="button"
+                  onClick={() => handleGenerateInvoice(selectedClient.id)}
+                  className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Issue Invoice for {selectedClient.organization_name}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Invoices */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Corporate Invoices ({invoices.length})
+                </h4>
+              </div>
+              {invoices.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  No corporate invoices issued yet. Posted charges appear in the transaction ledger first.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {invoices.map((inv) => (
+                    <div key={inv.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          {inv.invoice_number} · {inv.organization_name}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Period {inv.billing_period_start} to {inv.billing_period_end} · Due {inv.due_date}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-mono tabular-nums font-bold text-slate-900">
+                          Total KES {inv.total_amount_kes.toLocaleString()}
+                        </p>
+                        <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                          Due: KES {inv.balance_due_kes.toLocaleString()} · {inv.status.toUpperCase()}
+                        </p>
+                        {inv.balance_due_kes > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowPaymentModal(inv);
+                              setPaymentForm({
+                                amount_kes: String(inv.balance_due_kes),
+                                payment_method: 'bank_transfer',
+                                payment_reference: '',
+                                notes: '',
+                              });
+                            }}
+                            className="mt-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold cursor-pointer"
+                          >
+                            Record Payment
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Posted Corporate Transactions */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Corporate Charge Ledger ({transactions.length})
+                </h4>
+              </div>
+              {transactions.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">No corporate service charges recorded yet.</div>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+                  {transactions.map((tx) => (
+                    <div key={tx.id} className="p-4 flex items-start justify-between gap-3 text-xs">
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          {tx.member_name} · {tx.organization_name}
+                        </p>
+                        <p className="text-[11px] text-slate-600">{tx.description}</p>
+                        <p className="text-[11px] text-slate-400 font-mono">
+                          {tx.id} · {tx.created_at.slice(0, 10)} · {tx.status.toUpperCase()}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono tabular-nums font-bold text-slate-900">
+                          Corp: KES {tx.corporate_covered_kes.toLocaleString()}
+                        </p>
+                        {tx.customer_copay_kes > 0 && (
+                          <p className="text-[11px] font-mono tabular-nums text-amber-700">
+                            Co-pay: KES {tx.customer_copay_kes.toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: ANALYTICS */}
+      {subTab === 'analytics' && analytics && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { label: 'Active Corporate Clients', value: `${analytics.summary.active_clients} / ${analytics.summary.total_clients}` },
+              { label: 'Aggregate Credit Limit', value: `KES ${(analytics.summary.total_credit_limit_kes || 0).toLocaleString()}` },
+              { label: 'Outstanding Receivables', value: `KES ${(analytics.summary.total_outstanding_kes || 0).toLocaleString()}` },
+              { label: 'Collected Revenue', value: `KES ${(analytics.summary.total_collected_kes || 0).toLocaleString()}` },
+            ].map((kpi) => (
+              <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{kpi.label}</p>
+                <p className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-1">{kpi.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">Organization Credit Utilisation</h4>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {analytics.by_organization.map((row) => (
+                <div key={row.corporate_client_id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                  <div>
+                    <p className="font-bold text-slate-900">{row.organization_name}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {row.transactions_count} charges · Volume KES {(row.volume_kes || 0).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <p className="font-bold text-slate-900">
+                      KES {row.current_balance_kes.toLocaleString()} / KES {row.credit_limit_kes.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-slate-500">{row.utilization_pct}% Credit Utilised</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREATE CORPORATE CLIENT */}
+      {showClientModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Add Corporate Client Organization</h3>
+              <button type="button" onClick={() => setShowClientModal(false)} className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleCreateClient} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Organization Name *</label>
+                  <input
+                    required
+                    value={clientForm.organization_name}
+                    onChange={(e) => setClientForm({ ...clientForm, organization_name: e.target.value })}
+                    placeholder="e.g. Safaricom Staff Medical Scheme"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Registration / Business No.</label>
+                  <input
+                    value={clientForm.registration_number}
+                    onChange={(e) => setClientForm({ ...clientForm, registration_number: e.target.value })}
+                    placeholder="e.g. CPR/2020/11942"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Contact Person *</label>
+                  <input
+                    required
+                    value={clientForm.contact_person}
+                    onChange={(e) => setClientForm({ ...clientForm, contact_person: e.target.value })}
+                    placeholder="HR / Benefits Manager"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Corporate Email *</label>
+                  <input
+                    required
+                    type="email"
+                    value={clientForm.corporate_email}
+                    onChange={(e) => setClientForm({ ...clientForm, corporate_email: e.target.value })}
+                    placeholder="benefits@company.co.ke"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Corporate Phone *</label>
+                  <input
+                    required
+                    value={clientForm.corporate_phone}
+                    onChange={(e) => setClientForm({ ...clientForm, corporate_phone: e.target.value })}
+                    placeholder="+254 700 000 000"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Payment Terms</label>
+                  <select
+                    value={clientForm.payment_terms}
+                    onChange={(e) => setClientForm({ ...clientForm, payment_terms: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="Net 15">Net 15 Days</option>
+                    <option value="Net 30">Net 30 Days</option>
+                    <option value="Net 45">Net 45 Days</option>
+                    <option value="Prepaid Deposit">Prepaid Deposit</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Credit / Billing Limit (KES) *</label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={clientForm.credit_limit_kes}
+                    onChange={(e) => setClientForm({ ...clientForm, credit_limit_kes: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Effective Date</label>
+                  <input
+                    type="date"
+                    value={clientForm.effective_date}
+                    onChange={(e) => setClientForm({ ...clientForm, effective_date: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Primary Covered Service</label>
+                  <select
+                    value={clientForm.authorized_category}
+                    onChange={(e) => setClientForm({ ...clientForm, authorized_category: e.target.value as any })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    {SERVICE_CATEGORY_LABELS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Corporate Coverage % (0–100)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={clientForm.coverage_percentage}
+                    onChange={(e) => setClientForm({ ...clientForm, coverage_percentage: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-800 mb-1">Billing Address</label>
+                <input
+                  value={clientForm.billing_address}
+                  onChange={(e) => setClientForm({ ...clientForm, billing_address: e.target.value })}
+                  placeholder="Head Office Tower, Waiyaki Way, Nairobi"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button type="button" onClick={() => setShowClientModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                  Save Corporate Client
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ENTITLEMENTS & RATES */}
+      {showEntitlementModal && selectedClient && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Service Entitlements &amp; Agreed Rates · {selectedClient.organization_name}
+              </h3>
+              <button type="button" onClick={() => setShowEntitlementModal(false)} className="text-xs text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <div className="space-y-3 text-xs max-h-80 overflow-y-auto">
+              {entitlementDraft.map((ent, idx) => (
+                <div key={idx} className="p-3 border border-slate-200 rounded-lg grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                  <div>
+                    <label className="block font-semibold mb-1">Service Category</label>
+                    <select
+                      value={ent.service_category || 'all_services'}
+                      onChange={(e) => {
+                        const copy = [...entitlementDraft];
+                        copy[idx] = { ...copy[idx], service_category: e.target.value as any };
+                        setEntitlementDraft(copy);
+                      }}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white"
+                    >
+                      {SERVICE_CATEGORY_LABELS.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Corp Coverage %</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={ent.coverage_percentage ?? 100}
+                      onChange={(e) => {
+                        const copy = [...entitlementDraft];
+                        copy[idx] = { ...copy[idx], coverage_percentage: Number(e.target.value) };
+                        setEntitlementDraft(copy);
+                      }}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Agreed Rate (KES)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Optional"
+                      value={ent.agreed_rate_kes ?? ''}
+                      onChange={(e) => {
+                        const copy = [...entitlementDraft];
+                        copy[idx] = {
+                          ...copy[idx],
+                          agreed_rate_kes: e.target.value ? Number(e.target.value) : undefined,
+                        };
+                        setEntitlementDraft(copy);
+                      }}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Per-Visit Cap (KES)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Optional"
+                      value={ent.per_visit_cap_kes ?? ''}
+                      onChange={(e) => {
+                        const copy = [...entitlementDraft];
+                        copy[idx] = {
+                          ...copy[idx],
+                          per_visit_cap_kes: e.target.value ? Number(e.target.value) : undefined,
+                        };
+                        setEntitlementDraft(copy);
+                      }}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded font-mono"
+                    />
+                  </div>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setEntitlementDraft([
+                    ...entitlementDraft,
+                    { service_category: 'consultations', is_authorized: true, coverage_percentage: 80 },
+                  ])
+                }
+                className="text-xs font-semibold text-slate-700 hover:underline cursor-pointer"
+              >
+                + Add Service Entitlement Rule
+              </button>
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 text-xs">
+              <button type="button" onClick={() => setShowEntitlementModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="button" onClick={handleSaveEntitlements} className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                Save Entitlements
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD SINGLE MEMBER */}
+      {showMemberModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Whitelist Corporate Member</h3>
+              <button type="button" onClick={() => setShowMemberModal(false)} className="text-xs text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleAddMember} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Full Name *</label>
+                  <input
+                    required
+                    value={memberForm.full_name}
+                    onChange={(e) => setMemberForm({ ...memberForm, full_name: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Phone Number *</label>
+                  <input
+                    required
+                    value={memberForm.phone}
+                    onChange={(e) => setMemberForm({ ...memberForm, phone: e.target.value })}
+                    placeholder="+254 712 345 678"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={memberForm.email}
+                    onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Employee / Member No.</label>
+                  <input
+                    value={memberForm.employee_member_number}
+                    onChange={(e) => setMemberForm({ ...memberForm, employee_member_number: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Department</label>
+                  <input
+                    value={memberForm.department}
+                    onChange={(e) => setMemberForm({ ...memberForm, department: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Member Benefit Limit (KES)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Blank = shared org limit"
+                    value={memberForm.benefit_limit_kes}
+                    onChange={(e) => setMemberForm({ ...memberForm, benefit_limit_kes: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Start Date</label>
+                  <input
+                    type="date"
+                    value={memberForm.start_date}
+                    onChange={(e) => setMemberForm({ ...memberForm, start_date: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">Expiry Date</label>
+                  <input
+                    type="date"
+                    value={memberForm.expiry_date}
+                    onChange={(e) => setMemberForm({ ...memberForm, expiry_date: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-800 mb-1">Authorized Service Categories</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SERVICE_CATEGORY_LABELS.map((cat) => {
+                    const checked = memberForm.authorized_services.includes(cat.value);
+                    return (
+                      <label key={cat.value} className="flex items-center gap-2 p-2 border border-slate-200 rounded-lg cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...memberForm.authorized_services, cat.value]
+                              : memberForm.authorized_services.filter((v) => v !== cat.value);
+                            setMemberForm({ ...memberForm, authorized_services: next });
+                          }}
+                        />
+                        <span>{cat.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button type="button" onClick={() => setShowMemberModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                  Whitelist Member
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BULK CSV IMPORT */}
+      {showCsvModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Bulk CSV Whitelist Upload</h3>
+              <button type="button" onClick={() => setShowCsvModal(false)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <p className="text-slate-600">
+              Upload a CSV file or paste rows below. Separate multiple authorized services with a semicolon (;).
+            </p>
+            <input
+              type="file"
+              accept=".csv,.txt"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => setCsvText(String(reader.result || ''));
+                reader.readAsText(file);
+              }}
+              className="block w-full text-xs text-slate-700"
+            />
+            <textarea
+              rows={7}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              className="w-full p-3 border border-slate-300 rounded-lg font-mono text-[11px]"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowCsvModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="button" onClick={handleBulkImportCsv} className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                Import Members
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RECORD CORPORATE PAYMENT */}
+      {showPaymentModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Record Payment · {showPaymentModal.invoice_number}</h3>
+              <button type="button" onClick={() => setShowPaymentModal(false as any)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleRecordPayment} className="space-y-3">
+              <div>
+                <label className="block font-semibold mb-1">Amount Received (KES) *</label>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  value={paymentForm.amount_kes}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, amount_kes: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Payment Method *</label>
+                <select
+                  value={paymentForm.payment_method}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, payment_method: e.target.value as any })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="bank_transfer">Bank Transfer / EFT / RTGS</option>
+                  <option value="mpesa_paybill">M-Pesa Paybill</option>
+                  <option value="cheque">Corporate Cheque</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Transaction Reference *</label>
+                <input
+                  required
+                  value={paymentForm.payment_reference}
+                  onChange={(e) => setPaymentForm({ ...paymentForm, payment_reference: e.target.value })}
+                  placeholder="e.g. EFT-9928412"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowPaymentModal(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
+                  Confirm Payment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

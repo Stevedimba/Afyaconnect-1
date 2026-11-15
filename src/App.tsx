@@ -20,6 +20,8 @@ import { LoginScreen } from './components/auth/LoginScreen';
 import { RoleReportsView } from './components/reports/RoleReportsView';
 import { CustomerPortalDashboard } from './components/customer/CustomerPortalDashboard';
 import { CourierPortal } from './components/courier/CourierPortal';
+import { ProfessionalCentreDashboard } from './components/centre/ProfessionalCentreDashboard';
+import { CorporateManagementView } from './components/corporate/CorporateManagementView';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
@@ -198,7 +200,7 @@ export default function App() {
     // Set default tab for role
     if (user.role === 'superadmin') {
       setActiveTab('tenants');
-    } else if (user.role === 'admin') {
+    } else if (user.role === 'admin' || user.role === 'centre_admin' || user.role === 'professional') {
       setActiveTab('dashboard');
     } else if (user.role === 'pharmacist' || user.role === 'pharmTech') {
       setActiveTab('dashboard');
@@ -316,7 +318,7 @@ export default function App() {
     // Set sensible default tab for each role
     if (newRole === 'superadmin') {
       setActiveTab('tenants');
-    } else if (newRole === 'admin') {
+    } else if (newRole === 'admin' || newRole === 'centre_admin' || newRole === 'professional') {
       setActiveTab('dashboard');
     } else if (newRole === 'pharmacist' || newRole === 'pharmTech') {
       setActiveTab('dashboard');
@@ -616,8 +618,21 @@ export default function App() {
             )
           )}
 
+          {/* PROFESSIONAL CENTRE WORKSPACE (CENTRE ADMIN, INDIVIDUAL PRACTITIONER, OR ADMIN OF CENTRE) */}
+          {(currentRole === 'centre_admin' ||
+            currentRole === 'professional' ||
+            (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
+            <ProfessionalCentreDashboard
+              facility={activePharmacy}
+              currentUser={currentUser}
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+              onFacilityUpdated={refreshData}
+            />
+          )}
+
           {/* PHARMACY ADMINISTRATOR VIEWS */}
-          {currentRole === 'admin' && (
+          {currentRole === 'admin' && activePharmacy?.facility_type !== 'professional_centre' && (
             <>
               {(activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
                 <TelephonyHub
@@ -626,6 +641,19 @@ export default function App() {
                   patients={patients}
                   allPharmacies={pharmacies}
                   onRefreshParent={refreshData}
+                />
+              ) : activeTab.startsWith('corporate') ? (
+                <CorporateManagementView
+                  facilityId={activePharmacy?.id || currentUser.pharmacy_id}
+                  facilityName={activePharmacy?.name || 'Pharmacy Facility'}
+                  facilityType="pharmacy"
+                  initialSubTab={
+                    activeTab === 'corporate:members'
+                      ? 'members'
+                      : activeTab === 'corporate:billing'
+                      ? 'billing'
+                      : 'clients'
+                  }
                 />
               ) : (activeTab === 'pos' || activeTab === 'pharmacy:pos') ? (
                 <PharmacyPosView
@@ -730,7 +758,7 @@ export default function App() {
           )}
 
           {/* FALLBACK VIEW FOR UNMAPPED ROLES */}
-          {!['superadmin', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
+          {!['superadmin', 'admin', 'centre_admin', 'professional', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
             <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
               <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center font-bold">
                 !

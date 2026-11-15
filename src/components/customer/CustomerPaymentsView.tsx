@@ -23,6 +23,7 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
 }) => {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [consultations, setConsultations] = useState<CustomerConsultation[]>([]);
+  const [appointments, setAppointments] = useState<any[]>([]);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -31,12 +32,14 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
 
   const loadPayments = async () => {
     try {
-      const [ordList, consultList] = await Promise.all([
+      const [ordList, consultList, apptRes] = await Promise.all([
         api.getCustomerOrders(currentUser.id).catch(() => []),
         api.getCustomerConsultations(currentUser.id).catch(() => []),
+        api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
       ]);
       setOrders(ordList);
       setConsultations(consultList);
+      setAppointments(apptRes.appointments || []);
     } catch (err) {
       console.error('Failed to load payments:', err);
     }
@@ -44,23 +47,38 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
 
   // Combine transactions with itemized fee breakdown
   const transactions = [
-    ...orders.map((o) => {
-      const productFees = o.product_fees_kes ?? o.subtotal_kes ?? o.items.reduce((sum, it) => sum + (it.total_price ?? ((it.unit_price || 0) * it.quantity)), 0);
+    ...orders.map((o: any) => {
+      const productFees = o.product_fees_kes ?? o.subtotal_kes ?? o.items.reduce((sum: number, it: any) => sum + (it.total_price ?? ((it.unit_price || 0) * it.quantity)), 0);
       const deliveryFee = o.delivery_fee_kes ?? o.delivery_fee ?? (o.delivery_type === 'delivery' ? 150 : 0);
       const serviceFee = o.service_fee_kes ?? 30;
       const totalAmount = o.total_amount ?? o.total_kes ?? (productFees + deliveryFee + serviceFee);
+      const corpNote = o.corporate_client_name
+        ? ` · Corp (${o.corporate_client_name}): KES ${(o.corporate_covered_kes || 0).toLocaleString()} / Co-pay: KES ${(o.customer_copay_kes || 0).toLocaleString()}`
+        : '';
 
       return {
         id: o.id,
-        ref: o.mpesa_receipt || o.order_number || o.id,
+        ref: o.mpesa_receipt || o.payment_reference || o.order_number || o.id,
         title: `Medicine Order #${o.order_number || o.id.slice(0, 8)}`,
-        subtitle: `Products: KES ${productFees.toLocaleString()} • Rider: KES ${deliveryFee.toLocaleString()} • AfyaConnect Fee: KES ${serviceFee}`,
-        type: 'Pharmacy Order',
+        subtitle: `Products: KES ${productFees.toLocaleString()} · Rider: KES ${deliveryFee.toLocaleString()} · Platform: KES ${serviceFee}${corpNote}`,
+        type: o.corporate_client_name ? 'Pharmacy (Corporate)' : 'Pharmacy Order',
         amount: totalAmount,
-        status: o.payment_status === 'paid' ? 'Completed' : 'Pending',
+        status: o.payment_status === 'paid' || o.payment_status === 'partial_paid' ? 'Completed' : 'Pending',
         date: o.created_at,
       };
     }),
+    ...appointments.map((a) => ({
+      id: a.id,
+      ref: a.payment_reference || a.appointment_number,
+      title: `Consultation with ${a.professional_name} (${a.facility_name})`,
+      subtitle: a.corporate_client_name
+        ? `${a.consultation_mode.toUpperCase()} · Corporate (${a.corporate_client_name}) Covered KES ${(a.corporate_covered_kes || 0).toLocaleString()} / Co-pay KES ${(a.customer_copay_kes || 0).toLocaleString()}`
+        : `${a.consultation_mode.toUpperCase()} · ${a.professional_category}`,
+      type: a.corporate_client_name ? 'Consultation (Corporate)' : 'Consultation Fee',
+      amount: a.fee_kes ?? 0,
+      status: ['paid', 'corporate_billed', 'partial_paid'].includes(a.payment_status) ? 'Completed' : 'Pending',
+      date: a.created_at,
+    })),
     ...consultations.map((c) => ({
       id: c.id,
       ref: `SASAPAY-${c.id.slice(0, 8).toUpperCase()}`,

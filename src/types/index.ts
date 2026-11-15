@@ -1,4 +1,13 @@
-export type Role = 'superadmin' | 'admin' | 'pharmacist' | 'pharmTech' | 'assistant' | 'patient' | 'courier';
+export type Role =
+  | 'superadmin'
+  | 'admin'
+  | 'centre_admin'
+  | 'professional'
+  | 'pharmacist'
+  | 'pharmTech'
+  | 'assistant'
+  | 'patient'
+  | 'courier';
 
 export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
@@ -616,6 +625,12 @@ export interface PharmacyTenant {
   contact_phone?: string;
   latitude?: number;
   longitude?: number;
+  facility_type?: FacilityTypeCode;
+  practice_mode?: PracticeMode;
+  primary_category_id?: string;
+  licensing_body?: string;
+  consultation_config?: FacilityConsultationConfig;
+  consultation_rooms?: ConsultationRoom[];
   created_at: string;
   updated_at: string;
 }
@@ -3629,5 +3644,404 @@ export interface UnifiedParticipantCrmRecord {
   };
   privacy_notice: string; // Strictly zero clinical data exposed
 }
+
+// ==========================================
+// MULTI-FACILITY HEALTHCARE & CORPORATE PLATFORM
+// ==========================================
+
+export type FacilityTypeCode = 'pharmacy' | 'professional_centre';
+export type PracticeMode = 'individual' | 'multi_professional';
+export type ConsultationMode = 'physical' | 'phone' | 'video' | 'chat';
+export type ProfessionalVerificationStatus = 'unverified' | 'pending_review' | 'verified' | 'rejected';
+export type AppointmentStatus =
+  | 'pending_payment'
+  | 'confirmed'
+  | 'awaiting_consultation'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+  | 'rescheduled'
+  | 'no_show';
+
+export interface ConsultationRoom {
+  id: string;
+  name: string;
+  branch_id?: string;
+  branch_name?: string;
+  floor_or_wing?: string;
+  is_active: boolean;
+}
+
+export interface FacilityConsultationConfig {
+  physical_enabled: boolean;
+  phone_enabled: boolean;
+  video_enabled: boolean;
+  chat_enabled: boolean;
+  operating_days: number[]; // 0=Sun..6=Sat
+  start_time: string; // HH:MM
+  end_time: string; // HH:MM
+  default_slot_duration_minutes: number;
+  reschedule_window_hours: number;
+  cancellation_window_hours: number;
+  reschedule_policy: string;
+  cancellation_policy: string;
+  video_provider?: string;
+  phone_telephony_mode?: 'rp_digital' | 'clinic_did' | 'facility_phone';
+  updated_at?: string;
+}
+
+export interface ProfessionalCategory {
+  id: string;
+  slug: string;
+  name: string;
+  licensing_body: string;
+  description: string;
+  default_consultation_modes: ConsultationMode[];
+  is_active: boolean;
+  sort_order: number;
+  created_by_id?: string;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlatformServiceCategory {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  applicable_facility_types: FacilityTypeCode[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfessionalProfile {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  branch_id?: string;
+  branch_name?: string;
+  user_id?: string;
+  category_id: string;
+  category_name: string;
+  category_slug: string;
+  full_name: string;
+  title?: string;
+  photo_url?: string;
+  bio: string;
+  qualifications: string[];
+  registration_number: string;
+  licensing_body: string;
+  years_experience: number;
+  specializations: string[];
+  languages: string[];
+  consultation_fee_kes: number;
+  physical_enabled: boolean;
+  phone_enabled: boolean;
+  video_enabled: boolean;
+  chat_enabled: boolean;
+  verification_status: ProfessionalVerificationStatus;
+  verified_at?: string;
+  verified_by?: string;
+  rejection_reason?: string;
+  status: 'active' | 'inactive' | 'suspended';
+  email?: string;
+  phone?: string;
+  rating?: number;
+  reviews_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfessionalCredential {
+  id: string;
+  professional_id: string;
+  facility_id: string;
+  credential_type: 'practice_license' | 'degree_certificate' | 'national_id' | 'specialist_certificate' | 'indemnity_cover';
+  document_name: string;
+  license_number?: string;
+  issuing_body?: string;
+  expiry_date?: string;
+  file_name: string;
+  mime_type?: string;
+  data_url?: string;
+  document_url?: string;
+  review_status: 'pending_review' | 'verified' | 'rejected';
+  reviewed_by?: string;
+  reviewed_at?: string;
+  review_notes?: string;
+  uploaded_at: string;
+}
+
+export interface ProfessionalService {
+  id: string;
+  facility_id: string;
+  professional_id?: string; // undefined = facility-wide service
+  professional_name?: string;
+  service_category: string;
+  name: string;
+  description: string;
+  duration_minutes: number;
+  fee_kes: number;
+  supported_modes: ConsultationMode[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfessionalAvailabilitySlotRule {
+  id: string;
+  professional_id: string;
+  facility_id: string;
+  branch_id?: string;
+  consultation_room?: string;
+  day_of_week: number; // 0=Sun..6=Sat
+  start_time: string; // '08:00'
+  end_time: string; // '17:00'
+  slot_duration_minutes: number;
+  allowed_modes: ConsultationMode[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultationAppointment {
+  id: string;
+  appointment_number: string;
+  facility_id: string;
+  facility_name: string;
+  facility_address?: string;
+  facility_county?: string;
+  branch_id?: string;
+  branch_name?: string;
+  professional_id: string;
+  professional_name: string;
+  professional_category: string;
+  professional_reg_number: string;
+  service_id?: string;
+  service_name?: string;
+  customer_id: string;
+  customer_name: string;
+  customer_phone: string;
+  customer_email?: string;
+  consultation_mode: ConsultationMode;
+  scheduled_date: string; // YYYY-MM-DD
+  scheduled_time: string; // HH:MM
+  duration_minutes: number;
+  consultation_room?: string;
+  fee_kes: number;
+  gross_fee_kes: number;
+  payment_method: 'personal_mpesa' | 'personal_dtb' | 'corporate_full' | 'corporate_split';
+  corporate_client_id?: string;
+  corporate_client_name?: string;
+  corporate_member_id?: string;
+  corporate_covered_kes: number;
+  customer_copay_kes: number;
+  payment_status: 'pending' | 'paid' | 'corporate_billed' | 'partial_paid' | 'refunded';
+  payment_reference?: string;
+  status: AppointmentStatus;
+  reason_notes?: string;
+  cancellation_reason?: string;
+  rescheduled_from?: string;
+  video_room_url?: string;
+  telephony_call_id?: string;
+  customer_summary?: string;
+  recommendations?: string[];
+  prescribed_medications?: Array<{ name: string; dosage: string; frequency: string; duration: string }>;
+  follow_up_date?: string;
+  follow_up_notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultationSessionRecord {
+  id: string;
+  appointment_id: string;
+  facility_id: string;
+  professional_id: string;
+  customer_id: string;
+  channel: ConsultationMode;
+  video_room_url?: string;
+  video_access_token?: string;
+  telephony_call_id?: string;
+  started_at?: string;
+  ended_at?: string;
+  confidential_clinical_notes?: string; // Strictly hidden from SuperAdmin & non-participants
+  customer_summary?: string;
+  recommendations: string[];
+  prescribed_medications: Array<{ name: string; dosage: string; frequency: string; duration: string }>;
+  follow_up_date?: string;
+  follow_up_notes?: string;
+  session_status: 'scheduled' | 'active' | 'completed' | 'terminated';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultationMessageRecord {
+  id: string;
+  appointment_id: string;
+  facility_id: string;
+  sender_type: 'customer' | 'professional' | 'system';
+  sender_id: string;
+  sender_name: string;
+  message_text: string;
+  attachment_url?: string;
+  sent_at: string;
+}
+
+export type CorporateServiceCategory =
+  | 'otc_medicines'
+  | 'prescription_medicines'
+  | 'consultations'
+  | 'diagnostics'
+  | 'delivery'
+  | 'all_services';
+
+export interface CorporateClient {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  organization_name: string;
+  registration_number?: string;
+  contact_person: string;
+  corporate_email: string;
+  corporate_phone: string;
+  billing_address: string;
+  billing_contact?: string;
+  payment_terms: string; // e.g. 'Net 15', 'Net 30', 'Prepaid'
+  status: 'active' | 'suspended' | 'inactive';
+  credit_limit_kes: number;
+  current_balance_kes: number;
+  total_billed_kes: number;
+  total_collected_kes: number;
+  effective_date: string;
+  contract_attachment_name?: string;
+  contract_attachment_data_url?: string;
+  created_by_id: string;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporateMember {
+  id: string;
+  facility_id: string;
+  corporate_client_id: string;
+  corporate_client_name: string;
+  full_name: string;
+  phone: string;
+  email?: string;
+  employee_member_number?: string;
+  department?: string;
+  status: 'active' | 'suspended' | 'expired';
+  authorized_services: CorporateServiceCategory[];
+  benefit_limit_kes?: number; // undefined = uses shared org credit limit only
+  used_benefit_kes: number;
+  start_date: string;
+  expiry_date?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporateServiceEntitlement {
+  id: string;
+  facility_id: string;
+  corporate_client_id: string;
+  service_category: CorporateServiceCategory;
+  is_authorized: boolean;
+  coverage_percentage: number; // 0..100
+  copay_percentage: number; // 0..100
+  agreed_rate_kes?: number;
+  per_visit_cap_kes?: number;
+  annual_member_cap_kes?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporateEligibilityCheckResult {
+  eligible: boolean;
+  reason_code:
+    | 'ELIGIBLE'
+    | 'NOT_FOUND'
+    | 'ORG_INACTIVE'
+    | 'MEMBER_SUSPENDED'
+    | 'MEMBER_EXPIRED'
+    | 'SERVICE_UNAUTHORIZED'
+    | 'CREDIT_LIMIT_EXCEEDED'
+    | 'MEMBER_BENEFIT_EXCEEDED';
+  reason_message: string;
+  corporate_client_id?: string;
+  organization_name?: string;
+  corporate_member_id?: string;
+  member_name?: string;
+  employee_member_number?: string;
+  service_category: string;
+  coverage_mode?: 'full' | 'partial';
+  coverage_percentage: number;
+  gross_amount_kes: number;
+  agreed_rate_applied: boolean;
+  effective_charge_kes: number;
+  corporate_share_kes: number;
+  customer_copay_kes: number;
+  remaining_org_credit_kes: number;
+  remaining_member_limit_kes: number | null;
+}
+
+export interface CorporateTransaction {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  corporate_client_id: string;
+  organization_name: string;
+  corporate_member_id: string;
+  member_name: string;
+  reference_type: 'otc_order' | 'prescription_order' | 'consultation' | 'service_charge';
+  reference_id: string;
+  service_category: CorporateServiceCategory | string;
+  description: string;
+  gross_amount_kes: number;
+  corporate_covered_kes: number;
+  customer_copay_kes: number;
+  status: 'posted' | 'invoiced' | 'settled' | 'reversed';
+  invoice_id?: string;
+  created_at: string;
+}
+
+export interface CorporateInvoice {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  corporate_client_id: string;
+  organization_name: string;
+  invoice_number: string;
+  billing_period_start: string;
+  billing_period_end: string;
+  transaction_ids: string[];
+  total_amount_kes: number;
+  amount_paid_kes: number;
+  balance_due_kes: number;
+  due_date: string;
+  status: 'issued' | 'partial' | 'paid' | 'overdue' | 'void';
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporatePayment {
+  id: string;
+  facility_id: string;
+  corporate_client_id: string;
+  organization_name: string;
+  corporate_invoice_id?: string;
+  invoice_number?: string;
+  amount_kes: number;
+  payment_method: 'bank_transfer' | 'mpesa_paybill' | 'cheque' | 'eft' | 'rtgs';
+  payment_reference: string;
+  paid_at: string;
+  recorded_by: string;
+  notes?: string;
+}
+
 
 

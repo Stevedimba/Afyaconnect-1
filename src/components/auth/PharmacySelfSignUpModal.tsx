@@ -35,8 +35,10 @@ import {
   Crosshair,
   Truck,
   Info,
+  Stethoscope,
+  Users,
 } from 'lucide-react';
-import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig } from '../../types';
+import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig, FacilityTypeCode, PracticeMode, ProfessionalCategory } from '../../types';
 import { api } from '../../services/api';
 import {
   KENYA_COUNTIES,
@@ -44,6 +46,7 @@ import {
   getSubCountiesForCounty,
   SUB_COUNTY_ESTATES_PRESETS,
 } from '../../data/kenyaLocations';
+import { DEFAULT_PROFESSIONAL_CATEGORIES } from '../../data/defaultFacilityConfig';
 
 interface UploadedKycFile {
   doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
@@ -74,7 +77,15 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Step 1: Pharmacy Facility Information & Geolocation Identifiers
+  // Facility Classification (Pharmacy Facility vs Professional Centre)
+  const [facilityType, setFacilityType] = useState<FacilityTypeCode>(initialPharmacy?.facility_type || 'pharmacy');
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>(initialPharmacy?.practice_mode || 'individual');
+  const [primaryCategoryId, setPrimaryCategoryId] = useState<string>(initialPharmacy?.primary_category_id || 'cat-gp-doctor');
+  const [licensingBody, setLicensingBody] = useState<string>(initialPharmacy?.licensing_body || 'KMPDC');
+  const [professionalCategories, setProfessionalCategories] = useState<ProfessionalCategory[]>(DEFAULT_PROFESSIONAL_CATEGORIES);
+  const [hasChosenClassification, setHasChosenClassification] = useState<boolean>(Boolean(initialPharmacy));
+
+  // Step 1: Facility Information & Geolocation Identifiers
   const [pharmacyName, setPharmacyName] = useState('');
   const [regNumber, setRegNumber] = useState('');
   const [superintendentName, setSuperintendentName] = useState('');
@@ -268,9 +279,10 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     const fetchSuperadminBilling = async () => {
       try {
         setLoadingPackages(true);
-        const [res, cfgRes] = await Promise.all([
+        const [res, cfgRes, catRes] = await Promise.all([
           api.getSubscriptionPackages(),
           api.getSubscriptionPaymentConfig().catch(() => null),
+          api.getPublicFacilityCategories().catch(() => null),
         ]);
         if (active && res && res.packages) {
           setSuperadminPackages(res.packages);
@@ -282,6 +294,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         }
         if (active && cfgRes && cfgRes.config) {
           setPlatformPaymentConfig(cfgRes.config);
+        }
+        if (active && catRes?.professional_categories?.length) {
+          setProfessionalCategories(catRes.professional_categories);
         }
       } catch (err) {
         console.error('Failed to load SuperAdmin subscription billing module:', err);
@@ -618,9 +633,22 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           confirmation_notes: pastedPaymentDetails.trim(),
           status: 'completed',
         },
+        ...(facilityType === 'professional_centre'
+          ? {
+              facility_type: 'professional_centre' as FacilityTypeCode,
+              practice_mode: practiceMode,
+              primary_category_id: primaryCategoryId,
+              licensing_body: licensingBody,
+              category_id: primaryCategoryId,
+              years_experience: 5,
+            }
+          : { facility_type: 'pharmacy' as FacilityTypeCode }),
       };
 
-      const result = await api.selfSignupPharmacy(payload);
+      const result =
+        facilityType === 'professional_centre'
+          ? await api.registerFacility(payload)
+          : await api.selfSignupPharmacy(payload);
       setActivatedResult(result);
       setStep(7); // Show Client Account Pending Approval screen
     } catch (err: any) {
@@ -743,19 +771,19 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
     if (targetStep > 1) {
       if (!pharmacyName.trim()) {
-        setErrorMsg('Pharmacy Facility Name is required.');
+        setErrorMsg(facilityType === 'professional_centre' ? 'Professional Centre / Practice Name is required.' : 'Pharmacy Facility Name is required.');
         return false;
       }
       if (!regNumber.trim()) {
-        setErrorMsg('PPB Premise Registration Number is required.');
+        setErrorMsg(facilityType === 'professional_centre' ? 'Facility / Practice License Number is required.' : 'PPB Premise Registration Number is required.');
         return false;
       }
       if (!superintendentName.trim()) {
-        setErrorMsg('Superintendent Pharmacist Name is required under PPB Cap 244.');
+        setErrorMsg(facilityType === 'professional_centre' ? 'Lead Practitioner / Clinical Director Name is required.' : 'Superintendent Pharmacist Name is required under PPB Cap 244.');
         return false;
       }
       if (!superintendentRegNumber.trim()) {
-        setErrorMsg('Superintendent PPB Practice Registration Number is required.');
+        setErrorMsg(facilityType === 'professional_centre' ? 'Lead Practitioner Board Registration Number is required.' : 'Superintendent PPB Practice Registration Number is required.');
         return false;
       }
       if (!facilityPhone.trim() || facilityPhone.length < 9) {
@@ -884,9 +912,22 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           confirmation_notes: pastedPaymentDetails.trim(),
           status: 'completed',
         },
+        ...(facilityType === 'professional_centre'
+          ? {
+              facility_type: 'professional_centre' as FacilityTypeCode,
+              practice_mode: practiceMode,
+              primary_category_id: primaryCategoryId,
+              licensing_body: licensingBody,
+              category_id: primaryCategoryId,
+              years_experience: 5,
+            }
+          : { facility_type: 'pharmacy' as FacilityTypeCode }),
       };
 
-      const result = await api.selfSignupPharmacy(payload);
+      const result =
+        facilityType === 'professional_centre'
+          ? await api.registerFacility(payload)
+          : await api.selfSignupPharmacy(payload);
       setActivatedResult(result);
       setStep(7); // Move to celebration success screen
     } catch (err: any) {
@@ -913,14 +954,22 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-                  Pharmacy Self Sign-Up &amp; Instant Activation
+                  {facilityType === 'professional_centre'
+                    ? 'Professional Centre Self Sign-Up & Activation'
+                    : 'Facility Self Sign-Up & Activation'}
                 </h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase">
-                  Production Onboarding
+                  {facilityType === 'professional_centre'
+                    ? practiceMode === 'individual'
+                      ? 'Individual Practice'
+                      : 'Multi-Professional Centre'
+                    : 'Pharmacy Facility'}
                 </span>
               </div>
               <p className="text-xs text-slate-300">
-                Self-register your pharmacy facility · Mandatory KYC &amp; Payment required before profile activation
+                {facilityType === 'professional_centre'
+                  ? 'Register your individual practice or multi-professional clinic · Mandatory KYC & SuperAdmin verification required'
+                  : 'Self-register your healthcare facility · Mandatory KYC & Payment required before profile activation'}
               </p>
             </div>
           </div>
@@ -1024,78 +1073,221 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
         {/* Modal Scrollable Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-6 text-xs text-slate-700">
-          {/* STEP 1: Pharmacy Facility Information */}
+          {/* STEP 1: Facility Classification & Information */}
           {step === 1 && (
-            <div className="space-y-4 animate-in fade-in">
+            <div className="space-y-5 animate-in fade-in">
+              {/* Facility Category Selector (A. Pharmacy Facility vs B. Professional Centre) */}
+              <div className="space-y-3">
+                <div className="border-b border-slate-200 pb-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Select Facility Classification</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Choose whether you are registering a Pharmacy Facility or a Healthcare Professional Centre.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {/* A. PHARMACY FACILITY */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFacilityType('pharmacy');
+                      setHasChosenClassification(true);
+                    }}
+                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                      facilityType === 'pharmacy'
+                        ? 'border-emerald-600 bg-emerald-50/60 ring-1 ring-emerald-500'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                        <Building2 className="w-4 h-4 text-emerald-600" />
+                        <span>A. Pharmacy Facility</span>
+                      </div>
+                      {facilityType === 'pharmacy' && (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      For pharmacy owners, pharmacists and pharmacy assistants. Includes inventory, Rx &amp; OTC orders, delivery dispatch, financials, and corporate billing.
+                    </p>
+                  </button>
+
+                  {/* B. PROFESSIONAL CENTRE */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFacilityType('professional_centre');
+                      setHasChosenClassification(true);
+                    }}
+                    className={`p-4 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                      facilityType === 'professional_centre'
+                        ? 'border-cyan-600 bg-cyan-50/50 ring-1 ring-cyan-500'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-bold text-sm text-slate-900">
+                        <Stethoscope className="w-4 h-4 text-cyan-700" />
+                        <span>B. Professional Centre</span>
+                      </div>
+                      {facilityType === 'professional_centre' && (
+                        <CheckCircle2 className="w-4 h-4 text-cyan-700 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      For individual practitioners or multi-professional clinics delivering physical, phone, video &amp; chat consultations and corporate wellness.
+                    </p>
+                  </button>
+                </div>
+
+                {facilityType === 'professional_centre' && (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          Practice Registration Mode <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          value={practiceMode}
+                          onChange={(e) => setPracticeMode(e.target.value as PracticeMode)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 font-medium"
+                        >
+                          <option value="individual">Individual Professional Practice</option>
+                          <option value="multi_professional">Multi-Professional Healthcare Centre</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          Primary Practitioner Category <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          value={primaryCategoryId}
+                          onChange={(e) => setPrimaryCategoryId(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 font-medium"
+                        >
+                          {professionalCategories.filter((c) => c.is_active !== false).map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          Primary Licensing Body <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          value={licensingBody}
+                          onChange={(e) => setLicensingBody(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 font-medium"
+                        >
+                          <option value="KMPDC">KMPDC (Medical Practitioners &amp; Dentists)</option>
+                          <option value="PPB">PPB (Clinical Pharmacists)</option>
+                          <option value="COC">Clinical Officers Council (COC)</option>
+                          <option value="KNDI">KNDI (Nutritionists &amp; Dietitians)</option>
+                          <option value="C&P Board">Counsellors &amp; Psychologists Board</option>
+                          <option value="Other Regulatory Council">Other Health Regulatory Council</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="border-b border-slate-200 pb-3">
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Building2 className="w-5 h-5 text-emerald-600" />
-                  <span>Step 1: Pharmacy Facility &amp; PPB Licensing Details</span>
+                  {facilityType === 'professional_centre' ? (
+                    <Stethoscope className="w-5 h-5 text-cyan-700" />
+                  ) : (
+                    <Building2 className="w-5 h-5 text-emerald-600" />
+                  )}
+                  <span>
+                    {facilityType === 'professional_centre'
+                      ? 'Step 1: Professional Centre & Clinical Practice Licensing'
+                      : 'Step 1: Pharmacy Facility & PPB Licensing Details'}
+                  </span>
                 </h3>
                 <p className="text-slate-500 text-xs mt-0.5">
-                  Enter official pharmacy premise details as recorded with the Kenya Pharmacy and Poisons Board (PPB).
+                  {facilityType === 'professional_centre'
+                    ? 'Enter your clinic or individual practice registration details and lead practitioner board license.'
+                    : 'Enter official pharmacy premise details as recorded with the Kenya Pharmacy and Poisons Board (PPB).'}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
-                    Pharmacy Facility Name <span className="text-rose-500">*</span>
+                    {facilityType === 'professional_centre' ? 'Professional Centre / Practice Name' : 'Pharmacy Facility Name'}{' '}
+                    <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={pharmacyName}
                     onChange={(e) => setPharmacyName(e.target.value)}
-                    placeholder="e.g. Goodlife Apex Chemist"
+                    placeholder={facilityType === 'professional_centre' ? 'e.g. Amani Specialist Medical Centre' : 'e.g. Goodlife Apex Chemist'}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                     required
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Official registered premise trading name.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {facilityType === 'professional_centre' ? 'Registered clinic or practice trading name.' : 'Official registered premise trading name.'}
+                  </p>
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
-                    PPB Premise Registration Number <span className="text-rose-500">*</span>
+                    {facilityType === 'professional_centre' ? 'Facility / Practice License Number' : 'PPB Premise Registration Number'}{' '}
+                    <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={regNumber}
                     onChange={(e) => setRegNumber(e.target.value)}
-                    placeholder="e.g. PPB/RET/2026/8941"
+                    placeholder={facilityType === 'professional_centre' ? 'e.g. KMPDC/FAC/2026/402' : 'e.g. PPB/RET/2026/8941'}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                     required
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Valid Pharmacy &amp; Poisons Board premise license ID.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {facilityType === 'professional_centre' ? 'Valid regulatory facility or clinical practice permit ID.' : 'Valid Pharmacy & Poisons Board premise license ID.'}
+                  </p>
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
-                    Superintendent Pharmacist Full Name <span className="text-rose-500">*</span>
+                    {facilityType === 'professional_centre' ? 'Lead Practitioner / Clinical Director Name' : 'Superintendent Pharmacist Full Name'}{' '}
+                    <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={superintendentName}
                     onChange={(e) => setSuperintendentName(e.target.value)}
-                    placeholder="e.g. Dr. Sarah Muthoni Mwangi"
+                    placeholder={facilityType === 'professional_centre' ? 'e.g. Dr. Jane Wanjiku Kamau' : 'e.g. Dr. Sarah Muthoni Mwangi'}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                     required
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Legally responsible supervising pharmacist under Cap 244.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {facilityType === 'professional_centre' ? 'Clinically responsible practitioner (requires SuperAdmin verification before public listing).' : 'Legally responsible supervising pharmacist under Cap 244.'}
+                  </p>
                 </div>
 
                 <div>
                   <label className="block font-semibold text-slate-800 mb-1">
-                    Superintendent PPB Practice Number <span className="text-rose-500">*</span>
+                    {facilityType === 'professional_centre' ? 'Lead Practitioner Board Registration Number' : 'Superintendent PPB Practice Number'}{' '}
+                    <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={superintendentRegNumber}
                     onChange={(e) => setSuperintendentRegNumber(e.target.value)}
-                    placeholder="e.g. PS/9482/2026"
+                    placeholder={facilityType === 'professional_centre' ? 'e.g. A12345 / REG-2026' : 'e.g. PS/9482/2026'}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                     required
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Annual practice license number from KPB / PPB.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">Annual practicing license number for verification.</p>
                 </div>
 
                 <div>
@@ -1778,10 +1970,16 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     <div>
                       <div className="flex items-center gap-1.5 font-bold text-slate-900">
                         <FileText className="w-4 h-4 text-emerald-600" />
-                        <span>1. PPB Premise Registration Certificate</span>
+                        <span>
+                          {facilityType === 'professional_centre'
+                            ? '1. Practice / Facility License Certificate'
+                            : '1. PPB Premise Registration Certificate'}
+                        </span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Official premise license issued by the Pharmacy and Poisons Board.
+                        {facilityType === 'professional_centre'
+                          ? `Official clinic or practice registration certificate (${licensingBody}).`
+                          : 'Official premise license issued by the Pharmacy and Poisons Board.'}
                       </p>
                     </div>
                     {kycDocs.ppb_license ? (
@@ -1828,7 +2026,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   )}
                 </div>
 
-                {/* 2. Superintendent Practice License */}
+                {/* 2. Superintendent / Lead Practitioner License */}
                 <div
                   className={`p-4 rounded-xl border-2 transition-all ${
                     kycDocs.superintendent_license
@@ -1840,10 +2038,16 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     <div>
                       <div className="flex items-center gap-1.5 font-bold text-slate-900">
                         <FileText className="w-4 h-4 text-emerald-600" />
-                        <span>2. Superintendent Pharmacist Practice License</span>
+                        <span>
+                          {facilityType === 'professional_centre'
+                            ? '2. Lead Practitioner Annual Practice License'
+                            : '2. Superintendent Pharmacist Practice License'}
+                        </span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Current annual practice license from KPB / PPB for supervising pharmacist.
+                        {facilityType === 'professional_centre'
+                          ? `Current annual practicing license & board certificate from ${licensingBody}.`
+                          : 'Current annual practice license from KPB / PPB for supervising pharmacist.'}
                       </p>
                     </div>
                     {kycDocs.superintendent_license ? (
@@ -2392,25 +2596,36 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
               <div className="border-b border-slate-200 pb-3">
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                  <span>Step 6: Review &amp; Activate Pharmacy Profile</span>
+                  <span>
+                    {facilityType === 'professional_centre'
+                      ? 'Step 6: Review & Submit Professional Centre Application'
+                      : 'Step 6: Review & Activate Pharmacy Profile'}
+                  </span>
                 </h3>
                 <p className="text-slate-500 text-xs mt-0.5">
-                  Confirm all details below. Your profile will be immediately activated upon submission.
+                  Confirm all details below before submitting to AfyaConnect SuperAdmin for activation.
                 </p>
               </div>
 
               {/* Summary Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Pharmacy Summary */}
+                {/* Facility Summary */}
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
                   <div className="font-bold text-slate-900 flex items-center gap-1.5">
                     <Building2 className="w-4 h-4 text-emerald-600" />
-                    <span>Pharmacy Facility</span>
+                    <span>
+                      {facilityType === 'professional_centre'
+                        ? `Professional Centre (${practiceMode === 'individual' ? 'Individual' : 'Multi-Professional'})`
+                        : 'Pharmacy Facility'}
+                    </span>
                   </div>
                   <div className="text-xs text-slate-700"><strong>Name:</strong> {pharmacyName}</div>
-                  <div className="text-xs text-slate-700"><strong>PPB Premise No:</strong> {regNumber}</div>
-                  <div className="text-xs text-slate-700"><strong>Superintendent:</strong> {superintendentName} ({superintendentRegNumber})</div>
-                  <div className="text-xs text-slate-700"><strong>Location:</strong> {county} · {address}</div>
+                  <div className="text-xs text-slate-700"><strong>License No:</strong> {regNumber}</div>
+                  <div className="text-xs text-slate-700">
+                    <strong>{facilityType === 'professional_centre' ? 'Lead Practitioner:' : 'Superintendent:'}</strong>{' '}
+                    {superintendentName} ({superintendentRegNumber})
+                  </div>
+                  <div className="text-xs text-slate-700"><strong>Location:</strong> {county} · {address || townEstate}</div>
                   <div className="text-xs text-slate-700"><strong>Facility Phone:</strong> {facilityPhone}</div>
                 </div>
 
@@ -2807,7 +3022,11 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
-                      <span>Activate Pharmacy Profile</span>
+                      <span>
+                        {facilityType === 'professional_centre'
+                          ? 'Submit Professional Centre'
+                          : 'Activate Pharmacy Profile'}
+                      </span>
                     </>
                   )}
                 </button>

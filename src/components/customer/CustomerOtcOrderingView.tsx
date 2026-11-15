@@ -15,8 +15,15 @@ import {
   ShieldCheck,
   Package,
   X,
+  Briefcase,
 } from 'lucide-react';
-import { PharmacyTenant, InventoryItem, CustomerProfile, UserSession } from '../../types';
+import {
+  PharmacyTenant,
+  InventoryItem,
+  CustomerProfile,
+  UserSession,
+  CorporateEligibilityCheckResult,
+} from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
 
@@ -42,8 +49,15 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   onSelectPharmacy,
   onNavigate,
 }) => {
+  const pharmacyFacilities = React.useMemo(() => {
+    const onlyPharms = allPharmacies.filter((p) => (p.facility_type || 'pharmacy') === 'pharmacy');
+    return onlyPharms.length > 0 ? onlyPharms : allPharmacies;
+  }, [allPharmacies]);
+
   const [activePharmacy, setActivePharmacy] = useState<PharmacyTenant | null>(
-    selectedPharmacy || allPharmacies[0] || null
+    selectedPharmacy && (selectedPharmacy.facility_type || 'pharmacy') === 'pharmacy'
+      ? selectedPharmacy
+      : pharmacyFacilities[0] || null
   );
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,6 +71,14 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState<any>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Corporate billing state
+  const [billingMode, setBillingMode] = useState<'personal' | 'corporate'>('personal');
+  const [corpPhone, setCorpPhone] = useState(customer?.phone || currentUser.phone || '');
+  const [corpEmail, setCorpEmail] = useState(customer?.email || currentUser.email || '');
+  const [corpChecking, setCorpChecking] = useState(false);
+  const [corpEligibility, setCorpEligibility] = useState<CorporateEligibilityCheckResult | null>(null);
+  const [copayRef, setCopayRef] = useState('');
 
   useEffect(() => {
     if (selectedPharmacy) {
@@ -122,7 +144,35 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   // 4. Total bill
   const totalAmount = productFees + deliveryFee + serviceFee;
 
-  const handleCheckoutWithPayment = async (paymentRef: string, paymentMethod: 'mpesa' | 'bank') => {
+  const handleVerifyCorporateCoverage = async () => {
+    if (!activePharmacy || cart.length === 0) return;
+    if (!corpPhone.trim() && !corpEmail.trim()) {
+      setErrorMessage('Enter your corporate phone number or work email to verify coverage.');
+      return;
+    }
+    setCorpChecking(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.verifyCorporateEligibility({
+        facility_id: activePharmacy.id,
+        service_category: 'otc_medicines',
+        gross_amount_kes: totalAmount,
+        phone: corpPhone.trim() || undefined,
+        email: corpEmail.trim() || undefined,
+      });
+      setCorpEligibility(res);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Corporate eligibility check failed.');
+      setCorpEligibility(null);
+    } finally {
+      setCorpChecking(false);
+    }
+  };
+
+  const handleCheckoutWithPayment = async (
+    paymentRef: string,
+    paymentMethod: 'mpesa' | 'bank' | 'corporate'
+  ) => {
     if (!activePharmacy) return;
     if (cart.length === 0) {
       setErrorMessage('Your cart is empty');
@@ -131,6 +181,22 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
     if (deliveryType === 'delivery' && !deliveryAddress.trim()) {
       setErrorMessage('Please provide a delivery address in Kenya');
       return;
+    }
+
+    if (paymentMethod === 'corporate') {
+      if (!corpEligibility?.eligible) {
+        setErrorMessage(
+          corpEligibility?.reason_message ||
+            'Verify corporate membership eligibility before settling via corporate account.'
+        );
+        return;
+      }
+      if (corpEligibility.customer_copay_kes > 0 && !copayRef.trim() && !paymentRef.trim()) {
+        setErrorMessage(
+          `Customer co-payment of KES ${corpEligibility.customer_copay_kes.toLocaleString()} is required alongside corporate settlement.`
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -159,23 +225,46 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
         service_fee_kes: serviceFee,
         total_amount: totalAmount,
         total_kes: totalAmount,
-        notes: `Customer OTC order via web portal. ${
-          paymentMethod === 'bank'
-            ? `Paid via DTB Bank (A/c 0982834001, Ref: ${paymentRef})`
-            : `M-Pesa payment to ${paymentRef || mpesaPhone}`
-        }`,
+        notes:
+          paymentMethod === 'corporate'
+            ? `Customer OTC order (${corpEligibility?.organization_name} Corporate Billing)`
+            : `Customer OTC order via web portal. ${
+                paymentMethod === 'bank'
+                  ? `Paid via DTB Bank (A/c 0982834001, Ref: ${paymentRef})`
+                  : `M-Pesa payment to ${paymentRef || mpesaPhone}`
+              }`,
       });
 
-      // Complete payment through SasaPay / DTB backend
+      const resolvedRef =
+        paymentMethod === 'corporate'
+          ? copayRef.trim() || paymentRef || undefined
+          : paymentMethod === 'bank'
+          ? `DTB-${paymentRef}`
+          : paymentRef || mpesaPhone;
+
       const paymentRes = await api.payCustomerOrder(
         order.id,
-        paymentMethod === 'bank' ? `DTB-${paymentRef}` : paymentRef || mpesaPhone
+        resolvedRef,
+        paymentMethod === 'corporate'
+          ? {
+              payment_method: 'corporate',
+              corporate_phone: corpPhone.trim() || undefined,
+              corporate_email: corpEmail.trim() || undefined,
+              corporate_client_id: corpEligibility?.corporate_client_id,
+              copay_reference: copayRef.trim() || paymentRef || undefined,
+            }
+          : { payment_method: paymentMethod === 'bank' ? 'bank' : 'mpesa' }
       );
       setOrderSuccess({
-        ...order,
-        mpesa_receipt: paymentRes.order.mpesa_receipt || (paymentMethod === 'bank' ? `DTB-${paymentRef}` : undefined),
+        ...paymentRes.order,
+        mpesa_receipt:
+          paymentRes.order.mpesa_receipt ||
+          paymentRes.order.payment_reference ||
+          (paymentMethod === 'bank' ? `DTB-${paymentRef}` : undefined),
       });
       setCart([]);
+      setCorpEligibility(null);
+      setCopayRef('');
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to complete order checkout');
     } finally {
@@ -231,15 +320,16 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
           <select
             value={activePharmacy?.id || ''}
             onChange={(e) => {
-              const ph = allPharmacies.find((p) => p.id === e.target.value);
+              const ph = pharmacyFacilities.find((p) => p.id === e.target.value);
               if (ph) {
                 setActivePharmacy(ph);
                 onSelectPharmacy(ph);
+                setCorpEligibility(null);
               }
             }}
             className="text-xs font-bold text-slate-900 bg-transparent focus:outline-none cursor-pointer"
           >
-            {allPharmacies.map((ph) => (
+            {pharmacyFacilities.map((ph) => (
               <option key={ph.id} value={ph.id}>
                 {ph.name} ({ph.county || 'Nairobi'})
               </option>
@@ -541,21 +631,163 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
                   </div>
                 )}
 
-                {/* Klinik Payment Details & Checkout Actions */}
-                <div className="pt-2">
-                  <KlinikPaymentDetailsCard
-                    amount={totalAmount}
-                    defaultPhone={mpesaPhone}
-                    onSimulateMpesaStk={(phone) => {
-                      setMpesaPhone(phone);
-                      handleCheckoutWithPayment(phone, 'mpesa');
-                    }}
-                    onConfirmBankReference={(refCode) => handleCheckoutWithPayment(refCode, 'bank')}
-                    isLoading={isSubmitting}
-                    compact={true}
-                    title="Klinik Payment Details"
-                    subtitle="Lipa na M-Pesa (756756) or DTB Bank Transfer"
-                  />
+                {/* Payment Option Switcher: Personal vs Corporate Billing */}
+                <div className="pt-2 border-t border-slate-200/80 space-y-3">
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBillingMode('personal');
+                        setErrorMessage(null);
+                      }}
+                      className={`flex-1 py-1.5 px-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        billingMode === 'personal'
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Personal Pay
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBillingMode('corporate');
+                        setErrorMessage(null);
+                      }}
+                      className={`flex-1 py-1.5 px-2.5 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                        billingMode === 'corporate'
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      <span>Corporate Cover</span>
+                    </button>
+                  </div>
+
+                  {billingMode === 'personal' ? (
+                    <KlinikPaymentDetailsCard
+                      amount={totalAmount}
+                      defaultPhone={mpesaPhone}
+                      onSimulateMpesaStk={(phone) => {
+                        setMpesaPhone(phone);
+                        handleCheckoutWithPayment(phone, 'mpesa');
+                      }}
+                      onConfirmBankReference={(refCode) => handleCheckoutWithPayment(refCode, 'bank')}
+                      isLoading={isSubmitting}
+                      compact={true}
+                      title="Klinik Payment Details"
+                      subtitle="Lipa na M-Pesa (756756) or DTB Bank Transfer"
+                    />
+                  ) : (
+                    <div className="space-y-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                      <div className="font-bold text-slate-900">Corporate Account Verification</div>
+                      <p className="text-[11px] text-slate-500">
+                        Verify employer or corporate sponsor eligibility at {activePharmacy?.name}.
+                      </p>
+
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          value={corpPhone}
+                          onChange={(e) => {
+                            setCorpPhone(e.target.value);
+                            setCorpEligibility(null);
+                          }}
+                          placeholder="Corporate Phone (e.g. +254712345678)"
+                          className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                        />
+                        <input
+                          type="email"
+                          value={corpEmail}
+                          onChange={(e) => {
+                            setCorpEmail(e.target.value);
+                            setCorpEligibility(null);
+                          }}
+                          placeholder="Work / Whitelisted Email"
+                          className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleVerifyCorporateCoverage}
+                          disabled={corpChecking}
+                          className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg text-xs cursor-pointer"
+                        >
+                          {corpChecking ? 'Verifying Whitelist...' : 'Verify Corporate Eligibility'}
+                        </button>
+                      </div>
+
+                      {corpEligibility && (
+                        <div
+                          className={`p-3 rounded-lg border text-xs space-y-2 ${
+                            corpEligibility.eligible
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                              : 'bg-rose-50 border-rose-200 text-rose-900'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            {corpEligibility.eligible
+                              ? `Approved: ${corpEligibility.organization_name}`
+                              : `Ineligible: ${corpEligibility.reason_code}`}
+                          </div>
+                          <p className="text-[11px]">{corpEligibility.reason_message}</p>
+
+                          {corpEligibility.eligible ? (
+                            <div className="space-y-2 pt-1 border-t border-emerald-200/80">
+                              <div className="flex justify-between">
+                                <span>Corporate Share ({corpEligibility.coverage_percentage}%):</span>
+                                <span className="font-bold tabular-nums">
+                                  KES {corpEligibility.corporate_share_kes.toLocaleString()}
+                                </span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Customer Co-Pay Due:</span>
+                                <span className="font-bold tabular-nums">
+                                  KES {corpEligibility.customer_copay_kes.toLocaleString()}
+                                </span>
+                              </div>
+
+                              {corpEligibility.customer_copay_kes > 0 && (
+                                <div>
+                                  <label className="block text-[11px] font-semibold mb-1">
+                                    Personal Co-Pay M-Pesa / DTB Reference
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={copayRef}
+                                    onChange={(e) => setCopayRef(e.target.value)}
+                                    placeholder="e.g. MPESA-COPAY-8812"
+                                    className="w-full px-2.5 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs"
+                                  />
+                                </div>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleCheckoutWithPayment(copayRef, 'corporate')}
+                                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-lg text-xs cursor-pointer"
+                              >
+                                {isSubmitting
+                                  ? 'Processing Settlement...'
+                                  : corpEligibility.customer_copay_kes > 0
+                                  ? `Confirm Split Settlement (Co-pay KES ${corpEligibility.customer_copay_kes.toLocaleString()})`
+                                  : 'Confirm Order via Corporate Account'}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setBillingMode('personal')}
+                              className="w-full py-1.5 bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 font-semibold rounded-lg text-xs cursor-pointer"
+                            >
+                              Switch to Personal Payment (M-Pesa / DTB)
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

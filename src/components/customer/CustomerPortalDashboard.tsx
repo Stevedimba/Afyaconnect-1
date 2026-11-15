@@ -20,6 +20,8 @@ import {
   ShieldCheck,
   ChevronRight,
   Phone,
+  Search,
+  Building2,
 } from 'lucide-react';
 import {
   CustomerProfile,
@@ -61,9 +63,14 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
   );
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [publicFacilities, setPublicFacilities] = useState<any[]>([]);
+  const [discoverFilter, setDiscoverFilter] = useState<'all' | 'pharmacy' | 'professional_centre'>('all');
+  const [discoverSearch, setDiscoverSearch] = useState('');
+  const [selectedCentreId, setSelectedCentreId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     loadCustomerProfile();
+    api.getPublicFacilities().then((res) => setPublicFacilities(res.facilities || [])).catch(() => {});
   }, [currentUser.id]);
 
   const loadCustomerProfile = async () => {
@@ -89,15 +96,17 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
 
   const navItems = [
     { id: 'home', label: 'Home', icon: <Home className="w-4 h-4" /> },
-    { id: 'pharmacies', label: 'Find a Pharmacy', icon: <MapPin className="w-4 h-4" /> },
+    { id: 'discover', label: 'Discover', icon: <Search className="w-4 h-4" /> },
+    { id: 'pharmacies', label: 'Pharmacies', icon: <MapPin className="w-4 h-4" /> },
+    { id: 'consultations', label: 'Professionals', icon: <Stethoscope className="w-4 h-4" /> },
     { id: 'order-medicine', label: 'Order Medicine', icon: <Pill className="w-4 h-4" /> },
     { id: 'prescriptions', label: 'My Prescriptions', icon: <Upload className="w-4 h-4" /> },
-    { id: 'consultations', label: 'Consult a Professional', icon: <Stethoscope className="w-4 h-4" />, badge: 'Soon' },
-    { id: 'records', label: 'My Health Records', icon: <FileText className="w-4 h-4" /> },
-    { id: 'vitals', label: 'My Vitals', icon: <Activity className="w-4 h-4" /> },
-    { id: 'appointments', label: 'My Appointments', icon: <Calendar className="w-4 h-4" /> },
+    { id: 'appointments', label: 'Appointments', icon: <Calendar className="w-4 h-4" /> },
+    { id: 'my-consultations', label: 'My Consultations', icon: <Stethoscope className="w-4 h-4" /> },
     { id: 'orders', label: 'My Orders', icon: <Package className="w-4 h-4" /> },
-    { id: 'payments', label: 'My Payments', icon: <CreditCard className="w-4 h-4" /> },
+    { id: 'payments', label: 'Payments', icon: <CreditCard className="w-4 h-4" /> },
+    { id: 'records', label: 'Health Records', icon: <FileText className="w-4 h-4" /> },
+    { id: 'vitals', label: 'Vitals', icon: <Activity className="w-4 h-4" /> },
     {
       id: 'notifications',
       label: 'Notifications',
@@ -105,7 +114,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
       badge: unreadNotificationsCount > 0 ? String(unreadNotificationsCount) : undefined,
     },
     { id: 'profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
-    { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
+    { id: 'help', label: 'Help', icon: <HelpCircle className="w-4 h-4" /> },
   ];
 
   return (
@@ -131,13 +140,10 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                 A
               </div>
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-slate-900 tracking-tight text-base">AfyaConnect</span>
-                  <span className="text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.2 rounded">
-                    Patient Portal
-                  </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-900 tracking-tight text-base">AFYACONNECT CUSTOMER PORTAL</span>
                 </div>
-                <p className="text-[11px] text-slate-500 hidden sm:block">Unified Personal Healthcare</p>
+                <p className="text-[11px] text-slate-500 hidden sm:block">Discover · Book · Consult · Pay · Follow Up</p>
               </div>
             </div>
           </div>
@@ -215,13 +221,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                   {item.icon}
                   <span>{item.label}</span>
                   {item.badge && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded-full font-bold text-[10px] ${
-                        item.id === 'consultations'
-                          ? 'bg-amber-400 text-amber-950'
-                          : 'bg-emerald-400 text-slate-950'
-                      }`}
-                    >
+                    <span className="px-1.5 py-0.2 rounded-full font-bold text-[10px] bg-emerald-400 text-slate-950">
                       {item.badge}
                     </span>
                   )}
@@ -260,13 +260,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                     <span>{item.label}</span>
                   </div>
                   {item.badge && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded-full font-bold text-[10px] ${
-                        item.id === 'consultations'
-                          ? 'bg-amber-400 text-amber-950'
-                          : 'bg-emerald-400 text-slate-950'
-                      }`}
-                    >
+                    <span className="px-1.5 py-0.2 rounded-full font-bold text-[10px] bg-emerald-400 text-slate-950">
                       {item.badge}
                     </span>
                   )}
@@ -298,6 +292,136 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           />
         )}
 
+        {activeTab === 'discover' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                  Discover Verified Pharmacies &amp; Professional Centres
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Browse approved AfyaConnect healthcare facilities for dispensing, delivery, and specialist physical or virtual consultations.
+                </p>
+              </div>
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+                {(['all', 'pharmacy', 'professional_centre'] as const).map((ft) => (
+                  <button
+                    key={ft}
+                    type="button"
+                    onClick={() => setDiscoverFilter(ft)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      discoverFilter === ft ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {ft === 'all' ? 'All Facilities' : ft === 'pharmacy' ? 'Pharmacies' : 'Professional Centres'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={discoverSearch}
+                  onChange={(e) => setDiscoverSearch(e.target.value)}
+                  placeholder="Search by facility name, county, or address..."
+                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {publicFacilities
+                .filter((f) => {
+                  const ft = f.facility_type || 'pharmacy';
+                  if (discoverFilter !== 'all' && ft !== discoverFilter) return false;
+                  if (discoverSearch.trim()) {
+                    const q = discoverSearch.toLowerCase();
+                    return (
+                      f.name.toLowerCase().includes(q) ||
+                      (f.county || '').toLowerCase().includes(q) ||
+                      (f.address || '').toLowerCase().includes(q)
+                    );
+                  }
+                  return true;
+                })
+                .map((fac) => {
+                  const isCentre = fac.facility_type === 'professional_centre';
+                  return (
+                    <div
+                      key={fac.id}
+                      className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between space-y-4"
+                    >
+                      <div className="space-y-2">
+                        <div className="text-[11px] font-semibold text-slate-500 flex items-center gap-1.5">
+                          <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>
+                            {isCentre
+                              ? `Professional Centre (${fac.practice_mode === 'individual' ? 'Individual' : 'Multi-Professional'})`
+                              : 'Pharmacy Facility'}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{fac.county || 'Nairobi'}</span>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900">{fac.name}</h3>
+                        <p className="text-xs text-slate-600">{fac.address}</p>
+                        {isCentre ? (
+                          <div className="text-xs text-slate-500 tabular-nums">
+                            {fac.verified_professionals_count || 0} verified practitioners · {fac.services_count || 0} clinical services
+                          </div>
+                        ) : (
+                          <div className="text-xs text-slate-500 tabular-nums">
+                            {fac.delivery_available ? `Delivery KES ${fac.delivery_fee || 150}` : 'In-store Pickup'} · {fac.is_24_hours ? '24 Hours' : 'Day Hours'}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex gap-2 pt-2 border-t border-slate-100">
+                        {isCentre ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCentreId(fac.id);
+                              setActiveTab('consultations');
+                            }}
+                            className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                          >
+                            View Professionals &amp; Book
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedPharmacy(fac);
+                                setActiveTab('order-medicine');
+                              }}
+                              className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                            >
+                              Order OTC
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedPharmacy(fac);
+                                setActiveTab('prescriptions');
+                              }}
+                              className="flex-1 py-2 px-3 border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer"
+                            >
+                              Upload Rx
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'pharmacies' && (
           <CustomerPharmacyDiscoveryView
             customer={customer}
@@ -327,11 +451,16 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           />
         )}
 
-        {activeTab === 'consultations' && (
+        {(activeTab === 'consultations' || activeTab === 'my-consultations') && (
           <CustomerConsultationView
             customer={customer}
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={(tab) => {
+              if (tab !== 'consultations') setSelectedCentreId(undefined);
+              setActiveTab(tab);
+            }}
+            initialView={activeTab === 'my-consultations' ? 'sessions' : 'directory'}
+            initialFacilityId={activeTab === 'consultations' ? selectedCentreId : undefined}
           />
         )}
 
