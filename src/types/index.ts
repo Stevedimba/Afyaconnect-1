@@ -1,5 +1,6 @@
 export type Role =
   | 'superadmin'
+  | 'finance_officer'
   | 'admin'
   | 'centre_admin'
   | 'professional'
@@ -7,7 +8,8 @@ export type Role =
   | 'pharmTech'
   | 'assistant'
   | 'patient'
-  | 'courier';
+  | 'courier'
+  | 'corporate_admin';
 
 export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
@@ -4042,6 +4044,513 @@ export interface CorporatePayment {
   recorded_by: string;
   notes?: string;
 }
+
+// ==========================================
+// FINANCE, WALLET, CORPORATE BILLING, CREDIT & PND TYPES
+// ==========================================
+
+export type WalletOwnerType = 'platform' | 'facility' | 'rider';
+export type WalletBucket =
+  | 'pending_settlement'
+  | 'available_balance'
+  | 'disputed_amount'
+  | 'reserved_withdrawal'
+  | 'debt_ledger'
+  | 'platform_revenue';
+
+export type LedgerEntryCategory =
+  | 'customer_payment_allocation'
+  | 'settlement_release'
+  | 'platform_commission'
+  | 'rider_delivery_earning'
+  | 'corporate_service_fee'
+  | 'subscription_fee'
+  | 'debt_creation'
+  | 'debt_recovery'
+  | 'dispute_hold'
+  | 'dispute_release'
+  | 'refund_debit'
+  | 'withdrawal_reservation'
+  | 'withdrawal_release'
+  | 'withdrawal_payout'
+  | 'invoice_payment_allocation'
+  | 'adjustment_reversal';
+
+export interface FinanceWallet {
+  id: string;
+  wallet_code: string;
+  owner_type: WalletOwnerType;
+  owner_id: string;
+  owner_name: string;
+  facility_type?: 'pharmacy' | 'professional_centre' | 'platform' | 'rider';
+  currency: 'KES';
+  pending_settlement_kes: number;
+  available_balance_kes: number;
+  disputed_amount_kes: number;
+  reserved_withdrawal_kes: number;
+  // Derived: pending_settlement_kes + available_balance_kes + disputed_amount_kes
+  total_balance_kes: number;
+  withdrawable_balance_kes: number; // available_balance_kes - reserved_withdrawal_kes
+  is_pnd_active: boolean;
+  status: 'active' | 'restricted_pnd' | 'suspended' | 'closed';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WalletLedgerEntry {
+  id: string;
+  entry_ref: string;
+  transaction_group_id: string;
+  wallet_id: string;
+  owner_type: WalletOwnerType;
+  owner_id: string;
+  owner_name?: string;
+  bucket: WalletBucket;
+  entry_type: 'credit' | 'debit';
+  amount_kes: number;
+  balance_after_kes: number;
+  category: LedgerEntryCategory;
+  source_type: string;
+  source_id: string;
+  external_reference?: string;
+  narration: string;
+  created_by_id: string;
+  created_by_role: string;
+  metadata?: Record<string, any>;
+  created_at: string;
+}
+
+export interface WalletHold {
+  id: string;
+  hold_ref: string;
+  wallet_id: string;
+  owner_id: string;
+  hold_type: 'dispute_hold' | 'withdrawal_reservation' | 'compliance_hold' | 'recovery_hold';
+  amount_kes: number;
+  remaining_amount_kes: number;
+  source_bucket: 'pending_settlement' | 'available_balance';
+  reference_type: string;
+  reference_id: string;
+  reason: string;
+  status: 'active' | 'partially_released' | 'released' | 'applied_to_refund' | 'applied_to_payout';
+  created_by_id: string;
+  released_by_id?: string;
+  released_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SettlementTransaction {
+  id: string;
+  settlement_ref: string;
+  wallet_id: string;
+  owner_type: 'facility' | 'rider';
+  owner_id: string;
+  owner_name?: string;
+  source_payment_id: string;
+  source_type: 'customer_order' | 'consultation_appointment' | 'delivery_task' | 'corporate_copay' | 'sasapay_invoice';
+  source_id: string;
+  gross_amount_kes: number;
+  platform_fee_kes: number;
+  rider_share_kes: number;
+  net_wallet_credit_kes: number;
+  holding_hours: number;
+  hold_started_at: string;
+  release_eligible_at: string;
+  released_at?: string;
+  status: 'pending_settlement' | 'released' | 'disputed_hold' | 'refunded' | 'cancelled';
+  dispute_hold_kes: number;
+  retry_count: number;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceDispute {
+  id: string;
+  dispute_code: string;
+  settlement_id?: string;
+  wallet_id: string;
+  facility_id: string;
+  facility_name?: string;
+  customer_id?: string;
+  customer_name?: string;
+  order_or_appointment_id: string;
+  disputed_amount_kes: number;
+  original_bucket: 'pending_settlement' | 'available_balance' | 'post_withdrawal_liability';
+  recovery_liability_kes: number;
+  reason: string;
+  evidence_urls: string[];
+  status: 'open' | 'under_review' | 'resolved_refund_customer' | 'resolved_release_facility' | 'closed';
+  opened_by_id: string;
+  opened_by_role: string;
+  resolved_by_id?: string;
+  resolved_by_role?: string;
+  resolution_notes?: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinancePaymentDestination {
+  id: string;
+  owner_type: 'facility' | 'rider';
+  owner_id: string;
+  owner_name?: string;
+  channel_type: 'mpesa_paybill' | 'mpesa_till' | 'mpesa_phone' | 'bank_account';
+  account_name: string;
+  account_number: string;
+  bank_or_provider_name: string;
+  branch_or_paybill?: string;
+  verification_status: 'pending' | 'verified' | 'rejected';
+  verified_by_id?: string;
+  verified_at?: string;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  withdrawal_ref: string;
+  wallet_id: string;
+  owner_type: 'facility' | 'rider';
+  owner_id: string;
+  owner_name: string;
+  destination_id: string;
+  destination_summary?: string;
+  requested_amount_kes: number;
+  fee_kes: number;
+  net_payout_kes: number;
+  hold_id?: string;
+  batch_id?: string;
+  status:
+    | 'pending_approval'
+    | 'approved_queued_for_batch'
+    | 'batch_exported'
+    | 'paid'
+    | 'rejected'
+    | 'cancelled'
+    | 'failed';
+  requested_by_id: string;
+  requested_by_name?: string;
+  approved_by_id?: string;
+  approved_by_name?: string;
+  payout_reference?: string;
+  rejection_reason?: string;
+  requested_at: string;
+  approved_at?: string;
+  paid_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WithdrawalBatchItem {
+  id: string;
+  batch_id: string;
+  withdrawal_id: string;
+  withdrawal_ref: string;
+  owner_type: 'facility' | 'rider';
+  owner_name: string;
+  channel_type: string;
+  account_number: string;
+  bank_or_provider_name: string;
+  amount_kes: number;
+  payout_reference?: string;
+  status: 'queued' | 'paid' | 'failed';
+}
+
+export interface WithdrawalBatch {
+  id: string;
+  batch_number: string;
+  total_requests: number;
+  total_amount_kes: number;
+  status: 'draft' | 'exported' | 'partially_paid' | 'completed';
+  items: WithdrawalBatchItem[];
+  generated_by_id: string;
+  generated_by_name: string;
+  completed_by_id?: string;
+  generated_at: string;
+  completed_at?: string;
+}
+
+export type FacilityFeeStructure = 'percentage' | 'fixed' | 'monthly_subscription' | 'combined';
+
+export interface FacilityBillingProfile {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  facility_type: 'pharmacy' | 'professional_centre';
+  corporate_billing_enabled: boolean;
+  corporate_agreement_ref?: string;
+  fee_structure: FacilityFeeStructure;
+  corporate_commission_pct: number;
+  corporate_fixed_fee_kes: number;
+  monthly_subscription_fee_kes: number;
+  customer_order_commission_pct: number;
+  consultation_commission_pct: number;
+  billing_frequency: 'immediate' | 'weekly' | 'monthly';
+  invoice_due_days: number;
+  credit_limit_kes: number;
+  grace_period_days: number;
+  overdraft_allowed: boolean;
+  pnd_trigger_threshold_kes: number;
+  auto_pnd_on_breach: boolean;
+  auto_lift_pnd_on_clearance: boolean;
+  partial_debt_recovery_pct: number;
+  version_no: number;
+  effective_from: string;
+  updated_by_id: string;
+  updated_by_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlatformFeeRuleHistory {
+  id: string;
+  facility_id: string;
+  version_no: number;
+  fee_structure: FacilityFeeStructure;
+  corporate_commission_pct: number;
+  corporate_fixed_fee_kes: number;
+  monthly_subscription_fee_kes: number;
+  customer_order_commission_pct: number;
+  consultation_commission_pct: number;
+  credit_limit_kes: number;
+  grace_period_days: number;
+  change_reason: string;
+  changed_by_id: string;
+  changed_by_name: string;
+  effective_from: string;
+  created_at: string;
+}
+
+export interface FacilityCreditAccount {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  approved_credit_limit_kes: number;
+  current_debt_kes: number;
+  overdue_debt_kes: number;
+  available_credit_kes: number;
+  grace_period_days: number;
+  overdraft_allowed: boolean;
+  oldest_unpaid_debt_at?: string;
+  credit_status: 'in_good_standing' | 'near_limit' | 'limit_exceeded' | 'overdue_pnd' | 'suspended';
+  updated_at: string;
+}
+
+export interface FacilityDebtLedgerEntry {
+  id: string;
+  debt_ref: string;
+  facility_id: string;
+  facility_name: string;
+  entry_type: 'debt_incurred' | 'debt_recovered_from_wallet' | 'debt_cleared_via_invoice' | 'debt_adjustment';
+  amount_kes: number;
+  balance_after_kes: number;
+  source_type: string;
+  source_id: string;
+  due_at?: string;
+  notes: string;
+  created_by_id: string;
+  created_at: string;
+}
+
+export interface CorporateServiceFeeRecord {
+  id: string;
+  tx_ref: string;
+  facility_id: string;
+  facility_name: string;
+  corporate_client_id: string;
+  corporate_client_name: string;
+  corporate_member_id: string;
+  member_name: string;
+  service_type: string;
+  service_reference_id: string;
+  gross_amount_kes: number;
+  corporate_covered_kes: number;
+  customer_copay_kes: number;
+  fee_structure_applied: FacilityFeeStructure;
+  fee_rate_snapshot: Record<string, any>;
+  platform_fee_kes: number;
+  fee_collected_from_wallet_kes: number;
+  fee_recorded_as_debt_kes: number;
+  status: 'completed' | 'invoiced' | 'settled' | 'reversed';
+  completed_at: string;
+  created_at: string;
+}
+
+export interface FacilityInvoiceItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unit_amount_kes: number;
+  total_amount_kes: number;
+  source_tx_id?: string;
+}
+
+export interface FacilityPlatformInvoice {
+  id: string;
+  invoice_number: string;
+  facility_id: string;
+  facility_name: string;
+  invoice_type: 'corporate_commission' | 'subscription' | 'combined_platform_dues';
+  billing_period_start: string;
+  billing_period_end: string;
+  items: FacilityInvoiceItem[];
+  subtotal_kes: number;
+  tax_kes: number;
+  total_amount_kes: number;
+  amount_paid_kes: number;
+  balance_due_kes: number;
+  due_date: string;
+  grace_expires_date: string;
+  status: 'draft' | 'issued' | 'partially_paid' | 'paid' | 'overdue' | 'cancelled' | 'under_review';
+  issued_by_id: string;
+  issued_by_name?: string;
+  issued_at: string;
+  paid_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FacilityInvoicePaymentSubmission {
+  id: string;
+  submission_ref: string;
+  invoice_id: string;
+  invoice_number: string;
+  facility_id: string;
+  facility_name: string;
+  submitted_amount_kes: number;
+  verified_amount_kes?: number;
+  payment_channel: 'mpesa_paybill' | 'bank_transfer' | 'eft_rtgs' | 'sasapay' | 'wallet_offset';
+  external_payment_ref: string;
+  evidence_url?: string;
+  evidence_filename?: string;
+  status: 'submitted_pending_verification' | 'verified_and_allocated' | 'rejected' | 'evidence_requested';
+  submitted_by_id: string;
+  submitted_by_name: string;
+  verified_by_id?: string;
+  verified_by_name?: string;
+  verification_notes?: string;
+  allocated_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FacilityAccountRestriction {
+  id: string;
+  restriction_ref: string;
+  facility_id: string;
+  facility_name: string;
+  restriction_type: 'post_no_debit' | 'withdrawal_freeze' | 'credit_freeze';
+  trigger_reason:
+    | 'credit_limit_exceeded'
+    | 'overdue_invoice_past_grace'
+    | 'debt_recovery_breach'
+    | 'manual_superadmin_hold'
+    | 'fraud_dispute_review';
+  reason_details: string;
+  debt_at_trigger_kes: number;
+  invoice_ref?: string;
+  is_active: boolean;
+  activated_by_id: string;
+  activated_by_name: string;
+  activated_at: string;
+  lifted_by_id?: string;
+  lifted_by_name?: string;
+  lift_reason?: string;
+  lifted_at?: string;
+  created_at: string;
+}
+
+export type ReconciliationDiscrepancyType =
+  | 'matched'
+  | 'payment_confirmed_not_credited'
+  | 'order_delivered_no_settlement'
+  | 'pending_settlement_past_holding'
+  | 'corporate_fee_uncollected'
+  | 'invoice_paid_not_cleared'
+  | 'pnd_active_debt_zero'
+  | 'debt_overdue_no_pnd'
+  | 'dispute_mismatch'
+  | 'duplicate_payment_callback'
+  | 'withdrawal_payout_mismatch'
+  | 'ledger_balance_mismatch'
+  | 'orphaned_transaction';
+
+export interface FinancialReconciliationItem {
+  id: string;
+  reconciliation_ref: string;
+  run_id: string;
+  discrepancy_type: ReconciliationDiscrepancyType;
+  severity: 'info' | 'low' | 'medium' | 'high' | 'critical';
+  facility_id?: string;
+  facility_name?: string;
+  entity_type: string;
+  entity_id: string;
+  expected_kes: number;
+  actual_kes: number;
+  variance_kes: number;
+  status: 'Matched' | 'Unmatched' | 'Partially Matched' | 'Duplicate' | 'Under Investigation' | 'Resolved';
+  details: string;
+  resolution_notes?: string;
+  resolved_by_id?: string;
+  resolved_at?: string;
+  created_at: string;
+}
+
+export interface FinanceAuditLog {
+  id: string;
+  event_type: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  facility_id?: string;
+  entity_type: string;
+  entity_id: string;
+  summary: string;
+  before_state?: Record<string, any>;
+  after_state?: Record<string, any>;
+  ip_address?: string;
+  created_at: string;
+}
+
+export interface SettlementJobLog {
+  id: string;
+  run_ref: string;
+  trigger_mode: 'scheduled' | 'manual' | 'retry';
+  checked_count: number;
+  released_count: number;
+  recovered_debt_count: number;
+  released_amount_kes: number;
+  recovered_debt_kes: number;
+  failed_count: number;
+  status: 'completed' | 'completed_with_errors' | 'failed';
+  error_summary?: string;
+  started_at: string;
+  completed_at: string;
+}
+
+export interface FinanceSettingsVersion {
+  id: string;
+  version_no: number;
+  default_holding_hours: number;
+  default_customer_commission_pct: number;
+  default_consultation_commission_pct: number;
+  default_corporate_commission_pct: number;
+  default_credit_limit_kes: number;
+  default_grace_period_days: number;
+  min_withdrawal_kes: number;
+  auto_pnd_enabled: boolean;
+  auto_debt_recovery_enabled: boolean;
+  updated_by_id: string;
+  updated_by_name: string;
+  change_reason: string;
+  is_current: boolean;
+  created_at: string;
+}
+
 
 
 

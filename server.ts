@@ -96,6 +96,14 @@ import { complianceRouter } from './src/server/complianceRouter.ts';
 import { growthRouter } from './src/server/growthRouter.ts';
 import { corporateRouter } from './src/server/corporateRouter.ts';
 import { facilityRouter } from './src/server/facilityRouter.ts';
+import { financeRouter } from './src/server/financeRouter.ts';
+import {
+  allocateVerifiedPaymentToWallet,
+  creditRiderEarningsOnVerifiedDelivery,
+  ensureFinanceCollections,
+  evaluateFacilityPndState,
+  runSettlementReleaseProcessor,
+} from './src/server/financeEngine.ts';
 import { recordGrowthLifecycleEvent } from './src/server/growthEngine.ts';
 import {
   securityHeadersMiddleware,
@@ -426,6 +434,7 @@ app.use(complianceRouter);
 app.use(growthRouter);
 app.use(corporateRouter);
 app.use(facilityRouter);
+app.use(financeRouter);
 
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
@@ -2985,6 +2994,22 @@ app.post('/api/payments/sasapay/callback', (req: Request, res: Response) => {
           matchingInvoice.paid_at = new Date().toISOString();
         } else {
           matchingInvoice.status = 'PARTIALLY_PAID';
+        }
+      }
+
+      if (matchedTxn.pharmacy_tenant_id) {
+        try {
+          allocateVerifiedPaymentToWallet({
+            source_payment_id: matchedTxn.id,
+            source_type: 'sasapay_invoice',
+            source_id: matchedTxn.invoice_id || matchedTxn.id,
+            facility_id: matchedTxn.pharmacy_tenant_id,
+            gross_amount_kes: matchedTxn.amount,
+            external_reference: sasapayCode || matchedTxn.merchant_transaction_reference,
+            narration: `SasaPay verified payment for invoice ${matchedTxn.invoice_number}`,
+          });
+        } catch (finErr) {
+          console.error('[Finance SasaPay Allocation Warning]', finErr);
         }
       }
 
@@ -9460,6 +9485,21 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
   // Sync to linked PrescriptionTicket & CustomerOrder
   syncDeliveryTaskToLinkedRecords(task, courierName);
 
+  // Credit Rider Wallet (Pending 24h Settlement) via double-entry ledger
+  try {
+    creditRiderEarningsOnVerifiedDelivery({
+      courier_id: courierId,
+      courier_name: courierName,
+      delivery_task_id: task.id,
+      order_code: task.task_code || task.id,
+      customer_delivery_fee_kes: task.delivery_fee_kes || 150,
+      courier_payable_fee_kes: feePayable,
+      fleet_commission_kes: fleetComm,
+    });
+  } catch (finErr) {
+    console.error('[Finance Rider Wallet Allocation Warning]', finErr);
+  }
+
   storageManager.saveImmediate();
 
   logAuditEvent(
@@ -14058,6 +14098,36 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[AfyaCare SaaS Platform] Running on http://0.0.0.0:${PORT}`);
+
+    // Smart 60s background Finance Settlement & PND Evaluator (no disk churn when idle)
+    const finTimer = setInterval(() => {
+      try {
+        const db = ensureFinanceCollections();
+        const nowMs = Date.now();
+        const hasMatured = (db.settlementTransactions || []).some(
+          (s) => s.status === 'pending_settlement' && new Date(s.release_eligible_at).getTime() <= nowMs
+        );
+        if (hasMatured) {
+          runSettlementReleaseProcessor('scheduled');
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const touchedFacs = new Set<string>();
+        for (const inv of db.facilityPlatformInvoices || []) {
+          if (inv.balance_due_kes > 0 && inv.status !== 'cancelled' && inv.grace_expires_date < today) {
+            touchedFacs.add(inv.facility_id);
+          }
+        }
+        for (const acc of db.facilityCreditAccounts || []) {
+          if (acc.current_debt_kes > 0) touchedFacs.add(acc.facility_id);
+        }
+        for (const facId of touchedFacs) {
+          evaluateFacilityPndState(facId);
+        }
+      } catch (schedErr) {
+        console.error('[Finance Scheduler Warning]', schedErr);
+      }
+    }, 60_000);
+    finTimer.unref();
   });
 }
 

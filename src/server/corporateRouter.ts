@@ -12,6 +12,12 @@ import {
   UserSession,
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
+import {
+  calculateFacilityCorporateFee,
+  checkCorporateCreditExposureAllowed,
+  getOrInitFacilityBillingProfile,
+  processCompletedCorporateServiceFee,
+} from './financeEngine.ts';
 
 export const corporateRouter = express.Router();
 
@@ -453,6 +459,21 @@ export function executeAtomicCorporateCharge(params: {
     return {
       success: false,
       error: 'Corporate credit limit exceeded during transaction lock.',
+      eligibility,
+    };
+  }
+
+  // Facility credit & PND exposure check before extending unsecured corporate platform fee credit
+  const facProfile = getOrInitFacilityBillingProfile(params.facility_id);
+  const expectedPlatformFeeKes = calculateFacilityCorporateFee(
+    facProfile,
+    eligibility.corporate_share_kes || params.gross_amount_kes
+  );
+  const exposureCheck = checkCorporateCreditExposureAllowed(params.facility_id, expectedPlatformFeeKes);
+  if (!exposureCheck.allowed) {
+    return {
+      success: false,
+      error: exposureCheck.reason || 'Facility corporate credit exposure limit exceeded or Post No Debit active.',
       eligibility,
     };
   }
@@ -1136,6 +1157,24 @@ corporateRouter.post('/api/corporate/charges', (req: AuthedReq, res: Response) =
 
   if (!charge.success) {
     return res.status(400).json({ error: charge.error, eligibility: charge.eligibility });
+  }
+
+  try {
+    processCompletedCorporateServiceFee({
+      facility_id: targetFacilityId,
+      corporate_client_id: charge.transaction.corporate_client_id,
+      corporate_client_name: charge.transaction.organization_name,
+      corporate_member_id: charge.transaction.corporate_member_id,
+      member_name: charge.transaction.member_name,
+      service_type: charge.transaction.service_category,
+      service_reference_id: charge.transaction.reference_id,
+      gross_amount_kes: charge.transaction.gross_amount_kes,
+      corporate_covered_kes: charge.transaction.corporate_covered_kes,
+      customer_copay_kes: charge.transaction.customer_copay_kes,
+      actor: { id: user?.id || 'system', name: user?.name || 'System', role: user?.role || 'system' },
+    });
+  } catch (finErr) {
+    console.error('[Finance Corporate Charge Fee Warning]', finErr);
   }
 
   res.status(201).json(charge);

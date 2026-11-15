@@ -104,6 +104,26 @@ import {
   CorporateTransaction,
   CorporateInvoice,
   CorporatePayment,
+  FinanceWallet,
+  WalletLedgerEntry,
+  WalletHold,
+  SettlementTransaction,
+  FinanceDispute,
+  FinancePaymentDestination,
+  WithdrawalRequest,
+  WithdrawalBatch,
+  FacilityBillingProfile,
+  PlatformFeeRuleHistory,
+  FacilityCreditAccount,
+  FacilityDebtLedgerEntry,
+  CorporateServiceFeeRecord,
+  FacilityPlatformInvoice,
+  FacilityInvoicePaymentSubmission,
+  FacilityAccountRestriction,
+  FinancialReconciliationItem,
+  FinanceAuditLog,
+  SettlementJobLog,
+  FinanceSettingsVersion,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -268,6 +288,26 @@ export interface DatabaseState {
   corporateTransactions?: CorporateTransaction[];
   corporateInvoices?: CorporateInvoice[];
   corporatePayments?: CorporatePayment[];
+  financeWallets?: FinanceWallet[];
+  walletLedgerEntries?: WalletLedgerEntry[];
+  walletHolds?: WalletHold[];
+  settlementTransactions?: SettlementTransaction[];
+  financeDisputes?: FinanceDispute[];
+  financePaymentDestinations?: FinancePaymentDestination[];
+  withdrawalRequests?: WithdrawalRequest[];
+  withdrawalBatches?: WithdrawalBatch[];
+  facilityBillingProfiles?: FacilityBillingProfile[];
+  platformFeeRuleHistory?: PlatformFeeRuleHistory[];
+  facilityCreditAccounts?: FacilityCreditAccount[];
+  facilityDebtLedger?: FacilityDebtLedgerEntry[];
+  corporateServiceFeeRecords?: CorporateServiceFeeRecord[];
+  facilityPlatformInvoices?: FacilityPlatformInvoice[];
+  facilityInvoicePaymentSubmissions?: FacilityInvoicePaymentSubmission[];
+  facilityAccountRestrictions?: FacilityAccountRestriction[];
+  financialReconciliationItems?: FinancialReconciliationItem[];
+  financeAuditLogs?: FinanceAuditLog[];
+  settlementJobLogs?: SettlementJobLog[];
+  financeSettingsHistory?: FinanceSettingsVersion[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -453,6 +493,26 @@ class StorageManager {
       corporateTransactions: [],
       corporateInvoices: [],
       corporatePayments: [],
+      financeWallets: [],
+      walletLedgerEntries: [],
+      walletHolds: [],
+      settlementTransactions: [],
+      financeDisputes: [],
+      financePaymentDestinations: [],
+      withdrawalRequests: [],
+      withdrawalBatches: [],
+      facilityBillingProfiles: [],
+      platformFeeRuleHistory: [],
+      facilityCreditAccounts: [],
+      facilityDebtLedger: [],
+      corporateServiceFeeRecords: [],
+      facilityPlatformInvoices: [],
+      facilityInvoicePaymentSubmissions: [],
+      facilityAccountRestrictions: [],
+      financialReconciliationItems: [],
+      financeAuditLogs: [],
+      settlementJobLogs: [],
+      financeSettingsHistory: [],
     };
   }
 
@@ -549,6 +609,26 @@ class StorageManager {
       corporateTransactions: [],
       corporateInvoices: [],
       corporatePayments: [],
+      financeWallets: [],
+      walletLedgerEntries: [],
+      walletHolds: [],
+      settlementTransactions: [],
+      financeDisputes: [],
+      financePaymentDestinations: [],
+      withdrawalRequests: [],
+      withdrawalBatches: [],
+      facilityBillingProfiles: [],
+      platformFeeRuleHistory: [],
+      facilityCreditAccounts: [],
+      facilityDebtLedger: [],
+      corporateServiceFeeRecords: [],
+      facilityPlatformInvoices: [],
+      facilityInvoicePaymentSubmissions: [],
+      facilityAccountRestrictions: [],
+      financialReconciliationItems: [],
+      financeAuditLogs: [],
+      settlementJobLogs: [],
+      financeSettingsHistory: [],
     };
   }
 
@@ -649,6 +729,26 @@ class StorageManager {
         if (!this.state.corporateTransactions) this.state.corporateTransactions = [];
         if (!this.state.corporateInvoices) this.state.corporateInvoices = [];
         if (!this.state.corporatePayments) this.state.corporatePayments = [];
+        if (!this.state.financeWallets) this.state.financeWallets = [];
+        if (!this.state.walletLedgerEntries) this.state.walletLedgerEntries = [];
+        if (!this.state.walletHolds) this.state.walletHolds = [];
+        if (!this.state.settlementTransactions) this.state.settlementTransactions = [];
+        if (!this.state.financeDisputes) this.state.financeDisputes = [];
+        if (!this.state.financePaymentDestinations) this.state.financePaymentDestinations = [];
+        if (!this.state.withdrawalRequests) this.state.withdrawalRequests = [];
+        if (!this.state.withdrawalBatches) this.state.withdrawalBatches = [];
+        if (!this.state.facilityBillingProfiles) this.state.facilityBillingProfiles = [];
+        if (!this.state.platformFeeRuleHistory) this.state.platformFeeRuleHistory = [];
+        if (!this.state.facilityCreditAccounts) this.state.facilityCreditAccounts = [];
+        if (!this.state.facilityDebtLedger) this.state.facilityDebtLedger = [];
+        if (!this.state.corporateServiceFeeRecords) this.state.corporateServiceFeeRecords = [];
+        if (!this.state.facilityPlatformInvoices) this.state.facilityPlatformInvoices = [];
+        if (!this.state.facilityInvoicePaymentSubmissions) this.state.facilityInvoicePaymentSubmissions = [];
+        if (!this.state.facilityAccountRestrictions) this.state.facilityAccountRestrictions = [];
+        if (!this.state.financialReconciliationItems) this.state.financialReconciliationItems = [];
+        if (!this.state.financeAuditLogs) this.state.financeAuditLogs = [];
+        if (!this.state.settlementJobLogs) this.state.settlementJobLogs = [];
+        if (!this.state.financeSettingsHistory) this.state.financeSettingsHistory = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {

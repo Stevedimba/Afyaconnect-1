@@ -28,6 +28,10 @@ import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import { rpDigitalTelephonyService } from './telephony/RPDigitalTelephonyService.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 import {
+  allocateVerifiedPaymentToWallet,
+  processCompletedCorporateServiceFee,
+} from './financeEngine.ts';
+import {
   DEFAULT_PLATFORM_SERVICE_CATEGORIES,
   DEFAULT_PROFESSIONAL_CATEGORIES,
 } from '../data/defaultFacilityConfig.ts';
@@ -1660,6 +1664,29 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
 
   storageManager.saveImmediate();
 
+  try {
+    const customerPaidPortion =
+      newAppointment.corporate_covered_kes > 0
+        ? newAppointment.customer_copay_kes
+        : newAppointment.fee_kes;
+    if (
+      (newAppointment.payment_status === 'paid' || newAppointment.payment_status === 'partial_paid') &&
+      customerPaidPortion > 0
+    ) {
+      allocateVerifiedPaymentToWallet({
+        source_payment_id: newAppointment.payment_reference || newAppointment.id,
+        source_type: 'consultation_appointment',
+        source_id: newAppointment.id,
+        facility_id: newAppointment.facility_id,
+        gross_amount_kes: customerPaidPortion,
+        external_reference: newAppointment.payment_reference,
+        narration: `Consultation ${newAppointment.appointment_number} (${newAppointment.consultation_mode}) fee`,
+      });
+    }
+  } catch (finErr) {
+    console.error('[Finance Consultation Booking Allocation Warning]', finErr);
+  }
+
   recordGrowthLifecycleEvent({
     event_key: `hcp-appt-${apptId}`,
     participant_type: 'healthcare_professional',
@@ -1711,6 +1738,25 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
   appt.updated_at = now;
 
   storageManager.saveImmediate();
+
+  try {
+    const customerPaidPortion =
+      appt.corporate_covered_kes > 0 ? appt.customer_copay_kes : appt.fee_kes;
+    if (customerPaidPortion > 0) {
+      allocateVerifiedPaymentToWallet({
+        source_payment_id: appt.payment_reference || appt.id,
+        source_type: 'consultation_appointment',
+        source_id: appt.id,
+        facility_id: appt.facility_id,
+        gross_amount_kes: customerPaidPortion,
+        external_reference: appt.payment_reference,
+        narration: `Consultation ${appt.appointment_number} payment (${payment_method})`,
+      });
+    }
+  } catch (finErr) {
+    console.error('[Finance Consultation Payment Allocation Warning]', finErr);
+  }
+
   res.json({ success: true, appointment: appt });
 });
 
@@ -1832,6 +1878,26 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
 
   appt.updated_at = now;
   storageManager.saveImmediate();
+
+  if (status === 'completed' && appt.corporate_covered_kes > 0 && appt.corporate_client_id) {
+    try {
+      processCompletedCorporateServiceFee({
+        facility_id: appt.facility_id,
+        corporate_client_id: appt.corporate_client_id,
+        corporate_client_name: appt.corporate_client_name || 'Corporate Client',
+        corporate_member_id: appt.corporate_member_id || 'member',
+        member_name: appt.customer_name,
+        service_type: 'consultations',
+        service_reference_id: appt.id,
+        gross_amount_kes: appt.gross_fee_kes || appt.fee_kes,
+        corporate_covered_kes: appt.corporate_covered_kes,
+        customer_copay_kes: appt.customer_copay_kes || 0,
+        actor: { id: user.id, name: user.name, role: user.role },
+      });
+    } catch (finErr) {
+      console.error('[Finance Consultation Corporate Fee Warning]', finErr);
+    }
+  }
 
   res.json({ success: true, appointment: appt, session });
 });

@@ -136,6 +136,25 @@ import {
   ReferralRecord,
   CommercialKpiSnapshot,
   UnifiedParticipantCrmRecord,
+  FinanceWallet,
+  WalletLedgerEntry,
+  SettlementTransaction,
+  FinanceDispute,
+  FinancePaymentDestination,
+  WithdrawalRequest,
+  WithdrawalBatch,
+  FacilityBillingProfile,
+  PlatformFeeRuleHistory,
+  FacilityCreditAccount,
+  FacilityDebtLedgerEntry,
+  CorporateServiceFeeRecord,
+  FacilityPlatformInvoice,
+  FacilityInvoicePaymentSubmission,
+  FacilityAccountRestriction,
+  FinancialReconciliationItem,
+  FinanceAuditLog,
+  SettlementJobLog,
+  FinanceSettingsVersion,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -5542,6 +5561,427 @@ export const api = {
 
   async getSuperAdminConsultationsOverview(): Promise<{ summary: any; appointments: any[]; privacy_notice: string }> {
     const res = await fetch('/api/superadmin/consultations-overview', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  // ==========================================
+  // FINANCE, WALLETS, CORPORATE BILLING, CREDIT & PND ENGINE
+  // ==========================================
+
+  async getSuperAdminFinanceOverview(): Promise<any> {
+    const res = await fetch('/api/finance/superadmin/overview', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceWallets(params?: { owner_type?: string; search?: string }): Promise<{
+    wallets: Array<FinanceWallet & { credit_account?: FacilityCreditAccount; billing_profile?: FacilityBillingProfile }>;
+  }> {
+    const qs = new URLSearchParams();
+    if (params?.owner_type) qs.set('owner_type', params.owner_type);
+    if (params?.search) qs.set('search', params.search);
+    const res = await fetch(`/api/finance/wallets?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFacilityFinancialProfile(facilityId: string): Promise<{
+    facility: any;
+    wallet: FinanceWallet;
+    billing_profile: FacilityBillingProfile;
+    fee_rule_history: PlatformFeeRuleHistory[];
+    credit_account: FacilityCreditAccount;
+    pnd_state: any;
+    debt_ledger: FacilityDebtLedgerEntry[];
+    settlements: SettlementTransaction[];
+    ledger_entries: WalletLedgerEntry[];
+    corporate_fee_records: CorporateServiceFeeRecord[];
+    corporate_clients: CorporateClient[];
+    invoices: FacilityPlatformInvoice[];
+    payment_submissions: FacilityInvoicePaymentSubmission[];
+    restrictions: FacilityAccountRestriction[];
+    withdrawals: WithdrawalRequest[];
+    destinations: FinancePaymentDestination[];
+    disputes: FinanceDispute[];
+  }> {
+    const res = await fetch(`/api/finance/wallets/facility/${encodeURIComponent(facilityId)}/profile`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateFacilityBillingProfile(
+    facilityId: string,
+    payload: Partial<FacilityBillingProfile> & { change_reason?: string }
+  ): Promise<{ success: boolean; billing_profile: FacilityBillingProfile; credit_account: FacilityCreditAccount }> {
+    const res = await fetch(`/api/finance/facilities/${encodeURIComponent(facilityId)}/billing-profile`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async activateFacilityPnd(
+    facilityId: string,
+    payload: { trigger_reason?: string; reason_details: string; invoice_ref?: string }
+  ): Promise<{ success: boolean; restriction: FacilityAccountRestriction }> {
+    const res = await fetch(`/api/finance/facilities/${encodeURIComponent(facilityId)}/pnd/activate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async liftFacilityPnd(
+    facilityId: string,
+    payload: { restriction_id?: string; lift_reason?: string; force?: boolean }
+  ): Promise<{ success: boolean; lifted: FacilityAccountRestriction[]; remaining_active: FacilityAccountRestriction[] }> {
+    const res = await fetch(`/api/finance/facilities/${encodeURIComponent(facilityId)}/pnd/lift`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createFacilityPlatformInvoice(
+    facilityId: string,
+    payload: {
+      invoice_type?: FacilityPlatformInvoice['invoice_type'];
+      billing_period_start?: string;
+      billing_period_end?: string;
+      due_date?: string;
+      custom_items?: Array<{ description: string; quantity: number; unit_amount_kes: number }>;
+    }
+  ): Promise<{ success: boolean; invoice: FacilityPlatformInvoice }> {
+    const res = await fetch(`/api/finance/facilities/${encodeURIComponent(facilityId)}/invoices`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getSuperAdminFacilityInvoices(): Promise<{
+    invoices: FacilityPlatformInvoice[];
+    submissions: FacilityInvoicePaymentSubmission[];
+    debt_ledger: FacilityDebtLedgerEntry[];
+    credit_accounts: FacilityCreditAccount[];
+    restrictions: FacilityAccountRestriction[];
+  }> {
+    const res = await fetch('/api/finance/facility-invoices', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async verifyFacilityInvoicePayment(
+    submissionId: string,
+    payload: { action: 'verify_and_allocate' | 'reject' | 'request_evidence'; verified_amount_kes?: number; notes?: string }
+  ): Promise<any> {
+    const res = await fetch(`/api/finance/facility-invoices/submissions/${encodeURIComponent(submissionId)}/verify`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async recoverFacilityDebt(facilityId: string): Promise<{ success: boolean; recovered_kes: number; remaining_debt_kes: number }> {
+    const res = await fetch(`/api/finance/facilities/${encodeURIComponent(facilityId)}/recover-debt`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceSettlements(params?: { status?: string; owner_type?: string }): Promise<{
+    settlements: SettlementTransaction[];
+    job_logs: SettlementJobLog[];
+  }> {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.owner_type) qs.set('owner_type', params.owner_type);
+    const res = await fetch(`/api/finance/settlements?${qs.toString()}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async runSettlementReleaseProcessor(simulateAfterTimestamp?: string): Promise<{ success: boolean; job: SettlementJobLog }> {
+    const res = await fetch('/api/finance/settlements/run', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(simulateAfterTimestamp ? { simulate_after_timestamp: simulateAfterTimestamp } : {}),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceDisputes(): Promise<{ disputes: FinanceDispute[]; refunds: RefundTransaction[] }> {
+    const res = await fetch('/api/finance/disputes', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async openFinanceDispute(payload: {
+    facility_id: string;
+    settlement_id?: string;
+    order_or_appointment_id: string;
+    disputed_amount_kes: number;
+    reason: string;
+  }): Promise<{ success: boolean; dispute: FinanceDispute }> {
+    const res = await fetch('/api/finance/disputes', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async resolveFinanceDispute(
+    disputeId: string,
+    payload: { resolution: 'refund_customer' | 'release_to_facility'; resolution_notes?: string }
+  ): Promise<{ success: boolean; dispute: FinanceDispute }> {
+    const res = await fetch(`/api/finance/disputes/${encodeURIComponent(disputeId)}/resolve`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getSuperAdminWithdrawals(): Promise<{
+    withdrawals: WithdrawalRequest[];
+    batches: WithdrawalBatch[];
+    destinations: FinancePaymentDestination[];
+  }> {
+    const res = await fetch('/api/finance/withdrawals', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async verifyPaymentDestination(
+    destId: string,
+    status: 'verified' | 'rejected'
+  ): Promise<{ success: boolean; destination: FinancePaymentDestination }> {
+    const res = await fetch(`/api/finance/payment-destinations/${encodeURIComponent(destId)}/verify`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async reviewWithdrawalRequest(
+    withdrawalId: string,
+    payload: { action: 'approve' | 'reject'; rejection_reason?: string }
+  ): Promise<{ success: boolean; withdrawal: WithdrawalRequest }> {
+    const res = await fetch(`/api/finance/withdrawals/${encodeURIComponent(withdrawalId)}/review`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createWithdrawalBatch(withdrawalIds?: string[]): Promise<{ success: boolean; batch: WithdrawalBatch; csv: string }> {
+    const res = await fetch('/api/finance/withdrawals/batches', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ withdrawal_ids: withdrawalIds }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async confirmWithdrawalPayout(
+    withdrawalId: string,
+    payoutReference?: string
+  ): Promise<{ success: boolean; withdrawal: WithdrawalRequest }> {
+    const res = await fetch(`/api/finance/withdrawals/${encodeURIComponent(withdrawalId)}/confirm-payout`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ payout_reference: payoutReference }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceReconciliation(): Promise<{ items: FinancialReconciliationItem[] }> {
+    const res = await fetch('/api/finance/reconciliation', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async runFinanceReconciliation(): Promise<any> {
+    const res = await fetch('/api/finance/reconciliation/run', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async resolveFinanceReconciliationItem(id: string, resolutionNotes?: string): Promise<{ success: boolean; item: FinancialReconciliationItem }> {
+    const res = await fetch(`/api/finance/reconciliation/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ resolution_notes: resolutionNotes }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceAuditLogs(facilityId?: string): Promise<{ audit_logs: FinanceAuditLog[] }> {
+    const qs = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
+    const res = await fetch(`/api/finance/audit-logs${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceSettings(): Promise<{ current: FinanceSettingsVersion; history: FinanceSettingsVersion[] }> {
+    const res = await fetch('/api/finance/settings', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateFinanceSettings(
+    payload: Partial<FinanceSettingsVersion> & { change_reason?: string }
+  ): Promise<{ success: boolean; settings: FinanceSettingsVersion }> {
+    const res = await fetch('/api/finance/settings', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFinanceReports(): Promise<any> {
+    const res = await fetch('/api/finance/reports', { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFacilityFinanceSummary(facilityId: string): Promise<any> {
+    const res = await fetch(`/api/finance/facility/${encodeURIComponent(facilityId)}/summary`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async submitFacilityInvoicePayment(
+    facilityId: string,
+    invoiceId: string,
+    payload: {
+      submitted_amount_kes: number;
+      payment_channel: FacilityInvoicePaymentSubmission['payment_channel'];
+      external_payment_ref: string;
+      evidence_url?: string;
+      evidence_filename?: string;
+    }
+  ): Promise<{ success: boolean; submission: FacilityInvoicePaymentSubmission; message: string }> {
+    const res = await fetch(
+      `/api/finance/facility/${encodeURIComponent(facilityId)}/invoices/${encodeURIComponent(invoiceId)}/submit-payment`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createFacilityPaymentDestination(
+    facilityId: string,
+    payload: {
+      channel_type: FinancePaymentDestination['channel_type'];
+      account_name: string;
+      account_number: string;
+      bank_or_provider_name: string;
+      branch_or_paybill?: string;
+      is_default?: boolean;
+    }
+  ): Promise<{ success: boolean; destination: FinancePaymentDestination }> {
+    const res = await fetch(`/api/finance/facility/${encodeURIComponent(facilityId)}/destinations`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async submitFacilityWithdrawal(
+    facilityId: string,
+    payload: { destination_id: string; requested_amount_kes: number }
+  ): Promise<{ success: boolean; withdrawal: WithdrawalRequest }> {
+    const res = await fetch(`/api/finance/facility/${encodeURIComponent(facilityId)}/withdrawals`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getRiderFinanceWallet(courierId?: string): Promise<any> {
+    const qs = courierId ? `?courier_id=${encodeURIComponent(courierId)}` : '';
+    const res = await fetch(`/api/finance/rider/wallet${qs}`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async createRiderPaymentDestination(payload: {
+    channel_type?: FinancePaymentDestination['channel_type'];
+    account_name: string;
+    account_number: string;
+    bank_or_provider_name?: string;
+    is_default?: boolean;
+  }): Promise<{ success: boolean; destination: FinancePaymentDestination }> {
+    const res = await fetch('/api/finance/rider/destinations', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async submitRiderWithdrawal(payload: {
+    destination_id: string;
+    requested_amount_kes: number;
+  }): Promise<{ success: boolean; withdrawal: WithdrawalRequest }> {
+    const res = await fetch('/api/finance/rider/withdrawals', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getCorporatePortalFinanceOverview(corporateClientId?: string): Promise<any> {
+    const qs = corporateClientId ? `?corporate_client_id=${encodeURIComponent(corporateClientId)}` : '';
+    const res = await fetch(`/api/finance/corporate-portal/overview${qs}`, { headers: getHeaders() });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
     return res.json();
   },

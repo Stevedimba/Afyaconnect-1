@@ -5,6 +5,10 @@ import path from 'path';
 import { storageManager } from './storage.ts';
 import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import {
+  allocateVerifiedPaymentToWallet,
+  processCompletedCorporateServiceFee,
+} from './financeEngine.ts';
+import {
   CustomerProfile,
   CustomerDependant,
   PrescriptionUploadSubmission,
@@ -3643,6 +3647,40 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
   });
 
   storageManager.saveImmediate();
+
+  try {
+    const corpCoveredKes = Number((order as any).corporate_covered_kes || 0);
+    const customerPaidKes = Math.max(0, Number(paidTotal) - corpCoveredKes);
+    const deliveryFeeKes = Number((order as any).delivery_fee || 0);
+    if (customerPaidKes > 0 && order.pharmacy_id) {
+      allocateVerifiedPaymentToWallet({
+        source_payment_id: order.payment_reference || order.id,
+        source_type: 'customer_order',
+        source_id: order.id,
+        facility_id: order.pharmacy_id,
+        gross_amount_kes: customerPaidKes,
+        delivery_fee_kes: deliveryFeeKes,
+        external_reference: order.payment_reference || payment_reference,
+        narration: `Customer order ${order.order_number || order.id} payment (${order.payment_method})`,
+      });
+    }
+    if (corpCoveredKes > 0 && (order as any).corporate_client_id && order.pharmacy_id) {
+      processCompletedCorporateServiceFee({
+        facility_id: order.pharmacy_id,
+        corporate_client_id: (order as any).corporate_client_id,
+        corporate_client_name: (order as any).corporate_client_name || 'Corporate Client',
+        corporate_member_id: (order as any).corporate_member_id || 'member',
+        member_name: order.customer_name || 'Corporate Member',
+        service_type: order.order_type === 'prescription' ? 'prescription_medicines' : 'otc_medicines',
+        service_reference_id: order.id,
+        gross_amount_kes: paidTotal,
+        corporate_covered_kes: corpCoveredKes,
+        customer_copay_kes: Number((order as any).customer_copay_kes || 0),
+      });
+    }
+  } catch (finErr) {
+    console.error('[Finance Customer Order Allocation Warning]', finErr);
+  }
 
   recordGrowthLifecycleEvent({
     event_key: `cust-pay-${order.id}`,
