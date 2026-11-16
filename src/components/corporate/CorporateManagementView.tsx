@@ -28,12 +28,13 @@ import {
   FacilityTypeCode,
 } from '../../types';
 import { api } from '../../services/api';
+import { CorporateClientPortalView } from '../finance/CorporateClientPortalView';
 
 interface CorporateManagementViewProps {
   facilityId: string;
   facilityName: string;
   facilityType?: FacilityTypeCode;
-  initialSubTab?: 'clients' | 'members' | 'billing' | 'analytics';
+  initialSubTab?: 'clients' | 'members' | 'billing' | 'analytics' | 'portal';
 }
 
 const SERVICE_CATEGORY_LABELS: Array<{ value: CorporateServiceCategory; label: string }> = [
@@ -51,7 +52,7 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
   facilityType = 'pharmacy',
   initialSubTab = 'clients',
 }) => {
-  const [subTab, setSubTab] = useState<'clients' | 'members' | 'billing' | 'analytics'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'clients' | 'members' | 'billing' | 'analytics' | 'portal'>(initialSubTab);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -420,6 +421,7 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
           { id: 'members', label: 'Whitelisted Members', icon: Users },
           { id: 'billing', label: `Invoices & Receivables (${invoices.length})`, icon: Receipt },
           { id: 'analytics', label: 'Utilisation Reports', icon: BarChart3 },
+          { id: 'portal', label: 'Client Finance Portal View', icon: ShieldCheck },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -914,6 +916,10 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
             </div>
           </div>
         </div>
+      )}
+
+      {subTab === 'portal' && (
+        <CorporateClientPortalView initialClientId={selectedClientId || undefined} />
       )}
 
       {/* MODAL: CREATE CORPORATE CLIENT */}

@@ -22,6 +22,9 @@ import { CustomerPortalDashboard } from './components/customer/CustomerPortalDas
 import { CourierPortal } from './components/courier/CourierPortal';
 import { ProfessionalCentreDashboard } from './components/centre/ProfessionalCentreDashboard';
 import { CorporateManagementView } from './components/corporate/CorporateManagementView';
+import { SuperAdminFinanceHub } from './components/finance/SuperAdminFinanceHub';
+import { FacilityFinanceDashboard } from './components/finance/FacilityFinanceDashboard';
+import { CorporateClientPortalView } from './components/finance/CorporateClientPortalView';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
@@ -33,7 +36,13 @@ export default function App() {
   const [environment, setEnvironment] = useState<'production' | 'demonstration'>('production');
   const [currentRole, setCurrentRole] = useState<Role>(initialSession.role);
   const [activeTab, setActiveTab] = useState<string>(
-    initialSession.role === 'superadmin' ? 'tenants' : 'dashboard'
+    initialSession.role === 'superadmin'
+      ? 'tenants'
+      : initialSession.role === 'finance_officer'
+      ? 'finance:dashboard'
+      : initialSession.role === 'corporate_admin'
+      ? 'corporate_portal'
+      : 'dashboard'
   );
   const [pharmacies, setPharmacies] = useState<PharmacyTenant[]>([]);
   const [activePharmacy, setActivePharmacy] = useState<PharmacyTenant | null>(null);
@@ -200,6 +209,10 @@ export default function App() {
     // Set default tab for role
     if (user.role === 'superadmin') {
       setActiveTab('tenants');
+    } else if (user.role === 'finance_officer') {
+      setActiveTab('finance:dashboard');
+    } else if (user.role === 'corporate_admin') {
+      setActiveTab('corporate_portal');
     } else if (user.role === 'admin' || user.role === 'centre_admin' || user.role === 'professional') {
       setActiveTab('dashboard');
     } else if (user.role === 'pharmacist' || user.role === 'pharmTech') {
@@ -318,6 +331,10 @@ export default function App() {
     // Set sensible default tab for each role
     if (newRole === 'superadmin') {
       setActiveTab('tenants');
+    } else if (newRole === 'finance_officer') {
+      setActiveTab('finance:dashboard');
+    } else if (newRole === 'corporate_admin') {
+      setActiveTab('corporate_portal');
     } else if (newRole === 'admin' || newRole === 'centre_admin' || newRole === 'professional') {
       setActiveTab('dashboard');
     } else if (newRole === 'pharmacist' || newRole === 'pharmTech') {
@@ -618,6 +635,18 @@ export default function App() {
             )
           )}
 
+          {/* PLATFORM FINANCE OFFICER VIEWS */}
+          {currentRole === 'finance_officer' && (
+            <SuperAdminFinanceHub
+              activeSubTab={activeTab.startsWith('finance:') ? activeTab : 'finance:dashboard'}
+              onSubTabChange={setActiveTab}
+              pharmacies={pharmacies}
+            />
+          )}
+
+          {/* CORPORATE CLIENT PORTAL ADMIN VIEWS */}
+          {currentRole === 'corporate_admin' && <CorporateClientPortalView />}
+
           {/* PROFESSIONAL CENTRE WORKSPACE (CENTRE ADMIN, INDIVIDUAL PRACTITIONER, OR ADMIN OF CENTRE) */}
           {(currentRole === 'centre_admin' ||
             currentRole === 'professional' ||
@@ -641,6 +670,13 @@ export default function App() {
                   patients={patients}
                   allPharmacies={pharmacies}
                   onRefreshParent={refreshData}
+                />
+              ) : activeTab.startsWith('finance') ? (
+                <FacilityFinanceDashboard
+                  facilityId={activePharmacy?.id || currentUser.pharmacy_id}
+                  facilityName={activePharmacy?.name || 'Pharmacy Facility'}
+                  activeSubTab={activeTab}
+                  onSubTabChange={setActiveTab}
                 />
               ) : activeTab.startsWith('corporate') ? (
                 <CorporateManagementView
@@ -758,7 +794,7 @@ export default function App() {
           )}
 
           {/* FALLBACK VIEW FOR UNMAPPED ROLES */}
-          {!['superadmin', 'admin', 'centre_admin', 'professional', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
+          {!['superadmin', 'finance_officer', 'corporate_admin', 'admin', 'centre_admin', 'professional', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
             <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
               <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center font-bold">
                 !

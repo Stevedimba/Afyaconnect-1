@@ -1077,7 +1077,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {disputesData.disputes.map((d) => (
                   <tr key={d.id}>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{d.dispute_ref}</td>
+                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{d.dispute_code}</td>
                     <td className="py-3 px-4">
                       <span className="font-semibold text-slate-900 block">{d.facility_name}</span>
                       <span className="text-slate-500">{d.reason}</span>
@@ -1397,7 +1397,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   <tr key={item.id}>
                     <td className="py-3 px-4 font-mono font-bold text-slate-900">{item.reconciliation_ref}</td>
                     <td className="py-3 px-4 font-mono">{item.discrepancy_type}</td>
-                    <td className="py-3 px-4">{item.summary}</td>
+                    <td className="py-3 px-4">{item.details}</td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-rose-700 font-bold">
                       {fmtKes(item.variance_kes)}
                     </td>

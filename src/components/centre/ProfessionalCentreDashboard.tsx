@@ -39,6 +39,7 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { CorporateManagementView } from '../corporate/CorporateManagementView';
+import { FacilityFinanceDashboard } from '../finance/FacilityFinanceDashboard';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -353,6 +354,18 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       setErrorMsg(err.message);
     }
   };
+
+  // Delegate Finance tabs directly to reusable FacilityFinanceDashboard
+  if (activeTab.startsWith('finance')) {
+    return (
+      <FacilityFinanceDashboard
+        facilityId={facility.id}
+        facilityName={facility.name}
+        activeSubTab={activeTab}
+        onSubTabChange={onTabChange}
+      />
+    );
+  }
 
   // Delegate Corporate tabs directly to reusable CorporateManagementView
   if (activeTab.startsWith('corporate')) {

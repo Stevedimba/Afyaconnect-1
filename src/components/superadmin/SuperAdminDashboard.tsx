@@ -33,6 +33,7 @@ import {
   FileText,
   Stethoscope,
   Briefcase,
+  Wallet,
 } from 'lucide-react';
 import {
   PharmacyTenant,
@@ -77,6 +78,7 @@ import { SuperAdminTicketAnalytics } from './SuperAdminTicketAnalytics';
 import { FleetManagementView } from './FleetManagementView';
 import { PlatformHardeningConsole } from './PlatformHardeningConsole';
 import { LegalComplianceDashboard } from './LegalComplianceDashboard';
+import { SuperAdminFinanceHub } from '../finance/SuperAdminFinanceHub';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -363,6 +365,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'professionals_review', label: 'Practitioner Verification', icon: Stethoscope },
             { id: 'facility_governance', label: 'Categories & Services', icon: Layers },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: Briefcase },
+            { id: 'finance:dashboard', label: 'Finance & Wallets', icon: Wallet },
             { id: 'growth:executive', label: 'Growth & Success Centre', icon: TrendingUp },
             { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText },
             { id: 'onboarding', label: 'Onboarding Engine', icon: PlusCircle },
@@ -400,7 +403,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       </div>
 
       {/* Main View Router based on effectiveTab */}
-      {effectiveTab === 'growth' || effectiveTab.startsWith('growth:') ? (
+      {effectiveTab === 'finance' || effectiveTab.startsWith('finance:') ? (
+        <SuperAdminFinanceHub
+          activeSubTab={effectiveTab === 'finance' ? 'finance:dashboard' : effectiveTab}
+          onSubTabChange={(sub) => handleTabClick(sub)}
+          pharmacies={pharmacies}
+        />
+      ) : effectiveTab === 'growth' || effectiveTab.startsWith('growth:') ? (
         <GrowthSuccessCentre
           activeSubView={
             ((effectiveTab.startsWith('growth:') ? effectiveTab.split(':')[1] : 'executive') as GrowthSubView) ||

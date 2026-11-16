@@ -3631,6 +3631,8 @@ export function evaluateAuthorizationPipeline(
     assistant: ['READ_OPERATIONAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY'], // NO READ_CLINICAL!
     patient: ['READ_OPERATIONAL', 'RECORD_VITALS'],
     courier: ['READ_OPERATIONAL', 'EXECUTE_DELIVERY'],
+    finance_officer: ['READ_OPERATIONAL'],
+    corporate_admin: ['READ_OPERATIONAL'],
   };
   const role_verified = rolePermissions[user.role]?.includes(action) || isSuperAdmin;
   if (!role_verified) {

@@ -220,12 +220,12 @@ function pushFinanceNotification(params: {
     db.courierNotifications.unshift({
       id: genRef('CNOTIF'),
       courier_id: params.courier_id,
-      type: 'payout',
+      type: 'earnings',
       title: params.title,
       message: params.message,
       is_read: false,
       created_at: ts,
-      related_task_id: params.reference_id,
+      delivery_task_id: params.reference_id,
     });
     return;
   }
@@ -234,11 +234,11 @@ function pushFinanceNotification(params: {
     id: genRef('FNOTIF'),
     recipient_role: params.recipient_role === 'superadmin' ? 'superadmin' : 'admin',
     pharmacy_id: params.pharmacy_id,
-    category: params.category === 'critical' ? 'security' : params.category === 'warning' ? 'warning' : 'info',
+    category: params.category === 'critical' ? 'urgent' : params.category === 'warning' ? 'action_required' : 'info',
     title: params.title,
     message: params.message,
-    is_read: false,
-    created_at: ts,
+    read: false,
+    timestamp: ts,
     target_tab: 'finance',
     reference_id: params.reference_id,
   });
@@ -2862,7 +2862,7 @@ export function runFinancialReconciliation(
   };
 
   // 1. Succeeded customer orders & consultations vs settlement transactions
-  for (const ord of (db.customerOrders || []).filter((o) => o.payment_status === 'paid' && o.payment_method !== 'corporate')) {
+  for (const ord of (db.customerOrders || []).filter((o) => o.payment_status === 'paid' && String(o.payment_method) !== 'corporate')) {
     const stl = db.settlementTransactions!.find(
       (s) => s.source_type === 'customer_order' && s.source_id === ord.id
     );

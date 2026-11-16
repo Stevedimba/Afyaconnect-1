@@ -194,6 +194,8 @@ export const Header: React.FC<HeaderProps> = ({
     assistant: { title: 'Kevin Mutua', subtitle: 'Pharmacy Assistant' },
     patient: { title: 'Juma Kimani', subtitle: 'Chronic Care Patient' },
     courier: { title: 'Peter Mwangi', subtitle: 'Courier Rider (CR-1048)' },
+    finance_officer: { title: 'Finance Officer', subtitle: 'Platform Treasury & Settlements' },
+    corporate_admin: { title: 'Corporate Portal Admin', subtitle: 'Corporate Benefits & Billing' },
   };
 
   const handleSelectRole = (user: UserSession) => {

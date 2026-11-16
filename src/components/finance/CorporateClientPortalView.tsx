@@ -386,7 +386,7 @@ export const CorporateClientPortalView: React.FC<CorporateClientPortalViewProps>
                         <div>
                           <p className="font-mono font-bold text-slate-900">{p.payment_reference}</p>
                           <p className="text-[11px] text-slate-500">
-                            {p.payment_method.replace(/_/g, ' ')} · {new Date(p.payment_date).toLocaleDateString()}
+                            {p.payment_method.replace(/_/g, ' ')} · {new Date(p.paid_at).toLocaleDateString()}
                           </p>
                         </div>
                         <span className="font-mono tabular-nums font-bold text-emerald-700">{fmtKes(p.amount_kes)}</span>

@@ -45,6 +45,9 @@ import {
   Gift,
   FileSpreadsheet,
   Stethoscope,
+  Wallet,
+  Landmark,
+  Scale,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -210,8 +213,10 @@ export const AppShell: React.FC<AppShellProps> = ({
       ? 'Search patient, staff, task or delivery...'
       : currentRole === 'assistant'
       ? 'Search patient or delivery task...'
-      : currentRole === 'superadmin'
-      ? 'Search pharmacy, facility or user account...'
+      : currentRole === 'superadmin' || currentRole === 'finance_officer'
+      ? 'Search pharmacy, facility, wallet or invoice...'
+      : currentRole === 'corporate_admin'
+      ? 'Search corporate employee, invoice or service...'
       : 'Search medicines or care plan...';
 
   // Role-Specific Navigation Groups (Requirements 4 & 12)
@@ -300,6 +305,15 @@ export const AppShell: React.FC<AppShellProps> = ({
           ],
         },
         {
+          title: 'FINANCE & WALLET',
+          items: [
+            { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
+            { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+            { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
+            { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
+          ],
+        },
+        {
           title: 'INSIGHTS & SETTINGS',
           items: [
             { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
@@ -364,6 +378,15 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> },
             { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> },
             { id: 'corporate:billing', label: 'Corporate Billing & Analytics', icon: <CreditCard className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'FINANCE & WALLET',
+          items: [
+            { id: 'finance:wallet', label: 'Pharmacy Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
+            { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+            { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
+            { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
           ],
         },
         {
@@ -468,6 +491,30 @@ export const AppShell: React.FC<AppShellProps> = ({
           ],
         },
         {
+          title: 'FINANCE & WALLETS',
+          items: [
+            { id: 'finance:dashboard', label: 'Finance Dashboard', icon: <Wallet className="w-4 h-4" /> },
+            { id: 'finance:global_wallet', label: 'Global Wallet (Read-Only)', icon: <Landmark className="w-4 h-4" /> },
+            { id: 'finance:company_wallets', label: 'Company Wallets', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'finance:rider_wallets', label: 'Rider Wallets', icon: <Truck className="w-4 h-4" /> },
+            { id: 'finance:corporate_billing', label: 'Corporate Billing Rules', icon: <FileSpreadsheet className="w-4 h-4" /> },
+            { id: 'finance:credit_management', label: 'Facility Credit Limits', icon: <CreditCard className="w-4 h-4" /> },
+            { id: 'finance:debt', label: 'Outstanding Debt', icon: <AlertTriangle className="w-4 h-4" /> },
+            { id: 'finance:pnd', label: 'PND Accounts', icon: <Lock className="w-4 h-4" /> },
+            { id: 'finance:settlements', label: 'Pending Settlements (24h)', icon: <Clock className="w-4 h-4" /> },
+            { id: 'finance:disputes', label: 'Disputed Funds', icon: <ShieldCheck className="w-4 h-4" /> },
+            { id: 'finance:withdrawals', label: 'Withdrawal Requests', icon: <CheckSquare className="w-4 h-4" /> },
+            { id: 'finance:batches', label: 'Payment Batches', icon: <Layers className="w-4 h-4" /> },
+            { id: 'finance:refunds', label: 'Refunds & Adjustments', icon: <SlidersHorizontal className="w-4 h-4" /> },
+            { id: 'finance:invoices', label: 'Facility Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+            { id: 'finance:reconciliation', label: 'Reconciliation', icon: <Scale className="w-4 h-4" /> },
+            { id: 'finance:reports', label: 'Financial Reports', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'finance:audit', label: 'Finance Audit Logs', icon: <FileCheck className="w-4 h-4" /> },
+            { id: 'finance:settings', label: 'Finance Settings', icon: <Settings className="w-4 h-4" /> },
+            { id: 'finance:corporate_portal', label: 'Corporate Portal Inspector', icon: <Users className="w-4 h-4" /> },
+          ],
+        },
+        {
           title: 'GOVERNANCE',
           items: [
             { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: <Activity className="w-4 h-4" /> },
@@ -476,6 +523,52 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'governance', label: 'Data Governance', icon: <FileText className="w-4 h-4" /> },
             { id: 'legal_compliance', label: 'Legal & Compliance', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'certification', label: 'Health Certification', icon: <FileCheck className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    if (currentRole === 'finance_officer') {
+      return [
+        {
+          title: 'TREASURY & WALLETS',
+          items: [
+            { id: 'finance:dashboard', label: 'Finance Dashboard', icon: <Wallet className="w-4 h-4" /> },
+            { id: 'finance:global_wallet', label: 'Global Wallet (Read-Only)', icon: <Landmark className="w-4 h-4" /> },
+            { id: 'finance:company_wallets', label: 'Company Wallets', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'finance:rider_wallets', label: 'Rider Wallets', icon: <Truck className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'CREDIT, DEBT & INVOICES',
+          items: [
+            { id: 'finance:corporate_billing', label: 'Corporate Billing Rules', icon: <FileSpreadsheet className="w-4 h-4" /> },
+            { id: 'finance:credit_management', label: 'Facility Credit Limits', icon: <CreditCard className="w-4 h-4" /> },
+            { id: 'finance:debt', label: 'Outstanding Debt', icon: <AlertTriangle className="w-4 h-4" /> },
+            { id: 'finance:pnd', label: 'PND Accounts', icon: <Lock className="w-4 h-4" /> },
+            { id: 'finance:invoices', label: 'Facility Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'SETTLEMENTS & PAYOUTS',
+          items: [
+            { id: 'finance:settlements', label: 'Pending Settlements (24h)', icon: <Clock className="w-4 h-4" /> },
+            { id: 'finance:withdrawals', label: 'Withdrawal Requests', icon: <CheckSquare className="w-4 h-4" /> },
+            { id: 'finance:batches', label: 'Payment Batches', icon: <Layers className="w-4 h-4" /> },
+            { id: 'finance:reconciliation', label: 'Reconciliation', icon: <Scale className="w-4 h-4" /> },
+            { id: 'finance:reports', label: 'Financial Reports', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'finance:audit', label: 'Finance Audit Logs', icon: <FileCheck className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    if (currentRole === 'corporate_admin') {
+      return [
+        {
+          title: 'CORPORATE PORTAL',
+          items: [
+            { id: 'corporate_portal', label: 'Corporate Finance Portal', icon: <Building2 className="w-4 h-4" /> },
           ],
         },
       ];
@@ -546,6 +639,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'corporate_consultations' && currentTab === 'corporate_consultations') return true;
     if (itemId.startsWith('corporate:') && currentTab === itemId) return true;
     if (itemId.startsWith('centre:') && currentTab === itemId) return true;
+    if (itemId.startsWith('finance:') && currentTab === itemId) return true;
+    if (itemId === 'corporate_portal' && currentTab === 'corporate_portal') return true;
     return false;
   };
 
@@ -606,7 +701,17 @@ export const AppShell: React.FC<AppShellProps> = ({
 
               {/* Klinik Telehealth / AfyaCare Brand Logo */}
               <button
-                onClick={() => handleNavClick(currentRole === 'superadmin' ? 'tenants' : 'dashboard')}
+                onClick={() =>
+                  handleNavClick(
+                    currentRole === 'superadmin'
+                      ? 'tenants'
+                      : currentRole === 'finance_officer'
+                      ? 'finance:dashboard'
+                      : currentRole === 'corporate_admin'
+                      ? 'corporate_portal'
+                      : 'dashboard'
+                  )
+                }
                 className="flex items-center gap-2.5 text-left cursor-pointer group shrink-0"
               >
                 <div className="h-9 px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 flex items-center justify-center shadow-2xs">
