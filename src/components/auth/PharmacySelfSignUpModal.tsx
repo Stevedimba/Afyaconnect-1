@@ -1138,7 +1138,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       )}
                     </div>
                     <p className="text-[11px] text-slate-600 leading-relaxed">
-                      For individual practitioners or multi-professional clinics delivering physical, phone, video &amp; chat consultations and corporate wellness.
+                      For Independent/corporate practitioners, healthcare and wellness centres, and clinics providers looking to grow and manage their services. Offer in-person and virtual consultations through phone, video and chat, alongside corporate wellness programmes — all from one connected platform.
                     </p>
                   </button>
                 </div>
