@@ -2382,6 +2382,11 @@ export interface CustomerOrder {
   pharmacy_name?: string;
   order_type: 'otc' | 'prescription';
   prescription_id?: string;
+  ticket_id?: string;
+  quotation_id?: string;
+  idempotency_key?: string;
+  paid_at?: string;
+  completed_at?: string;
   items: Array<{
     item_id?: string;
     medicine_name?: string;
@@ -2419,7 +2424,7 @@ export interface CustomerOrder {
     | 'delivered'
     | 'completed'
     | 'cancelled';
-  payment_method?: 'mpesa' | 'card' | 'cash_on_delivery';
+  payment_method?: 'mpesa' | 'card' | 'cash_on_delivery' | 'bank' | 'corporate' | 'corporate_split';
   payment_reference?: string;
   payment_status: 'unpaid' | 'paid' | 'pending' | 'refunded';
   created_at: string;
@@ -2650,6 +2655,9 @@ export interface PrescriptionTicketQuotation {
   status: 'draft' | 'submitted' | 'accepted' | 'declined' | 'locked';
   is_locked?: boolean;
   locked_at?: string;
+  submission_idempotency_key?: string;
+  revision_count?: number;
+  revised_at?: string;
 }
 
 export interface TicketAuditTrailEntry {
@@ -2681,6 +2689,9 @@ export interface TicketClarificationMessage {
 export interface PrescriptionTicket {
   id: string; // Unique Prescription Ticket ID (e.g. TKT-RX-2026-0842)
   ticket_number: string;
+  ticket_type?: 'prescription' | 'otc_order';
+  order_id?: string;
+  idempotency_key?: string;
   customer_id: string;
   customer_name: string;
   customer_phone: string;
@@ -2692,6 +2703,15 @@ export interface PrescriptionTicket {
   file_url: string;
   file_name: string;
   file_type: 'image' | 'pdf';
+  order_items?: Array<{
+    item_id?: string;
+    medicine_name: string;
+    strength?: string;
+    dosage_form?: string;
+    quantity: number;
+    unit_price_kes: number;
+    total_kes: number;
+  }>;
   submission_date: string;
   delivery_type: 'delivery' | 'collection';
   delivery_address?: string;
@@ -2701,6 +2721,11 @@ export interface PrescriptionTicket {
   };
   distance_km?: number;
   status: PrescriptionTicketStatus;
+  payment_status?: 'unpaid' | 'paid' | 'refunded';
+  payment_reference?: string;
+  payment_method?: string;
+  paid_at?: string;
+  completed_at?: string;
   clarification_status?:
     | 'none'
     | 'clarification_requested'

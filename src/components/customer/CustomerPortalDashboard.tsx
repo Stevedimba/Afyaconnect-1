@@ -43,6 +43,12 @@ import { CustomerNotificationsView } from './CustomerNotificationsView';
 import { CustomerProfileView } from './CustomerProfileView';
 import { CustomerHelpView } from './CustomerHelpView';
 
+export interface CustomerNavOptions {
+  rxMode?: 'upload' | 'history';
+  ticketId?: string;
+  orderId?: string;
+}
+
 interface CustomerPortalDashboardProps {
   currentUser: UserSession;
   allPharmacies: PharmacyTenant[];
@@ -56,7 +62,29 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
   onLogout,
   initialTab = 'home',
 }) => {
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
+  const readInitialNavFromUrl = () => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlTab = params.get('tab');
+      const urlView = params.get('view') as 'upload' | 'history' | null;
+      const urlTicket = params.get('ticketId') || undefined;
+      const urlOrder = params.get('orderId') || undefined;
+      return {
+        tab: urlTab || sessionStorage.getItem('afya_cust_tab') || initialTab,
+        rxMode: (urlView || (urlTicket ? 'history' : (sessionStorage.getItem('afya_cust_rx_mode') as any)) || 'upload') as 'upload' | 'history',
+        ticketId: urlTicket || sessionStorage.getItem('afya_cust_ticket_id') || undefined,
+        orderId: urlOrder || sessionStorage.getItem('afya_cust_order_id') || undefined,
+      };
+    } catch {
+      return { tab: initialTab, rxMode: 'upload' as const, ticketId: undefined, orderId: undefined };
+    }
+  };
+
+  const initialNav = readInitialNavFromUrl();
+  const [activeTab, setActiveTab] = useState<string>(initialNav.tab);
+  const [rxMode, setRxMode] = useState<'upload' | 'history'>(initialNav.rxMode);
+  const [targetTicketId, setTargetTicketId] = useState<string | undefined>(initialNav.ticketId);
+  const [targetOrderId, setTargetOrderId] = useState<string | undefined>(initialNav.orderId);
   const [customer, setCustomer] = useState<CustomerProfile | null>(null);
   const [selectedPharmacy, setSelectedPharmacy] = useState<PharmacyTenant | null>(
     allPharmacies[0] || null
@@ -67,6 +95,71 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
   const [discoverFilter, setDiscoverFilter] = useState<'all' | 'pharmacy' | 'professional_centre'>('all');
   const [discoverSearch, setDiscoverSearch] = useState('');
   const [selectedCentreId, setSelectedCentreId] = useState<string | undefined>(undefined);
+
+  const navigateCustomer = (tabId: string, options?: CustomerNavOptions) => {
+    setActiveTab(tabId);
+    sessionStorage.setItem('afya_cust_tab', tabId);
+
+    let nextRxMode = rxMode;
+    let nextTicketId = targetTicketId;
+    let nextOrderId = targetOrderId;
+
+    if (tabId === 'prescriptions') {
+      nextRxMode = options?.rxMode || (options?.ticketId ? 'history' : 'upload');
+      nextTicketId = options?.ticketId;
+      setRxMode(nextRxMode);
+      setTargetTicketId(nextTicketId);
+      sessionStorage.setItem('afya_cust_rx_mode', nextRxMode);
+      if (nextTicketId) {
+        sessionStorage.setItem('afya_cust_ticket_id', nextTicketId);
+      } else {
+        sessionStorage.removeItem('afya_cust_ticket_id');
+      }
+    } else if (tabId === 'orders') {
+      nextOrderId = options?.orderId;
+      setTargetOrderId(nextOrderId);
+      if (nextOrderId) {
+        sessionStorage.setItem('afya_cust_order_id', nextOrderId);
+      } else {
+        sessionStorage.removeItem('afya_cust_order_id');
+      }
+    }
+
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', tabId);
+      if (tabId === 'prescriptions') {
+        url.searchParams.set('view', nextRxMode);
+        if (nextTicketId) url.searchParams.set('ticketId', nextTicketId);
+        else url.searchParams.delete('ticketId');
+        url.searchParams.delete('orderId');
+      } else if (tabId === 'orders') {
+        if (nextOrderId) url.searchParams.set('orderId', nextOrderId);
+        else url.searchParams.delete('orderId');
+        url.searchParams.delete('view');
+        url.searchParams.delete('ticketId');
+      } else {
+        url.searchParams.delete('view');
+        url.searchParams.delete('ticketId');
+        url.searchParams.delete('orderId');
+      }
+      window.history.pushState({ tabId, options }, '', url.toString());
+    } catch {
+      // ignore URL update error
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const restored = readInitialNavFromUrl();
+      setActiveTab(restored.tab);
+      setRxMode(restored.rxMode);
+      setTargetTicketId(restored.ticketId);
+      setTargetOrderId(restored.orderId);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     loadCustomerProfile();
@@ -87,7 +180,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           if (matched) setSelectedPharmacy(matched);
         }
       }
-      const unread = notifs.filter((n) => !n.is_read).length;
+      const unread = notifs.filter((n: any) => !(n.is_read ?? n.read ?? false)).length;
       setUnreadNotificationsCount(unread);
     } catch (err) {
       console.error('Failed to load customer profile:', err);
@@ -133,7 +226,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             </button>
 
             <div
-              onClick={() => setActiveTab('home')}
+              onClick={() => navigateCustomer('home')}
               className="flex items-center gap-2.5 cursor-pointer"
             >
               <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-base shadow-xs">
@@ -151,7 +244,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           {/* Quick Actions & Profile menu */}
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setActiveTab('prescriptions')}
+              onClick={() => navigateCustomer('prescriptions', { rxMode: 'upload' })}
               className="hidden sm:flex items-center gap-1.5 py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-emerald-600" />
@@ -160,7 +253,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
 
             {/* Notifications Bell */}
             <button
-              onClick={() => setActiveTab('notifications')}
+              onClick={() => navigateCustomer('notifications')}
               className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 relative cursor-pointer"
               aria-label="Notifications"
             >
@@ -175,7 +268,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             {/* Patient Profile Pill & Logout */}
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
               <button
-                onClick={() => setActiveTab('profile')}
+                onClick={() => navigateCustomer('profile')}
                 className="flex items-center gap-2 p-1 rounded-lg hover:bg-slate-100 text-left cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-xs">
@@ -211,7 +304,11 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() =>
+                    item.id === 'prescriptions'
+                      ? navigateCustomer('prescriptions', { rxMode: 'history' })
+                      : navigateCustomer(item.id)
+                  }
                   className={`py-2 px-3 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-2 cursor-pointer ${
                     isActive
                       ? 'bg-emerald-600 text-white font-bold shadow-xs'
@@ -248,7 +345,11 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                 <button
                   key={item.id}
                   onClick={() => {
-                    setActiveTab(item.id);
+                    if (item.id === 'prescriptions') {
+                      navigateCustomer('prescriptions', { rxMode: 'history' });
+                    } else {
+                      navigateCustomer(item.id);
+                    }
                     setMobileMenuOpen(false);
                   }}
                   className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-between text-left transition-colors cursor-pointer ${
@@ -287,7 +388,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           <CustomerHomeView
             customer={customer}
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
             onSelectPharmacy={setSelectedPharmacy}
           />
         )}
@@ -396,7 +497,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                               type="button"
                               onClick={() => {
                                 setSelectedPharmacy(fac);
-                                setActiveTab('order-medicine');
+                                navigateCustomer('order-medicine');
                               }}
                               className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
                             >
@@ -406,7 +507,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                               type="button"
                               onClick={() => {
                                 setSelectedPharmacy(fac);
-                                setActiveTab('prescriptions');
+                                navigateCustomer('prescriptions', { rxMode: 'upload' });
                               }}
                               className="flex-1 py-2 px-3 border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer"
                             >
@@ -426,7 +527,11 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           <CustomerPharmacyDiscoveryView
             customer={customer}
             onSelectPharmacy={setSelectedPharmacy}
-            onNavigate={setActiveTab}
+            onNavigate={(tab) =>
+              tab === 'prescriptions'
+                ? navigateCustomer('prescriptions', { rxMode: 'upload' })
+                : navigateCustomer(tab)
+            }
           />
         )}
 
@@ -437,7 +542,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             selectedPharmacy={selectedPharmacy}
             allPharmacies={allPharmacies}
             onSelectPharmacy={setSelectedPharmacy}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
           />
         )}
 
@@ -447,7 +552,9 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             currentUser={currentUser}
             allPharmacies={allPharmacies}
             selectedPharmacy={selectedPharmacy}
-            onNavigate={setActiveTab}
+            initialMode={rxMode}
+            targetTicketId={targetTicketId}
+            onNavigate={navigateCustomer}
           />
         )}
 
@@ -457,7 +564,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             currentUser={currentUser}
             onNavigate={(tab) => {
               if (tab !== 'consultations') setSelectedCentreId(undefined);
-              setActiveTab(tab);
+              navigateCustomer(tab);
             }}
             initialView={activeTab === 'my-consultations' ? 'sessions' : 'directory'}
             initialFacilityId={activeTab === 'consultations' ? selectedCentreId : undefined}
@@ -468,7 +575,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           <CustomerHealthRecordsView
             customer={customer}
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
           />
         )}
 
@@ -476,14 +583,14 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           <CustomerVitalsView
             customer={customer}
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
           />
         )}
 
         {activeTab === 'appointments' && (
           <CustomerAppointmentsView
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
           />
         )}
 
@@ -491,21 +598,22 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           <CustomerOrdersView
             currentUser={currentUser}
             allPharmacies={allPharmacies}
-            onNavigate={setActiveTab}
+            targetOrderId={targetOrderId}
+            onNavigate={navigateCustomer}
           />
         )}
 
         {activeTab === 'payments' && (
           <CustomerPaymentsView
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
           />
         )}
 
         {activeTab === 'notifications' && (
           <CustomerNotificationsView
             currentUser={currentUser}
-            onNavigate={setActiveTab}
+            onNavigate={navigateCustomer}
           />
         )}
 

@@ -3124,10 +3124,12 @@ export const api = {
     comments?: string;
     delivery_fee_override?: number;
     is_draft?: boolean;
+    is_revision?: boolean;
+    idempotency_key?: string;
     user_id?: string;
     user_name?: string;
     user_role?: string;
-  }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
+  }): Promise<{ success: boolean; ticket: PrescriptionTicket; idempotent_replay?: boolean }> {
     const res = await fetch(`/api/tickets/${id}/quote`, {
       method: 'POST',
       headers: getHeaders(),
@@ -3274,6 +3276,10 @@ export const api = {
   async updatePrescriptionTicketStatus(id: string, payload: {
     status: string;
     comments?: string;
+    payment_reference?: string;
+    payment_method?: string;
+    authorized_exception?: boolean;
+    exception_reason?: string;
     user_id?: string;
     user_name?: string;
     user_role?: string;
@@ -3447,7 +3453,7 @@ export const api = {
     return data.stats;
   },
 
-  async createCustomerOrder(payload: any): Promise<CustomerOrder> {
+  async createCustomerOrder(payload: any): Promise<CustomerOrder & { linked_ticket?: PrescriptionTicket }> {
     const res = await fetch('/api/customer/orders', {
       method: 'POST',
       headers: getHeaders(),
@@ -3458,6 +3464,9 @@ export const api = {
       throw new Error(err.error || `HTTP ${res.status}`);
     }
     const data = await res.json();
+    if (data.order && data.ticket && !data.order.ticket_id) {
+      data.order.ticket_id = data.ticket.id;
+    }
     return data.order;
   },
 

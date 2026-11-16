@@ -33,7 +33,7 @@ interface CustomerOtcOrderingViewProps {
   selectedPharmacy: PharmacyTenant | null;
   allPharmacies: PharmacyTenant[];
   onSelectPharmacy: (pharmacy: PharmacyTenant) => void;
-  onNavigate: (tabId: string) => void;
+  onNavigate: (tabId: string, options?: { rxMode?: 'upload' | 'history'; ticketId?: string; orderId?: string }) => void;
 }
 
 interface CartItem {
@@ -201,14 +201,17 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
 
     setIsSubmitting(true);
     setErrorMessage(null);
+    const checkoutIdempotencyKey = `otc-${currentUser.id}-${activePharmacy.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     try {
       const order = await api.createCustomerOrder({
         customer_id: currentUser.id,
         pharmacy_id: activePharmacy.id,
         order_type: 'otc',
+        idempotency_key: checkoutIdempotencyKey,
         items: cart.map((c) => {
           const price = c.inventory.price ?? c.inventory.unit_price_kes ?? 0;
           return {
+            item_id: c.inventory.id,
             medicine_name: c.inventory.name || c.inventory.brand_name || 'Medicine',
             quantity: c.quantity,
             unit_price: price,
@@ -360,7 +363,7 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
 
           <div className="flex gap-3 pt-2">
             <button
-              onClick={() => onNavigate('orders')}
+              onClick={() => onNavigate('orders', { orderId: orderSuccess.id })}
               className="py-2 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer"
             >
               Track Order Status

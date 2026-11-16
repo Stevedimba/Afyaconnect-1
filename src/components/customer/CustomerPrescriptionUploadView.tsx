@@ -42,17 +42,25 @@ import {
   PharmacyTenant,
   CustomerProfile,
   CustomerDependant,
+  CustomerOrder,
+  DeliveryTask,
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
+import {
+  deriveAuthoritativeLifecycleState,
+  getCustomerLifecycleBadgeClass,
+} from '../../utils/orderLifecycle';
 
 interface CustomerPrescriptionUploadViewProps {
   customer: CustomerProfile | null;
   currentUser: UserSession;
   allPharmacies: PharmacyTenant[];
   selectedPharmacy: PharmacyTenant | null;
-  onNavigate: (tabId: string) => void;
+  initialMode?: 'upload' | 'history';
+  targetTicketId?: string;
+  onNavigate: (tabId: string, options?: any) => void;
 }
 
 export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUploadViewProps> = ({
@@ -60,12 +68,18 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   currentUser,
   allPharmacies,
   selectedPharmacy,
+  initialMode,
+  targetTicketId,
   onNavigate,
 }) => {
   const [prescriptions, setPrescriptions] = useState<PrescriptionUploadSubmission[]>([]);
   const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
   const [dependants, setDependants] = useState<CustomerDependant[]>([]);
-  const [activeTab, setActiveTab] = useState<'upload' | 'history'>('upload');
+  const [activeTab, setActiveTab] = useState<'upload' | 'history'>(
+    targetTicketId ? 'history' : initialMode || 'upload'
+  );
   const [selectedTicketForReview, setSelectedTicketForReview] = useState<PrescriptionTicket | null>(null);
 
   // Upload Form State
@@ -121,24 +135,56 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   const [isGeneratingTicketOtp, setIsGeneratingTicketOtp] = useState(false);
 
   useEffect(() => {
+    if (targetTicketId) {
+      setActiveTab('history');
+    } else if (initialMode) {
+      setActiveTab(initialMode);
+    }
+  }, [initialMode, targetTicketId]);
+
+  useEffect(() => {
     loadPrescriptionData();
   }, [currentUser.id]);
 
+  useEffect(() => {
+    if (targetTicketId && tickets.length > 0) {
+      const matched = tickets.find(
+        (t) =>
+          t.id === targetTicketId ||
+          t.ticket_number === targetTicketId ||
+          t.order_id === targetTicketId
+      );
+      if (matched) {
+        setSelectedTicketForReview(matched);
+        setActiveTab('history');
+      }
+    }
+  }, [targetTicketId, tickets]);
+
   const loadPrescriptionData = async () => {
     try {
-      const [rxList, tktRes, deps] = await Promise.all([
+      const [rxList, tktRes, deps, ordList, taskList] = await Promise.all([
         api.getCustomerPrescriptions(currentUser.id).catch(() => []),
         api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
         api.getCustomerDependants(currentUser.id).catch(() => []),
+        api.getCustomerOrders(currentUser.id).catch(() => []),
+        api.getDeliveryTasks().catch(() => []),
       ]);
       setPrescriptions(rxList);
-      setTickets(tktRes.tickets || []);
+      const tktList: PrescriptionTicket[] = tktRes.tickets || [];
+      setTickets(tktList);
       setDependants(deps);
+      setOrders(Array.isArray(ordList) ? ordList : []);
+      setDeliveryTasks(Array.isArray(taskList) ? taskList : []);
 
-      if (tktRes.tickets && tktRes.tickets.length > 0) {
-        const quotedTkt = tktRes.tickets.find((t: PrescriptionTicket) =>
-          ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status)
-        ) || tktRes.tickets[0];
+      if (tktList.length > 0) {
+        const deepLinked = targetTicketId
+          ? tktList.find((t) => t.id === targetTicketId || t.ticket_number === targetTicketId || t.order_id === targetTicketId)
+          : undefined;
+        const quotedTkt =
+          deepLinked ||
+          tktList.find((t) => ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status)) ||
+          tktList[0];
         setSelectedTicketForReview(quotedTkt);
       }
     } catch (err) {
@@ -375,8 +421,11 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   const handleSimulatePayment = async (ticketId: string) => {
     setIsPayingQuote(true);
     try {
+      const paymentRef = `MPESA-${Date.now()}`;
       const res = await api.updatePrescriptionTicketStatus(ticketId, {
         status: 'PAID',
+        payment_reference: paymentRef,
+        payment_method: 'mpesa',
         user_name: customer?.name || currentUser.name,
         user_role: 'customer',
         comments: `Customer paid KES ${selectedTicketForReview?.quotation?.grand_total_kes.toLocaleString()} via M-Pesa Paybill 756756 (A/c 500467). Mobile: ${mpesaPhone}`,
@@ -387,7 +436,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
       setSimulatedSms({
         phone: res.ticket.customer_phone,
-        message: `AfyaConnect: Payment confirmed for Ticket #${res.ticket.id}. Receipt: MP-${Date.now().toString().slice(-6)}. Pharmacy is dispensing your medication.`,
+        message: `AfyaConnect: Payment confirmed for Ticket #${res.ticket.id}. Receipt: ${paymentRef}. Pharmacy is dispensing your medication.`,
         timestamp: new Date().toLocaleTimeString(),
       });
 
@@ -406,6 +455,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
     try {
       const res = await api.updatePrescriptionTicketStatus(ticketId, {
         status: 'PAID',
+        payment_reference: `DTB-${bankReference}`,
+        payment_method: 'bank',
         user_name: customer?.name || currentUser.name,
         user_role: 'customer',
         comments: `Customer paid KES ${selectedTicketForReview?.quotation?.grand_total_kes.toLocaleString()} via Diamond Trust Bank (DTB Greenspan A/c 0982834001). Deposit/EFT Ref: ${bankReference}`,
@@ -473,46 +524,27 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
     }
   };
 
-  const getStatusBadge = (status: PrescriptionTicketStatus) => {
-    switch (status) {
-      case 'NEW – AWAITING PHARMACY RESPONSE':
-        return <span className="bg-blue-100 text-blue-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase animate-pulse">New Ticket</span>;
-      case 'VIEWED':
-        return <span className="bg-sky-100 text-sky-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Viewed by Pharmacy</span>;
-      case 'QUOTATION IN PROGRESS':
-        return <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Pricing in Progress</span>;
-      case 'QUOTATION SENT':
-      case 'CUSTOMER REVIEW':
-        return <span className="bg-purple-100 text-purple-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase animate-pulse">Quotation Ready</span>;
-      case 'CLARIFICATION REQUESTED':
-      case 'NEEDS CLARIFICATION':
-        return <span className="bg-amber-500 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase animate-pulse">Clarification Requested</span>;
-      case 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW':
-      case 'PATIENT RESPONDED':
-        return <span className="bg-purple-600 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase">Patient Responded</span>;
-      case 'ON HOLD':
-        return <span className="bg-orange-500 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase">On Hold</span>;
-      case 'ACCEPTED':
-        return <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Quotation Accepted</span>;
-      case 'PAYMENT PENDING':
-        return <span className="bg-indigo-100 text-indigo-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Payment Pending</span>;
-      case 'PAID':
-        return <span className="bg-teal-100 text-teal-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Paid</span>;
-      case 'PROCESSING':
-        return <span className="bg-blue-100 text-blue-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Dispensing</span>;
-      case 'READY FOR COLLECTION':
-        return <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Ready for Pickup</span>;
-      case 'OUT FOR DELIVERY':
-        return <span className="bg-blue-100 text-blue-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Rider En Route</span>;
-      case 'COMPLETED':
-        return <span className="bg-emerald-600 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase">Fulfilled</span>;
-      case 'DECLINED':
-        return <span className="bg-slate-200 text-slate-800 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Declined</span>;
-      case 'REJECTED':
-        return <span className="bg-rose-100 text-rose-900 px-2 py-0.5 rounded text-[10px] font-bold uppercase">Rejected</span>;
-      default:
-        return <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded text-[10px] font-bold uppercase">{status}</span>;
-    }
+  const getTicketLifecycle = (tkt: PrescriptionTicket) => {
+    const rxMatch = prescriptions.find((p) => p.id === tkt.id || p.prescription_number === tkt.ticket_number);
+    const ordMatch = orders.find((o) => o.id === tkt.order_id || o.ticket_id === tkt.id || o.prescription_id === tkt.id);
+    const taskMatch = deliveryTasks.find(
+      (d) => d.id === tkt.delivery_task_id || d.prescription_id === tkt.id || (tkt.order_id && d.order_id === tkt.order_id)
+    );
+    return deriveAuthoritativeLifecycleState({
+      ticket: tkt,
+      order: ordMatch,
+      deliveryTask: taskMatch,
+      prescriptionUpload: rxMatch,
+    });
+  };
+
+  const getStatusBadge = (ticket: PrescriptionTicket) => {
+    const lc = getTicketLifecycle(ticket);
+    return (
+      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${getCustomerLifecycleBadgeClass(lc.tone)}`}>
+        {lc.customerLabel}
+      </span>
+    );
   };
 
   const activeTicketsList = tickets.length > 0 ? tickets : prescriptions.map((p) => ({
@@ -531,7 +563,20 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
     allow_generic: true,
     delivery_type: p.delivery_type === 'delivery' ? 'delivery' : 'collection',
     delivery_address: p.delivery_address,
-    status: (p.status === 'quoted' ? 'QUOTATION SENT' : p.status === 'approved' ? 'PAID' : 'NEW – AWAITING PHARMACY RESPONSE') as PrescriptionTicketStatus,
+    payment_status: p.payment_status,
+    status: (p.status === 'completed' || p.status === 'delivered'
+      ? 'COMPLETED'
+      : p.status === 'out_for_delivery'
+      ? 'OUT FOR DELIVERY'
+      : p.status === 'ready_for_collection'
+      ? 'READY FOR COLLECTION'
+      : p.status === 'processing'
+      ? 'PROCESSING'
+      : p.status === 'paid' || p.status === 'approved' || p.payment_status === 'paid'
+      ? 'PAID'
+      : p.status === 'quoted'
+      ? 'QUOTATION SENT'
+      : 'NEW – AWAITING PHARMACY RESPONSE') as PrescriptionTicketStatus,
     opened_by_pharmacy: true,
     clarification_thread: [],
     audit_trail: [],
@@ -796,7 +841,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-mono text-xs font-bold text-slate-900">{tkt.id}</span>
-                      {getStatusBadge(tkt.status)}
+                      {getStatusBadge(tkt)}
                     </div>
 
                     <div className="text-xs text-slate-600 line-clamp-1">
@@ -831,7 +876,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                       <h3 className="font-bold text-slate-900 text-base font-mono">
                         Ticket #{selectedTicketForReview.id}
                       </h3>
-                      {getStatusBadge(selectedTicketForReview.status)}
+                      {getStatusBadge(selectedTicketForReview)}
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Assigned Dispensary: <strong>{selectedTicketForReview.pharmacy_name}</strong> • Submitted:{' '}
@@ -1443,55 +1488,36 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                     )}
 
                     {/* KLINIK PAYMENT DETAILS: M-PESA & DTB BANK ACCOUNT */}
-                    {selectedTicketForReview.quotation && (
+                    {selectedTicketForReview.quotation && (() => {
+                      const lc = getTicketLifecycle(selectedTicketForReview);
+                      const ticketPaid = lc.isPaid || lc.isCompleted;
+                      return (
                       <KlinikPaymentDetailsCard
                         amount={selectedTicketForReview.quotation.grand_total_kes}
                         referenceId={selectedTicketForReview.id}
-                        isPaid={[
-                          'PAID',
-                          'PROCESSING',
-                          'READY FOR COLLECTION',
-                          'OUT FOR DELIVERY',
-                          'DISPENSED',
-                          'FULFILLED',
-                          'DELIVERED',
-                          'COMPLETED',
-                        ].includes(selectedTicketForReview.status)}
-                        mpesaReceipt={selectedTicketForReview.id ? `SASAPAY-${selectedTicketForReview.id}` : undefined}
+                        isPaid={ticketPaid}
+                        mpesaReceipt={
+                          ticketPaid
+                            ? selectedTicketForReview.payment_reference || `SASAPAY-${selectedTicketForReview.id}`
+                            : undefined
+                        }
                         defaultPhone={mpesaPhone}
                         onSimulateMpesaStk={() => handleSimulatePayment(selectedTicketForReview.id)}
                         onConfirmBankReference={(refCode) => handleBankPaymentConfirmation(selectedTicketForReview.id, refCode)}
                         isLoading={isPayingQuote}
                         title={
-                          [
-                            'PAID',
-                            'PROCESSING',
-                            'READY FOR COLLECTION',
-                            'OUT FOR DELIVERY',
-                            'DISPENSED',
-                            'FULFILLED',
-                            'DELIVERED',
-                            'COMPLETED',
-                          ].includes(selectedTicketForReview.status)
+                          ticketPaid
                             ? 'Klinik Payment Receipt & Verified Settlement Channels'
                             : 'Klinik Payment Details (M-Pesa & Bank)'
                         }
                         subtitle={
-                          [
-                            'PAID',
-                            'PROCESSING',
-                            'READY FOR COLLECTION',
-                            'OUT FOR DELIVERY',
-                            'DISPENSED',
-                            'FULFILLED',
-                            'DELIVERED',
-                            'COMPLETED',
-                          ].includes(selectedTicketForReview.status)
+                          ticketPaid
                             ? 'Official settlement details for insurance, reimbursement, and dispensary clearance'
                             : 'Pay securely via Safaricom M-Pesa or Diamond Trust Bank (DTB) to confirm order'
                         }
                       />
-                    )}
+                      );
+                    })()}
                   </div>
                 ) : (
                   <div className="p-8 bg-slate-50 rounded-2xl text-center text-xs text-slate-500 space-y-2">

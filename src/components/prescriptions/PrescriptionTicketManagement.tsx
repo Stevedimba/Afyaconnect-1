@@ -79,8 +79,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedTicket, setSelectedTicket] = useState<PrescriptionTicket | null>(null);
-  const [activeTab, setActiveTab] = useState<'all' | 'new' | 'quoted' | 'clarification' | 'paid' | 'dispatch' | 'pickup' | 'completed' | 'rejected'>(() => {
-    return (initialStatusFilter || sessionStorage.getItem('afya_selected_ticket_tab') || 'all') as any;
+  const [activeTab, setActiveTab] = useState<'active' | 'all' | 'new' | 'quoted' | 'clarification' | 'paid' | 'dispatch' | 'pickup' | 'completed' | 'rejected'>(() => {
+    return (initialStatusFilter || sessionStorage.getItem('afya_selected_ticket_tab') || 'active') as any;
   });
   const [selectedPharmacyFilter, setSelectedPharmacyFilter] = useState<string>(
     isSuperAdmin ? 'all' : activePharmacy?.id || currentUser.pharmacy_id || 'all'
@@ -94,11 +94,21 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [rotation, setRotation] = useState<number>(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
 
-  // Quotation editing form state
+  // Quotation editing form & submission state machine (Issue 1)
   const [quotationItems, setQuotationItems] = useState<PrescriptionTicketItem[]>([]);
   const [quotationComments, setQuotationComments] = useState<string>('');
   const [deliveryFeeOverride, setDeliveryFeeOverride] = useState<string>('');
   const [isSubmittingQuote, setIsSubmittingQuote] = useState<boolean>(false);
+  const [isRevisionMode, setIsRevisionMode] = useState<boolean>(false);
+  const [quoteIdempotencyKey, setQuoteIdempotencyKey] = useState<string>(
+    () => `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
+  const [quoteSubmittedBanner, setQuoteSubmittedBanner] = useState<string | null>(null);
+
+  // Administrative Exception Completion modal (Issue 2)
+  const [showExceptionModal, setShowExceptionModal] = useState<boolean>(false);
+  const [exceptionReason, setExceptionReason] = useState<string>('');
+  const [isCompletingException, setIsCompletingException] = useState<boolean>(false);
 
   // Clarification state
   const [clarificationText, setClarificationText] = useState<string>('');
@@ -143,6 +153,31 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   const [isGeneratingOtp, setIsGeneratingOtp] = useState<boolean>(false);
   const [isValidatingDispatchOtp, setIsValidatingDispatchOtp] = useState<boolean>(false);
 
+  const closeTicketModal = () => {
+    setSelectedTicket(null);
+    setIsLightboxOpen(false);
+    setShowRejectModal(false);
+    setShowHoldModal(false);
+    setShowPackModal(false);
+    setShowCourierModal(false);
+    setShowPickupValidationModal(false);
+    setShowDispatchOtpModal(false);
+    setShowExceptionModal(false);
+    setIsRevisionMode(false);
+    setQuoteSubmittedBanner(null);
+    setErrorMessage(null);
+    sessionStorage.removeItem('afya_selected_ticket_id');
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('ticketId')) {
+        url.searchParams.delete('ticketId');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // ignore URL update failures
+    }
+  };
+
   // Synchronize initialStatusFilter prop
   useEffect(() => {
     if (initialStatusFilter) {
@@ -155,20 +190,42 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     sessionStorage.setItem('afya_selected_ticket_tab', activeTab);
   }, [activeTab]);
 
-  // Persist selectedTicket to session storage
+  // Persist or clear selectedTicket in session storage & browser URL
   useEffect(() => {
     if (selectedTicket?.id) {
       sessionStorage.setItem('afya_selected_ticket_id', selectedTicket.id);
+    } else {
+      sessionStorage.removeItem('afya_selected_ticket_id');
     }
   }, [selectedTicket?.id]);
 
+  // Handle browser Back navigation to close open ticket modal cleanly
   useEffect(() => {
-    loadTickets();
+    const onPopState = () => {
+      if (selectedTicket) {
+        closeTicketModal();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [selectedTicket]);
+
+  useEffect(() => {
+    loadTickets(false);
+    const pollId = setInterval(() => loadTickets(true), 15000);
+    const onFocus = () => loadTickets(true);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(pollId);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [selectedPharmacyFilter, activePharmacy?.id, currentUser.pharmacy_id]);
 
-  const loadTickets = async () => {
-    setLoading(true);
-    setErrorMessage(null);
+  const loadTickets = async (silent: boolean = false) => {
+    if (!silent) {
+      setLoading(true);
+      setErrorMessage(null);
+    }
     try {
       const targetPharmacyId = isSuperAdmin
         ? (selectedPharmacyFilter === 'all' ? undefined : selectedPharmacyFilter)
@@ -177,23 +234,27 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       const res = await api.getPrescriptionTickets(targetPharmacyId);
       setTickets(res.tickets);
 
-      // Keep selected ticket in sync or restore from session on page refresh
+      // Keep selected ticket in sync or restore from session on initial page refresh
       const storedTicketId = sessionStorage.getItem('afya_selected_ticket_id');
       if (selectedTicket) {
         const updated = res.tickets.find((t) => t.id === selectedTicket.id);
         if (updated) {
           setSelectedTicket(updated);
         }
-      } else if (storedTicketId) {
+      } else if (!silent && storedTicketId) {
         const found = res.tickets.find((t) => t.id === storedTicketId);
         if (found) {
           handleOpenTicket(found);
+        } else {
+          sessionStorage.removeItem('afya_selected_ticket_id');
         }
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to load prescription tickets.');
+      if (!silent) {
+        setErrorMessage(err.message || 'Failed to load prescription tickets.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -202,12 +263,30 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     setZoomLevel(1);
     setRotation(0);
     setErrorMessage(null);
+    setIsRevisionMode(false);
+    setQuoteSubmittedBanner(null);
+    setQuoteIdempotencyKey(`q-${ticket.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
 
     // Initialize quotation form with existing items or blank starter row
     if (ticket.quotation?.items && ticket.quotation.items.length > 0) {
       setQuotationItems([...ticket.quotation.items]);
       setQuotationComments(ticket.quotation.comments || '');
       setDeliveryFeeOverride(ticket.quotation.delivery_fee_kes.toString());
+    } else if (ticket.order_items && ticket.order_items.length > 0) {
+      setQuotationItems(
+        ticket.order_items.map((item, idx) => ({
+          item_number: idx + 1,
+          medicine_name: item.medicine_name,
+          strength: item.strength || 'Standard',
+          dosage_form: item.dosage_form || 'OTC Product',
+          quantity: item.quantity,
+          unit_price_kes: item.unit_price_kes,
+          total_kes: item.total_kes,
+          availability: 'available' as const,
+        }))
+      );
+      setQuotationComments(ticket.customer_notes || '');
+      setDeliveryFeeOverride(ticket.delivery_type === 'collection' ? '0' : '150');
     } else {
       setQuotationItems([
         {
@@ -297,7 +376,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   };
 
   const handleSaveQuotation = async (isDraft: boolean) => {
-    if (!selectedTicket) return;
+    if (!selectedTicket || isSubmittingQuote) return;
     // Validate that at least one item has a name
     const validItems = quotationItems.filter((i) => i.medicine_name.trim().length > 0);
     if (!isDraft && validItems.length === 0) {
@@ -307,12 +386,15 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
     setIsSubmittingQuote(true);
     setErrorMessage(null);
+    setQuoteSubmittedBanner(null);
     try {
       const res = await api.submitPrescriptionQuotation(selectedTicket.id, {
         items: validItems.length > 0 ? validItems : quotationItems,
         comments: quotationComments,
         delivery_fee_override: selectedTicket.delivery_type === 'collection' ? 0 : Number(deliveryFeeOverride),
         is_draft: isDraft,
+        is_revision: !isDraft && isRevisionMode,
+        idempotency_key: isDraft ? undefined : quoteIdempotencyKey,
         user_id: currentUser.id,
         user_name: currentUser.name,
         user_role: currentUser.role,
@@ -320,10 +402,23 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       setSelectedTicket(res.ticket);
       setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
-      setStatusMessage(isDraft ? 'Quotation draft saved successfully.' : 'Itemised quotation officially dispatched to customer!');
+      if (!isDraft) {
+        setIsRevisionMode(false);
+        const sentAt = res.ticket.quotation?.revised_at || res.ticket.quotation?.quoted_at || new Date().toISOString();
+        const formattedTime = new Date(sentAt).toLocaleString('en-KE', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        });
+        setQuoteSubmittedBanner(
+          `Quotation #${res.ticket.quotation?.quotation_number || ''} confirmed & sent to ${res.ticket.customer_name} at ${formattedTime}.`
+        );
+        setStatusMessage('Itemised quotation officially dispatched to customer!');
+      } else {
+        setStatusMessage('Quotation draft saved successfully.');
+      }
       setTimeout(() => setStatusMessage(null), 4000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to submit quotation.');
+      setErrorMessage(err.message || 'Failed to submit quotation. Please review and try again.');
     } finally {
       setIsSubmittingQuote(false);
     }
@@ -432,6 +527,11 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
   const handleStatusProgression = async (newStatus: string, comment: string) => {
     if (!selectedTicket) return;
+    if (selectedTicket.status === 'COMPLETED') {
+      setErrorMessage('Completed orders are permanently locked and cannot be edited.');
+      return;
+    }
+    setErrorMessage(null);
     try {
       const res = await api.updatePrescriptionTicketStatus(selectedTicket.id, {
         status: newStatus,
@@ -446,7 +546,42 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       setStatusMessage(`Ticket status updated to ${newStatus}.`);
       setTimeout(() => setStatusMessage(null), 3500);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to update ticket status.');
+      const msg = err.message || 'Failed to update ticket status.';
+      setErrorMessage(msg);
+      if (newStatus === 'COMPLETED' && ['admin', 'superadmin', 'centre_admin'].includes((currentUser.role || '').toLowerCase())) {
+        setShowExceptionModal(true);
+      }
+    }
+  };
+
+  const handleConfirmExceptionComplete = async () => {
+    if (!selectedTicket) return;
+    if (!exceptionReason || exceptionReason.trim().length < 5) {
+      setErrorMessage('Please enter a mandatory administrative audit reason (minimum 5 characters).');
+      return;
+    }
+    setIsCompletingException(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.updatePrescriptionTicketStatus(selectedTicket.id, {
+        status: 'COMPLETED',
+        comments: `Administrative completion override: ${exceptionReason.trim()}`,
+        authorized_exception: true,
+        exception_reason: exceptionReason.trim(),
+        user_id: currentUser.id,
+        user_name: currentUser.name,
+        user_role: currentUser.role,
+      });
+      setSelectedTicket(res.ticket);
+      setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      setShowExceptionModal(false);
+      setExceptionReason('');
+      setStatusMessage(`Ticket #${res.ticket.id} marked as COMPLETED via audited admin exception.`);
+      setTimeout(() => setStatusMessage(null), 4500);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Administrative completion exception failed.');
+    } finally {
+      setIsCompletingException(false);
     }
   };
 
@@ -654,46 +789,44 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   // Debounced search query to prevent excessive UI re-rendering
   const debouncedSearchQuery = useDebounce(searchQuery, 300);
 
-  // Filtered tickets (Ensures active ticket never disappears on reply/refresh)
+  // Filtered tickets (Excludes terminal Completed/Rejected tickets from active queues; shows them in Completed/All/Rejected)
   const filteredTickets = tickets.filter((t) => {
-    const isCurrentlySelected = selectedTicket?.id === t.id;
+    const isTerminalStatus = ['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED', 'EXPIRED'].includes(t.status);
 
     // Tab filter
-    if (activeTab === 'new') {
+    if (activeTab === 'active') {
+      if (isTerminalStatus) return false;
+    } else if (activeTab === 'new') {
       const isNew = !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED';
-      if (!isNew && !isCurrentlySelected) return false;
+      if (!isNew || isTerminalStatus) return false;
     } else if (activeTab === 'quoted') {
       const isQuoted = ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status);
-      if (!isQuoted && !isCurrentlySelected) return false;
+      if (!isQuoted) return false;
     } else if (activeTab === 'clarification') {
-      const isClar = ['NEEDS CLARIFICATION', 'CLARIFICATION REQUESTED', 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW', 'PATIENT RESPONDED', 'ON HOLD'].includes(t.status) || t.clarification_status === 'patient_responded' || t.clarification_status === 'clarification_requested';
-      if (!isClar && !isCurrentlySelected) return false;
+      const isClar = ['NEEDS CLARIFICATION', 'CLARIFICATION REQUESTED', 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW', 'PATIENT RESPONDED', 'ON HOLD'].includes(t.status) || (!isTerminalStatus && (t.clarification_status === 'patient_responded' || t.clarification_status === 'clarification_requested'));
+      if (!isClar) return false;
     } else if (activeTab === 'paid') {
-      const isPaid = t.status === 'PAID';
-      if (!isPaid && !isCurrentlySelected) return false;
+      if (t.status !== 'PAID') return false;
     } else if (activeTab === 'dispatch') {
-      const isDispatch = ['PROCESSING', 'OUT FOR DELIVERY'].includes(t.status);
-      if (!isDispatch && !isCurrentlySelected) return false;
+      if (!['PROCESSING', 'OUT FOR DELIVERY'].includes(t.status)) return false;
     } else if (activeTab === 'pickup') {
-      const isPickup = t.status === 'READY FOR COLLECTION';
-      if (!isPickup && !isCurrentlySelected) return false;
+      if (t.status !== 'READY FOR COLLECTION') return false;
     } else if (activeTab === 'completed') {
-      const isCompleted = t.status === 'COMPLETED';
-      if (!isCompleted && !isCurrentlySelected) return false;
+      if (t.status !== 'COMPLETED') return false;
     } else if (activeTab === 'rejected') {
-      const isRejected = ['REJECTED', 'DECLINED', 'CANCELLED'].includes(t.status);
-      if (!isRejected && !isCurrentlySelected) return false;
+      if (!['REJECTED', 'DECLINED', 'CANCELLED', 'EXPIRED'].includes(t.status)) return false;
     }
 
     // Search query using debounced value
     if (debouncedSearchQuery.trim()) {
       const q = debouncedSearchQuery.toLowerCase();
       const matchId = t.id.toLowerCase().includes(q);
+      const matchOrderId = (t.order_id || '').toLowerCase().includes(q);
       const matchCustomer = t.customer_name.toLowerCase().includes(q);
       const matchPhone = t.customer_phone.toLowerCase().includes(q);
       const matchPharmacy = t.pharmacy_name.toLowerCase().includes(q);
       const matchNotes = (t.customer_notes || '').toLowerCase().includes(q);
-      if (!matchId && !matchCustomer && !matchPhone && !matchPharmacy && !matchNotes) return false;
+      if (!matchId && !matchOrderId && !matchCustomer && !matchPhone && !matchPharmacy && !matchNotes) return false;
     }
 
     return true;
@@ -863,7 +996,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
             <button
               type="button"
-              onClick={loadTickets}
+              onClick={() => loadTickets(false)}
               className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
               title="Refresh tickets"
             >
@@ -872,18 +1005,19 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
           </div>
         </div>
 
-        {/* Status Framework Tabs (Requirement 5) */}
+        {/* Status Framework Tabs (Requirement 5 + Active Queue Segregation) */}
         <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
           {[
-            { id: 'all', label: 'All Tickets', count: tickets.length },
-            { id: 'new', label: 'New / Awaiting Review', count: tickets.filter((t) => !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED').length, alert: newUnreadTickets.length > 0 },
+            { id: 'active', label: 'Active Queue', count: tickets.filter((t) => !['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED', 'EXPIRED'].includes(t.status)).length },
+            { id: 'new', label: 'New / Awaiting Review', count: tickets.filter((t) => !['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED', 'EXPIRED'].includes(t.status) && (!t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED')).length, alert: newUnreadTickets.length > 0 },
             { id: 'quoted', label: 'Quotation Sent & Review', count: tickets.filter((t) => ['QUOTATION SENT', 'CUSTOMER REVIEW', 'ACCEPTED', 'PAYMENT PENDING'].includes(t.status)).length },
-            { id: 'clarification', label: 'Clarifications', count: tickets.filter((t) => ['NEEDS CLARIFICATION', 'CLARIFICATION REQUESTED', 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW', 'PATIENT RESPONDED', 'ON HOLD'].includes(t.status) || t.clarification_status === 'patient_responded').length, alert: tickets.some((t) => t.status === 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW' || t.status === 'PATIENT RESPONDED' || t.clarification_status === 'patient_responded') },
+            { id: 'clarification', label: 'Clarifications', count: tickets.filter((t) => ['NEEDS CLARIFICATION', 'CLARIFICATION REQUESTED', 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW', 'PATIENT RESPONDED', 'ON HOLD'].includes(t.status) || (!['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED', 'EXPIRED'].includes(t.status) && t.clarification_status === 'patient_responded')).length, alert: tickets.some((t) => t.status === 'PATIENT RESPONDED – AWAITING PHARMACIST REVIEW' || t.status === 'PATIENT RESPONDED') },
             { id: 'paid', label: 'Paid – Ready to Pack', count: tickets.filter((t) => t.status === 'PAID').length, highlight: tickets.some((t) => t.status === 'PAID') },
             { id: 'dispatch', label: 'In Dispatch / In Transit', count: tickets.filter((t) => ['PROCESSING', 'OUT FOR DELIVERY'].includes(t.status)).length },
             { id: 'pickup', label: 'Ready for Self-Pickup', count: tickets.filter((t) => t.status === 'READY FOR COLLECTION').length },
             { id: 'completed', label: 'Completed', count: tickets.filter((t) => t.status === 'COMPLETED').length },
-            { id: 'rejected', label: 'Rejected / Declined', count: tickets.filter((t) => ['REJECTED', 'DECLINED', 'CANCELLED'].includes(t.status)).length },
+            { id: 'rejected', label: 'Rejected / Declined', count: tickets.filter((t) => ['REJECTED', 'DECLINED', 'CANCELLED', 'EXPIRED'].includes(t.status)).length },
+            { id: 'all', label: 'All Tickets', count: tickets.length },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -973,7 +1107,9 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                           {isNewUnread && <span className="w-2 h-2 rounded-full bg-red-600 shrink-0" />}
                           <div>
                             <span className="font-mono font-bold text-slate-900">{t.id}</span>
-                            {t.file_type === 'pdf' ? (
+                            {t.ticket_type === 'otc_order' || t.id.startsWith('TKT-ORD-') ? (
+                              <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">OTC ORDER</span>
+                            ) : t.file_type === 'pdf' ? (
                               <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-rose-100 text-rose-800">PDF</span>
                             ) : (
                               <span className="ml-1.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-100 text-sky-800">IMG</span>
@@ -1066,12 +1202,17 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-mono font-bold text-sm shrink-0">
-                  Rx
+                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-mono font-bold text-xs shrink-0">
+                  {selectedTicket.ticket_type === 'otc_order' ? 'ORD' : 'Rx'}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-bold text-slate-900 font-mono">Ticket #{selectedTicket.id}</h3>
+                    {selectedTicket.ticket_type === 'otc_order' && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold uppercase border border-emerald-200">
+                        OTC Medicine Order
+                      </span>
+                    )}
                     {getStatusBadge(selectedTicket.status)}
                   </div>
                   <p className="text-xs text-slate-500">
@@ -1082,22 +1223,100 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
               </div>
 
               <div className="flex items-center gap-2">
+                {!['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED'].includes(selectedTicket.status) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRejectModal(true)}
+                    className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer border border-rose-200"
+                  >
+                    Reject Ticket
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setShowRejectModal(true)}
-                  className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer border border-rose-200"
-                >
-                  Reject Ticket
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTicket(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200 cursor-pointer"
+                  onClick={closeTicketModal}
+                  aria-label="Close ticket workspace"
+                  className="p-1.5 text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-200 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
+
+            {/* ISSUE 2: DEDICATED "ORDER SUCCESSFULLY COMPLETED" EXIT BANNER */}
+            {selectedTicket.status === 'COMPLETED' && (
+              <div className="mx-4 sm:mx-6 mt-4 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border-2 border-emerald-400 shadow-xs space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-extrabold text-emerald-950">Order Successfully Completed</h4>
+                      <p className="text-xs text-emerald-800 mt-0.5">
+                        This order is archived and locked for audit compliance. Select an exit action below to continue working.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeTicketModal();
+                        onNavigate?.(isSuperAdmin ? 'tenants' : 'dashboard');
+                      }}
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs"
+                    >
+                      Back to Pharmacy Dashboard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeTicketModal();
+                        setActiveTab('completed');
+                      }}
+                      className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs"
+                    >
+                      View Completed Orders
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeTicketModal}
+                      className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-emerald-200/80 text-xs">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Ticket / Order Ref</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {selectedTicket.id}{selectedTicket.order_id ? ` · ${selectedTicket.order_id}` : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Customer &amp; Pharmacy</span>
+                    <span className="font-semibold text-slate-900 block truncate">
+                      {selectedTicket.customer_name} · {selectedTicket.pharmacy_name}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Fulfilment Method</span>
+                    <span className="font-semibold text-slate-900">
+                      {selectedTicket.delivery_type === 'collection' ? 'Pharmacy Self-Pickup' : 'Doorstep Delivery'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Completion Date &amp; Time</span>
+                    <span className="font-mono font-semibold text-slate-900">
+                      {new Date(selectedTicket.completed_at || selectedTicket.updated_at).toLocaleString('en-KE')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Modal Content - Two Columns */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1167,7 +1386,50 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   </div>
                 </div>
 
-                {/* Prescription Attachment Previewer */}
+                {/* Prescription Attachment OR OTC Order Items Manifest */}
+                {selectedTicket.ticket_type === 'otc_order' || !selectedTicket.file_url ? (
+                  <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                        <Package className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Customer OTC Medicine Order Manifest</span>
+                      </div>
+                      {selectedTicket.order_id && (
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">
+                          {selectedTicket.order_id}
+                        </span>
+                      )}
+                    </div>
+                    <div className="space-y-2 max-h-[260px] overflow-y-auto">
+                      {(selectedTicket.order_items || selectedTicket.quotation?.items || []).map((item, idx) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-slate-800/80 border border-slate-700 flex items-center justify-between text-xs">
+                          <div>
+                            <div className="font-bold text-white">{item.medicine_name}</div>
+                            <div className="text-[11px] text-slate-400">
+                              {item.quantity} × KES {(item.unit_price_kes || 0).toLocaleString()}
+                            </div>
+                          </div>
+                          <div className="font-mono font-bold text-emerald-400">
+                            KES {(item.total_kes || 0).toLocaleString()}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                      <span className="text-slate-400">
+                        Payment Status:{' '}
+                        <strong className={selectedTicket.payment_status === 'paid' ? 'text-emerald-400' : 'text-amber-300'}>
+                          {(selectedTicket.payment_status || 'unpaid').toUpperCase()}
+                        </strong>
+                      </span>
+                      {selectedTicket.payment_reference && (
+                        <span className="font-mono text-[10px] text-slate-300">
+                          Ref: {selectedTicket.payment_reference}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
                 <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
@@ -1291,6 +1553,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Clarification Thread Panel */}
                 <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-3">
@@ -1413,43 +1676,57 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                     )}
                   </div>
 
-                  {/* Add Clarification message */}
-                  <div className="space-y-2">
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={clarificationText}
-                        onChange={(e) => setClarificationText(e.target.value)}
-                        placeholder="Ask patient clarification (e.g. tablet strength preference)..."
-                        className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-800"
-                      />
-                      <button
-                        type="button"
-                        disabled={isSendingClarification || !clarificationText.trim()}
-                        onClick={handleSendClarification}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Send</span>
-                      </button>
-                    </div>
+                  {/* Add Clarification message (Disabled once ticket is terminal/completed) */}
+                  {!['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED'].includes(selectedTicket.status) && (
+                    <div className="space-y-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={clarificationText}
+                          onChange={(e) => setClarificationText(e.target.value)}
+                          placeholder="Ask patient clarification (e.g. tablet strength preference)..."
+                          className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-slate-900 text-slate-800"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSendingClarification || !clarificationText.trim()}
+                          onClick={handleSendClarification}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send</span>
+                        </button>
+                      </div>
 
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowHoldModal(true)}
-                        className="text-[11px] text-orange-700 hover:text-orange-900 font-semibold flex items-center gap-1 px-2 py-1 rounded hover:bg-orange-50 cursor-pointer"
-                      >
-                        <PauseCircle className="w-3 h-3" />
-                        <span>Place Ticket On Hold</span>
-                      </button>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowHoldModal(true)}
+                          className="text-[11px] text-orange-700 hover:text-orange-900 font-semibold flex items-center gap-1 px-2 py-1 rounded hover:bg-orange-50 cursor-pointer"
+                        >
+                          <PauseCircle className="w-3 h-3" />
+                          <span>Place Ticket On Hold</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
               {/* RIGHT COLUMN: Itemised Quotation Builder & Status Actions (7 cols) */}
               <div className="lg:col-span-7 space-y-4">
+                {(() => {
+                  const isTerminalTicket = ['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED'].includes(selectedTicket.status);
+                  const isLockedByLifecycle = Boolean(
+                    isTerminalTicket ||
+                      selectedTicket.quotation?.is_locked ||
+                      ['ACCEPTED', 'PAYMENT PENDING', 'PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY'].includes(selectedTicket.status)
+                  );
+                  const isSentReadOnly = selectedTicket.quotation?.status === 'submitted' && !isRevisionMode;
+                  const quoteInputsDisabled = isLockedByLifecycle || isSentReadOnly || isSubmittingQuote;
+
+                  return (
+                    <>
                 {/* Quotation Header & Status Notice */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900 text-white p-4 rounded-xl">
                   <div>
@@ -1461,6 +1738,11 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                           LOCKED
                         </span>
                       )}
+                      {isRevisionMode && (
+                        <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-bold">
+                          REVISION MODE
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-slate-300 mt-0.5">
                       Enter each scripted medicine, strength, dosage form and unit price. Calculations are automatic.
@@ -1470,7 +1752,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   <button
                     type="button"
                     onClick={handleAddItem}
-                    disabled={selectedTicket.quotation?.is_locked}
+                    disabled={quoteInputsDisabled}
                     className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1 shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1505,7 +1787,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                               <td className="py-2 px-3">
                                 <input
                                   type="text"
-                                  disabled={selectedTicket.quotation?.is_locked}
+                                  disabled={quoteInputsDisabled}
                                   value={item.medicine_name}
                                   onChange={(e) => handleItemChange(idx, 'medicine_name', e.target.value)}
                                   placeholder="e.g. Amoxicillin / Clavulanate"
@@ -1516,7 +1798,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                               <td className="py-2 px-2">
                                 <input
                                   type="text"
-                                  disabled={selectedTicket.quotation?.is_locked}
+                                  disabled={quoteInputsDisabled}
                                   value={item.strength}
                                   onChange={(e) => handleItemChange(idx, 'strength', e.target.value)}
                                   placeholder="e.g. 625mg"
@@ -1526,7 +1808,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
                               <td className="py-2 px-2">
                                 <select
-                                  disabled={selectedTicket.quotation?.is_locked}
+                                  disabled={quoteInputsDisabled}
                                   value={item.dosage_form}
                                   onChange={(e) => handleItemChange(idx, 'dosage_form', e.target.value)}
                                   className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-slate-800 text-slate-800 bg-white disabled:bg-slate-50"
@@ -1547,7 +1829,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                                 <input
                                   type="number"
                                   min={1}
-                                  disabled={selectedTicket.quotation?.is_locked}
+                                  disabled={quoteInputsDisabled}
                                   value={item.quantity}
                                   onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
                                   className="w-14 px-1.5 py-1 text-center border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-slate-800 text-slate-900 font-mono disabled:bg-slate-50"
@@ -1558,7 +1840,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                                 <input
                                   type="number"
                                   min={0}
-                                  disabled={selectedTicket.quotation?.is_locked}
+                                  disabled={quoteInputsDisabled}
                                   value={item.unit_price_kes}
                                   onChange={(e) => handleItemChange(idx, 'unit_price_kes', e.target.value)}
                                   className="w-20 px-1.5 py-1 text-right border border-slate-200 rounded text-xs focus:outline-none focus:ring-1 focus:ring-slate-800 text-slate-900 font-mono disabled:bg-slate-50"
@@ -1572,7 +1854,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                               <td className="py-2 px-2 text-center">
                                 <button
                                   type="button"
-                                  disabled={selectedTicket.quotation?.is_locked || quotationItems.length <= 1}
+                                  disabled={quoteInputsDisabled || quotationItems.length <= 1}
                                   onClick={() => handleRemoveItem(idx)}
                                   className="text-slate-300 hover:text-rose-600 disabled:opacity-30 cursor-pointer p-0.5"
                                   title="Remove Item"
@@ -1588,7 +1870,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                                 <div className="flex items-center gap-1.5">
                                   <span className="text-[10px] text-slate-500">Availability:</span>
                                   <select
-                                    disabled={selectedTicket.quotation?.is_locked}
+                                    disabled={quoteInputsDisabled}
                                     value={item.availability}
                                     onChange={(e) => handleItemChange(idx, 'availability', e.target.value)}
                                     className="bg-transparent font-semibold text-[10px] text-slate-700 focus:outline-none"
@@ -1607,7 +1889,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                                     <span className="text-purple-700 font-bold text-[10px]">Alternative Rationale:</span>
                                     <input
                                       type="text"
-                                      disabled={selectedTicket.quotation?.is_locked}
+                                      disabled={quoteInputsDisabled}
                                       value={item.alternative_reason || ''}
                                       onChange={(e) => handleItemChange(idx, 'alternative_reason', e.target.value)}
                                       placeholder="Explain bioequivalent substitute &amp; reason for substitution..."
@@ -1630,7 +1912,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                     </label>
                     <textarea
                       rows={2}
-                      disabled={selectedTicket.quotation?.is_locked}
+                      disabled={quoteInputsDisabled}
                       value={quotationComments}
                       onChange={(e) => setQuotationComments(e.target.value)}
                       placeholder="e.g. Take with food. Dosage verified by Clinical Pharmacist. Valid for 7 days."
@@ -1685,44 +1967,108 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   </div>
                 </div>
 
-                {/* Quotation Submission Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                  <div className="text-xs text-slate-500">
-                    {selectedTicket.quotation?.status === 'accepted' ? (
-                      <span className="text-emerald-700 font-bold flex items-center gap-1">
-                        <CheckCircle2 className="w-4 h-4" />
-                        Quotation accepted by customer. Ready for payment/fulfillment.
+                {/* Quotation Submission Confirmation Banner (Issue 1) */}
+                {(quoteSubmittedBanner || (selectedTicket.quotation?.status === 'submitted' && !isRevisionMode)) && (
+                  <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-950 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>
+                        {quoteSubmittedBanner ||
+                          `Quotation #${selectedTicket.quotation?.quotation_number || ''} sent to customer on ${new Date(
+                            selectedTicket.quotation?.revised_at || selectedTicket.quotation?.quoted_at || Date.now()
+                          ).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' })}.${
+                            selectedTicket.quotation?.revision_count ? ` (Revision #${selectedTicket.quotation.revision_count})` : ''
+                          }`}
                       </span>
-                    ) : selectedTicket.quotation?.status === 'submitted' ? (
-                      <span className="text-sky-700 font-semibold flex items-center gap-1">
-                        <Clock className="w-4 h-4" />
-                        Quotation sent on {new Date(selectedTicket.quotation.quoted_at).toLocaleTimeString()}. Awaiting customer review.
-                      </span>
-                    ) : (
-                      <span>Unsubmitted draft</span>
-                    )}
+                    </div>
                   </div>
+                )}
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isSubmittingQuote || selectedTicket.quotation?.is_locked}
-                      onClick={() => handleSaveQuotation(true)}
-                      className="px-3.5 py-2 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer"
-                    >
-                      Save as Draft
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSubmittingQuote || selectedTicket.quotation?.is_locked}
-                      onClick={() => handleSaveQuotation(false)}
-                      className="px-4 py-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-red-950/20 cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Submit Quotation to Customer →</span>
-                    </button>
+                {/* Quotation Submission Actions State Machine (Issue 1) */}
+                {!isTerminalTicket && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <div className="text-xs text-slate-500">
+                      {selectedTicket.quotation?.status === 'accepted' || selectedTicket.quotation?.is_locked ? (
+                        <span className="text-emerald-700 font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-4 h-4" />
+                          Quotation accepted &amp; locked for customer settlement.
+                        </span>
+                      ) : isSentReadOnly ? (
+                        <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                          <Clock className="w-4 h-4" />
+                          Awaiting customer review and payment.
+                        </span>
+                      ) : isRevisionMode ? (
+                        <span className="text-amber-700 font-semibold">
+                          Editing quotation items — click &quot;Submit Revised Quotation&quot; when ready.
+                        </span>
+                      ) : (
+                        <span>Unsubmitted quotation draft</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {!isLockedByLifecycle && !isSentReadOnly && (
+                        <button
+                          type="button"
+                          disabled={isSubmittingQuote}
+                          onClick={() => handleSaveQuotation(true)}
+                          className="px-3.5 py-2 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                        >
+                          Save as Draft
+                        </button>
+                      )}
+
+                      {isSentReadOnly ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={true}
+                            className="px-4 py-2 bg-emerald-600 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 opacity-95 cursor-default"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Quotation Sent</span>
+                          </button>
+                          {!isLockedByLifecycle && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsRevisionMode(true);
+                                setQuoteSubmittedBanner(null);
+                                setQuoteIdempotencyKey(`qrev-${selectedTicket.id}-${Date.now()}`);
+                              }}
+                              className="px-3.5 py-2 border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+                            >
+                              Revise Quotation
+                            </button>
+                          )}
+                        </>
+                      ) : !isLockedByLifecycle ? (
+                        <button
+                          type="button"
+                          disabled={isSubmittingQuote}
+                          onClick={() => handleSaveQuotation(false)}
+                          className="px-4 py-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-red-950/20 cursor-pointer flex items-center gap-1.5"
+                        >
+                          {isSubmittingQuote ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              <span>Submitting...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{isRevisionMode ? 'Submit Revised Quotation →' : 'Submit Quotation to Customer →'}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
+                )}
+                    </>
+                  );
+                })()}
 
                 {/* FULFILLMENT & DISPATCH WORKFLOWS (Requirement 4) */}
                 {['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'].includes(selectedTicket.status) && (
@@ -1977,34 +2323,52 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   </div>
                 )}
 
-                {/* TICKET STATUS LIFECYCLE PROGRESSION BAR (Section 7) */}
-                <div className="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                      Manual Lifecycle Status Override
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      Current: <strong>{selectedTicket.status}</strong>
-                    </span>
-                  </div>
+                {/* TICKET STATUS LIFECYCLE PROGRESSION BAR (Gated & Terminal Read-Only) */}
+                {!['COMPLETED', 'REJECTED', 'DECLINED', 'CANCELLED'].includes(selectedTicket.status) ? (
+                  <div className="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                        Manual Lifecycle Status Override
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Current: <strong>{selectedTicket.status}</strong>
+                      </span>
+                    </div>
 
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'].map((st) => (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY'].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => handleStatusProgression(st, `Progressed to ${st} via Pharmacist Action Bar`)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            selectedTicket.status === st
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          Mark as {st.replace('_', ' ')}
+                        </button>
+                      ))}
                       <button
-                        key={st}
                         type="button"
-                        onClick={() => handleStatusProgression(st, `Progressed to ${st} via Pharmacist Action Bar`)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          selectedTicket.status === st
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
+                        onClick={() => handleStatusProgression('COMPLETED', 'Completion requested from ticket console')}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50"
                       >
-                        Mark as {st.replace('_', ' ')}
+                        Mark as COMPLETED
                       </button>
-                    ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="mt-4 p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs text-slate-600">
+                    <div className="flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-emerald-600" />
+                      <span>
+                        Lifecycle Locked ({selectedTicket.status}) — completed and closed orders are read-only.
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Audit Trail Timeline */}
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
@@ -2574,6 +2938,58 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                   <span>{isValidatingDispatchOtp ? 'Validating...' : 'Confirm & Release Goods'}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 12. ADMIN EXCEPTION COMPLETION AUDIT MODAL */}
+      {showExceptionModal && selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-amber-900 font-bold text-base">
+                <ShieldAlert className="w-5 h-5 text-amber-600" />
+                <span>Authorized Completion Exception</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExceptionModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Standard payment or handover verification is incomplete for Ticket #{selectedTicket.id}. Enter a mandatory audit justification to complete under administrative authority.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Audit Justification Reason *
+              </label>
+              <textarea
+                rows={3}
+                value={exceptionReason}
+                onChange={(e) => setExceptionReason(e.target.value)}
+                placeholder="e.g. Manual corporate reconciliation confirmed & client signed counter receipt."
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-1 focus:ring-amber-600 focus:outline-none text-slate-800"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowExceptionModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isCompletingException || exceptionReason.trim().length < 5}
+                onClick={handleConfirmExceptionComplete}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                {isCompletingException ? 'Recording Exception...' : 'Confirm & Complete Ticket'}
+              </button>
             </div>
           </div>
         </div>

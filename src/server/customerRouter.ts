@@ -32,6 +32,7 @@ import {
 } from '../types/index.ts';
 import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
+import { syncLinkedRecords, validateTicketCompletionPrerequisites } from './lifecycleSync.ts';
 
 export const customerRouter = Router();
 
@@ -1672,6 +1673,22 @@ customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
     reference_id: ticketId,
   });
 
+  // Notify the selected pharmacy's staff so New Ticket appears in NotificationDrawer too
+  const { inAppNotifications } = getCustomerCollections();
+  inAppNotifications.unshift({
+    id: `notif-pharm-rx-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    pharmacy_id: ph.id,
+    recipient_role: 'admin',
+    category: 'action_required',
+    title: `New Prescription Ticket: ${ticketId}`,
+    message: `${newTicket.customer_name} uploaded a prescription for review (${delivery_type === 'collection' ? 'Self-Pickup' : 'Delivery'}).`,
+    timestamp: now,
+    read: false,
+    action_label: 'Review & Quote',
+    target_tab: 'prescriptions:tickets:new',
+    reference_id: ticketId,
+  });
+
   storageManager.saveImmediate();
 
   res.status(201).json({
@@ -1893,20 +1910,59 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
     comments = '',
     delivery_fee_override,
     is_draft = false,
+    is_revision = false,
+    idempotency_key,
     user_id = 'pharmacist',
     user_name = 'Reviewing Pharmacist',
     user_role = 'pharmacist',
   } = req.body;
 
-  const { prescriptionTickets, prescriptionUploads, pharmacies, customerNotifications, defaultDeliveryPricing } = getCustomerCollections();
+  const { prescriptionTickets, pharmacies, customerNotifications, defaultDeliveryPricing } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
   }
 
-  // Check locking
-  if (ticket.quotation?.is_locked && !req.body.force_unlock) {
-    return res.status(400).json({ error: 'This quotation has already been accepted and locked. Price changes require customer agreement.' });
+  // Idempotent replay check (prevents duplicate submissions on retries/double-clicks)
+  if (
+    idempotency_key &&
+    ticket.quotation?.submission_idempotency_key &&
+    ticket.quotation.submission_idempotency_key === idempotency_key &&
+    !is_draft
+  ) {
+    return res.json({
+      success: true,
+      idempotent_replay: true,
+      message: 'Quotation already submitted for this request.',
+      ticket,
+    });
+  }
+
+  // Disallow any quotation modification once customer accepted, paid, or ticket completed/rejected/cancelled
+  const lockedTicketStatuses: PrescriptionTicketStatus[] = [
+    'ACCEPTED',
+    'PAYMENT PENDING',
+    'PAID',
+    'PROCESSING',
+    'READY FOR COLLECTION',
+    'OUT FOR DELIVERY',
+    'COMPLETED',
+    'REJECTED',
+    'CANCELLED',
+  ];
+  if (ticket.quotation?.is_locked || lockedTicketStatuses.includes(ticket.status)) {
+    if (!req.body.force_unlock) {
+      return res.status(400).json({
+        error: `This quotation is locked (ticket status: ${ticket.status}). Accepted, paid, or completed orders cannot be re-quoted.`,
+      });
+    }
+  }
+
+  // Prevent duplicate submission unless explicitly initiated as an intentional revision workflow
+  if (!is_draft && ticket.quotation?.status === 'submitted' && !is_revision) {
+    return res.status(409).json({
+      error: 'A quotation has already been submitted to the customer for this ticket. Use the Revise Quotation workflow if you need to amend it.',
+    });
   }
 
   const ph = pharmacies.find((p) => p.id === ticket.pharmacy_id);
@@ -1945,8 +2001,8 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
   };
   if (ticket.delivery_type === 'collection') {
     deliveryFee = 0;
-  } else if (delivery_fee_override !== undefined && delivery_fee_override !== null) {
-    deliveryFee = Number(delivery_fee_override);
+  } else if (delivery_fee_override !== undefined && delivery_fee_override !== null && delivery_fee_override !== '') {
+    deliveryFee = Math.max(0, Number(delivery_fee_override) || 0);
   } else {
     deliveryCalc = calculateEngineDeliveryFee(pricing, ticket.distance_km || 4.2, false, medicineSubtotal);
     deliveryFee = deliveryCalc.fee;
@@ -1958,6 +2014,8 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
   const now = new Date().toISOString();
 
   const quotationNumber = ticket.quotation?.quotation_number || `QTE-${ticket.ticket_number}`;
+  const prevRevisionCount = ticket.quotation?.revision_count || 0;
+  const nextRevisionCount = !is_draft && is_revision ? prevRevisionCount + 1 : prevRevisionCount;
 
   ticket.quotation = {
     quotation_number: quotationNumber,
@@ -1970,10 +2028,13 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
     distance_km: ticket.distance_km,
     delivery_rate_applied: deliveryCalc.rateApplied,
     comments,
-    quoted_at: now,
+    quoted_at: ticket.quotation?.status === 'submitted' && !is_revision ? ticket.quotation.quoted_at : now,
     valid_until: new Date(Date.now() + 7 * 86400000).toISOString(),
     status: is_draft ? 'draft' : 'submitted',
     is_locked: false,
+    submission_idempotency_key: is_draft ? undefined : (idempotency_key || `qkey-${ticket.id}-${nextRevisionCount}-${Date.now()}`),
+    revision_count: nextRevisionCount,
+    revised_at: !is_draft && is_revision ? now : ticket.quotation?.revised_at,
   };
 
   const prevStatus = ticket.status;
@@ -1997,38 +2058,36 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
       user_role,
       previous_status: prevStatus,
       new_status: 'QUOTATION SENT',
-      comments: `Itemised Quotation ${quotationNumber} officially submitted to customer. Grand Total: KES ${grandTotal.toLocaleString()} (Medicines: KES ${medicineSubtotal.toLocaleString()}, Delivery: KES ${deliveryFee.toLocaleString()})`,
+      comments: is_revision
+        ? `Revised Itemised Quotation ${quotationNumber} (Rev #${nextRevisionCount}) submitted to customer. Grand Total: KES ${grandTotal.toLocaleString()} (Medicines: KES ${medicineSubtotal.toLocaleString()}, Delivery: KES ${deliveryFee.toLocaleString()})`
+        : `Itemised Quotation ${quotationNumber} officially submitted to customer. Grand Total: KES ${grandTotal.toLocaleString()} (Medicines: KES ${medicineSubtotal.toLocaleString()}, Delivery: KES ${deliveryFee.toLocaleString()})`,
     });
 
     // Notify customer
     customerNotifications.unshift({
-      id: `notif-${Date.now()}`,
+      id: `notif-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       customer_id: ticket.customer_id,
       category: 'prescription',
-      title: `Itemised Quotation Ready: ${ticket.id}`,
-      message: `${ticket.pharmacy_name} has prepared an itemised quotation for ${ticket.id}. Grand Total: KES ${grandTotal.toLocaleString()}. Please review and approve or request clarification.`,
+      title: is_revision ? `Revised Quotation Ready: ${ticket.id}` : `Itemised Quotation Ready: ${ticket.id}`,
+      message: `${ticket.pharmacy_name} has prepared ${is_revision ? 'a revised' : 'an'} itemised quotation for ${ticket.id}. Grand Total: KES ${grandTotal.toLocaleString()}. Please review and approve or request clarification.`,
       timestamp: now,
       read: false,
+      link_tab: 'prescriptions',
       reference_id: ticket.id,
     });
   }
 
   ticket.updated_at = now;
-
-  // Sync with legacy prescription upload
-  const rxMatch = prescriptionUploads.find((r) => r.id === ticket.id);
-  if (rxMatch) {
-    rxMatch.quoted_price = grandTotal;
-    rxMatch.quoted_items = processedItems.map((i) => ({ name: i.medicine_name, quantity: i.quantity, price: i.unit_price_kes }));
-    rxMatch.status = is_draft ? 'under_review' : 'quoted';
-    rxMatch.updated_at = now;
-  }
-
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
 
   res.json({
     success: true,
-    message: is_draft ? 'Quotation saved as draft.' : 'Quotation officially submitted to customer.',
+    message: is_draft
+      ? 'Quotation saved as draft.'
+      : is_revision
+      ? 'Revised quotation officially dispatched to customer.'
+      : 'Quotation officially submitted to customer.',
     ticket,
   });
 });
@@ -2244,6 +2303,7 @@ customerRouter.post('/api/tickets/:id/hold', (req: Request, res: Response) => {
   });
 
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: 'pharmacist' });
   storageManager.saveImmediate();
 
   res.json({ success: true, message: 'Ticket placed on hold.', ticket });
@@ -2454,6 +2514,7 @@ customerRouter.post('/api/tickets/:id/respond-quote', (req: Request, res: Respon
   }
 
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: customer_id, actorName: customer_name, actorRole: 'customer' });
   storageManager.saveImmediate();
 
   res.json({ success: true, message: `Quotation response (${action}) recorded.`, ticket });
@@ -2470,10 +2531,14 @@ customerRouter.post('/api/tickets/:id/reject', (req: Request, res: Response) => 
     return res.status(400).json({ error: 'A mandatory rejection reason is required to reject a prescription ticket.' });
   }
 
-  const { prescriptionTickets, prescriptionUploads, customerNotifications } = getCustomerCollections();
+  const { prescriptionTickets, customerNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Ticket not found.' });
+  }
+
+  if (ticket.status === 'COMPLETED') {
+    return res.status(400).json({ error: 'Completed orders cannot be rejected.' });
   }
 
   const now = new Date().toISOString();
@@ -2500,16 +2565,12 @@ customerRouter.post('/api/tickets/:id/reject', (req: Request, res: Response) => 
     message: `${ticket.pharmacy_name} was unable to fulfil prescription ${ticket.id}: "${reason.trim()}". Please review instructions or contact the pharmacy.`,
     timestamp: now,
     read: false,
+    link_tab: 'prescriptions',
     reference_id: ticket.id,
   });
 
-  const rxMatch = prescriptionUploads.find((r) => r.id === ticket.id);
-  if (rxMatch) {
-    rxMatch.status = 'rejected';
-    rxMatch.updated_at = now;
-  }
-
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
 
   res.json({ success: true, message: 'Ticket has been marked as rejected.', ticket });
@@ -2520,7 +2581,17 @@ customerRouter.post('/api/tickets/:id/reject', (req: Request, res: Response) => 
  */
 customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => {
   const { id } = req.params;
-  const { status, comments = '', user_id = 'staff', user_name = 'Staff Member', user_role = 'pharmacist' } = req.body;
+  const {
+    status,
+    comments = '',
+    payment_reference,
+    payment_method,
+    authorized_exception = false,
+    exception_reason = '',
+    user_id = 'staff',
+    user_name = 'Staff Member',
+    user_role = (req.headers['x-user-role'] as string) || 'pharmacist',
+  } = req.body;
 
   const validStatuses: PrescriptionTicketStatus[] = [
     'PAID',
@@ -2536,24 +2607,69 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
     return res.status(400).json({ error: `Invalid status. Permitted: ${validStatuses.join(', ')}` });
   }
 
-  const { prescriptionTickets, prescriptionUploads, customerNotifications } = getCustomerCollections();
+  const { prescriptionTickets, customerOrders, deliveryTasks, customerNotifications, inAppNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Ticket not found.' });
+  }
+
+  const effectiveRole = (((req as any).user?.role as string) || (req.headers['x-user-role'] as string) || user_role || '').toLowerCase();
+  const linkedOrder = customerOrders.find(
+    (o) => o.id === ticket.order_id || o.ticket_id === ticket.id || o.prescription_id === ticket.id
+  );
+  const linkedTask = deliveryTasks.find(
+    (dt) => dt.id === ticket.delivery_task_id || dt.prescription_id === ticket.id || (linkedOrder && dt.order_id === linkedOrder.id)
+  );
+
+  // Enforce payment & fulfilment prerequisites before allowing COMPLETED
+  if (status === 'COMPLETED') {
+    const check = validateTicketCompletionPrerequisites({
+      ticket,
+      order: linkedOrder,
+      task: linkedTask,
+      actorRole: effectiveRole,
+      authorizedException: Boolean(authorized_exception),
+      exceptionReason: exception_reason,
+    });
+    if (!check.allowed) {
+      const statusCode = check.error?.includes('Only an authorized') ? 403 : 400;
+      return res.status(statusCode).json({ error: check.error });
+    }
   }
 
   const now = new Date().toISOString();
   const prevStatus = ticket.status;
   ticket.status = status;
 
+  if (status === 'PAID') {
+    ticket.payment_status = 'paid';
+    if (!ticket.paid_at) ticket.paid_at = now;
+    if (payment_reference) ticket.payment_reference = payment_reference;
+    if (payment_method) ticket.payment_method = payment_method;
+    if (ticket.quotation) {
+      ticket.quotation.status = 'accepted';
+      ticket.quotation.is_locked = true;
+      if (!ticket.quotation.locked_at) ticket.quotation.locked_at = now;
+    }
+  } else if (status === 'COMPLETED') {
+    ticket.completed_at = now;
+    if (ticket.payment_status !== 'paid') ticket.payment_status = 'paid';
+    if (!ticket.paid_at) ticket.paid_at = now;
+  }
+
+  const exceptionNote =
+    status === 'COMPLETED' && authorized_exception
+      ? ` [AUTHORIZED ADMIN EXCEPTION by ${user_name} (${effectiveRole}) — Reason: ${exception_reason.trim()}]`
+      : '';
+
   ticket.audit_trail.push({
     timestamp: now,
     user_id,
     user_name,
-    user_role,
+    user_role: effectiveRole || user_role,
     previous_status: prevStatus,
     new_status: status,
-    comments: comments || `Status updated to ${status} by ${user_name} (${user_role})`,
+    comments: `${comments || `Status updated to ${status} by ${user_name} (${effectiveRole || user_role})`}${exceptionNote}`,
   });
 
   // Send contextual alerts & handle state transitions
@@ -2561,6 +2677,9 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
     if (ticket.delivery_type === 'collection' && !ticket.pickup_verification_code) {
       ticket.pickup_verification_code = String(Math.floor(100000 + Math.random() * 900000));
       ticket.pickup_verification_status = 'unverified';
+    } else if (ticket.delivery_type === 'delivery' && !ticket.delivery_otp) {
+      ticket.delivery_otp = String(Math.floor(100000 + Math.random() * 900000));
+      ticket.delivery_otp_generated_at = now;
     }
 
     // Alert for customer
@@ -2575,6 +2694,22 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
           : `Payment received! The pharmacy dispensary has been notified to pack your medication and assign an express courier rider.`,
       timestamp: now,
       read: false,
+      link_tab: 'prescriptions',
+      reference_id: ticket.id,
+    });
+
+    // Notify pharmacy staff
+    inAppNotifications.unshift({
+      id: `notif-pharm-paid-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      pharmacy_id: ticket.pharmacy_id,
+      recipient_role: 'admin',
+      category: 'action_required',
+      title: `Payment Confirmed: ${ticket.id}`,
+      message: `${ticket.customer_name} completed payment. Ready to pack and fulfil.`,
+      timestamp: now,
+      read: false,
+      action_label: 'Pack & Fulfil',
+      target_tab: 'prescriptions:tickets:paid',
       reference_id: ticket.id,
     });
   } else if (status === 'READY FOR COLLECTION') {
@@ -2586,6 +2721,7 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       message: `Your prescription #${ticket.id} is packed and ready for pickup at ${ticket.pharmacy_name}. Please present PIN: ${ticket.pickup_verification_code || 'N/A'} and your National ID.`,
       timestamp: now,
       read: false,
+      link_tab: 'prescriptions',
       reference_id: ticket.id,
     });
   } else if (status === 'OUT FOR DELIVERY') {
@@ -2597,6 +2733,7 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       message: `Your prescription package is on the way! Dispatched from ${ticket.pharmacy_name}. Assigned courier: ${ticket.assigned_courier_name || 'AfyaConnect Express Rider'}.`,
       timestamp: now,
       read: false,
+      link_tab: 'prescriptions',
       reference_id: ticket.id,
     });
   } else if (status === 'COMPLETED') {
@@ -2608,11 +2745,13 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       message: `Prescription #${ticket.id} has been delivered/collected and fulfilled. Thank you for choosing AfyaConnect.`,
       timestamp: now,
       read: false,
+      link_tab: 'prescriptions',
       reference_id: ticket.id,
     });
   }
 
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: effectiveRole || user_role });
   storageManager.saveImmediate();
 
   res.json({ success: true, message: `Ticket status progressed to ${status}.`, ticket });
@@ -2638,6 +2777,8 @@ customerRouter.post('/api/tickets/:id/pack', (req: Request, res: Response) => {
   const targetStatus: PrescriptionTicketStatus = ticket.delivery_type === 'collection' ? 'READY FOR COLLECTION' : 'PROCESSING';
   const prevStatus = ticket.status;
   ticket.status = targetStatus;
+  ticket.payment_status = 'paid';
+  if (!ticket.paid_at) ticket.paid_at = now;
 
   ticket.audit_trail.push({
     timestamp: now,
@@ -2659,10 +2800,12 @@ customerRouter.post('/api/tickets/:id/pack', (req: Request, res: Response) => {
       : `Your prescription has been packed and sealed. The dispensary is now attaching a courier rider for immediate delivery.`,
     timestamp: now,
     read: false,
+    link_tab: 'prescriptions',
     reference_id: ticket.id,
   });
 
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
 
   res.json({ success: true, message: `Prescription packed successfully.`, ticket });
@@ -2859,6 +3002,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
   });
 
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, deliveryTaskId: task?.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
 
   res.json({
@@ -3002,6 +3146,8 @@ customerRouter.post('/api/tickets/:id/validate-dispatch-otp', (req: Request, res
     reference_id: ticket.id,
   });
 
+  storageManager.saveImmediate();
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, deliveryTaskId: task?.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
   res.json({
     success: true,
@@ -3189,6 +3335,9 @@ customerRouter.post('/api/tickets/:id/verify-pickup', (req: Request, res: Respon
   ticket.pickup_verified_at = now;
   ticket.pickup_id_document = id_document_number.toString().trim();
   ticket.status = 'COMPLETED';
+  ticket.completed_at = now;
+  ticket.payment_status = 'paid';
+  if (!ticket.paid_at) ticket.paid_at = now;
 
   ticket.audit_trail.push({
     timestamp: now,
@@ -3208,10 +3357,12 @@ customerRouter.post('/api/tickets/:id/verify-pickup', (req: Request, res: Respon
     message: `Your prescription #${ticket.id} has been verified and safely collected at ${ticket.pharmacy_name}. Dispensed by ${user_name}. Thank you for using AfyaConnect.`,
     timestamp: now,
     read: false,
+    link_tab: 'prescriptions',
     reference_id: ticket.id,
   });
 
   ticket.updated_at = now;
+  syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: user_role });
   storageManager.saveImmediate();
 
   res.json({
@@ -3418,6 +3569,7 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     customer_id,
     customer_name,
     customer_phone,
+    customer_email,
     pharmacy_id,
     order_type = 'otc',
     prescription_id,
@@ -3425,16 +3577,57 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     delivery_type = 'delivery',
     delivery_address = '',
     contact_phone,
+    notes = '',
     payment_method = 'mpesa',
+    idempotency_key,
   } = req.body;
 
   if (!customer_id || !pharmacy_id || !items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Customer ID, pharmacy ID, and cart items are required.' });
   }
 
-  const { customerOrders, pharmacies, inventory, customerNotifications } = getCustomerCollections();
+  const {
+    customerOrders,
+    customerProfiles,
+    prescriptionTickets,
+    pharmacies,
+    inventory,
+    customerNotifications,
+    inAppNotifications,
+  } = getCustomerCollections();
+
+  // Validate selected pharmacy exists and is an active pharmacy premise
   const ph = pharmacies.find((p) => p.id === pharmacy_id);
-  const pharmacyName = ph ? ph.name : 'AfyaCare Chemist';
+  if (!ph) {
+    return res.status(404).json({ error: 'Selected pharmacy premise not found.' });
+  }
+  if (ph.status && ph.status !== 'active') {
+    return res.status(400).json({ error: `Selected pharmacy (${ph.name}) is currently inactive or unavailable for orders.` });
+  }
+  if (ph.facility_type === 'professional_centre') {
+    return res.status(400).json({ error: 'Medicine orders can only be placed with registered Pharmacy Facilities.' });
+  }
+
+  // Idempotency protection: 1 order submission -> at most 1 order + 1 linked ticket
+  if (idempotency_key) {
+    const existingOrder = customerOrders.find(
+      (o) => o.idempotency_key === idempotency_key && o.customer_id === customer_id
+    );
+    if (existingOrder) {
+      const existingTicket = prescriptionTickets.find(
+        (t) => t.id === existingOrder.ticket_id || t.order_id === existingOrder.id
+      );
+      return res.status(200).json({
+        success: true,
+        idempotent_replay: true,
+        message: 'Order already placed for this request.',
+        order: existingOrder,
+        ticket: existingTicket,
+      });
+    }
+  }
+
+  const pharmacyName = ph.name;
 
   // Quarantine Gate: Reject any order item that has been locked in Medicine Quality Quarantine
   for (const item of items) {
@@ -3446,15 +3639,25 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     }
   }
 
-  const orderId = `ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const suffix = `${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 89)}`;
+  const orderId = `ORD-${new Date().getFullYear()}-${suffix}`;
+  const ticketId = `TKT-ORD-${new Date().getFullYear()}-${suffix}`;
   const now = new Date().toISOString();
+
+  // Resolve customer identity details
+  const custProfile = customerProfiles.find((c) => c.id === customer_id || c.user_id === customer_id);
+  const resolvedCustomerName = customer_name || custProfile?.full_name || custProfile?.name || 'Customer';
+  const resolvedCustomerPhone = customer_phone || contact_phone || custProfile?.phone || '+254 700 000 000';
+  const resolvedCustomerEmail = customer_email || custProfile?.email || 'patient@afyaconnect.co.ke';
 
   // 1. Check inventory stock and verify product fees as shared by pharmacy
   let productFees = 0;
   const verifiedItems = items.map((item: any) => {
-    const invItem = inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id);
-    const unitPrice = invItem ? invItem.unit_price_kes : item.unit_price_kes || item.unit_price || 50;
-    const qty = Number(item.quantity) || 1;
+    const invItem = item.item_id
+      ? inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id)
+      : undefined;
+    const unitPrice = invItem ? invItem.unit_price_kes : Number(item.unit_price_kes) || Number(item.unit_price) || 50;
+    const qty = Math.max(1, Number(item.quantity) || 1);
     const itemTotal = unitPrice * qty;
     productFees += itemTotal;
 
@@ -3463,22 +3666,28 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
       invItem.current_stock -= qty;
     }
 
+    const displayName = item.medicine_name || item.brand_name || (invItem ? invItem.brand_name : 'Medicine');
+
     return {
-      item_id: item.item_id,
-      brand_name: item.brand_name || (invItem ? invItem.brand_name : 'Medicine'),
+      item_id: item.item_id || invItem?.id,
+      medicine_name: displayName,
+      brand_name: item.brand_name || (invItem ? invItem.brand_name : displayName),
       generic_name: item.generic_name || (invItem ? invItem.generic_name : ''),
-      strength: item.strength || (invItem ? invItem.strength : ''),
-      dosage_form: item.dosage_form || (invItem ? invItem.dosage_form : 'Tablet'),
+      strength: item.strength || (invItem ? invItem.strength : 'Standard'),
+      dosage_form: item.dosage_form || (invItem ? invItem.dosage_form : 'Unit'),
       quantity: qty,
       unit_price_kes: unitPrice,
       unit_price: unitPrice,
       total_price: itemTotal,
       total_kes: itemTotal,
+      requires_prescription: Boolean(item.requires_prescription ?? invItem?.is_prescription_required),
     };
   });
 
   // 2. Delivery fees to be paid to the rider
-  const deliveryFee = delivery_type === 'delivery' ? (ph?.delivery_fee || 150) : 0;
+  const normalizedDeliveryType: 'delivery' | 'collection' =
+    delivery_type === 'collection' || delivery_type === 'pickup' ? 'collection' : 'delivery';
+  const deliveryFee = normalizedDeliveryType === 'delivery' ? (ph.delivery_fee || 150) : 0;
   // 3. Service fee KES 30 to be paid to AfyaConnect
   const serviceFee = 30;
   // 4. Total bill
@@ -3487,24 +3696,27 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   const newOrder: CustomerOrder = {
     id: orderId,
     order_number: orderId,
+    ticket_id: ticketId,
+    idempotency_key,
     total_amount: totalBill,
     customer_id,
-    customer_name: customer_name || 'Customer',
-    customer_phone: customer_phone || contact_phone || '+254 700 000 000',
+    customer_name: resolvedCustomerName,
+    customer_phone: resolvedCustomerPhone,
     pharmacy_id,
     pharmacy_name: pharmacyName,
     order_type: order_type === 'prescription' ? 'prescription' : 'otc',
     prescription_id,
     items: verifiedItems,
-    product_fees_kes: productFees, // product fees as shared by pharmacy
+    product_fees_kes: productFees,
     subtotal_kes: productFees,
     delivery_fee: deliveryFee,
-    delivery_fee_kes: deliveryFee, // delivery fees to be paid to the rider
-    service_fee_kes: serviceFee, // Service fee KES 30 to be paid to AfyaConnect
-    total_kes: totalBill, // Total bill
-    delivery_type: delivery_type === 'collection' ? 'collection' : 'delivery',
-    delivery_address: delivery_address || undefined,
-    contact_phone: contact_phone || customer_phone || '+254 700 000 000',
+    delivery_fee_kes: deliveryFee,
+    service_fee_kes: serviceFee,
+    total_kes: totalBill,
+    delivery_type: normalizedDeliveryType,
+    delivery_address: normalizedDeliveryType === 'delivery' ? (delivery_address || undefined) : undefined,
+    contact_phone: resolvedCustomerPhone,
+    notes: notes || undefined,
     status: 'awaiting_payment',
     payment_method,
     payment_status: 'unpaid',
@@ -3513,6 +3725,81 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   };
 
   customerOrders.unshift(newOrder);
+
+  // Automatically create linked Pharmacy Ticket strictly assigned to selected pharmacy_id
+  const quoteItems: PrescriptionTicketItem[] = verifiedItems.map((it: any, idx: number) => ({
+    item_number: idx + 1,
+    medicine_name: it.medicine_name || it.brand_name || 'Medicine',
+    strength: it.strength || 'Standard',
+    dosage_form: it.dosage_form || 'Unit',
+    quantity: it.quantity,
+    unit_price_kes: it.unit_price_kes,
+    total_kes: it.total_kes,
+    availability: 'available',
+  }));
+
+  const newTicket: PrescriptionTicket = {
+    id: ticketId,
+    ticket_number: ticketId,
+    ticket_type: order_type === 'prescription' ? 'prescription' : 'otc_order',
+    order_id: orderId,
+    idempotency_key,
+    customer_id,
+    customer_name: resolvedCustomerName,
+    customer_phone: resolvedCustomerPhone,
+    customer_email: resolvedCustomerEmail,
+    pharmacy_id,
+    pharmacy_name: pharmacyName,
+    file_url: '',
+    file_name: `order-${orderId}.json`,
+    file_type: 'image',
+    order_items: verifiedItems.map((it: any) => ({
+      item_id: it.item_id,
+      medicine_name: it.medicine_name || it.brand_name || 'Medicine',
+      strength: it.strength,
+      dosage_form: it.dosage_form,
+      quantity: it.quantity,
+      unit_price_kes: it.unit_price_kes,
+      total_kes: it.total_kes,
+    })),
+    submission_date: now,
+    delivery_type: normalizedDeliveryType,
+    delivery_address: normalizedDeliveryType === 'delivery' ? (delivery_address || 'Customer Delivery Address') : undefined,
+    status: 'NEW – AWAITING PHARMACY RESPONSE',
+    payment_status: 'unpaid',
+    opened_by_pharmacy: false,
+    customer_notes: notes || `Direct ${order_type === 'prescription' ? 'Prescription' : 'OTC'} Medicine Order #${orderId} (${verifiedItems.length} item${verifiedItems.length === 1 ? '' : 's'})`,
+    quotation: {
+      quotation_number: `QTE-${orderId}`,
+      items: quoteItems,
+      medicine_subtotal_kes: productFees,
+      delivery_fee_kes: deliveryFee,
+      service_fee_kes: serviceFee,
+      other_charges_kes: 0,
+      grand_total_kes: totalBill,
+      quoted_at: now,
+      valid_until: new Date(Date.now() + 7 * 86400000).toISOString(),
+      status: 'submitted',
+      is_locked: true,
+      locked_at: now,
+    },
+    clarification_thread: [],
+    audit_trail: [
+      {
+        timestamp: now,
+        user_id: customer_id,
+        user_name: resolvedCustomerName,
+        user_role: 'customer',
+        previous_status: 'NONE',
+        new_status: 'NEW – AWAITING PHARMACY RESPONSE',
+        comments: `Customer placed ${order_type === 'prescription' ? 'prescription' : 'OTC'} medicine order #${orderId} at ${pharmacyName} for KES ${totalBill.toLocaleString()} (${verifiedItems.map((i: any) => `${i.quantity}x ${i.medicine_name}`).join(', ')}).`,
+      },
+    ],
+    created_at: now,
+    updated_at: now,
+  };
+
+  prescriptionTickets.unshift(newTicket);
 
   // Add notification to customer
   customerNotifications.unshift({
@@ -3523,15 +3810,32 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     message: `Your order from ${pharmacyName} for KES ${totalBill.toLocaleString()} (Products: KES ${productFees.toLocaleString()}, Rider Delivery: KES ${deliveryFee.toLocaleString()}, AfyaConnect Service fee: KES 30) has been placed. Please complete payment to initiate dispatch.`,
     timestamp: now,
     read: false,
+    link_tab: 'orders',
     reference_id: orderId,
+  });
+
+  // Notify selected pharmacy staff strictly scoped to pharmacy_id
+  inAppNotifications.unshift({
+    id: `notif-pharm-ord-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    pharmacy_id,
+    recipient_role: 'admin',
+    category: 'action_required',
+    title: `New Customer Medicine Order: ${orderId}`,
+    message: `${resolvedCustomerName} placed an OTC order (${verifiedItems.length} items, KES ${totalBill.toLocaleString()}) routed to Ticket #${ticketId}.`,
+    timestamp: now,
+    read: false,
+    action_label: 'Open New Ticket',
+    target_tab: 'prescriptions:tickets:new',
+    reference_id: ticketId,
   });
 
   storageManager.saveImmediate();
 
   res.status(201).json({
     success: true,
-    message: 'Order placed successfully.',
+    message: 'Order placed and routed to pharmacy ticket queue.',
     order: newOrder,
+    ticket: newTicket,
   });
 });
 
@@ -3568,7 +3872,7 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     copay_reference,
   } = req.body || {};
 
-  const { customerOrders, customerNotifications, customerProfiles } = getCustomerCollections();
+  const { customerOrders, customerNotifications, customerProfiles, inAppNotifications } = getCustomerCollections();
   const order = customerOrders.find((o) => o.id === id);
 
   if (!order) {
@@ -3619,16 +3923,18 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     order.payment_reference = payment_reference;
   }
 
+  const now = new Date().toISOString();
   order.status = 'processing';
   order.payment_status = 'paid';
-  order.updated_at = new Date().toISOString();
+  order.paid_at = now;
+  order.updated_at = now;
 
   if (order.delivery_type === 'collection' && !order.pickup_verification_code) {
     order.pickup_verification_code = String(Math.floor(100000 + Math.random() * 900000));
     order.pickup_verification_status = 'unverified';
   } else if (order.delivery_type === 'delivery' && !order.delivery_otp) {
     order.delivery_otp = String(Math.floor(100000 + Math.random() * 900000));
-    order.delivery_otp_generated_at = new Date().toISOString();
+    order.delivery_otp_generated_at = now;
   }
   customerNotifications.unshift({
     id: `notif-${Date.now()}`,
@@ -3639,11 +3945,38 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     message: `Payment of KES ${paidTotal.toLocaleString()} confirmed (Ref: ${payment_reference}). ${order.pharmacy_name || 'Pharmacy'} is preparing your medication.${
       order.pickup_verification_code ? ` In-Store Pickup PIN: ${order.pickup_verification_code}.` : ''
     }`,
-    timestamp: new Date().toISOString(),
-    created_at: new Date().toISOString(),
+    timestamp: now,
+    created_at: now,
     read: false,
     is_read: false,
+    link_tab: 'orders',
     reference_id: order.id,
+  });
+
+  // Notify selected pharmacy that payment is confirmed
+  inAppNotifications.unshift({
+    id: `notif-pharm-ordpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    pharmacy_id: order.pharmacy_id,
+    recipient_role: 'admin',
+    category: 'action_required',
+    title: `Order Paid – Ready to Pack: ${order.id}`,
+    message: `${order.customer_name || 'Customer'} paid KES ${paidTotal.toLocaleString()} (${order.payment_method}). Proceed to pack & dispatch.`,
+    timestamp: now,
+    read: false,
+    action_label: 'View Paid Ticket',
+    target_tab: 'prescriptions:tickets:paid',
+    reference_id: order.ticket_id || order.id,
+  });
+
+  // Synchronize linked PrescriptionTicket and PrescriptionUploadSubmission
+  syncLinkedRecords({
+    source: 'order',
+    orderId: order.id,
+    ticketId: order.ticket_id,
+    actorId: order.customer_id,
+    actorName: order.customer_name || 'Customer',
+    actorRole: 'customer',
+    comments: `Payment confirmed (Ref: ${order.payment_reference}). Ready for dispensary packing.`,
   });
 
   storageManager.saveImmediate();
@@ -3852,6 +4185,16 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
     reference_id: order.id,
   });
 
+  syncLinkedRecords({
+    source: 'order',
+    orderId: order.id,
+    ticketId: order.ticket_id,
+    deliveryTaskId: task?.id,
+    actorName: user_name,
+    actorRole: 'pharmacist',
+    comments: `Courier ${courier.full_name} attached & dispatched for ${order.order_number || order.id}.`,
+  });
+
   storageManager.saveImmediate();
   res.json({
     success: true,
@@ -4009,7 +4352,8 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
     order.pickup_verified_by = user_name;
     order.pickup_verified_at = now;
     if (id_document_number) order.pickup_id_document = String(id_document_number).trim();
-    order.status = 'delivered';
+    order.status = 'completed';
+    order.completed_at = now;
     order.updated_at = now;
 
     customerNotifications.unshift({
@@ -4020,9 +4364,11 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
       message: `Your order #${order.order_number || order.id} was verified and handed over to ${collector_name || order.customer_name} at ${order.pharmacy_name}.`,
       timestamp: now,
       read: false,
+      link_tab: 'orders',
       reference_id: order.id,
     });
 
+    syncLinkedRecords({ source: 'order', orderId: order.id, ticketId: order.ticket_id, actorName: user_name, actorRole: 'pharmacist' });
     storageManager.saveImmediate();
     return res.json({ success: true, order, message: 'In-Store Pickup OTP verified. Order handed over and completed.' });
   }
@@ -4045,6 +4391,7 @@ customerRouter.post('/api/customer/orders/:id/validate-pickup-otp', (req: Reques
     task.pickup_code_verified_by = user_name;
   }
 
+  syncLinkedRecords({ source: 'order', orderId: order.id, ticketId: order.ticket_id, deliveryTaskId: task?.id, actorName: user_name, actorRole: 'pharmacist' });
   storageManager.saveImmediate();
   res.json({
     success: true,

@@ -7372,12 +7372,22 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
   const now = new Date().toISOString();
   const tickets = db.prescriptionTickets || [];
   const orders = db.customerOrders || [];
+  const rxUploads = db.prescriptionUploads || (db.prescriptionUploads = []);
   const custNotifs = db.customerNotifications || (db.customerNotifications = []);
 
   const matchedTicket = tickets.find(
     (t) =>
       t.delivery_task_id === task.id ||
-      (task.prescription_id && (t.id === task.prescription_id || t.ticket_number === task.prescription_id))
+      (task.prescription_id && (t.id === task.prescription_id || t.ticket_number === task.prescription_id)) ||
+      (task.order_id && (t.order_id === task.order_id))
+  );
+
+  const matchedOrder = orders.find(
+    (o) =>
+      o.delivery_task_id === task.id ||
+      (task.order_id && (o.id === task.order_id || o.order_number === task.order_id)) ||
+      (matchedTicket?.order_id && (o.id === matchedTicket.order_id || o.order_number === matchedTicket.order_id)) ||
+      (matchedTicket && (o.ticket_id === matchedTicket.id || o.prescription_id === matchedTicket.id))
   );
 
   if (matchedTicket) {
@@ -7386,6 +7396,7 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
     matchedTicket.assigned_courier_name = task.courier_name;
     matchedTicket.assigned_fleet_id = task.fleet_partner_id;
     matchedTicket.assigned_fleet_name = task.fleet_partner_name;
+    if (matchedOrder && !matchedTicket.order_id) matchedTicket.order_id = matchedOrder.id;
     if (task.pickup_code) matchedTicket.dispatch_pickup_code = task.pickup_code;
     if (task.delivery_otp) {
       matchedTicket.delivery_otp = task.delivery_otp;
@@ -7395,6 +7406,8 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
     if (task.status === 'out_for_delivery' && matchedTicket.status !== 'OUT FOR DELIVERY' && matchedTicket.status !== 'COMPLETED') {
       const prevStatus = matchedTicket.status;
       matchedTicket.status = 'OUT FOR DELIVERY';
+      matchedTicket.payment_status = 'paid';
+      if (!matchedTicket.paid_at) matchedTicket.paid_at = now;
       matchedTicket.audit_trail = matchedTicket.audit_trail || [];
       matchedTicket.audit_trail.push({
         timestamp: now,
@@ -7408,6 +7421,9 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
     } else if (task.status === 'delivered' && matchedTicket.status !== 'COMPLETED') {
       const prevStatus = matchedTicket.status;
       matchedTicket.status = 'COMPLETED';
+      matchedTicket.payment_status = 'paid';
+      if (!matchedTicket.paid_at) matchedTicket.paid_at = now;
+      matchedTicket.completed_at = task.delivered_at || now;
       matchedTicket.audit_trail = matchedTicket.audit_trail || [];
       matchedTicket.audit_trail.push({
         timestamp: now,
@@ -7427,18 +7443,13 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
           message: `Your prescription order ${matchedTicket.ticket_number} (${task.task_code}) has been delivered and confirmed.`,
           is_read: false,
           created_at: now,
+          link_tab: 'prescriptions',
           reference_id: matchedTicket.id,
         });
       }
     }
     matchedTicket.updated_at = now;
   }
-
-  const matchedOrder = orders.find(
-    (o) =>
-      o.delivery_task_id === task.id ||
-      (task.order_id && (o.id === task.order_id || o.order_number === task.order_id))
-  );
 
   if (matchedOrder) {
     matchedOrder.delivery_task_id = task.id;
@@ -7447,6 +7458,7 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
     matchedOrder.assigned_courier_phone = task.courier_phone;
     matchedOrder.assigned_fleet_id = task.fleet_partner_id;
     matchedOrder.assigned_fleet_name = task.fleet_partner_name;
+    if (matchedTicket && !matchedOrder.ticket_id) matchedOrder.ticket_id = matchedTicket.id;
     if (task.pickup_code) matchedOrder.dispatch_pickup_code = task.pickup_code;
     if (task.delivery_otp) {
       matchedOrder.delivery_otp = task.delivery_otp;
@@ -7455,9 +7467,14 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
 
     if (task.status === 'out_for_delivery' && matchedOrder.status !== 'delivered' && matchedOrder.status !== 'completed') {
       matchedOrder.status = 'out_for_delivery';
+      matchedOrder.payment_status = 'paid';
+      if (!matchedOrder.paid_at) matchedOrder.paid_at = now;
     } else if (task.status === 'delivered') {
-      matchedOrder.status = 'delivered';
-      if (matchedOrder.customer_id) {
+      matchedOrder.status = 'completed';
+      matchedOrder.payment_status = 'paid';
+      if (!matchedOrder.paid_at) matchedOrder.paid_at = now;
+      matchedOrder.completed_at = task.delivered_at || now;
+      if (matchedOrder.customer_id && !matchedTicket) {
         custNotifs.unshift({
           id: `cnotif-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
           customer_id: matchedOrder.customer_id,
@@ -7466,11 +7483,27 @@ function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string)
           message: `Your order ${matchedOrder.order_number} (${task.task_code}) has been delivered successfully.`,
           is_read: false,
           created_at: now,
+          link_tab: 'orders',
           reference_id: matchedOrder.id,
         });
       }
     }
     matchedOrder.updated_at = now;
+  }
+
+  const rxId = matchedTicket?.id || matchedOrder?.prescription_id || task.prescription_id;
+  if (rxId) {
+    const rxMatch = rxUploads.find((r) => r.id === rxId || r.prescription_number === rxId);
+    if (rxMatch) {
+      if (task.status === 'delivered') {
+        rxMatch.status = 'completed';
+        rxMatch.payment_status = 'paid';
+      } else if (task.status === 'out_for_delivery') {
+        rxMatch.status = 'out_for_delivery';
+        rxMatch.payment_status = 'paid';
+      }
+      rxMatch.updated_at = now;
+    }
   }
 }
 

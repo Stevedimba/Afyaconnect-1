@@ -34,25 +34,33 @@ import {
   UserSession,
   PharmacyTenant,
   DeliveryTask,
+  PrescriptionTicket,
   ReturnRequest,
   ReturnRequestCategory,
   RefundTransaction,
 } from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
+import {
+  deriveAuthoritativeLifecycleState,
+  getCustomerLifecycleBadgeClass,
+} from '../../utils/orderLifecycle';
 
 interface CustomerOrdersViewProps {
   currentUser: UserSession;
   allPharmacies: PharmacyTenant[];
-  onNavigate: (tabId: string) => void;
+  targetOrderId?: string;
+  onNavigate: (tabId: string, options?: any) => void;
 }
 
 export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   currentUser,
   allPharmacies,
+  targetOrderId,
   onNavigate,
 }) => {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<CustomerOrder | null>(null);
   const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
   const [selectedRating, setSelectedRating] = useState<number>(5);
@@ -153,19 +161,31 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
     loadOrders();
   }, [currentUser.id]);
 
+  useEffect(() => {
+    if (targetOrderId && orders.length > 0) {
+      const matched = orders.find((o) => o.id === targetOrderId || o.order_number === targetOrderId);
+      if (matched) setSelectedOrder(matched);
+    }
+  }, [targetOrderId, orders]);
+
   const loadOrders = async () => {
     try {
-      const [data, tasks, returnsData, refundsData] = await Promise.all([
+      const [data, tasks, returnsData, refundsData, ticketRes] = await Promise.all([
         api.getCustomerOrders(currentUser.id),
         api.getDeliveryTasks().catch(() => []),
         api.getMyReturnRequests().catch(() => []),
         api.getComplianceRefunds().catch(() => []),
+        api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
       ]);
       setOrders(data);
       setDeliveryTasks(tasks);
       setMyReturns(returnsData);
       setMyRefunds(refundsData);
-      if (data.length > 0 && !selectedOrder) {
+      setTickets(ticketRes.tickets || []);
+      if (data.length > 0 && targetOrderId) {
+        const deepLinked = data.find((d) => d.id === targetOrderId || d.order_number === targetOrderId);
+        setSelectedOrder(deepLinked || data[0]);
+      } else if (data.length > 0 && !selectedOrder) {
         setSelectedOrder(data[0]);
       } else if (data.length > 0 && selectedOrder) {
         const refreshed = data.find((d) => d.id === selectedOrder.id);
@@ -174,6 +194,23 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
     } catch (err) {
       console.error('Failed to load orders:', err);
     }
+  };
+
+  const getOrderLifecycle = (ord: CustomerOrder) => {
+    const tktMatch = tickets.find(
+      (t) => t.id === ord.ticket_id || t.order_id === ord.id || t.id === ord.prescription_id
+    );
+    const taskMatch = deliveryTasks.find(
+      (d) =>
+        d.order_id === ord.id ||
+        (ord.delivery_task_id && d.id === ord.delivery_task_id) ||
+        (ord.prescription_id && d.prescription_id === ord.prescription_id)
+    );
+    return deriveAuthoritativeLifecycleState({
+      order: ord,
+      ticket: tktMatch,
+      deliveryTask: taskMatch,
+    });
   };
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
@@ -321,6 +358,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
           ) : (
             orders.map((ord) => {
               const isSelected = selectedOrder?.id === ord.id;
+              const lc = getOrderLifecycle(ord);
 
               return (
                 <div
@@ -334,14 +372,8 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs font-bold text-slate-900">{ord.order_number}</span>
-                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                      ord.status === 'delivered'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : ord.status === 'dispatched'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {ord.status.replace('_', ' ')}
+                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${getCustomerLifecycleBadgeClass(lc.tone)}`}>
+                      {lc.customerLabel}
                     </span>
                   </div>
 
@@ -399,11 +431,16 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   </button>
                   <div className="text-right">
                     <div className="text-sm font-extrabold text-emerald-700">
-                      KES {(selectedOrder.total_amount ?? 0).toLocaleString()}
+                      KES {(selectedOrder.total_amount ?? (selectedOrder as any).total_kes ?? 0).toLocaleString()}
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
-                      {selectedOrder.payment_status.toUpperCase()}
-                    </span>
+                    {(() => {
+                      const lc = getOrderLifecycle(selectedOrder);
+                      return (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${getCustomerLifecycleBadgeClass(lc.tone)}`}>
+                          {lc.paymentStatus === 'paid' ? 'PAID' : lc.customerLabel}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -773,36 +810,48 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                 <label className="block text-xs font-bold text-slate-700 mb-3 uppercase tracking-wider">
                   Live Dispatch Stepper
                 </label>
+                {(() => {
+                  const lc = getOrderLifecycle(selectedOrder);
+                  const stepIdx = lc.isCompleted
+                    ? 4
+                    : lc.fulfilmentStatus === 'out_for_delivery' || lc.fulfilmentStatus === 'ready_for_collection'
+                    ? 3
+                    : lc.fulfilmentStatus === 'processing' || lc.isPaid
+                    ? 2
+                    : 1;
+                  return (
                 <div className="grid grid-cols-4 gap-2 text-center text-[10px] font-semibold">
                   <div className={`p-2 rounded-lg ${
-                    ['pending', 'processing', 'ready_for_pickup', 'dispatched', 'delivered'].includes(selectedOrder.status)
+                    stepIdx >= 1
                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                       : 'bg-slate-50 text-slate-400'
                   }`}>
                     1. Order Received
                   </div>
                   <div className={`p-2 rounded-lg ${
-                    ['processing', 'ready_for_pickup', 'dispatched', 'delivered'].includes(selectedOrder.status)
+                    stepIdx >= 2
                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                       : 'bg-slate-50 text-slate-400'
                   }`}>
                     2. Dispensary Packaging
                   </div>
                   <div className={`p-2 rounded-lg ${
-                    ['ready_for_pickup', 'dispatched', 'delivered'].includes(selectedOrder.status)
+                    stepIdx >= 3
                       ? 'bg-blue-50 text-blue-800 border border-blue-200'
                       : 'bg-slate-50 text-slate-400'
                   }`}>
-                    3. Out for Delivery
+                    3. {selectedOrder.delivery_type === 'collection' ? 'Ready for Pickup' : 'Out for Delivery'}
                   </div>
                   <div className={`p-2 rounded-lg ${
-                    ['delivered'].includes(selectedOrder.status)
+                    stepIdx >= 4
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'bg-slate-50 text-slate-400'
                   }`}>
                     4. Completed
                   </div>
                 </div>
+                  );
+                })()}
               </div>
 
               {/* Order Items */}
@@ -908,18 +957,23 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
               {/* Official Klinik Payment Channels & Settlement Receipt */}
               <div className="pt-2">
+                {(() => {
+                  const lc = getOrderLifecycle(selectedOrder);
+                  return (
                 <KlinikPaymentDetailsCard
                   amount={selectedOrder.total_amount ?? (selectedOrder as any).total_kes ?? 0}
                   referenceId={selectedOrder.order_number}
-                  isPaid={selectedOrder.payment_status === 'paid'}
-                  mpesaReceipt={selectedOrder.mpesa_receipt}
+                  isPaid={lc.isPaid}
+                  mpesaReceipt={selectedOrder.mpesa_receipt || selectedOrder.payment_reference}
                   compact={true}
                   title={
-                    selectedOrder.payment_status === 'paid'
+                    lc.isPaid
                       ? 'Klinik Payment Receipt & Verified Settlement Channels'
                       : 'Klinik Payment Settlement Channels'
                   }
                 />
+                  );
+                })()}
               </div>
               {/* Returns, Medicine Quality Cases & Refund Tracking for Selected Order */}
               {(() => {

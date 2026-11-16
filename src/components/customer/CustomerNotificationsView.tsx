@@ -14,7 +14,7 @@ import { api } from '../../services/api';
 
 interface CustomerNotificationsViewProps {
   currentUser: UserSession;
-  onNavigate: (tabId: string) => void;
+  onNavigate: (tabId: string, options?: { rxMode?: 'upload' | 'history'; ticketId?: string; orderId?: string }) => void;
 }
 
 export const CustomerNotificationsView: React.FC<CustomerNotificationsViewProps> = ({
@@ -88,33 +88,43 @@ export const CustomerNotificationsView: React.FC<CustomerNotificationsViewProps>
             No notifications at this time.
           </div>
         ) : (
-          notifications.map((n) => (
+          notifications.map((n: any) => {
+            const isRead = n.is_read ?? n.read ?? false;
+            return (
             <div
               key={n.id}
               onClick={() => {
-                if (n.link_tab) onNavigate(n.link_tab);
+                const targetTab = n.link_tab || (n.type === 'prescription' || n.category === 'prescription' ? 'prescriptions' : n.type === 'order' || n.category === 'order' ? 'orders' : 'home');
+                if (targetTab === 'prescriptions') {
+                  onNavigate('prescriptions', { rxMode: 'history', ticketId: n.reference_id });
+                } else if (targetTab === 'orders') {
+                  onNavigate('orders', { orderId: n.reference_id });
+                } else {
+                  onNavigate(targetTab);
+                }
               }}
               className={`p-4 flex items-start gap-3.5 transition-colors cursor-pointer ${
-                n.is_read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
+                isRead ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/40 hover:bg-emerald-50/70'
               }`}
             >
               <div className="p-2 rounded-xl bg-slate-100 shrink-0 mt-0.5">
-                {getIcon(n.type)}
+                {getIcon(n.type || n.category)}
               </div>
 
               <div className="flex-1 space-y-1">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-slate-900">{n.title}</h4>
-                  <span className="text-[10px] text-slate-400">{new Date(n.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="text-[10px] text-slate-400">{new Date(n.created_at || n.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
               </div>
 
-              {!n.is_read && (
+              {!isRead && (
                 <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 mt-2" />
               )}
             </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

@@ -24,17 +24,23 @@ import {
   CustomerProfile,
   PharmacyTenant,
   PrescriptionUploadSubmission,
+  PrescriptionTicket,
   CustomerConsultation,
   CustomerOrder,
   CustomerMedicationReminder,
+  DeliveryTask,
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  deriveAuthoritativeLifecycleState,
+  getCustomerLifecycleBadgeClass,
+} from '../../utils/orderLifecycle';
 
 interface CustomerHomeViewProps {
   customer: CustomerProfile | null;
   currentUser: UserSession;
-  onNavigate: (tabId: string) => void;
+  onNavigate: (tabId: string, options?: { rxMode?: 'upload' | 'history'; ticketId?: string; orderId?: string }) => void;
   onSelectPharmacy?: (pharmacy: PharmacyTenant) => void;
 }
 
@@ -46,6 +52,8 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
 }) => {
   const [pharmacies, setPharmacies] = useState<PharmacyTenant[]>([]);
   const [prescriptions, setPrescriptions] = useState<PrescriptionUploadSubmission[]>([]);
+  const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
+  const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
   const [consultations, setConsultations] = useState<CustomerConsultation[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
@@ -59,9 +67,11 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   const loadHomeData = async () => {
     setLoading(true);
     try {
-      const [phList, rxList, consultList, apptRes, orderList, reminderList] = await Promise.all([
+      const [phList, rxList, tktRes, taskList, consultList, apptRes, orderList, reminderList] = await Promise.all([
         api.getCustomerPharmacies().catch(() => []),
         api.getCustomerPrescriptions(currentUser.id).catch(() => []),
+        api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
+        api.getDeliveryTasks().catch(() => []),
         api.getCustomerConsultations(currentUser.id).catch(() => []),
         api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
         api.getCustomerOrders(currentUser.id).catch(() => []),
@@ -70,6 +80,8 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
 
       setPharmacies(phList);
       setPrescriptions(rxList);
+      setTickets(tktRes.tickets || []);
+      setDeliveryTasks(Array.isArray(taskList) ? taskList : []);
       setConsultations(consultList);
       setAppointments(apptRes.appointments || []);
       setOrders(orderList);
@@ -96,9 +108,70 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
     }
   };
 
-  const activePrescriptions = prescriptions.filter(
-    (p) => p.status !== 'delivered' && p.status !== 'rejected'
+  // Combine PrescriptionTickets with legacy RxUploads and derive authoritative non-stale lifecycle status
+  const rxRecords = React.useMemo(() => {
+    const matchedRxIds = new Set<string>();
+    const combined: Array<{
+      id: string;
+      ticketId: string;
+      displayNumber: string;
+      notes?: string;
+      quotedPrice?: number;
+      lifecycle: ReturnType<typeof deriveAuthoritativeLifecycleState>;
+    }> = [];
+
+    for (const t of tickets) {
+      const rxMatch = prescriptions.find((p) => p.id === t.id || p.prescription_number === t.ticket_number);
+      if (rxMatch) matchedRxIds.add(rxMatch.id);
+      const ordMatch = orders.find((o) => o.id === t.order_id || o.ticket_id === t.id || o.prescription_id === t.id);
+      const taskMatch = deliveryTasks.find(
+        (d) =>
+          d.id === t.delivery_task_id ||
+          d.prescription_id === t.id ||
+          (t.order_id && d.order_id === t.order_id)
+      );
+      const lifecycle = deriveAuthoritativeLifecycleState({
+        ticket: t,
+        order: ordMatch,
+        deliveryTask: taskMatch,
+        prescriptionUpload: rxMatch,
+      });
+      combined.push({
+        id: t.id,
+        ticketId: t.id,
+        displayNumber: t.ticket_number || t.id,
+        notes: t.customer_notes || (t.ticket_type === 'otc_order' ? `OTC Order (${t.order_items?.length || 1} items) · ${t.pharmacy_name}` : `${t.pharmacy_name} · ${t.delivery_type === 'collection' ? 'Pickup' : 'Delivery'}`),
+        quotedPrice: t.quotation?.grand_total_kes || ordMatch?.total_amount,
+        lifecycle,
+      });
+    }
+
+    for (const rx of prescriptions) {
+      if (matchedRxIds.has(rx.id)) continue;
+      const ordMatch = orders.find((o) => o.prescription_id === rx.id || o.id === rx.id);
+      const taskMatch = deliveryTasks.find((d) => d.prescription_id === rx.id || (ordMatch && d.order_id === ordMatch.id));
+      const lifecycle = deriveAuthoritativeLifecycleState({
+        prescriptionUpload: rx,
+        order: ordMatch,
+        deliveryTask: taskMatch,
+      });
+      combined.push({
+        id: rx.id,
+        ticketId: rx.id,
+        displayNumber: rx.prescription_number || rx.id,
+        notes: rx.customer_notes || 'Prescription uploaded for pharmacy dispensing',
+        quotedPrice: rx.quoted_price,
+        lifecycle,
+      });
+    }
+
+    return combined;
+  }, [tickets, prescriptions, orders, deliveryTasks]);
+
+  const activePrescriptions = rxRecords.filter(
+    (item) => !item.lifecycle.isCompleted && !item.lifecycle.isTerminal
   );
+
   const upcomingConsultations = [
     ...appointments
       .filter((a) => ['pending_payment', 'confirmed', 'awaiting_consultation', 'in_progress'].includes(a.status))
@@ -112,7 +185,13 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
       })),
     ...consultations.filter((c) => c.status === 'scheduled'),
   ];
-  const unpaidOrders = orders.filter((o) => o.payment_status === 'pending');
+
+  const unpaidOrders = orders.filter((o) => {
+    const tktMatch = tickets.find((t) => t.id === o.ticket_id || t.order_id === o.id || t.id === o.prescription_id);
+    const taskMatch = deliveryTasks.find((d) => d.order_id === o.id || d.id === o.delivery_task_id);
+    const lifecycle = deriveAuthoritativeLifecycleState({ order: o, ticket: tktMatch, deliveryTask: taskMatch });
+    return !lifecycle.isPaid && !lifecycle.isCompleted && !lifecycle.isTerminal;
+  });
   const nearestPharmacies = pharmacies.slice(0, 3);
 
   return (
@@ -133,7 +212,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
 
           <div className="mt-6 flex flex-wrap gap-3">
             <button
-              onClick={() => onNavigate('prescriptions')}
+              onClick={() => onNavigate('prescriptions', { rxMode: 'upload' })}
               className="py-2.5 px-4 bg-white text-emerald-900 hover:bg-emerald-50 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
             >
               <Upload className="w-4 h-4 text-emerald-600" />
@@ -163,7 +242,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
       {/* Quick Action Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <button
-          onClick={() => onNavigate('prescriptions')}
+          onClick={() => onNavigate('prescriptions', { rxMode: 'upload' })}
           className="p-4 bg-white hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 rounded-xl transition-all shadow-xs text-left group cursor-pointer"
         >
           <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
@@ -233,7 +312,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                 </span>
               </div>
               <button
-                onClick={() => onNavigate('prescriptions')}
+                onClick={() => onNavigate('prescriptions', { rxMode: 'history' })}
                 className="text-xs text-emerald-700 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <span>View all</span>
@@ -246,7 +325,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                 <div className="text-center py-6 text-slate-500 space-y-2">
                   <p className="text-xs">You have no pending prescription orders.</p>
                   <button
-                    onClick={() => onNavigate('prescriptions')}
+                    onClick={() => onNavigate('prescriptions', { rxMode: 'upload' })}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -255,34 +334,30 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {activePrescriptions.slice(0, 3).map((rx) => (
+                  {activePrescriptions.slice(0, 3).map((item) => (
                     <div
-                      key={rx.id}
-                      onClick={() => onNavigate('prescriptions')}
+                      key={item.id}
+                      onClick={() =>
+                        onNavigate('prescriptions', { rxMode: 'history', ticketId: item.ticketId })
+                      }
                       className="p-3.5 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200/80 flex items-center justify-between transition-colors cursor-pointer"
                     >
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-bold text-slate-800">{rx.prescription_number}</span>
-                          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                            rx.status === 'quoted'
-                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
-                              : rx.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-900'
-                              : 'bg-blue-100 text-blue-900'
-                          }`}>
-                            {rx.status.replace('_', ' ')}
+                          <span className="font-mono text-xs font-bold text-slate-800">{item.displayNumber}</span>
+                          <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${getCustomerLifecycleBadgeClass(item.lifecycle.tone)}`}>
+                            {item.lifecycle.customerLabel}
                           </span>
                         </div>
                         <p className="text-xs text-slate-600 mt-1">
-                          {rx.customer_notes || 'Prescription uploaded for pharmacy dispensing'}
+                          {item.notes || 'Prescription uploaded for pharmacy dispensing'}
                         </p>
                       </div>
 
                       <div className="text-right">
-                        {rx.quoted_price ? (
+                        {item.quotedPrice ? (
                           <div className="text-xs font-bold text-slate-900">
-                            KES {rx.quoted_price.toLocaleString()}
+                            KES {item.quotedPrice.toLocaleString()}
                           </div>
                         ) : (
                           <span className="text-[11px] text-slate-500">Awaiting quotation</span>
@@ -468,7 +543,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                 You have unpaid orders awaiting SasaPay / M-Pesa checkout.
               </p>
               <button
-                onClick={() => onNavigate('orders')}
+                onClick={() => onNavigate('orders', { orderId: unpaidOrders[0]?.id })}
                 className="w-full py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <CreditCard className="w-3.5 h-3.5" />
