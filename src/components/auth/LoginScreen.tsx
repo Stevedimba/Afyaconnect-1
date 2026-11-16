@@ -340,7 +340,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </span>
             </div>
             <p className="hidden md:block text-xs text-slate-400 mt-0.5 truncate">
-              Integrated Clinical Pharmacy &amp; Patient Telehealth Platform
+              Healthcare made simple, connected and accessible
             </p>
           </div>
         </div>
@@ -848,8 +848,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 Welcome to AfyaConnect
               </h2>
               <p className="text-xs sm:text-sm text-slate-300 mt-1.5 leading-relaxed">
-                Your connected platform for pharmacy services, healthcare access and medicine delivery.{' '}
-                <span className="font-medium text-cyan-300">Choose how you want to use AfyaConnect.</span>
+                Your Platform for Telehealth, Pharmacy, Therapy &amp; Medicine delivery Services
               </p>
             </div>
 
