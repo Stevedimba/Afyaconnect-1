@@ -1029,7 +1029,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             <div>
               <p className="text-slate-500">Practice Mode</p>
               <p className="font-semibold text-slate-900">
-                {facility.practice_mode === 'individual' ? 'Individual Practitioner Practice' : 'Multi-Professional Healthcare Centre'}
+                {facility.practice_mode === 'individual' ? 'Individual Practitioner Practice' : 'Corporate /Multi-Professional Centre'}
               </p>
             </div>
             <div>

@@ -1140,7 +1140,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   {facilityType === 'professional_centre'
                     ? practiceMode === 'individual'
                       ? 'Individual Practice'
-                      : 'Multi-Professional Centre'
+                      : 'Corporate /Multi-Professional Centre'
                     : 'Pharmacy Facility'}
                 </span>
               </div>
@@ -1386,7 +1386,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2 font-bold text-xs text-slate-900">
                               <Users className="w-4 h-4 text-cyan-700" />
-                              <span>Multi-Professional Healthcare Centre</span>
+                              <span>Corporate /Multi-Professional Centre</span>
                             </div>
                             {practiceMode === 'multi_professional' && (
                               <CheckCircle2 className="w-4 h-4 text-cyan-700 shrink-0" />
@@ -3089,7 +3089,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     <Building2 className="w-4 h-4 text-emerald-600" />
                     <span>
                       {facilityType === 'professional_centre'
-                        ? `Professional Centre (${practiceMode === 'individual' ? 'Individual Practice' : 'Multi-Professional Centre'})`
+                        ? `Professional Centre (${practiceMode === 'individual' ? 'Individual Practice' : 'Corporate /Multi-Professional Centre'})`
                         : 'Pharmacy Facility'}
                     </span>
                   </div>
