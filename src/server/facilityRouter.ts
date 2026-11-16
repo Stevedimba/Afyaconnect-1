@@ -606,7 +606,18 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       kyc_status: 'pending',
       kyc_documents: formattedKyc,
       payment_record: paymentRecord,
-      consultation_config: facType === 'professional_centre' ? defaultConsultationConfig() : undefined,
+      consultation_config:
+        facType === 'professional_centre'
+          ? {
+              ...defaultConsultationConfig(),
+              physical_enabled: practitioner_profile?.physical_enabled !== false,
+              phone_enabled: practitioner_profile?.phone_enabled !== false,
+              video_enabled: practitioner_profile?.video_enabled !== false,
+              chat_enabled: practitioner_profile?.chat_enabled !== false,
+              start_time: is_24_hours ? '00:00' : '08:00',
+              end_time: is_24_hours ? '23:59' : '18:00',
+            }
+          : undefined,
       consultation_rooms:
         facType === 'professional_centre'
           ? [
