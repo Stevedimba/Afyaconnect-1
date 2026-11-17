@@ -3297,7 +3297,17 @@ export const api = {
   },
 
   getTicketAttachmentUrl(ticketId: string, download = false): string {
-    return `/api/tickets/${encodeURIComponent(ticketId)}/attachment${download ? '?download=true' : ''}`;
+    const params = new URLSearchParams();
+    if (download) params.set('download', 'true');
+    if (hasActiveSession && currentSession?.id) {
+      if (currentSession.role === 'patient') {
+        params.set('cid', currentSession.id);
+      } else {
+        params.set('uid', currentSession.id);
+      }
+    }
+    const qs = params.toString();
+    return `/api/tickets/${encodeURIComponent(ticketId)}/attachment${qs ? `?${qs}` : ''}`;
   },
 
   async packTicketMedication(id: string, payload: { notes?: string; user_name?: string; user_role?: string }): Promise<{ success: boolean; ticket: PrescriptionTicket }> {
@@ -4079,6 +4089,24 @@ export const api = {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(exceptionData),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async initiateMaskedCourierCall(id: string): Promise<{
+    success: boolean;
+    bridge_reference: string;
+    masked_recipient: string;
+    caller_id_displayed: string;
+    message: string;
+  }> {
+    const res = await fetch(`/api/courier/deliveries/${id}/masked-call`, {
+      method: 'POST',
+      headers: getHeaders(),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -5122,6 +5150,32 @@ export const api = {
 
   async getFacilityDashboard(facilityId: string): Promise<{
     facility: PharmacyTenant;
+    organisation_governance?: {
+      facility_code: string;
+      subscription_plan: string;
+      status: string;
+      administrator: { name: string; email: string; phone: string; user_id?: string };
+      clinical_director: {
+        name?: string;
+        reg_number?: string;
+        licensing_body?: string;
+        category_id?: string;
+        email?: string;
+        phone?: string;
+        user_id?: string;
+        professional_id?: string;
+      };
+      staff_accounts_count: number;
+    };
+    staff_accounts?: Array<{
+      id: string;
+      name: string;
+      email: string;
+      phone: string;
+      role: string;
+      status: string;
+      last_login?: string;
+    }>;
     consultation_config: FacilityConsultationConfig;
     consultation_rooms: ConsultationRoom[];
     professionals: ProfessionalProfile[];
@@ -5133,6 +5187,32 @@ export const api = {
     stats: any;
   }> {
     const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dashboard`, { headers: getHeaders() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async updateFacilityGovernance(
+    facilityId: string,
+    payload: {
+      administrator_name?: string;
+      administrator_email?: string;
+      administrator_phone?: string;
+      clinical_director_prof_id?: string;
+      clinical_director_name?: string;
+      clinical_director_reg_number?: string;
+      clinical_director_licensing_body?: string;
+      clinical_director_category_id?: string;
+      clinical_director_email?: string;
+      clinical_director_phone?: string;
+      create_clinical_director_login?: boolean;
+      clinical_director_password?: string;
+    }
+  ): Promise<any> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/governance`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
     return res.json();
   },

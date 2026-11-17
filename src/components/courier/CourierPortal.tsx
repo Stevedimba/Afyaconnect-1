@@ -305,6 +305,23 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
     }
   };
 
+  // Controlled Masked Call Bridge (No personal customer phone number exposed to courier UI)
+  const handleMaskedCallRecipient = async (task: DeliveryTask) => {
+    setIsActionPending(true);
+    try {
+      const res = await api.initiateMaskedCourierCall(task.id);
+      setFeedbackMessage({
+        type: 'success',
+        message: res.message || `Masked relay ${res.bridge_reference} initiated (${res.masked_recipient}).`,
+      });
+      setTimeout(() => setFeedbackMessage(null), 5000);
+    } catch (e: any) {
+      setFeedbackMessage({ type: 'error', message: e.message || 'Could not initiate masked call relay.' });
+    } finally {
+      setIsActionPending(false);
+    }
+  };
+
   // Proof of Delivery Verification (Customer OTP or Supervisor Override)
   const handleConfirmPod = async () => {
     if (!selectedTaskForAction) return;
@@ -660,13 +677,11 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                           <span className="px-2.5 py-1 rounded bg-blue-600 text-white font-mono font-bold text-xs uppercase tracking-wide">
                             {task.task_code || '#AC-ORDER'}
                           </span>
-                          {(task.order_number || task.ticket_number || task.order_id || task.prescription_id) && (
-                            <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono font-semibold text-[11px] border border-slate-700">
-                              Ref: {task.order_number || task.ticket_number || task.order_id || task.prescription_id}
-                            </span>
-                          )}
-                          <span className="px-2 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-800/70 text-[10px] font-bold uppercase">
-                            {task.order_type === 'prescription' ? 'Prescription Rx' : task.order_type === 'otc' ? 'OTC Order' : 'Dispensary Order'}
+                          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono font-semibold text-[11px] border border-slate-700">
+                            {task.generic_package_ref || `PKG-${(task.task_code || task.id.slice(-6)).replace(/^#/, '')}`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-slate-800/80 text-cyan-300 border border-slate-700 text-[10px] font-bold uppercase">
+                            Sealed Pharmacy Package
                           </span>
                           {task.tamper_seal_number && (
                             <span className="px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-800/70 font-mono text-[10px] font-semibold">
@@ -676,13 +691,13 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-xs text-slate-400">Payable Fee:</span>
-                          <span className="text-lg font-bold font-mono text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded border border-emerald-800/80">
+                          <span className="text-lg font-bold font-mono tabular-nums text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded border border-emerald-800/80">
                             KES {feePayable.toLocaleString()}
                           </span>
                         </div>
                       </div>
 
-                      {/* Pickup & Drop-Off Itinerary + Synchronised Pharmacy & Order Manifest */}
+                      {/* Pickup & Drop-Off Itinerary + Generic Package Logistics */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                         {/* Step A: Pickup Pharmacy */}
                         <div className="p-3 bg-slate-900 rounded-xl border border-slate-800 space-y-1.5">
@@ -720,42 +735,27 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                           <p className="text-slate-400">
                             Recipient: <strong className="text-slate-200">{task.recipient_name}</strong> · Window: {task.delivery_window || 'Standard'}
                           </p>
-                          {task.contact_phone && (
-                            <p className="text-slate-400 flex items-center gap-1 font-mono text-[11px]">
-                              <Phone className="w-3 h-3 text-orange-400 shrink-0" />
-                              <span>{task.contact_phone}</span>
-                            </p>
-                          )}
+                          <p className="text-slate-400 flex items-center gap-1 font-mono text-[11px]">
+                            <Phone className="w-3 h-3 text-orange-400 shrink-0" />
+                            <span>{task.masked_contact_phone || 'Masked Contact Relay Ready'}</span>
+                          </p>
                         </div>
                       </div>
 
-                      {/* Synchronised Package Manifest */}
-                      {(task.order_items && task.order_items.length > 0) || task.medication_summary ? (
-                        <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-1.5">
-                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            <span className="flex items-center gap-1">
-                              <Package className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>Order Manifest ({task.order_items?.length || task.item_count || 1} item(s))</span>
-                            </span>
-                            {task.cold_chain_required && <span className="text-cyan-300">Cold Chain</span>}
-                          </div>
-                          {task.order_items && task.order_items.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {task.order_items.map((it, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200"
-                                >
-                                  <strong className="text-emerald-300">{it.quantity}×</strong> {it.name}
-                                  {it.strength ? ` (${it.strength})` : ''}
-                                </span>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-slate-300 text-[11px]">{task.medication_summary}</p>
-                          )}
+                      {/* Generic Package & POD Requirements (Zero Clinical Disclosure) */}
+                      <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <span className="flex items-center gap-1">
+                            <Package className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Sealed Parcel Logistics ({task.item_count || 1} sealed package unit(s))</span>
+                          </span>
+                          {task.cold_chain_required && <span className="text-cyan-300">Cold Chain Handling</span>}
                         </div>
-                      ) : null}
+                        <p className="text-slate-300 text-[11px]">
+                          POD Requirement: <strong className="text-slate-100">{task.pod_requirement || 'Customer 6-digit OTP or Supervisor Override'}</strong>
+                          {(task.doorstep_instructions || task.delivery_notes) ? ` · Instructions: ${task.doorstep_instructions || task.delivery_notes}` : ''}
+                        </p>
+                      </div>
 
                       {/* Action Buttons: Large Touch Targets >= 44px */}
                       <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
@@ -842,11 +842,9 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                             <span className="font-mono font-bold text-sm text-white bg-slate-800 px-2.5 py-1 rounded">
                               {task.task_code || '#AC-ORDER'}
                             </span>
-                            {(task.order_number || task.ticket_number || task.order_id || task.prescription_id) && (
-                              <span className="font-mono text-xs font-semibold text-blue-300 bg-blue-950/70 px-2 py-0.5 rounded border border-blue-800/60">
-                                {task.order_number || task.ticket_number || task.order_id || task.prescription_id}
-                              </span>
-                            )}
+                            <span className="font-mono text-xs font-semibold text-blue-300 bg-blue-950/70 px-2 py-0.5 rounded border border-blue-800/60">
+                              {task.generic_package_ref || `PKG-${(task.task_code || task.id.slice(-6)).replace(/^#/, '')}`}
+                            </span>
                             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-orange-950 text-orange-300 border border-orange-800/80">
                               {task.status.replace(/_/g, ' ').toUpperCase()}
                             </span>
@@ -865,18 +863,18 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
 
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-xs text-slate-400">Agreed Courier Fee:</span>
-                          <span className="text-lg font-bold font-mono text-emerald-400 bg-emerald-950 px-3 py-1 rounded-xl border border-emerald-800">
+                          <span className="text-lg font-bold font-mono tabular-nums text-emerald-400 bg-emerald-950 px-3 py-1 rounded-xl border border-emerald-800">
                             KES {feePayable.toLocaleString()}
                           </span>
                         </div>
                       </div>
 
-                      {/* Synchronised Pharmacy & Order Verification Manifest (Prevents Order Mixup) */}
+                      {/* Delivery & Package Verification (Strict Non-Clinical Logistics Projection) */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1">
                             <Building2 className="w-3.5 h-3.5" />
-                            <span>Origin Pharmacy Details</span>
+                            <span>Collection Pharmacy</span>
                           </div>
                           <p className="font-bold text-white">
                             {task.pharmacy_name || 'AfyaConnect Dispensary'}{' '}
@@ -888,36 +886,38 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                           </p>
                           <p className="text-slate-400">{task.pharmacy_address || 'Dispensary Location'}</p>
                           {task.pharmacy_phone && (
-                            <p className="text-slate-400 font-mono text-[11px]">Tel: {task.pharmacy_phone}</p>
+                            <p className="text-slate-400 font-mono text-[11px]">Collection Desk: {task.pharmacy_phone}</p>
                           )}
+                          <p className="text-[11px] text-slate-400">
+                            Package Ref:{' '}
+                            <strong className="font-mono text-slate-200">
+                              {task.generic_package_ref || `PKG-${(task.task_code || task.id.slice(-6)).replace(/^#/, '')}`}
+                            </strong>{' '}
+                            · Sealed Pharmacy Package ({task.item_count || 1} unit(s))
+                          </p>
                         </div>
-                        <div className="space-y-1 md:border-l md:border-slate-800 md:pl-3">
+                        <div className="space-y-1.5 md:border-l md:border-slate-800 md:pl-3">
                           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-emerald-400">
                             <span className="flex items-center gap-1">
                               <Package className="w-3.5 h-3.5" />
-                              <span>Order &amp; Item Verification</span>
+                              <span>DELIVERY &amp; PACKAGE VERIFICATION</span>
                             </span>
-                            <span className="text-slate-400">
-                              {task.order_type === 'prescription' ? 'Prescription Rx' : task.order_type === 'otc' ? 'OTC' : 'Dispensary'}
-                            </span>
+                            <span className="text-amber-300 font-mono">{task.tamper_seal_number || 'SEAL-VERIFIED'}</span>
                           </div>
                           <p className="text-slate-200">
-                            Recipient: <strong>{task.recipient_name}</strong> ({task.contact_phone || 'On file'})
+                            Recipient: <strong>{task.recipient_name}</strong> ·{' '}
+                            <span className="font-mono text-slate-300">{task.masked_contact_phone || '+254 7•• ••• 000'}</span>
                           </p>
-                          {task.order_items && task.order_items.length > 0 ? (
-                            <ul className="space-y-0.5 text-[11px] text-slate-300 pt-0.5">
-                              {task.order_items.map((it, idx) => (
-                                <li key={idx} className="flex items-center justify-between gap-2">
-                                  <span className="truncate">
-                                    • <strong>{it.quantity}×</strong> {it.name}
-                                    {it.strength ? ` (${it.strength})` : ''}
-                                  </span>
-                                  {it.dosage_form && <span className="text-[10px] text-slate-500 shrink-0">{it.dosage_form}</span>}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className="text-[11px] text-slate-400">{task.medication_summary || `${task.item_count || 1} sealed package(s)`}</p>
+                          <p className="text-slate-300">
+                            Drop-off Address: <strong className="text-white">{task.delivery_address}</strong>
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            POD Requirement: <strong className="text-emerald-300">{task.pod_requirement || 'Customer 6-digit OTP or Supervisor Override'}</strong>
+                          </p>
+                          {(task.doorstep_instructions || task.delivery_notes) && (
+                            <p className="text-[11px] text-amber-300/90">
+                              Instructions: {task.doorstep_instructions || task.delivery_notes}
+                            </p>
                           )}
                         </div>
                       </div>
@@ -1043,9 +1043,13 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                           <div className="p-3 bg-slate-900 rounded-lg space-y-1 text-xs">
                             <p className="font-bold text-white text-sm">Recipient: {task.recipient_name}</p>
                             <p className="text-slate-300 font-medium">Destination: {task.delivery_address}</p>
-                            <p className="text-slate-400">Phone: {task.contact_phone || 'Customer contact on file'}</p>
-                            {task.delivery_notes && (
-                              <p className="text-amber-300/80 pt-1">Notes: {task.delivery_notes}</p>
+                            <p className="text-slate-400 font-mono">
+                              Masked Contact: {task.masked_contact_phone || '+254 7•• ••• 000'}
+                            </p>
+                            {(task.doorstep_instructions || task.delivery_notes) && (
+                              <p className="text-amber-300/80 pt-1">
+                                Instructions: {task.doorstep_instructions || task.delivery_notes}
+                              </p>
                             )}
                           </div>
 
@@ -1059,13 +1063,15 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                               <Navigation className="w-4 h-4 text-orange-400" />
                               <span>Navigate via Google Maps</span>
                             </a>
-                            <a
-                              href={`tel:${task.contact_phone}`}
-                              className="w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 border border-slate-700"
+                            <button
+                              type="button"
+                              disabled={isActionPending}
+                              onClick={() => handleMaskedCallRecipient(task)}
+                              className="w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 border border-slate-700 cursor-pointer"
                             >
                               <Phone className="w-4 h-4 text-emerald-400" />
-                              <span>Call Customer</span>
-                            </a>
+                              <span>Call Recipient (Masked Relay)</span>
+                            </button>
                           </div>
 
                           <button
@@ -1255,11 +1261,9 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono font-bold text-white">{task.task_code || '#AC-ORDER'}</span>
-                        {(task.order_number || task.ticket_number) && (
-                          <span className="font-mono text-[11px] text-slate-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                            {task.order_number || task.ticket_number}
-                          </span>
-                        )}
+                        <span className="font-mono text-[11px] text-slate-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
+                          {task.generic_package_ref || `PKG-${(task.task_code || task.id.slice(-6)).replace(/^#/, '')}`}
+                        </span>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             task.status === 'delivered'
@@ -1540,18 +1544,16 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
               <div className="flex items-center justify-between">
                 <span className="font-bold text-cyan-300">{selectedTaskForAction.pharmacy_name}</span>
                 <span className="font-mono text-[11px] text-slate-400">
-                  {selectedTaskForAction.order_number || selectedTaskForAction.ticket_number || selectedTaskForAction.task_code}
+                  {selectedTaskForAction.generic_package_ref || selectedTaskForAction.task_code}
                 </span>
               </div>
               <p className="text-slate-300">
                 Recipient: <strong>{selectedTaskForAction.recipient_name}</strong> · Seal:{' '}
                 <strong className="font-mono text-amber-300">{selectedTaskForAction.tamper_seal_number || 'Check Bag'}</strong>
               </p>
-              {selectedTaskForAction.order_items && selectedTaskForAction.order_items.length > 0 && (
-                <p className="text-[11px] text-slate-400">
-                  Items: {selectedTaskForAction.order_items.map((it) => `${it.quantity}× ${it.name}`).join(', ')}
-                </p>
-              )}
+              <p className="text-[11px] text-slate-400">
+                Sealed Pharmacy Package · {selectedTaskForAction.item_count || 1} sealed unit(s)
+              </p>
             </div>
 
             <p className="text-xs text-slate-300">
@@ -1634,9 +1636,9 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
               <div className="space-y-3">
                 <div className="p-2.5 bg-slate-950 rounded-xl border border-slate-800 text-[11px] space-y-0.5 text-slate-300">
                   <div>
-                    Order Ref:{' '}
+                    Package Ref:{' '}
                     <strong className="font-mono text-white">
-                      {selectedTaskForAction.order_number || selectedTaskForAction.ticket_number || selectedTaskForAction.task_code}
+                      {selectedTaskForAction.generic_package_ref || selectedTaskForAction.task_code}
                     </strong>{' '}
                     · Pharmacy: <strong>{selectedTaskForAction.pharmacy_name}</strong>
                   </div>

@@ -403,7 +403,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
           (t.patient_number && t.patient_number.toLowerCase().includes(q)) ||
           (t.task_code && t.task_code.toLowerCase().includes(q)) ||
           t.id.toLowerCase().includes(q) ||
-          t.contact_phone.includes(q)
+          (t.contact_phone && t.contact_phone.includes(q))
       );
     }
 

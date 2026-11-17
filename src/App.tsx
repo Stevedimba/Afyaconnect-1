@@ -213,7 +213,7 @@ export default function App() {
       setActiveTab('finance:dashboard');
     } else if (user.role === 'corporate_admin') {
       setActiveTab('corporate_portal');
-    } else if (user.role === 'admin' || user.role === 'centre_admin' || user.role === 'professional') {
+    } else if (user.role === 'admin' || user.role === 'centre_admin' || user.role === 'clinical_director' || user.role === 'professional') {
       setActiveTab('dashboard');
     } else if (user.role === 'pharmacist' || user.role === 'pharmTech') {
       setActiveTab('dashboard');
@@ -335,7 +335,7 @@ export default function App() {
       setActiveTab('finance:dashboard');
     } else if (newRole === 'corporate_admin') {
       setActiveTab('corporate_portal');
-    } else if (newRole === 'admin' || newRole === 'centre_admin' || newRole === 'professional') {
+    } else if (newRole === 'admin' || newRole === 'centre_admin' || newRole === 'clinical_director' || newRole === 'professional') {
       setActiveTab('dashboard');
     } else if (newRole === 'pharmacist' || newRole === 'pharmTech') {
       setActiveTab('dashboard');
@@ -649,6 +649,7 @@ export default function App() {
 
           {/* PROFESSIONAL CENTRE WORKSPACE (CENTRE ADMIN, INDIVIDUAL PRACTITIONER, OR ADMIN OF CENTRE) */}
           {(currentRole === 'centre_admin' ||
+            currentRole === 'clinical_director' ||
             currentRole === 'professional' ||
             (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
             <ProfessionalCentreDashboard
@@ -794,7 +795,7 @@ export default function App() {
           )}
 
           {/* FALLBACK VIEW FOR UNMAPPED ROLES */}
-          {!['superadmin', 'finance_officer', 'corporate_admin', 'admin', 'centre_admin', 'professional', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
+          {!['superadmin', 'finance_officer', 'corporate_admin', 'admin', 'centre_admin', 'clinical_director', 'professional', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
             <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
               <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center font-bold">
                 !

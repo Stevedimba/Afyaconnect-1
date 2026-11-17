@@ -19,6 +19,9 @@ import {
   X,
   ShieldCheck,
   ChevronRight,
+  ChevronLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   Search,
   Building2,
@@ -91,10 +94,31 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
   );
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('afya_cust_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [hoveredTooltip, setHoveredTooltip] = useState<{ label: string; badge?: string; top: number } | null>(null);
   const [publicFacilities, setPublicFacilities] = useState<any[]>([]);
   const [discoverFilter, setDiscoverFilter] = useState<'all' | 'pharmacy' | 'professional_centre'>('all');
   const [discoverSearch, setDiscoverSearch] = useState('');
   const [selectedCentreId, setSelectedCentreId] = useState<string | undefined>(undefined);
+
+  const toggleSidebarCollapsed = () => {
+    setHoveredTooltip(null);
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('afya_cust_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  };
 
   const navigateCustomer = (tabId: string, options?: CustomerNavOptions) => {
     setActiveTab(tabId);
@@ -187,203 +211,357 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
     }
   };
 
-  const navItems = [
-    { id: 'home', label: 'Home', icon: <Home className="w-4 h-4" /> },
-    { id: 'discover', label: 'Discover', icon: <Search className="w-4 h-4" /> },
-    { id: 'pharmacies', label: 'Pharmacies', icon: <MapPin className="w-4 h-4" /> },
-    { id: 'consultations', label: 'Professionals', icon: <Stethoscope className="w-4 h-4" /> },
-    { id: 'order-medicine', label: 'Order Medicine', icon: <Pill className="w-4 h-4" /> },
-    { id: 'prescriptions', label: 'My Prescriptions', icon: <Upload className="w-4 h-4" /> },
-    { id: 'appointments', label: 'Appointments', icon: <Calendar className="w-4 h-4" /> },
-    { id: 'my-consultations', label: 'My Consultations', icon: <Stethoscope className="w-4 h-4" /> },
-    { id: 'orders', label: 'My Orders', icon: <Package className="w-4 h-4" /> },
-    { id: 'payments', label: 'Payments', icon: <CreditCard className="w-4 h-4" /> },
-    { id: 'records', label: 'Health Records', icon: <FileText className="w-4 h-4" /> },
-    { id: 'vitals', label: 'Vitals', icon: <Activity className="w-4 h-4" /> },
+  const navSections: Array<{
+    title: string;
+    items: Array<{ id: string; label: string; icon: React.ReactNode; badge?: string }>;
+  }> = [
     {
-      id: 'notifications',
-      label: 'Notifications',
-      icon: <Bell className="w-4 h-4" />,
-      badge: unreadNotificationsCount > 0 ? String(unreadNotificationsCount) : undefined,
+      title: 'MAIN',
+      items: [
+        { id: 'home', label: 'Home', icon: <Home className="w-4 h-4 shrink-0" /> },
+        { id: 'discover', label: 'Discover', icon: <Search className="w-4 h-4 shrink-0" /> },
+        { id: 'pharmacies', label: 'Pharmacies', icon: <MapPin className="w-4 h-4 shrink-0" /> },
+        { id: 'consultations', label: 'Professionals', icon: <Stethoscope className="w-4 h-4 shrink-0" /> },
+      ],
     },
-    { id: 'profile', label: 'My Profile', icon: <User className="w-4 h-4" /> },
-    { id: 'help', label: 'Help', icon: <HelpCircle className="w-4 h-4" /> },
+    {
+      title: 'HEALTHCARE SERVICES',
+      items: [
+        { id: 'order-medicine', label: 'Order Medicine', icon: <Pill className="w-4 h-4 shrink-0" /> },
+        { id: 'prescriptions', label: 'My Prescriptions', icon: <Upload className="w-4 h-4 shrink-0" /> },
+        { id: 'appointments', label: 'Appointments', icon: <Calendar className="w-4 h-4 shrink-0" /> },
+        { id: 'my-consultations', label: 'My Consultations', icon: <Stethoscope className="w-4 h-4 shrink-0" /> },
+        { id: 'orders', label: 'My Orders', icon: <Package className="w-4 h-4 shrink-0" /> },
+        { id: 'records', label: 'Health Records', icon: <FileText className="w-4 h-4 shrink-0" /> },
+        { id: 'vitals', label: 'Vitals', icon: <Activity className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
+      title: 'ACCOUNT',
+      items: [
+        { id: 'payments', label: 'Payments & Wallet', icon: <CreditCard className="w-4 h-4 shrink-0" /> },
+        {
+          id: 'notifications',
+          label: 'Notifications',
+          icon: <Bell className="w-4 h-4 shrink-0" />,
+          badge: unreadNotificationsCount > 0 ? String(unreadNotificationsCount) : undefined,
+        },
+        { id: 'profile', label: 'My Profile', icon: <User className="w-4 h-4 shrink-0" /> },
+        { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4 shrink-0" /> },
+      ],
+    },
   ];
 
+  const handleNavSelect = (itemId: string) => {
+    if (itemId === 'prescriptions') {
+      navigateCustomer('prescriptions', { rxMode: 'history' });
+    } else {
+      navigateCustomer(itemId);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-hidden">
       {/* Top Header Bar */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          {/* Brand */}
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 h-16 shrink-0">
+        <div className="w-full px-4 sm:px-6 h-full flex items-center justify-between gap-3">
+          {/* Brand + Mobile Menu Trigger */}
+          <div className="flex items-center gap-3 min-w-0">
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
-              aria-label="Toggle menu"
+              className="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+              aria-label="Toggle navigation drawer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
 
             <div
               onClick={() => navigateCustomer('home')}
-              className="flex items-center gap-2.5 cursor-pointer"
+              className="flex items-center gap-2.5 cursor-pointer min-w-0"
             >
-              <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-base shadow-xs">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-white text-base shrink-0">
                 A
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-900 tracking-tight text-base">AFYACONNECT CUSTOMER PORTAL</span>
+                  <span className="font-bold text-slate-900 tracking-tight text-sm sm:text-base truncate">
+                    AFYACONNECT CUSTOMER PORTAL
+                  </span>
                 </div>
-                <p className="text-[11px] text-slate-500 hidden sm:block">Discover · Book · Consult · Pay · Follow Up</p>
+                <p className="text-[11px] text-slate-500 hidden sm:block truncate">
+                  Discover · Book · Consult · Pay · Follow Up
+                </p>
               </div>
             </div>
           </div>
 
           {/* Quick Actions & Profile menu */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
+              type="button"
               onClick={() => navigateCustomer('prescriptions', { rxMode: 'upload' })}
-              className="hidden sm:flex items-center gap-1.5 py-1.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Upload Rx</span>
+              <Upload className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Upload Prescription</span>
+              <span className="sm:hidden">Upload Rx</span>
             </button>
 
             {/* Notifications Bell */}
             <button
+              type="button"
               onClick={() => navigateCustomer('notifications')}
               className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 relative cursor-pointer"
               aria-label="Notifications"
             >
               <Bell className="w-5 h-5" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-600 text-white font-bold text-[10px] flex items-center justify-center">
+                <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-600 text-white font-bold text-[10px] tabular-nums flex items-center justify-center">
                   {unreadNotificationsCount}
                 </span>
               )}
             </button>
 
-            {/* Patient Profile Pill & Logout */}
+            {/* Patient Profile & Logout */}
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
               <button
+                type="button"
                 onClick={() => navigateCustomer('profile')}
                 className="flex items-center gap-2 p-1 rounded-lg hover:bg-slate-100 text-left cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-xs">
+                <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-xs shrink-0">
                   {(customer?.full_name || currentUser.name || 'P')[0]}
                 </div>
-                <div className="hidden md:block">
-                  <div className="text-xs font-bold text-slate-900 leading-tight">
+                <div className="hidden lg:block">
+                  <div className="text-xs font-bold text-slate-900 leading-tight whitespace-nowrap">
                     {customer?.full_name || currentUser.name}
                   </div>
-                  <div className="text-[10px] font-mono text-emerald-700">
+                  <div className="text-[10px] font-mono text-emerald-700 whitespace-nowrap">
                     {customer?.customer_id || 'AFYA-PT-001'}
                   </div>
                 </div>
               </button>
 
               <button
+                type="button"
                 onClick={onLogout}
                 className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                 title="Sign Out of Customer Portal"
+                aria-label="Sign Out"
               >
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* Desktop 13-Tab Navigation Bar */}
-        <div className="hidden lg:block bg-slate-900 border-t border-slate-800 overflow-x-auto scrollbar-none">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 py-1 text-xs">
-            {navItems.map((item) => {
-              const isActive = activeTab === item.id;
-
-              return (
-                <button
-                  key={item.id}
-                  onClick={() =>
-                    item.id === 'prescriptions'
-                      ? navigateCustomer('prescriptions', { rxMode: 'history' })
-                      : navigateCustomer(item.id)
-                  }
-                  className={`py-2 px-3 rounded-lg font-medium whitespace-nowrap transition-colors flex items-center gap-2 cursor-pointer ${
-                    isActive
-                      ? 'bg-emerald-600 text-white font-bold shadow-xs'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                  {item.badge && (
-                    <span className="px-1.5 py-0.2 rounded-full font-bold text-[10px] bg-emerald-400 text-slate-950">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
           </div>
         </div>
       </header>
 
-      {/* Mobile Drawer Menu */}
+      {/* Mobile Slide-Out Navigation Drawer (< md) */}
       {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm">
-          <div className="bg-slate-900 text-white w-72 h-full p-5 space-y-4 overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <span className="font-bold text-sm">Customer Navigation</span>
-              <button onClick={() => setMobileMenuOpen(false)} className="p-1">
-                <X className="w-5 h-5 text-slate-400" />
-              </button>
-            </div>
-
-            <div className="space-y-1">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => {
-                    if (item.id === 'prescriptions') {
-                      navigateCustomer('prescriptions', { rxMode: 'history' });
-                    } else {
-                      navigateCustomer(item.id);
-                    }
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-between text-left transition-colors cursor-pointer ${
-                    activeTab === item.id ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </div>
-                  {item.badge && (
-                    <span className="px-1.5 py-0.2 rounded-full font-bold text-[10px] bg-emerald-400 text-slate-950">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            <div className="pt-4 border-t border-slate-800">
+        <div className="md:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 bg-slate-900 text-white w-72 max-w-[85vw] h-full flex flex-col border-r border-slate-800">
+            <div className="flex items-center justify-between px-4 h-16 border-b border-slate-800 shrink-0">
+              <div>
+                <span className="font-bold text-sm text-white block">AfyaConnect</span>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  {customer?.customer_id || 'Customer Portal'}
+                </span>
+              </div>
               <button
-                onClick={onLogout}
-                className="w-full py-2.5 px-3 rounded-xl text-xs font-bold text-rose-400 hover:bg-rose-950/40 flex items-center gap-2 cursor-pointer"
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Close drawer"
               >
-                <LogOut className="w-4 h-4" />
-                <span>Log Out of Patient Portal</span>
+                <X className="w-5 h-5" />
               </button>
             </div>
-          </div>
+
+            <nav className="flex-1 overflow-y-auto p-3 space-y-5">
+              {navSections.map((section) => (
+                <div key={section.title} className="space-y-1">
+                  <div className="px-3 text-[10px] font-bold tracking-wider uppercase text-slate-500">
+                    {section.title}
+                  </div>
+                  {section.items.map((item) => {
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          handleNavSelect(item.id);
+                          setMobileMenuOpen(false);
+                        }}
+                        className={`w-full py-2.5 px-3 rounded-lg text-xs font-medium flex items-center justify-between text-left transition-colors cursor-pointer whitespace-nowrap ${
+                          isActive
+                            ? 'bg-emerald-600 text-white font-semibold'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          {item.icon}
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge && (
+                          <span className="px-1.5 py-0.5 rounded-md font-bold text-[10px] tabular-nums bg-emerald-400 text-slate-950">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
+
+            <div className="p-3 border-t border-slate-800 shrink-0">
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full py-2.5 px-3 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-950/40 flex items-center gap-2 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </aside>
         </div>
       )}
 
-      {/* Main Page Body */}
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1">
+      {/* Desktop & Tablet Sidebar + Dynamic Content Workspace */}
+      <div className="flex flex-1 min-w-0">
+        {/* Fixed Left Vertical Sidebar (Tablet & Desktop: md+) */}
+        <aside
+          className={`hidden md:flex flex-col shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 sticky top-16 h-[calc(100vh-4rem)] transition-all duration-200 z-30 ${
+            sidebarCollapsed ? 'w-[72px]' : 'w-64'
+          }`}
+        >
+          {/* Collapse / Expand Control */}
+          <div
+            className={`flex items-center border-b border-slate-800 px-3 py-2.5 shrink-0 ${
+              sidebarCollapsed ? 'justify-center' : 'justify-between'
+            }`}
+          >
+            {!sidebarCollapsed && (
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+                Patient Navigation
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
+
+          {/* Grouped Vertical Navigation */}
+          <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2.5 space-y-5">
+            {navSections.map((section) => (
+              <div key={section.title} className="space-y-1">
+                {!sidebarCollapsed ? (
+                  <div className="px-2.5 pb-1 text-[10px] font-bold tracking-wider uppercase text-slate-500 whitespace-nowrap">
+                    {section.title}
+                  </div>
+                ) : (
+                  <div className="border-t border-slate-800 my-1.5 mx-2" />
+                )}
+
+                {section.items.map((item) => {
+                  const isActive = activeTab === item.id;
+                  return (
+                    <div key={item.id} className="relative">
+                      <button
+                        type="button"
+                        title={sidebarCollapsed ? item.label : undefined}
+                        aria-label={item.label}
+                        onClick={() => handleNavSelect(item.id)}
+                        onMouseEnter={(e) => {
+                          if (!sidebarCollapsed) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setHoveredTooltip({
+                            label: item.label,
+                            badge: item.badge,
+                            top: rect.top + rect.height / 2,
+                          });
+                        }}
+                        onMouseLeave={() => setHoveredTooltip(null)}
+                        onFocus={(e) => {
+                          if (!sidebarCollapsed) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setHoveredTooltip({
+                            label: item.label,
+                            badge: item.badge,
+                            top: rect.top + rect.height / 2,
+                          });
+                        }}
+                        onBlur={() => setHoveredTooltip(null)}
+                        className={`w-full py-2 px-2.5 rounded-lg text-xs font-medium flex items-center transition-colors cursor-pointer whitespace-nowrap ${
+                          sidebarCollapsed ? 'justify-center' : 'justify-between gap-2'
+                        } ${
+                          isActive
+                            ? 'bg-emerald-600 text-white font-semibold'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className={`flex items-center min-w-0 ${sidebarCollapsed ? '' : 'gap-2.5'}`}>
+                          {item.icon}
+                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        </span>
+                        {!sidebarCollapsed && item.badge && (
+                          <span className="px-1.5 py-0.5 rounded-md font-bold text-[10px] tabular-nums bg-emerald-400 text-slate-950 shrink-0">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+
+          {/* Fixed Tooltip Portal for Collapsed Sidebar (never clipped by overflow-y-auto) */}
+          {sidebarCollapsed && hoveredTooltip && (
+            <div
+              role="tooltip"
+              style={{ top: `${hoveredTooltip.top}px` }}
+              className="pointer-events-none fixed left-[78px] -translate-y-1/2 z-50 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-medium whitespace-nowrap shadow-lg"
+            >
+              {hoveredTooltip.label}
+              {hoveredTooltip.badge ? ` (${hoveredTooltip.badge})` : ''}
+            </div>
+          )}
+
+          {/* Bottom Account Summary & Sign Out */}
+          <div className="border-t border-slate-800 p-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onLogout}
+              title={sidebarCollapsed ? 'Sign Out' : undefined}
+              className={`w-full py-2 px-2.5 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-950/40 flex items-center transition-colors cursor-pointer whitespace-nowrap ${
+                sidebarCollapsed ? 'justify-center' : 'gap-2.5'
+              }`}
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span>Sign Out</span>}
+            </button>
+          </div>
+        </aside>
+
+        {/* Right Content + Footer Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Main Page Body */}
+          <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 min-w-0">
         {activeTab === 'home' && (
           <CustomerHomeView
             customer={customer}
@@ -469,8 +647,20 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                         <h3 className="text-sm font-bold text-slate-900">{fac.name}</h3>
                         <p className="text-xs text-slate-600">{fac.address}</p>
                         {isCentre ? (
-                          <div className="text-xs text-slate-500 tabular-nums">
-                            {fac.verified_professionals_count || 0} verified practitioners · {fac.services_count || 0} clinical services
+                          <div className="space-y-1.5">
+                            <div className="text-xs text-slate-500 tabular-nums">
+                              {fac.verified_professionals_count || 0} verified practitioners · {fac.services_count || 0} clinical services
+                            </div>
+                            {fac.clinical_director_name && (
+                              <div className="text-[11px] text-slate-600">
+                                Clinical Director: <span className="font-semibold text-slate-800">{fac.clinical_director_name}</span>
+                              </div>
+                            )}
+                            {Array.isArray(fac.specialties_summary) && fac.specialties_summary.length > 0 && (
+                              <div className="text-[11px] text-emerald-800 font-medium">
+                                Disciplines: {fac.specialties_summary.join(' · ')}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <div className="text-xs text-slate-500 tabular-nums">
@@ -675,6 +865,8 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           </div>
         </div>
       </footer>
+        </div>
+      </div>
     </div>
   );
 };

@@ -187,7 +187,8 @@ export const Header: React.FC<HeaderProps> = ({
   const roleLabels: Record<Role, { title: string; subtitle: string }> = {
     superadmin: { title: 'Dr. Sarah Nduta', subtitle: 'Klinik SuperAdmin' },
     admin: { title: 'David Ochieng', subtitle: 'Pharmacy Administrator' },
-    centre_admin: { title: 'Centre Administrator', subtitle: 'Professional Centre Admin' },
+    centre_admin: { title: 'Centre Administrator', subtitle: 'Facility Management' },
+    clinical_director: { title: 'Clinical Director', subtitle: 'Clinical Oversight' },
     professional: { title: 'Clinical Practitioner', subtitle: 'Verified Healthcare Professional' },
     pharmacist: { title: 'Pharm. Faith Mwangi', subtitle: 'Clinical Pharmacist' },
     pharmTech: { title: 'PharmTech Sarah Otieno', subtitle: 'Pharmacy Technician' },

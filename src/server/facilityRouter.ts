@@ -333,11 +333,13 @@ facilityRouter.get('/api/public/facilities', (req: Request, res: Response) => {
       (pr) => pr.facility_id === f.id && pr.verification_status === 'verified' && pr.status === 'active'
     );
     const activeServices = db.professionalServices.filter((s) => s.facility_id === f.id && s.is_active);
+    const specialtiesSummary = Array.from(new Set(verifiedPros.map((pr) => pr.category_name)));
     return {
       ...f,
       facility_type: f.facility_type || 'pharmacy',
       verified_professionals_count: verifiedPros.length,
       services_count: activeServices.length,
+      specialties_summary: specialtiesSummary,
     };
   });
 
@@ -464,6 +466,8 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       kyc_documents,
       payment,
       practitioner_profile,
+      clinical_director,
+      additional_practitioners,
     } = req.body || {};
 
     const facType: FacilityTypeCode = facility_type === 'pharmacy' ? 'pharmacy' : 'professional_centre';
@@ -601,8 +605,44 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       pasted_payment_confirmation: pastedConfirmation,
       subscription_plan: normalizedPlan,
       communication_profile_type: 'PHARMACY_STANDARD',
-      superintendent_name: (superintendent_name || admin_name).trim(),
-      superintendent_reg_number: (superintendent_reg_number || registration_number || 'PENDING').trim(),
+      superintendent_name: (superintendent_name || clinical_director?.name || admin_name).trim(),
+      superintendent_reg_number: (
+        superintendent_reg_number ||
+        clinical_director?.registration_number ||
+        registration_number ||
+        'PENDING'
+      ).trim(),
+      administrator_name: String(admin_name).trim(),
+      administrator_email: trimmedAdminEmail,
+      administrator_phone: (admin_phone || phone).trim(),
+      clinical_director_name:
+        facType === 'professional_centre'
+          ? (clinical_director?.name || superintendent_name || practitioner_profile?.full_name || admin_name).trim()
+          : undefined,
+      clinical_director_reg_number:
+        facType === 'professional_centre'
+          ? (
+              clinical_director?.registration_number ||
+              superintendent_reg_number ||
+              practitioner_profile?.registration_number ||
+              registration_number ||
+              'PENDING'
+            ).trim()
+          : undefined,
+      clinical_director_licensing_body:
+        facType === 'professional_centre'
+          ? (clinical_director?.licensing_body || licensing_body || practitioner_profile?.licensing_body || 'KMPDC').trim()
+          : undefined,
+      clinical_director_category_id:
+        facType === 'professional_centre'
+          ? clinical_director?.category_id || practitioner_profile?.category_id || primary_category_id
+          : undefined,
+      clinical_director_email:
+        facType === 'professional_centre'
+          ? (clinical_director?.email || trimmedAdminEmail).trim().toLowerCase()
+          : undefined,
+      clinical_director_phone:
+        facType === 'professional_centre' ? (clinical_director?.phone || admin_phone || phone).trim() : undefined,
       kyc_status: 'pending',
       kyc_documents: formattedKyc,
       payment_record: paymentRecord,
@@ -689,8 +729,37 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
     db.users.push(newAdmin);
     entitlementEngine.changePlan(newFacilityId, normalizedPlan, 'Self sign-up submitted');
 
-    // For Professional Centres (individual or multi_professional with lead practitioner data), create unverified/pending profile
+    // Optional dedicated Clinical Director user account under the SAME single facility organisation
+    let clinicalDirectorUserId: string | undefined;
+    if (
+      facType === 'professional_centre' &&
+      clinical_director?.email &&
+      String(clinical_director.email).trim().toLowerCase() !== trimmedAdminEmail &&
+      String(clinical_director.email).includes('@')
+    ) {
+      const cdEmail = String(clinical_director.email).trim().toLowerCase();
+      if (!db.users.some((u) => u.email.trim().toLowerCase() === cdEmail)) {
+        clinicalDirectorUserId = `user-cd-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+        newFacility.clinical_director_user_id = clinicalDirectorUserId;
+        db.users.push({
+          id: clinicalDirectorUserId,
+          pharmacy_id: newFacilityId,
+          name: (clinical_director.name || superintendent_name || 'Clinical Director').trim(),
+          email: cdEmail,
+          phone: (clinical_director.phone || admin_phone || phone).trim(),
+          role: 'clinical_director',
+          status: 'suspended', // Activated when SuperAdmin approves the facility
+          mfa_enabled: true,
+          temp_password: clinical_director.password || admin_password,
+          must_change_password: !clinical_director.password,
+          created_at: now,
+        });
+      }
+    }
+
+    // For Professional Centres (single or multi-practitioner organisation), create unverified/pending practitioner profile(s)
     let createdProfessional: ProfessionalProfile | undefined;
+    const createdAdditionalProfessionals: ProfessionalProfile[] = [];
     if (facType === 'professional_centre') {
       const cat =
         db.professionalCategories.find(
@@ -704,11 +773,11 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
         facility_name: trimmedName,
         branch_id: newFacility.branches?.[0]?.id,
         branch_name: newFacility.branches?.[0]?.name,
-        user_id: pMode === 'individual' ? newAdminId : undefined,
+        user_id: pMode === 'individual' ? newAdminId : clinicalDirectorUserId,
         category_id: cat.id,
         category_name: cat.name,
         category_slug: cat.slug,
-        full_name: (practitioner_profile?.full_name || admin_name).trim(),
+        full_name: (practitioner_profile?.full_name || newFacility.clinical_director_name || admin_name).trim(),
         title: practitioner_profile?.title || cat.name,
         bio: practitioner_profile?.bio || `Licensed ${cat.name} at ${trimmedName}.`,
         qualifications: Array.isArray(practitioner_profile?.qualifications)
@@ -728,10 +797,11 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
         phone_enabled: practitioner_profile?.phone_enabled !== false,
         video_enabled: practitioner_profile?.video_enabled !== false,
         chat_enabled: practitioner_profile?.chat_enabled !== false,
+        is_clinical_director: true,
         verification_status: 'pending_review', // NEVER auto-verified!
         status: 'active',
-        email: trimmedAdminEmail,
-        phone: (admin_phone || phone).trim(),
+        email: (clinical_director?.email || trimmedAdminEmail).trim().toLowerCase(),
+        phone: (clinical_director?.phone || admin_phone || phone).trim(),
         created_at: now,
         updated_at: now,
       };
@@ -755,6 +825,74 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
           uploaded_at: now,
         };
         db.professionalCredentials.unshift(cred);
+      }
+
+      // Support registering multiple independently licensed practitioners under this single facility organisation
+      if (Array.isArray(additional_practitioners)) {
+        additional_practitioners.forEach((ap: any, idx: number) => {
+          if (!ap || !ap.full_name || !String(ap.full_name).trim()) return;
+          const apCat =
+            db.professionalCategories.find((c) => c.id === ap.category_id || c.slug === ap.category_id) ||
+            cat;
+          const apProfId = `prof-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`;
+          let apUserId: string | undefined;
+          const apEmail = ap.email ? String(ap.email).trim().toLowerCase() : undefined;
+          if (apEmail && apEmail.includes('@') && !db.users.some((u) => u.email.trim().toLowerCase() === apEmail)) {
+            apUserId = `user-prof-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`;
+            db.users.push({
+              id: apUserId,
+              pharmacy_id: newFacilityId,
+              name: String(ap.full_name).trim(),
+              email: apEmail,
+              phone: (ap.phone || phone).trim(),
+              role: 'professional',
+              status: 'suspended',
+              mfa_enabled: false,
+              temp_password: ap.password || admin_password,
+              must_change_password: !ap.password,
+              created_at: now,
+            });
+          }
+          const apProfile: ProfessionalProfile = {
+            id: apProfId,
+            facility_id: newFacilityId,
+            facility_name: trimmedName,
+            branch_id: newFacility.branches?.[0]?.id,
+            branch_name: newFacility.branches?.[0]?.name,
+            user_id: apUserId,
+            category_id: apCat.id,
+            category_name: apCat.name,
+            category_slug: apCat.slug,
+            full_name: String(ap.full_name).trim(),
+            title: ap.title?.trim() || apCat.name,
+            bio: ap.bio?.trim() || `Licensed ${apCat.name} at ${trimmedName}.`,
+            qualifications: Array.isArray(ap.qualifications)
+              ? ap.qualifications
+              : String(ap.qualifications || apCat.name)
+                  .split(',')
+                  .map((q: string) => q.trim())
+                  .filter(Boolean),
+            registration_number: String(ap.registration_number || 'PENDING').trim(),
+            licensing_body: String(ap.licensing_body || apCat.licensing_body).trim(),
+            years_experience: Math.max(0, Number(ap.years_experience || 3)),
+            specializations: Array.isArray(ap.specializations) ? ap.specializations : [apCat.name],
+            languages: Array.isArray(ap.languages) ? ap.languages : ['English', 'Swahili'],
+            consultation_fee_kes: Math.max(0, Number(ap.consultation_fee_kes || 1500)),
+            physical_enabled: ap.physical_enabled !== false,
+            phone_enabled: ap.phone_enabled !== false,
+            video_enabled: ap.video_enabled !== false,
+            chat_enabled: ap.chat_enabled !== false,
+            is_clinical_director: false,
+            verification_status: 'pending_review',
+            status: 'active',
+            email: apEmail,
+            phone: ap.phone ? String(ap.phone).trim() : undefined,
+            created_at: now,
+            updated_at: now,
+          };
+          db.professionals.unshift(apProfile);
+          createdAdditionalProfessionals.push(apProfile);
+        });
       }
     }
 
@@ -849,6 +987,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       pharmacy: newFacility,
       user: newAdmin,
       professional: createdProfessional,
+      additional_professionals: createdAdditionalProfessionals,
       message: `Application submitted for "${trimmedName}" (${facilityCode}). Pending SuperAdmin verification & approval.`,
     });
   } catch (err: any) {
@@ -880,6 +1019,18 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
   const appointments = db.consultationAppointments.filter((a) => a.facility_id === facilityId);
   const corporateClients = db.corporateClients.filter((c) => c.facility_id === facilityId);
 
+  const staffAccounts = db.users
+    .filter((u) => u.pharmacy_id === facilityId)
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      phone: u.phone,
+      role: u.role,
+      status: u.status,
+      last_login: u.last_login,
+    }));
+
   const uniqueCustomers = new Map<string, any>();
   appointments.forEach((a) => {
     const existing = uniqueCustomers.get(a.customer_id);
@@ -892,16 +1043,79 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
         appointments_count: 1,
         completed_count: a.status === 'completed' ? 1 : 0,
         last_visit: a.scheduled_date,
+        last_mode: a.consultation_mode,
+        total_spend_kes: a.payment_status !== 'pending' ? a.fee_kes : 0,
+        corporate_client_name: a.corporate_client_name,
+        next_follow_up_date: a.follow_up_date,
+        next_follow_up_notes: a.follow_up_notes,
+        practitioners: [
+          {
+            professional_id: a.professional_id,
+            professional_name: a.professional_name,
+            category_name: a.professional_category,
+            visits: 1,
+          },
+        ],
       });
     } else {
       existing.appointments_count += 1;
       if (a.status === 'completed') existing.completed_count += 1;
-      if (a.scheduled_date > existing.last_visit) existing.last_visit = a.scheduled_date;
+      if (a.payment_status !== 'pending') existing.total_spend_kes += a.fee_kes;
+      if (a.scheduled_date >= existing.last_visit) {
+        existing.last_visit = a.scheduled_date;
+        existing.last_mode = a.consultation_mode;
+      }
+      if (a.corporate_client_name && !existing.corporate_client_name) {
+        existing.corporate_client_name = a.corporate_client_name;
+      }
+      if (a.follow_up_date && (!existing.next_follow_up_date || a.follow_up_date > existing.next_follow_up_date)) {
+        existing.next_follow_up_date = a.follow_up_date;
+        existing.next_follow_up_notes = a.follow_up_notes;
+      }
+      const pEntry = existing.practitioners.find((p: any) => p.professional_id === a.professional_id);
+      if (pEntry) {
+        pEntry.visits += 1;
+      } else {
+        existing.practitioners.push({
+          professional_id: a.professional_id,
+          professional_name: a.professional_name,
+          category_name: a.professional_category,
+          visits: 1,
+        });
+      }
     }
   });
 
+  const adminAccount =
+    staffAccounts.find((s) => s.role === 'centre_admin' || s.role === 'admin') || staffAccounts[0];
+  const cdAccount = staffAccounts.find((s) => s.role === 'clinical_director');
+  const cdProf = professionals.find((p) => p.is_clinical_director);
+
   res.json({
     facility,
+    organisation_governance: {
+      facility_code: facility.pharmacy_code,
+      subscription_plan: facility.subscription_plan,
+      status: facility.status,
+      administrator: {
+        name: facility.administrator_name || adminAccount?.name || facility.superintendent_name || 'Facility Administrator',
+        email: facility.administrator_email || adminAccount?.email || facility.email,
+        phone: facility.administrator_phone || adminAccount?.phone || facility.phone,
+        user_id: adminAccount?.id,
+      },
+      clinical_director: {
+        name: facility.clinical_director_name || cdProf?.full_name || facility.superintendent_name,
+        reg_number: facility.clinical_director_reg_number || cdProf?.registration_number || facility.superintendent_reg_number,
+        licensing_body: facility.clinical_director_licensing_body || cdProf?.licensing_body || facility.licensing_body,
+        category_id: facility.clinical_director_category_id || cdProf?.category_id || facility.primary_category_id,
+        email: facility.clinical_director_email || cdAccount?.email || cdProf?.email,
+        phone: facility.clinical_director_phone || cdAccount?.phone || cdProf?.phone,
+        user_id: facility.clinical_director_user_id || cdAccount?.id || cdProf?.user_id,
+        professional_id: cdProf?.id,
+      },
+      staff_accounts_count: staffAccounts.length,
+    },
+    staff_accounts: staffAccounts,
     consultation_config: facility.consultation_config || defaultConsultationConfig(),
     consultation_rooms: facility.consultation_rooms || [],
     professionals,
@@ -919,11 +1133,141 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
         ['confirmed', 'awaiting_consultation', 'in_progress'].includes(a.status)
       ).length,
       completed_consultations: appointments.filter((a) => a.status === 'completed').length,
+      follow_ups_scheduled: appointments.filter((a) => Boolean(a.follow_up_date)).length,
       consultation_revenue_kes: appointments
         .filter((a) => a.payment_status === 'paid' || a.payment_status === 'corporate_billed' || a.payment_status === 'partial_paid')
         .reduce((s, a) => s + a.fee_kes, 0),
       active_corporate_clients: corporateClients.filter((c) => c.status === 'active').length,
     },
+  });
+});
+
+facilityRouter.put('/api/facilities/:facilityId/governance', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const { facilityId } = req.params;
+  if (!isFacilityAuthorized(user, facilityId)) {
+    return res.status(403).json({ error: 'Cross-facility governance update denied.' });
+  }
+  if (!['centre_admin', 'clinical_director', 'admin', 'superadmin', 'professional'].includes(user.role)) {
+    return res.status(403).json({ error: 'Insufficient role privileges to update organisation governance.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const facility = db.pharmacies.find((p) => p.id === facilityId);
+  if (!facility) return res.status(404).json({ error: 'Facility not found.' });
+
+  const {
+    administrator_name,
+    administrator_email,
+    administrator_phone,
+    clinical_director_prof_id,
+    clinical_director_name,
+    clinical_director_reg_number,
+    clinical_director_licensing_body,
+    clinical_director_category_id,
+    clinical_director_email,
+    clinical_director_phone,
+    create_clinical_director_login,
+    clinical_director_password,
+  } = req.body || {};
+
+  const now = new Date().toISOString();
+
+  if (administrator_name !== undefined) facility.administrator_name = String(administrator_name).trim();
+  if (administrator_email !== undefined) facility.administrator_email = String(administrator_email).trim().toLowerCase();
+  if (administrator_phone !== undefined) facility.administrator_phone = String(administrator_phone).trim();
+
+  if (clinical_director_prof_id) {
+    const chosenProf = db.professionals.find(
+      (p) => p.id === clinical_director_prof_id && p.facility_id === facilityId
+    );
+    if (!chosenProf) {
+      return res.status(404).json({ error: 'Selected practitioner not found in this organisation.' });
+    }
+    db.professionals
+      .filter((p) => p.facility_id === facilityId)
+      .forEach((p) => {
+        p.is_clinical_director = p.id === chosenProf.id;
+        p.updated_at = now;
+      });
+    facility.clinical_director_name = chosenProf.full_name;
+    facility.clinical_director_reg_number = chosenProf.registration_number;
+    facility.clinical_director_licensing_body = chosenProf.licensing_body;
+    facility.clinical_director_category_id = chosenProf.category_id;
+    facility.clinical_director_email = chosenProf.email || clinical_director_email || facility.clinical_director_email;
+    facility.clinical_director_phone = chosenProf.phone || clinical_director_phone || facility.clinical_director_phone;
+    facility.clinical_director_user_id = chosenProf.user_id;
+    facility.superintendent_name = chosenProf.full_name;
+    facility.superintendent_reg_number = chosenProf.registration_number;
+  } else {
+    if (clinical_director_name !== undefined) {
+      facility.clinical_director_name = String(clinical_director_name).trim();
+      facility.superintendent_name = facility.clinical_director_name;
+    }
+    if (clinical_director_reg_number !== undefined) {
+      facility.clinical_director_reg_number = String(clinical_director_reg_number).trim();
+      facility.superintendent_reg_number = facility.clinical_director_reg_number;
+    }
+    if (clinical_director_licensing_body !== undefined) {
+      facility.clinical_director_licensing_body = String(clinical_director_licensing_body).trim();
+    }
+    if (clinical_director_category_id !== undefined) {
+      facility.clinical_director_category_id = clinical_director_category_id;
+    }
+    if (clinical_director_email !== undefined) {
+      facility.clinical_director_email = String(clinical_director_email).trim().toLowerCase();
+    }
+    if (clinical_director_phone !== undefined) {
+      facility.clinical_director_phone = String(clinical_director_phone).trim();
+    }
+  }
+
+  let createdCdAccount: UserSession | undefined;
+  if (create_clinical_director_login && facility.clinical_director_email) {
+    const cleanCdEmail = facility.clinical_director_email.trim().toLowerCase();
+    const existing = db.users.find((u) => u.email.trim().toLowerCase() === cleanCdEmail);
+    if (existing) {
+      if (existing.pharmacy_id !== facilityId) {
+        return res.status(409).json({ error: `Email "${cleanCdEmail}" is already registered under another facility.` });
+      }
+      existing.role = 'clinical_director';
+      facility.clinical_director_user_id = existing.id;
+    } else {
+      createdCdAccount = {
+        id: `user-cd-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        pharmacy_id: facilityId,
+        name: facility.clinical_director_name || 'Clinical Director',
+        email: cleanCdEmail,
+        phone: facility.clinical_director_phone || facility.phone,
+        role: 'clinical_director',
+        status: facility.status === 'active' ? 'active' : 'suspended',
+        mfa_enabled: true,
+        temp_password: clinical_director_password || 'Afya#2026',
+        must_change_password: !clinical_director_password,
+        created_at: now,
+      };
+      db.users.push(createdCdAccount);
+      facility.clinical_director_user_id = createdCdAccount.id;
+    }
+  }
+
+  facility.updated_at = now;
+  addFacilityAudit(
+    facilityId,
+    user,
+    'SETTINGS_UPDATED',
+    'medium',
+    `Updated organisation governance (Administrator: ${facility.administrator_name || 'N/A'}, Clinical Director: ${facility.clinical_director_name || 'N/A'}).`
+  );
+  storageManager.saveImmediate();
+
+  res.json({
+    success: true,
+    facility,
+    created_clinical_director_account: createdCdAccount
+      ? { id: createdCdAccount.id, email: createdCdAccount.email, role: createdCdAccount.role }
+      : undefined,
   });
 });
 
@@ -1152,6 +1496,7 @@ facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: 
     'phone_enabled',
     'video_enabled',
     'chat_enabled',
+    'is_clinical_director',
     'status',
     'email',
     'phone',
@@ -1162,6 +1507,21 @@ facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: 
     return res.status(403).json({
       error: 'Credential verification gate: Only SuperAdmin can verify or approve practitioner credentials.',
     });
+  }
+
+  if (req.body.is_clinical_director === true) {
+    db.professionals
+      .filter((p) => p.facility_id === facilityId && p.id !== prof.id)
+      .forEach((p) => {
+        p.is_clinical_director = false;
+      });
+    const fac = db.pharmacies.find((f) => f.id === facilityId);
+    if (fac) {
+      fac.clinical_director_name = prof.full_name;
+      fac.clinical_director_reg_number = prof.registration_number;
+      fac.clinical_director_licensing_body = prof.licensing_body;
+      fac.clinical_director_category_id = prof.category_id;
+    }
   }
 
   if (req.body.category_id && req.body.category_id !== prof.category_id) {

@@ -74,6 +74,169 @@ function recordAuthAuditLog(
   });
 }
 
+function resolveRouterActor(req: Request, allowQueryTokenFallback = false): UserSession | undefined {
+  const existingUser = (req as any).user as UserSession | undefined;
+  if (existingUser) return existingUser;
+
+  const db = storageManager.getState();
+  const users = db.users || [];
+  const customerProfiles = db.customerProfiles || [];
+  const requestedUserId = req.headers['x-user-id'] as string | undefined;
+  const requestedCustomerId = req.headers['x-customer-id'] as string | undefined;
+  const authHeader = req.headers['authorization'] as string | undefined;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7).trim();
+    const tokenUser = users.find((u) => token.includes(u.id) || (u as any).session_token === token);
+    if (tokenUser) return tokenUser;
+    const cust = customerProfiles.find((c) => token.includes(c.id));
+    if (cust) {
+      return {
+        id: cust.user_id || cust.id,
+        pharmacy_id: 'customer_portal',
+        name: cust.full_name || 'AfyaConnect Customer',
+        email: cust.email,
+        phone: cust.phone,
+        role: 'patient',
+        status: 'active',
+        mfa_enabled: false,
+        associated_patient_id: cust.id,
+      };
+    }
+  }
+
+  if (requestedUserId) {
+    const matchedUser = users.find((u) => u.id === requestedUserId);
+    if (matchedUser) return matchedUser;
+  }
+
+  if (requestedCustomerId) {
+    const cust = customerProfiles.find((c) => c.id === requestedCustomerId || c.user_id === requestedCustomerId);
+    if (cust) {
+      return {
+        id: cust.user_id || cust.id,
+        pharmacy_id: 'customer_portal',
+        name: cust.full_name || 'AfyaConnect Customer',
+        email: cust.email,
+        phone: cust.phone,
+        role: 'patient',
+        status: 'active',
+        mfa_enabled: false,
+        associated_patient_id: cust.id,
+      };
+    }
+  }
+
+  // Only used for direct browser <img>/<a href> attachment loads when no header auth is sent
+  if (allowQueryTokenFallback && !requestedUserId && !requestedCustomerId && !req.headers['x-user-role']) {
+    const qUid = req.query.uid as string | undefined;
+    const qCid = req.query.cid as string | undefined;
+    if (qUid) {
+      const matchedUser = users.find((u) => u.id === qUid);
+      if (matchedUser) return matchedUser;
+    }
+    if (qCid) {
+      const matchedUser = users.find((u) => u.id === qCid || u.associated_patient_id === qCid);
+      if (matchedUser) return matchedUser;
+      const cust = customerProfiles.find((c) => c.id === qCid || c.user_id === qCid);
+      if (cust) {
+        return {
+          id: cust.user_id || cust.id,
+          pharmacy_id: 'customer_portal',
+          name: cust.full_name || 'AfyaConnect Customer',
+          email: cust.email,
+          phone: cust.phone,
+          role: 'patient',
+          status: 'active',
+          mfa_enabled: false,
+          associated_patient_id: cust.id,
+        };
+      }
+    }
+  }
+
+  return undefined;
+}
+
+function getActorCustomerIds(actor?: UserSession): Set<string> {
+  const ids = new Set<string>();
+  if (!actor) return ids;
+  ids.add(actor.id);
+  if (actor.associated_patient_id) ids.add(actor.associated_patient_id);
+  const db = storageManager.getState();
+  const cp = (db.customerProfiles || []).find(
+    (c) => c.id === actor.associated_patient_id || c.user_id === actor.id || c.id === actor.id
+  );
+  if (cp?.id) ids.add(cp.id);
+  if (cp?.user_id) ids.add(cp.user_id);
+  return ids;
+}
+
+function isFacilityStaffRole(role?: string): boolean {
+  return ['admin', 'pharmacist', 'pharmTech', 'assistant', 'centre_admin', 'clinical_director', 'practitioner'].includes(
+    role || ''
+  );
+}
+
+// Strict RBAC & Courier Isolation Guard for Customer/Clinical/Ticket Routes
+customerRouter.use((req: Request, res: Response, next) => {
+  const p = req.path;
+  const isProtectedCustomerRouterPath =
+    p.startsWith('/api/tickets') ||
+    p.startsWith('/api/orders/') ||
+    p.startsWith('/api/customer/') ||
+    p === '/api/couriers/available' ||
+    p === '/api/delivery-pricing' ||
+    p.startsWith('/api/superadmin/customers');
+
+  if (!isProtectedCustomerRouterPath) return next();
+
+  const isPublicCustomerRoute =
+    p.startsWith('/api/customer/auth/') ||
+    p === '/api/customer/pharmacies' ||
+    /^\/api\/customer\/pharmacies\/[^/]+\/inventory$/.test(p) ||
+    p === '/api/customer/professionals' ||
+    (p === '/api/delivery-pricing' && req.method === 'GET');
+
+  if (isPublicCustomerRoute) return next();
+
+  const isAttachmentRoute = /^\/api\/tickets\/[^/]+\/attachment$/.test(p);
+  const actor = resolveRouterActor(req, isAttachmentRoute);
+
+  if (!actor) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
+  }
+
+  // Strictly block Fleet Couriers from all clinical, prescription, health record, ticket, and order endpoints
+  if (actor.role === 'courier') {
+    recordAuthAuditLog(
+      actor.pharmacy_id || 'klinik_platform',
+      actor.id,
+      actor.name,
+      'courier',
+      'IDOR_ATTEMPT_BLOCKED',
+      'high',
+      `Blocked courier ${actor.name} (${actor.id}) from accessing restricted clinical/order endpoint: ${req.method} ${p}`,
+      req.ip || '127.0.0.1'
+    );
+    storageManager.saveImmediate();
+    return res.status(403).json({
+      error: 'Access restricted: Fleet couriers are not authorised to view clinical, prescription, or customer order records.',
+    });
+  }
+
+  if (p.startsWith('/api/superadmin/customers') && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: SuperAdmin access required.' });
+  }
+
+  if (p === '/api/delivery-pricing' && req.method === 'PUT' && !['superadmin', 'admin', 'centre_admin'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Administrator privileges required to update delivery pricing.' });
+  }
+
+  (req as any).actor = actor;
+  next();
+});
+
 // Helper to get or create DB collections
 function getCustomerCollections() {
   const db = storageManager.getState();
@@ -972,30 +1135,22 @@ customerRouter.post('/api/facility/auth/reset-password', (req: Request, res: Res
  * Get Customer Profile (Isolated to owning authenticated customer or authorized facility oversight)
  */
 customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const requestedCustomerId = req.query.customer_id as string | undefined;
   const headerCustomerId = req.headers['x-customer-id'] as string | undefined;
-  const customerId = requestedCustomerId || headerCustomerId;
-  const headerUserId = req.headers['x-user-id'] as string | undefined;
-  const headerRole = (req.headers['x-user-role'] as string | undefined)?.toLowerCase();
-  const userId = (req.query.user_id as string) || headerUserId;
+  const customerId = actor.role === 'patient' ? (actor.associated_patient_id || actor.id) : (requestedCustomerId || headerCustomerId);
+  const userId = actor.role === 'patient' ? actor.id : ((req.query.user_id as string) || (req.headers['x-user-id'] as string));
 
-  const { customerProfiles, customerDependants } = getCustomerCollections();
-  let profile = customerProfiles.find((p) => (customerId && p.id === customerId) || (userId && p.user_id === userId));
-
-  if (!profile) {
-    return res.status(404).json({ error: 'Customer profile not found.' });
-  }
-
-  // Enforce strict customer-to-customer isolation (Customer cannot read another customer's profile)
-  if (headerRole === 'patient' && headerUserId && profile.user_id !== headerUserId) {
+  if (actor.role === 'patient' && requestedCustomerId && !actorIds.has(requestedCustomerId)) {
     recordAuthAuditLog(
       'klinik_platform',
-      headerUserId,
-      headerUserId,
+      actor.id,
+      actor.name,
       'patient',
-      'ACCESS_BLOCKED',
+      'IDOR_ATTEMPT_BLOCKED',
       'high',
-      `Blocked cross-customer profile access attempt targeting ${profile.id}.`,
+      `Blocked cross-customer profile access attempt targeting ${requestedCustomerId}.`,
       req.ip || '127.0.0.1'
     );
     storageManager.saveImmediate();
@@ -1004,7 +1159,18 @@ customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
     });
   }
 
-  const dependants = customerDependants.filter((d) => d.customer_id === profile!.id);
+  const { customerProfiles, customerDependants } = getCustomerCollections();
+  const profile = customerProfiles.find(
+    (p) =>
+      (actor.role === 'patient' && (actorIds.has(p.id) || (p.user_id && actorIds.has(p.user_id)))) ||
+      (actor.role !== 'patient' && ((customerId && p.id === customerId) || (userId && p.user_id === userId)))
+  );
+
+  if (!profile) {
+    return res.status(404).json({ error: 'Customer profile not found.' });
+  }
+
+  const dependants = customerDependants.filter((d) => d.customer_id === profile.id);
   res.json({ profile, dependants });
 });
 
@@ -1012,6 +1178,8 @@ customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
  * Update Customer Profile
  */
 customerRouter.put('/api/customer/profile', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const {
     id,
     name,
@@ -1038,6 +1206,10 @@ customerRouter.put('/api/customer/profile', (req: Request, res: Response) => {
 
   if (!profile) {
     return res.status(404).json({ error: 'Customer profile not found.' });
+  }
+
+  if (actor.role === 'patient' && !actorIds.has(profile.id) && !(profile.user_id && actorIds.has(profile.user_id))) {
+    return res.status(403).json({ error: 'FORBIDDEN: You can only update your own profile.' });
   }
 
   if (name) profile.name = name.trim();
@@ -1086,9 +1258,14 @@ customerRouter.put('/api/customer/profile', (req: Request, res: Response) => {
  * Add Dependant
  */
 customerRouter.post('/api/customer/dependants', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const { customer_id, name, relationship, dob, gender, allergies = [], chronic_conditions = [], guardian_consent = true, notes = '' } = req.body;
   if (!customer_id || !name || !relationship) {
     return res.status(400).json({ error: 'Customer ID, dependant name and relationship are required.' });
+  }
+  if (actor.role === 'patient' && !actorIds.has(customer_id)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Cannot manage dependants for another customer.' });
   }
 
   const { customerDependants } = getCustomerCollections();
@@ -1116,8 +1293,14 @@ customerRouter.post('/api/customer/dependants', (req: Request, res: Response) =>
  * Delete Dependant
  */
 customerRouter.delete('/api/customer/dependants/:id', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const { id } = req.params;
   const { customerDependants, db } = getCustomerCollections();
+  const existing = customerDependants.find((d) => d.id === id);
+  if (existing && actor.role === 'patient' && !actorIds.has(existing.customer_id)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Cannot remove another customer dependant.' });
+  }
   db.customerDependants = customerDependants.filter((d) => d.id !== id);
   storageManager.saveImmediate();
   res.json({ success: true, message: 'Dependant removed successfully.' });
@@ -1385,16 +1568,24 @@ customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Re
  * Get Customer Prescriptions
  */
 customerRouter.get('/api/customer/prescriptions', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
-  const pharmacyId = (req.query.pharmacy_id as string);
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
+  const queryPharmacyId = req.query.pharmacy_id as string | undefined;
   const { prescriptionUploads } = getCustomerCollections();
 
   let list = prescriptionUploads;
-  if (customerId) {
-    list = list.filter((p) => p.customer_id === customerId);
-  }
-  if (pharmacyId) {
-    list = list.filter((p) => p.pharmacy_id === pharmacyId);
+  if (actor.role === 'patient') {
+    if (queryCustomerId && !actorIds.has(queryCustomerId)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot access another customer prescriptions.' });
+    }
+    list = list.filter((p) => actorIds.has(p.customer_id));
+  } else if (actor.role === 'superadmin') {
+    if (queryCustomerId) list = list.filter((p) => p.customer_id === queryCustomerId);
+    if (queryPharmacyId) list = list.filter((p) => p.pharmacy_id === queryPharmacyId);
+  } else {
+    list = list.filter((p) => p.pharmacy_id === actor.pharmacy_id);
+    if (queryCustomerId) list = list.filter((p) => p.customer_id === queryCustomerId);
   }
   res.json({ prescriptions: list });
 });
@@ -1408,6 +1599,10 @@ customerRouter.get('/api/customer/prescriptions', (req: Request, res: Response) 
  * 4. Total bill
  */
 customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!['superadmin', 'admin', 'pharmacist', 'pharmTech'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can submit prescription quotations.' });
+  }
   const { id } = req.params;
   const { reviewer_id, reviewer_name, items, delivery_fee_kes = 150, clinical_notes = '' } = req.body;
 
@@ -1416,6 +1611,9 @@ customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res:
 
   if (!rx) {
     return res.status(404).json({ error: 'Prescription not found.' });
+  }
+  if (actor.role !== 'superadmin' && rx.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Prescription belongs to another pharmacy facility.' });
   }
 
   // 1. Product fees as shared by pharmacy
@@ -1703,33 +1901,28 @@ customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
  * 2. Get Prescription Tickets (Facility-Isolated Access Control)
  */
 customerRouter.get('/api/tickets', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const { prescriptionTickets } = getCustomerCollections();
-  const userRole = (req.headers['x-user-role'] as string) || '';
-  const userPharmacyId = (req.headers['x-pharmacy-id'] as string) || '';
-  const userCustomerId = (req.headers['x-customer-id'] as string) || '';
   const queryPharmacyId = req.query.pharmacy_id as string;
-  const queryCustomerId = req.query.customer_id as string;
   const queryStatus = req.query.status as string;
 
   let list = [...prescriptionTickets];
 
-  // RBAC & Strict Facility Isolation
-  if (userRole === 'superadmin') {
-    // SuperAdmin can view all tickets or filter by pharmacy
+  // RBAC & Strict Facility / Customer Isolation derived from verified actor
+  if (actor.role === 'superadmin') {
     if (queryPharmacyId) {
       list = list.filter((t) => t.pharmacy_id === queryPharmacyId);
     }
-  } else if (userRole === 'patient' || userCustomerId) {
-    // Customers can only view their own tickets
-    const targetCustId = userCustomerId || queryCustomerId;
-    list = list.filter((t) => t.customer_id === targetCustId);
-  } else {
-    // Pharmacy staff (Admin, Pharmacist, Assistant) CAN ONLY access tickets assigned to their premise
-    const authorizedPharmacyId = userPharmacyId || queryPharmacyId;
-    if (!authorizedPharmacyId) {
+  } else if (actor.role === 'patient') {
+    list = list.filter((t) => actorIds.has(t.customer_id));
+  } else if (isFacilityStaffRole(actor.role)) {
+    if (!actor.pharmacy_id) {
       return res.status(403).json({ error: 'Access denied. Authorized pharmacy facility ID required.' });
     }
-    list = list.filter((t) => t.pharmacy_id === authorizedPharmacyId);
+    list = list.filter((t) => t.pharmacy_id === actor.pharmacy_id);
+  } else {
+    return res.status(403).json({ error: 'Access denied. Insufficient role clearance for prescription tickets.' });
   }
 
   // Filter by status if specified
@@ -1749,24 +1942,28 @@ customerRouter.get('/api/tickets', (req: Request, res: Response) => {
  * 3. Get Single Ticket by ID
  */
 customerRouter.get('/api/tickets/:id', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const { id } = req.params;
   const { prescriptionTickets } = getCustomerCollections();
-  const userRole = (req.headers['x-user-role'] as string) || '';
-  const userPharmacyId = (req.headers['x-pharmacy-id'] as string) || '';
-  const userCustomerId = (req.headers['x-customer-id'] as string) || '';
 
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
   }
 
-  // Isolation check
-  if (userRole !== 'superadmin') {
-    if ((userRole === 'patient' || userCustomerId) && ticket.customer_id !== userCustomerId) {
-      return res.status(403).json({ error: 'Access forbidden. This ticket does not belong to your customer profile.' });
-    }
-    if (userPharmacyId && ticket.pharmacy_id !== userPharmacyId) {
-      return res.status(403).json({ error: 'Access forbidden. This prescription ticket was submitted to another pharmacy premise.' });
+  // Strict Isolation check
+  if (actor.role !== 'superadmin') {
+    if (actor.role === 'patient') {
+      if (!actorIds.has(ticket.customer_id)) {
+        return res.status(403).json({ error: 'Access forbidden. This ticket does not belong to your customer profile.' });
+      }
+    } else if (isFacilityStaffRole(actor.role)) {
+      if (ticket.pharmacy_id !== actor.pharmacy_id) {
+        return res.status(403).json({ error: 'Access forbidden. This prescription ticket was submitted to another pharmacy premise.' });
+      }
+    } else {
+      return res.status(403).json({ error: 'Access forbidden.' });
     }
   }
 
@@ -1774,9 +1971,11 @@ customerRouter.get('/api/tickets/:id', (req: Request, res: Response) => {
 });
 
 /**
- * 3B. Get / Download Ticket Attachment (Exact Binary Retrieval)
+ * 3B. Get / Download Ticket Attachment (Exact Binary Retrieval with RBAC)
  */
 customerRouter.get('/api/tickets/:id/attachment', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
   const { id } = req.params;
   const isDownload = req.query.download === 'true';
   const { prescriptionTickets } = getCustomerCollections();
@@ -1784,6 +1983,20 @@ customerRouter.get('/api/tickets/:id/attachment', (req: Request, res: Response) 
 
   if (!ticket) {
     return res.status(404).send('Prescription ticket not found.');
+  }
+
+  if (actor.role !== 'superadmin') {
+    if (actor.role === 'patient') {
+      if (!actorIds.has(ticket.customer_id)) {
+        return res.status(403).json({ error: 'Access forbidden. You cannot view another customer prescription attachment.' });
+      }
+    } else if (isFacilityStaffRole(actor.role)) {
+      if (ticket.pharmacy_id !== actor.pharmacy_id) {
+        return res.status(403).json({ error: 'Access forbidden. This prescription attachment belongs to another pharmacy facility.' });
+      }
+    } else {
+      return res.status(403).json({ error: 'Access forbidden.' });
+    }
   }
 
   const safeFileName = ticket.file_name || `${ticket.id}-prescription.${ticket.file_type === 'pdf' ? 'pdf' : 'png'}`;
@@ -1804,7 +2017,7 @@ customerRouter.get('/api/tickets/:id/attachment', (req: Request, res: Response) 
         'Content-Disposition',
         `${isDownload ? 'attachment' : 'inline'}; filename="${encodeURIComponent(safeFileName)}"`
       );
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, no-store');
       return res.end(fileBuffer);
     } catch (e) {
       console.error('[Attachment Error] Failed to decode base64 data URI:', e);
@@ -1866,13 +2079,20 @@ customerRouter.get('/api/tickets/:id/attachment', (req: Request, res: Response) 
  * 4. Pharmacy Staff Opens / Reviews Ticket
  */
 customerRouter.patch('/api/tickets/:id/open', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can open tickets.' });
+  }
   const { id } = req.params;
-  const { user_id = 'staff', user_name = 'Pharmacy Staff', user_role = 'pharmacist' } = req.body;
+  const { user_id = actor.id, user_name = actor.name, user_role = actor.role } = req.body;
   const { prescriptionTickets } = getCustomerCollections();
 
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   const now = new Date().toISOString();
@@ -1904,6 +2124,10 @@ customerRouter.patch('/api/tickets/:id/open', (req: Request, res: Response) => {
  * 5. Prepare / Submit Itemised Quotation
  */
 customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!['superadmin', 'admin', 'pharmacist', 'pharmTech'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can prepare prescription quotations.' });
+  }
   const { id } = req.params;
   const {
     items = [],
@@ -1912,15 +2136,18 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
     is_draft = false,
     is_revision = false,
     idempotency_key,
-    user_id = 'pharmacist',
-    user_name = 'Reviewing Pharmacist',
-    user_role = 'pharmacist',
+    user_id = actor.id,
+    user_name = actor.name,
+    user_role = actor.role,
   } = req.body;
 
   const { prescriptionTickets, pharmacies, customerNotifications, defaultDeliveryPricing } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   // Idempotent replay check (prevents duplicate submissions on retries/double-clicks)
@@ -2111,10 +2338,18 @@ customerRouter.post('/api/tickets/:id/clarify', (req: Request, res: Response) =>
     return res.status(400).json({ error: 'Clarification message cannot be empty.' });
   }
 
+  const actor = (req as any).actor as UserSession;
   const { prescriptionTickets, customerNotifications, inAppNotifications, db } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (actor.role === 'patient') {
+    if (!getActorCustomerIds(actor).has(ticket.customer_id)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot clarify another patient ticket.' });
+    }
+  } else if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   if (!ticket.clarification_thread) {
@@ -2215,13 +2450,20 @@ customerRouter.post('/api/tickets/:id/clarify', (req: Request, res: Response) =>
  * 6b. Resolve Clarification on Prescription Ticket
  */
 customerRouter.post('/api/tickets/:id/clarification/resolve', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!['superadmin', 'admin', 'pharmacist', 'pharmTech'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can resolve clarifications.' });
+  }
   const { id } = req.params;
-  const { notes = '', user_id = 'staff', user_name = 'Pharmacist' } = req.body;
+  const { notes = '', user_id = actor.id, user_name = actor.name } = req.body;
 
   const { prescriptionTickets, customerNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   const now = new Date().toISOString();
@@ -2268,13 +2510,20 @@ customerRouter.post('/api/tickets/:id/clarification/resolve', (req: Request, res
  * 6c. Place Prescription Ticket On Hold
  */
 customerRouter.post('/api/tickets/:id/hold', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!['superadmin', 'admin', 'pharmacist', 'pharmTech'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can place tickets on hold.' });
+  }
   const { id } = req.params;
-  const { reason = 'Clinical review pending', user_id = 'staff', user_name = 'Pharmacist' } = req.body;
+  const { reason = 'Clinical review pending', user_id = actor.id, user_name = actor.name } = req.body;
 
   const { prescriptionTickets, customerNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   const now = new Date().toISOString();
@@ -2328,10 +2577,18 @@ customerRouter.post('/api/orders/:id/clarify', (req: Request, res: Response) => 
     return res.status(400).json({ error: 'Clarification message cannot be empty.' });
   }
 
+  const actor = (req as any).actor as UserSession;
   const { customerOrders, customerNotifications, inAppNotifications, db } = getCustomerCollections();
   const order = customerOrders.find((o) => o.id === id || o.order_number === id);
   if (!order) {
     return res.status(404).json({ error: 'Customer order not found.' });
+  }
+  if (actor.role === 'patient') {
+    if (!getActorCustomerIds(actor).has(order.customer_id)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot clarify another customer order.' });
+    }
+  } else if (actor.role !== 'superadmin' && order.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Order belongs to another pharmacy facility.' });
   }
 
   if (!order.clarification_thread) {
@@ -2404,13 +2661,20 @@ customerRouter.post('/api/orders/:id/clarify', (req: Request, res: Response) => 
  * 6e. Resolve Clarification on Customer Order
  */
 customerRouter.post('/api/orders/:id/clarification/resolve', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!['superadmin', 'admin', 'pharmacist', 'pharmTech'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can resolve order clarifications.' });
+  }
   const { id } = req.params;
-  const { notes = '', user_id = 'staff', user_name = 'Pharmacist' } = req.body;
+  const { notes = '', user_id = actor.id, user_name = actor.name } = req.body;
 
   const { customerOrders, customerNotifications } = getCustomerCollections();
   const order = customerOrders.find((o) => o.id === id || o.order_number === id);
   if (!order) {
     return res.status(404).json({ error: 'Customer order not found.' });
+  }
+  if (actor.role !== 'superadmin' && order.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Order belongs to another pharmacy facility.' });
   }
 
   const now = new Date().toISOString();
@@ -2437,13 +2701,21 @@ customerRouter.post('/api/orders/:id/clarification/resolve', (req: Request, res:
  * 7. Customer Response to Quotation (ACCEPT, DECLINE, CLARIFY)
  */
 customerRouter.post('/api/tickets/:id/respond-quote', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
   const { id } = req.params;
-  const { action, reason = '', customer_id = 'customer', customer_name = 'Customer' } = req.body;
+  const { action, reason = '', customer_id = actor.id, customer_name = actor.name } = req.body;
 
   const { prescriptionTickets, prescriptionUploads, customerNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Ticket not found.' });
+  }
+  if (actor.role === 'patient') {
+    if (!getActorCustomerIds(actor).has(ticket.customer_id)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot respond to another customer quotation.' });
+    }
+  } else if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   const now = new Date().toISOString();
@@ -2524,8 +2796,12 @@ customerRouter.post('/api/tickets/:id/respond-quote', (req: Request, res: Respon
  * 8. Reject Ticket (With Mandatory Reason)
  */
 customerRouter.post('/api/tickets/:id/reject', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!['superadmin', 'admin', 'pharmacist', 'pharmTech'].includes(actor.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can reject prescription tickets.' });
+  }
   const { id } = req.params;
-  const { reason, user_id = 'staff', user_name = 'Staff Member', user_role = 'pharmacist' } = req.body;
+  const { reason, user_id = actor.id, user_name = actor.name, user_role = actor.role } = req.body;
 
   if (!reason || !reason.trim()) {
     return res.status(400).json({ error: 'A mandatory rejection reason is required to reject a prescription ticket.' });
@@ -2535,6 +2811,9 @@ customerRouter.post('/api/tickets/:id/reject', (req: Request, res: Response) => 
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   if (ticket.status === 'COMPLETED') {
@@ -2607,13 +2886,24 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
     return res.status(400).json({ error: `Invalid status. Permitted: ${validStatuses.join(', ')}` });
   }
 
+  const actor = (req as any).actor as UserSession;
   const { prescriptionTickets, customerOrders, deliveryTasks, customerNotifications, inAppNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Ticket not found.' });
   }
 
-  const effectiveRole = (((req as any).user?.role as string) || (req.headers['x-user-role'] as string) || user_role || '').toLowerCase();
+  const effectiveRole = actor.role.toLowerCase();
+  if (effectiveRole === 'patient') {
+    if (!getActorCustomerIds(actor).has(ticket.customer_id)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot modify another customer ticket.' });
+    }
+    if (!['PAID', 'CANCELLED'].includes(status)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Customers can only record payment or cancel their own ticket.' });
+    }
+  } else if (effectiveRole !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
+  }
   const linkedOrder = customerOrders.find(
     (o) => o.id === ticket.order_id || o.ticket_id === ticket.id || o.prescription_id === ticket.id
   );
@@ -2761,13 +3051,20 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
  * 9B. Pack Prescription Medication (Pharmacist Action upon Payment)
  */
 customerRouter.post('/api/tickets/:id/pack', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can pack prescriptions.' });
+  }
   const { id } = req.params;
-  const { user_id = 'staff', user_name = 'Dispensary Pharmacist', user_role = 'pharmacist', notes = '' } = req.body;
+  const { user_id = actor.id, user_name = actor.name, user_role = actor.role, notes = '' } = req.body;
 
   const { prescriptionTickets, customerNotifications } = getCustomerCollections();
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   const now = new Date().toISOString();
@@ -2815,14 +3112,18 @@ customerRouter.post('/api/tickets/:id/pack', (req: Request, res: Response) => {
  * 9C. Attach Courier Rider & Dispatch Prescription (Delivery Tickets)
  */
 customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can attach a courier rider.' });
+  }
   const { id } = req.params;
   const {
     courier_id,
     fleet_partner_id,
     comments = '',
-    user_id = 'staff',
-    user_name = 'Dispensary Pharmacist',
-    user_role = 'pharmacist',
+    user_id = actor.id,
+    user_name = actor.name,
+    user_role = actor.role,
   } = req.body;
 
   const {
@@ -2837,6 +3138,9 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
   const ticket = prescriptionTickets.find((t) => t.id === id);
   if (!ticket) {
     return res.status(404).json({ error: 'Prescription ticket not found.' });
+  }
+  if (actor.role !== 'superadmin' && ticket.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Ticket belongs to another pharmacy facility.' });
   }
 
   if (ticket.delivery_type === 'collection') {
@@ -2972,8 +3276,8 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
   courierNotifications.unshift({
     id: `cn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     courier_id: courier.id,
-    title: `NEW PRESCRIPTION DISPATCH: ${ticket.ticket_number}`,
-    message: `Pickup at ${ph?.name || ticket.pharmacy_name} (${ph?.address || 'Dispensary'}) for ${ticket.customer_name}. Seal: ${task!.tamper_seal_number}. Rider Fee: KES ${courierFee}.`,
+    title: `NEW PHARMACY DISPATCH: ${task!.task_code || task!.id}`,
+    message: `Pickup at ${ph?.name || 'AfyaConnect Dispensary'} (${ph?.address || 'Dispensary'}) for ${task!.recipient_name}. Package Ref: PKG-${(task!.task_code || task!.id.slice(-6)).replace(/^#/, '')}. Seal: ${task!.tamper_seal_number}. Rider Fee: KES ${courierFee}.`,
     type: 'new_request',
     delivery_task_id: task!.id,
     created_at: now,
@@ -3480,7 +3784,11 @@ customerRouter.put('/api/delivery-pricing', (req: Request, res: Response) => {
  * 11. Prescription Tickets Analytics & SuperAdmin Reporting
  */
 customerRouter.get('/api/tickets/stats', (req: Request, res: Response) => {
-  const pharmacyId = req.query.pharmacy_id as string;
+  const actor = (req as any).actor as UserSession;
+  if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Facility staff or SuperAdmin clearance required.' });
+  }
+  const pharmacyId = actor.role === 'superadmin' ? (req.query.pharmacy_id as string) : actor.pharmacy_id;
   const { prescriptionTickets, pharmacies } = getCustomerCollections();
 
   let tickets = [...prescriptionTickets];
@@ -3843,16 +4151,21 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
  * Get Customer Orders
  */
 customerRouter.get('/api/customer/orders', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
-  const pharmacyId = req.query.pharmacy_id as string;
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
+  const queryPharmacyId = req.query.pharmacy_id as string | undefined;
   const { customerOrders } = getCustomerCollections();
 
   let list = customerOrders;
-  if (customerId) {
-    list = list.filter((o) => o.customer_id === customerId);
-  }
-  if (pharmacyId) {
-    list = list.filter((o) => o.pharmacy_id === pharmacyId);
+  if (actor.role === 'patient') {
+    list = list.filter((o) => actorIds.has(o.customer_id));
+  } else if (actor.role === 'superadmin') {
+    if (queryCustomerId) list = list.filter((o) => o.customer_id === queryCustomerId);
+    if (queryPharmacyId) list = list.filter((o) => o.pharmacy_id === queryPharmacyId);
+  } else {
+    list = list.filter((o) => o.pharmacy_id === actor.pharmacy_id);
+    if (queryCustomerId) list = list.filter((o) => o.customer_id === queryCustomerId);
   }
 
   res.json({ orders: list });
@@ -3872,11 +4185,19 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     copay_reference,
   } = req.body || {};
 
+  const actor = (req as any).actor as UserSession;
   const { customerOrders, customerNotifications, customerProfiles, inAppNotifications } = getCustomerCollections();
   const order = customerOrders.find((o) => o.id === id);
 
   if (!order) {
     return res.status(404).json({ error: 'Order not found.' });
+  }
+  if (actor.role === 'patient') {
+    if (!getActorCustomerIds(actor).has(order.customer_id)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot pay for another customer order.' });
+    }
+  } else if (actor.role !== 'superadmin' && order.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Order belongs to another pharmacy facility.' });
   }
 
   const paidTotal = order.total_amount ?? (order as any).total_kes ?? 0;
@@ -4032,12 +4353,16 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
  * OTC Order: Pharmacy Attach Courier Rider & Create Synchronized DeliveryTask
  */
 customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff can attach a courier rider.' });
+  }
   const { id } = req.params;
   const {
     courier_id,
     fleet_partner_id,
     notes = '',
-    user_name = 'Dispensary Pharmacist',
+    user_name = actor.name,
   } = req.body || {};
 
   const {
@@ -4053,6 +4378,9 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
   const order = customerOrders.find((o) => o.id === id || o.order_number === id);
   if (!order) {
     return res.status(404).json({ error: 'Customer order not found.' });
+  }
+  if (actor.role !== 'superadmin' && order.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Order belongs to another pharmacy facility.' });
   }
   if (order.delivery_type === 'collection') {
     return res.status(400).json({ error: 'This order is marked for In-Store Collection, not courier delivery.' });
@@ -4166,8 +4494,8 @@ customerRouter.post('/api/customer/orders/:id/attach-courier', (req: Request, re
   courierNotifications.unshift({
     id: `cn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     courier_id: courier.id,
-    title: `NEW OTC DISPATCH: ${order.order_number || order.id}`,
-    message: `Pickup at ${ph?.name || order.pharmacy_name} (${ph?.address || 'Dispensary'}) for ${order.customer_name}. Seal: ${task!.tamper_seal_number}. Rider Fee: KES ${courierFee}.`,
+    title: `NEW PHARMACY DISPATCH: ${task!.task_code || task!.id}`,
+    message: `Pickup at ${ph?.name || 'AfyaConnect Dispensary'} (${ph?.address || 'Dispensary'}) for ${task!.recipient_name}. Package Ref: PKG-${(task!.task_code || task!.id.slice(-6)).replace(/^#/, '')}. Seal: ${task!.tamper_seal_number}. Rider Fee: KES ${courierFee}.`,
     type: 'new_request',
     delivery_task_id: task!.id,
     created_at: now,
@@ -4599,10 +4927,17 @@ customerRouter.post('/api/customer/consultations/book', (req: Request, res: Resp
  * Get Customer Consultations
  */
 customerRouter.get('/api/customer/consultations', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
   const { customerConsultations } = getCustomerCollections();
 
-  const list = customerId ? customerConsultations.filter((c) => c.customer_id === customerId) : customerConsultations;
+  const list =
+    actor.role === 'patient'
+      ? customerConsultations.filter((c) => actorIds.has(c.customer_id))
+      : queryCustomerId
+        ? customerConsultations.filter((c) => c.customer_id === queryCustomerId)
+        : customerConsultations;
   res.json({ consultations: list });
 });
 
@@ -4712,10 +5047,17 @@ customerRouter.post('/api/customer/consultations/:id/complete', (req: Request, r
  * Get Customer Vitals
  */
 customerRouter.get('/api/customer/vitals', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
   const { vitals } = getCustomerCollections();
 
-  const list = customerId ? vitals.filter((v) => v.patient_id === customerId) : vitals;
+  const list =
+    actor.role === 'patient'
+      ? vitals.filter((v) => actorIds.has(v.patient_id))
+      : queryCustomerId
+        ? vitals.filter((v) => v.patient_id === queryCustomerId)
+        : vitals;
   res.json({ vitals: list });
 });
 
@@ -4856,10 +5198,17 @@ customerRouter.post('/api/customer/health-records/revoke', (req: Request, res: R
  * Get Shared Records for a Customer
  */
 customerRouter.get('/api/customer/health-records/shares', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
   const { clinicalRecordShares } = getCustomerCollections();
 
-  const list = customerId ? clinicalRecordShares.filter((s) => s.customer_id === customerId) : clinicalRecordShares;
+  const list =
+    actor.role === 'patient'
+      ? clinicalRecordShares.filter((s) => actorIds.has(s.customer_id))
+      : queryCustomerId
+        ? clinicalRecordShares.filter((s) => s.customer_id === queryCustomerId)
+        : clinicalRecordShares;
   res.json({ shares: list });
 });
 
@@ -4871,10 +5220,17 @@ customerRouter.get('/api/customer/health-records/shares', (req: Request, res: Re
  * Get Customer Medication Reminders
  */
 customerRouter.get('/api/customer/reminders', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
   const { customerReminders } = getCustomerCollections();
 
-  const list = customerId ? customerReminders.filter((r) => r.customer_id === customerId) : customerReminders;
+  const list =
+    actor.role === 'patient'
+      ? customerReminders.filter((r) => actorIds.has(r.customer_id))
+      : queryCustomerId
+        ? customerReminders.filter((r) => r.customer_id === queryCustomerId)
+        : customerReminders;
   res.json({ reminders: list });
 });
 
@@ -5013,10 +5369,17 @@ customerRouter.post('/api/customer/refills/request', (req: Request, res: Respons
  * Get Customer Notifications
  */
 customerRouter.get('/api/customer/notifications', (req: Request, res: Response) => {
-  const customerId = (req.query.customer_id as string) || (req.headers['x-customer-id'] as string);
+  const actor = (req as any).actor as UserSession;
+  const actorIds = getActorCustomerIds(actor);
+  const queryCustomerId = req.query.customer_id as string | undefined;
   const { customerNotifications } = getCustomerCollections();
 
-  const list = customerId ? customerNotifications.filter((n) => n.customer_id === customerId) : customerNotifications;
+  const list =
+    actor.role === 'patient'
+      ? customerNotifications.filter((n) => actorIds.has(n.customer_id))
+      : queryCustomerId
+        ? customerNotifications.filter((n) => n.customer_id === queryCustomerId)
+        : customerNotifications;
   res.json({ notifications: list });
 });
 

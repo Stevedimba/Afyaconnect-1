@@ -84,9 +84,63 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     cancellation_policy: 'Cancellations permitted up to 12 hours prior.',
   });
   const [rooms, setRooms] = useState<ConsultationRoom[]>([]);
+  const [governance, setGovernance] = useState<{
+    facility_code?: string;
+    subscription_plan?: string;
+    status?: string;
+    administrator: { name: string; email: string; phone: string; user_id?: string };
+    clinical_director: {
+      name?: string;
+      reg_number?: string;
+      licensing_body?: string;
+      category_id?: string;
+      email?: string;
+      phone?: string;
+      user_id?: string;
+      professional_id?: string;
+    };
+    staff_accounts_count?: number;
+  } | null>(null);
+  const [staffAccounts, setStaffAccounts] = useState<
+    Array<{ id: string; name: string; email: string; phone: string; role: string; status: string; last_login?: string }>
+  >([]);
+
+  // Organisation filters
+  const [profCategoryFilter, setProfCategoryFilter] = useState<string>('all');
+  const [profStatusFilter, setProfStatusFilter] = useState<'all' | 'verified' | 'pending_review' | 'rejected'>('all');
+  const [serviceProfFilter, setServiceProfFilter] = useState<string>('all');
+  const [apptProfFilter, setApptProfFilter] = useState<string>('all');
+  const [apptStatusFilter, setApptStatusFilter] = useState<string>('all');
+  const [customerProfFilter, setCustomerProfFilter] = useState<string>('all');
 
   // Modals
   const [showProfModal, setShowProfModal] = useState(false);
+  const [editingProf, setEditingProf] = useState<ProfessionalProfile | null>(null);
+  const [editProfForm, setEditProfForm] = useState({
+    full_name: '',
+    registration_number: '',
+    licensing_body: '',
+    consultation_fee_kes: '1500',
+    years_experience: '5',
+    qualifications: '',
+    specializations: '',
+    bio: '',
+    status: 'active' as 'active' | 'inactive' | 'suspended',
+  });
+  const [showGovModal, setShowGovModal] = useState(false);
+  const [govForm, setGovForm] = useState({
+    administrator_name: '',
+    administrator_email: '',
+    administrator_phone: '',
+    clinical_director_prof_id: '',
+    clinical_director_name: '',
+    clinical_director_reg_number: '',
+    clinical_director_licensing_body: '',
+    clinical_director_email: '',
+    clinical_director_phone: '',
+    create_clinical_director_login: false,
+    clinical_director_password: '',
+  });
   const [profForm, setProfForm] = useState({
     full_name: '',
     title: '',
@@ -170,6 +224,23 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       setAppointments(dash.appointments || []);
       setCustomers(dash.customers || []);
       setStats(dash.stats || {});
+      if (dash.organisation_governance) {
+        setGovernance(dash.organisation_governance);
+        setGovForm({
+          administrator_name: dash.organisation_governance.administrator?.name || '',
+          administrator_email: dash.organisation_governance.administrator?.email || '',
+          administrator_phone: dash.organisation_governance.administrator?.phone || '',
+          clinical_director_prof_id: dash.organisation_governance.clinical_director?.professional_id || '',
+          clinical_director_name: dash.organisation_governance.clinical_director?.name || '',
+          clinical_director_reg_number: dash.organisation_governance.clinical_director?.reg_number || '',
+          clinical_director_licensing_body: dash.organisation_governance.clinical_director?.licensing_body || '',
+          clinical_director_email: dash.organisation_governance.clinical_director?.email || '',
+          clinical_director_phone: dash.organisation_governance.clinical_director?.phone || '',
+          create_clinical_director_login: false,
+          clinical_director_password: '',
+        });
+      }
+      setStaffAccounts(dash.staff_accounts || []);
       if (dash.consultation_config) setConsultationConfig(dash.consultation_config);
       setRooms(dash.consultation_rooms || []);
       setCategories(catRes.professional_categories || []);
@@ -193,6 +264,37 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   useEffect(() => {
     loadDashboard();
   }, [facility.id]);
+
+  // Keep per-practitioner schedule editor synchronized when switching practitioners
+  useEffect(() => {
+    if (!availProfId) return;
+    const saved = availability.filter((r) => r.professional_id === availProfId);
+    if (saved.length > 0) {
+      setAvailDraft(saved.map((r) => ({ ...r })));
+    } else {
+      const prof = professionals.find((p) => p.id === availProfId);
+      const defaultModes: ConsultationMode[] = (['physical', 'phone', 'video', 'chat'] as ConsultationMode[]).filter((m) =>
+        m === 'physical'
+          ? prof?.physical_enabled !== false
+          : m === 'phone'
+            ? prof?.phone_enabled !== false
+            : m === 'video'
+              ? prof?.video_enabled !== false
+              : prof?.chat_enabled !== false
+      );
+      setAvailDraft([
+        {
+          day_of_week: 1,
+          start_time: consultationConfig.start_time || '08:00',
+          end_time: consultationConfig.end_time || '17:00',
+          slot_duration_minutes: consultationConfig.default_slot_duration_minutes || 30,
+          allowed_modes: defaultModes.length > 0 ? defaultModes : ['physical', 'phone', 'video', 'chat'],
+          consultation_room: rooms[0]?.name || 'Consultation Room 1',
+          is_active: true,
+        },
+      ]);
+    }
+  }, [availProfId, availability]);
 
   const handleAddProfessional = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +388,79 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     try {
       await api.saveProfessionalAvailability(facility.id, availProfId, availDraft);
       notifySuccess('Saved practitioner availability schedule slots.');
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleSaveGovernance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    try {
+      await api.updateFacilityGovernance(facility.id, govForm);
+      setShowGovModal(false);
+      notifySuccess('Updated Organisation Governance (Facility Administrator & Clinical Director).');
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleUpdatePractitioner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProf) return;
+    setErrorMsg(null);
+    try {
+      await api.updateFacilityProfessional(facility.id, editingProf.id, {
+        full_name: editProfForm.full_name.trim(),
+        registration_number: editProfForm.registration_number.trim(),
+        licensing_body: editProfForm.licensing_body.trim(),
+        consultation_fee_kes: Math.max(0, Number(editProfForm.consultation_fee_kes) || 0),
+        years_experience: Math.max(0, Number(editProfForm.years_experience) || 0),
+        qualifications: editProfForm.qualifications
+          .split(',')
+          .map((q) => q.trim())
+          .filter(Boolean),
+        specializations: editProfForm.specializations
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        bio: editProfForm.bio.trim(),
+        status: editProfForm.status,
+      });
+      setEditingProf(null);
+      notifySuccess(`Updated profile for ${editProfForm.full_name}.`);
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleAppointClinicalDirector = async (prof: ProfessionalProfile) => {
+    setErrorMsg(null);
+    try {
+      await api.updateFacilityGovernance(facility.id, { clinical_director_prof_id: prof.id });
+      notifySuccess(`Appointed ${prof.full_name} as Clinical Director for ${facility.name}.`);
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleToggleServiceActive = async (svc: ProfessionalService) => {
+    try {
+      await api.updateFacilityService(facility.id, svc.id, { is_active: !svc.is_active });
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err.message);
+    }
+  };
+
+  const handleDeleteService = async (svc: ProfessionalService) => {
+    try {
+      await api.deleteFacilityService(facility.id, svc.id);
+      notifySuccess(`Removed service "${svc.name}".`);
       loadDashboard();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -393,11 +568,18 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Professional Healthcare Centre · {facility.practice_mode === 'individual' ? 'Individual Practice' : 'Multi-Professional Practice'} · {facility.county}
+            Professional Centre / Organisation · {facility.pharmacy_code} · {facility.practice_mode === 'individual' ? 'Individual Practice' : 'Corporate /Multi-Professional Centre'} · {facility.county}
           </p>
           <h1 className="text-xl font-bold text-slate-900 mt-0.5">{facility.name}</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Signed in as <strong className="text-slate-800">{currentUser.name}</strong> · Physical &amp; Virtual Consultation Operations
+            Signed in as <strong className="text-slate-800">{currentUser.name}</strong> (
+            {currentUser.role === 'clinical_director'
+              ? 'Clinical Director · Clinical Oversight'
+              : currentUser.role === 'professional'
+                ? 'Licensed Practitioner'
+                : 'Facility Administrator · Facility Management'}
+            ) · Unified Subscription:{' '}
+            <strong className="uppercase text-emerald-700">{facility.subscription_plan || 'STANDARD'}</strong>
           </p>
         </div>
 
@@ -412,11 +594,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           </button>
           <button
             type="button"
+            onClick={() => setShowGovModal(true)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Governance</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowProfModal(true)}
             className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Professional</span>
+            <span>Add Practitioner</span>
           </button>
         </div>
       </div>
@@ -442,7 +632,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               { label: 'Verified Practitioners', value: `${stats.verified_professionals || 0} / ${stats.total_professionals || 0}`, sub: `${stats.pending_verification || 0} pending credential review` },
-              { label: 'Upcoming Consultations', value: String(stats.upcoming_appointments || 0), sub: `${stats.completed_consultations || 0} completed sessions` },
+              { label: 'Upcoming Consultations', value: String(stats.upcoming_appointments || 0), sub: `${stats.completed_consultations || 0} completed · ${stats.follow_ups_scheduled || 0} follow-ups` },
               { label: 'Active Clinical Services', value: String(stats.active_services || 0), sub: 'Physical & Virtual modes enabled' },
               { label: 'Consultation Revenue', value: `KES ${(stats.consultation_revenue_kes || 0).toLocaleString()}`, sub: `${stats.active_corporate_clients || 0} active corporate accounts` },
             ].map((card) => (
@@ -454,13 +644,112 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             ))}
           </div>
 
+          {/* Organisation Structure & Multi-Practitioner Roster Overview */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Organisation Governance &amp; Multi-Specialty Structure
+                </h3>
+                <p className="text-xs text-slate-500">
+                  One facility account and subscription governing independently licensed practitioners, credentials, schedules, services, and patient care.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGovModal(true)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Assign Roles &amp; Governance
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  One Facility Account &amp; Subscription
+                </p>
+                <p className="font-bold text-slate-900 text-sm">{facility.name}</p>
+                <p className="font-mono text-[11px] text-slate-600">
+                  {facility.pharmacy_code} · Plan: {(facility.subscription_plan || 'standard').toUpperCase()}
+                </p>
+                <p className="text-[11px] text-emerald-700 font-medium">
+                  {staffAccounts.length} linked login account(s) under 1 subscription
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Administrator · Facility Management
+                </p>
+                <p className="font-bold text-slate-900 text-sm">
+                  {governance?.administrator?.name || facility.administrator_name || 'Centre Administrator'}
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  {governance?.administrator?.email || facility.email}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Manages subscription, rooms, corporate wellness &amp; staff accounts
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                  Clinical Director · Clinical Oversight
+                </p>
+                <p className="font-bold text-slate-900 text-sm">
+                  {governance?.clinical_director?.name || facility.clinical_director_name || facility.superintendent_name || 'Unassigned'}
+                </p>
+                <p className="text-[11px] font-mono text-slate-700">
+                  {governance?.clinical_director?.licensing_body || facility.licensing_body || 'Council'} ·{' '}
+                  {governance?.clinical_director?.reg_number || facility.clinical_director_reg_number || facility.superintendent_reg_number || 'Pending'}
+                </p>
+                <p className="text-[11px] text-emerald-800">
+                  Oversees practitioner licensing, quality &amp; patient follow-ups
+                </p>
+              </div>
+            </div>
+
+            {/* Discipline Breakdown */}
+            <div className="pt-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                Practitioner Profiles by Clinical Discipline
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                {categories.map((cat) => {
+                  const inCat = professionals.filter((p) => p.category_id === cat.id);
+                  const verifiedInCat = inCat.filter((p) => p.verification_status === 'verified').length;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => {
+                        setProfCategoryFilter(cat.id);
+                        onTabChange('centre:professionals');
+                      }}
+                      className="p-3 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-left transition-colors cursor-pointer space-y-1"
+                    >
+                      <p className="font-bold text-slate-900 truncate" title={cat.name}>
+                        {cat.name}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-500">{cat.licensing_body}</p>
+                      <p className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                        {inCat.length} profile{inCat.length === 1 ? '' : 's'} ({verifiedInCat} verified)
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           {professionals.some((p) => p.verification_status !== 'verified') && (
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div>
                   <strong>Credential Verification Gate Active:</strong>{' '}
-                  {professionals.filter((p) => p.verification_status !== 'verified').length} practitioner(s) at your centre are awaiting SuperAdmin verification and are hidden from public bookings until approved.
+                  {professionals.filter((p) => p.verification_status !== 'verified').length} practitioner(s) at your organisation are awaiting SuperAdmin verification and are hidden from public bookings until approved.
                 </div>
               </div>
               <button
@@ -522,21 +811,47 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       {/* PROFESSIONALS DIRECTORY */}
       {activeTab === 'centre:professionals' && (
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Healthcare Professionals ({professionals.length})</h3>
+              <h3 className="text-sm font-bold text-slate-900">
+                Independently Licensed Practitioners ({professionals.length})
+              </h3>
               <p className="text-xs text-slate-500">
-                Every practitioner must have qualifications verified by SuperAdmin before appearing to patients.
+                Manage Doctors, Clinical Officers, Counsellors, Psychologists, Nutritionists &amp; Clinical Pharmacists under {facility.name}. Each practitioner holds individual credentials verified by SuperAdmin.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowProfModal(true)}
-              className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Practitioner</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={profCategoryFilter}
+                onChange={(e) => setProfCategoryFilter(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+              >
+                <option value="all">All Disciplines</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={profStatusFilter}
+                onChange={(e) => setProfStatusFilter(e.target.value as any)}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+              >
+                <option value="all">All Verification States</option>
+                <option value="verified">Verified</option>
+                <option value="pending_review">Pending Review</option>
+                <option value="rejected">Rejected</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowProfModal(true)}
+                className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Practitioner</span>
+              </button>
+            </div>
           </div>
 
           {professionals.length === 0 ? (
@@ -545,83 +860,237 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {professionals.map((p) => {
-                const profCreds = credentials.filter((c) => c.professional_id === p.id);
-                return (
-                  <div key={p.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                          {p.category_name} · {p.licensing_body} {p.registration_number}
-                        </p>
-                        <h4 className="text-sm font-bold text-slate-900 mt-0.5">{p.full_name}</h4>
-                        <p className="text-[11px] text-slate-500">
-                          {p.years_experience} yrs exp · Fee KES {p.consultation_fee_kes.toLocaleString()}
-                        </p>
-                      </div>
-                      <span
-                        className={`text-[11px] font-bold uppercase ${
-                          p.verification_status === 'verified'
-                            ? 'text-emerald-700'
-                            : p.verification_status === 'rejected'
-                              ? 'text-rose-700'
-                              : 'text-amber-700'
-                        }`}
-                      >
-                        {p.verification_status.replace('_', ' ')}
-                      </span>
-                    </div>
-
-                    <p className="text-slate-600 leading-relaxed">{p.bio || 'No bio entered.'}</p>
-
-                    <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
-                      {([
-                        ['physical_enabled', 'Physical'],
-                        ['phone_enabled', 'Phone'],
-                        ['video_enabled', 'Video'],
-                        ['chat_enabled', 'Chat'],
-                      ] as const).map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => handleToggleProfMode(p, key)}
-                          className={`py-1.5 px-2 border rounded text-[11px] font-semibold cursor-pointer ${
-                            p[key]
-                              ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                              : 'bg-slate-50 border-slate-200 text-slate-400'
+              {professionals
+                .filter((p) => (profCategoryFilter === 'all' ? true : p.category_id === profCategoryFilter))
+                .filter((p) => (profStatusFilter === 'all' ? true : p.verification_status === profStatusFilter))
+                .map((p) => {
+                  const profCreds = credentials.filter((c) => c.professional_id === p.id);
+                  const profServicesCount = services.filter(
+                    (s) => s.is_active && (!s.professional_id || s.professional_id === p.id)
+                  ).length;
+                  const profApptsCount = appointments.filter((a) => a.professional_id === p.id).length;
+                  return (
+                    <div key={p.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                              {p.category_name} · {p.licensing_body} {p.registration_number}
+                            </p>
+                            {p.is_clinical_director && (
+                              <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-bold uppercase">
+                                Clinical Director
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="text-sm font-bold text-slate-900 mt-0.5">{p.full_name}</h4>
+                          <p className="text-[11px] text-slate-500">
+                            {p.years_experience} yrs exp · Fee KES {p.consultation_fee_kes.toLocaleString()} · {profServicesCount} service(s) · {profApptsCount} booking(s)
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold uppercase shrink-0 ${
+                            p.verification_status === 'verified'
+                              ? 'text-emerald-700'
+                              : p.verification_status === 'rejected'
+                                ? 'text-rose-700'
+                                : 'text-amber-700'
                           }`}
                         >
-                          {label}: {p[key] ? 'ON' : 'OFF'}
-                        </button>
-                      ))}
-                    </div>
+                          {p.verification_status.replace('_', ' ')}
+                        </span>
+                      </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                      <span className="text-[11px] text-slate-500">
-                        Credentials uploaded: <strong className="text-slate-800">{profCreds.length}</strong>
+                      <p className="text-slate-600 leading-relaxed">{p.bio || 'No bio entered.'}</p>
+
+                      {p.qualifications && p.qualifications.length > 0 && (
+                        <p className="text-[11px] text-slate-500">
+                          <strong className="text-slate-700">Qualifications:</strong> {p.qualifications.join(', ')}
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
+                        {([
+                          ['physical_enabled', 'Physical'],
+                          ['phone_enabled', 'Phone'],
+                          ['video_enabled', 'Video'],
+                          ['chat_enabled', 'Chat'],
+                        ] as const).map(([key, label]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => handleToggleProfMode(p, key)}
+                            className={`py-1.5 px-2 border rounded text-[11px] font-semibold cursor-pointer ${
+                              p[key]
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                : 'bg-slate-50 border-slate-200 text-slate-400'
+                            }`}
+                          >
+                            {label}: {p[key] ? 'ON' : 'OFF'}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Individual Credentials Status List */}
+                      <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-slate-700">
+                            Individual Credentials ({profCreds.length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCredModalProf(p);
+                              setCredForm({
+                                credential_type: 'practice_license',
+                                document_name: 'Annual Practice License',
+                                license_number: p.registration_number,
+                                issuing_body: p.licensing_body,
+                                expiry_date: '',
+                                file_name: '',
+                                data_url: '',
+                              });
+                            }}
+                            className="text-[11px] font-semibold text-[#00A3FF] hover:underline cursor-pointer"
+                          >
+                            + Upload Credential
+                          </button>
+                        </div>
+                        {profCreds.length === 0 ? (
+                          <p className="text-[11px] text-amber-700">
+                            No license or qualification file uploaded yet.
+                          </p>
+                        ) : (
+                          <div className="space-y-1">
+                            {profCreds.map((c) => (
+                              <div
+                                key={c.id}
+                                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-between gap-2 text-[11px]"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-semibold text-slate-800">{c.document_name}</span>
+                                  <span className="text-slate-500"> · {c.file_name}</span>
+                                  {c.expiry_date && (
+                                    <span className="text-slate-400"> · Exp {c.expiry_date}</span>
+                                  )}
+                                </div>
+                                <span
+                                  className={`font-bold uppercase text-[10px] shrink-0 ${
+                                    c.review_status === 'verified'
+                                      ? 'text-emerald-700'
+                                      : c.review_status === 'rejected'
+                                        ? 'text-rose-700'
+                                        : 'text-amber-700'
+                                  }`}
+                                >
+                                  {c.review_status.replace('_', ' ')}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Practitioner Operations */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProf(p);
+                              setEditProfForm({
+                                full_name: p.full_name,
+                                registration_number: p.registration_number,
+                                licensing_body: p.licensing_body,
+                                consultation_fee_kes: String(p.consultation_fee_kes || 1500),
+                                years_experience: String(p.years_experience || 0),
+                                qualifications: (p.qualifications || []).join(', '),
+                                specializations: (p.specializations || []).join(', '),
+                                bio: p.bio || '',
+                                status: p.status,
+                              });
+                            }}
+                            className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                          >
+                            Edit Profile &amp; Fee
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAvailProfId(p.id);
+                              onTabChange('centre:availability');
+                            }}
+                            className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                          >
+                            Schedule
+                          </button>
+                        </div>
+                        {!p.is_clinical_director && (
+                          <button
+                            type="button"
+                            onClick={() => handleAppointClinicalDirector(p)}
+                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded text-[11px] font-semibold text-slate-800 cursor-pointer"
+                          >
+                            Appoint Clinical Director
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+
+          {/* Unified Facility Login Accounts Roster */}
+          {staffAccounts.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Organisation Staff &amp; Role Assignments ({staffAccounts.length} under 1 subscription)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Facility Administrator, Clinical Director, and Practitioner login credentials linked to {facility.name}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGovModal(true)}
+                  className="text-xs font-semibold text-[#00A3FF] hover:underline cursor-pointer"
+                >
+                  Manage Governance
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {staffAccounts.map((sa) => (
+                  <div key={sa.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900">{sa.name}</p>
+                      <p className="text-[11px] text-slate-500 font-mono">
+                        {sa.email} · {sa.phone}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold uppercase text-[10px]">
+                        {sa.role === 'centre_admin'
+                          ? 'Administrator (Facility Management)'
+                          : sa.role === 'clinical_director'
+                            ? 'Clinical Director (Oversight)'
+                            : sa.role === 'professional'
+                              ? 'Practitioner'
+                              : sa.role}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCredModalProf(p);
-                          setCredForm({
-                            credential_type: 'practice_license',
-                            document_name: 'Annual Practice License',
-                            license_number: p.registration_number,
-                            issuing_body: p.licensing_body,
-                            expiry_date: '',
-                            file_name: '',
-                            data_url: '',
-                          });
-                        }}
-                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                      <span
+                        className={`text-[11px] font-bold uppercase ${
+                          sa.status === 'active' ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
                       >
-                        Upload Qualification / License
-                      </button>
+                        {sa.status}
+                      </span>
                     </div>
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -630,19 +1099,33 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       {/* SERVICES CATALOG */}
       {activeTab === 'centre:services' && (
         <div className="space-y-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Clinical Services &amp; Consultation Packages</h3>
-              <p className="text-xs text-slate-500">Define specific billable services, session durations, fees and modes.</p>
+              <p className="text-xs text-slate-500">Define specific billable services, session durations, fees and modes per practitioner or clinic-wide.</p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowServiceModal(true)}
-              className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Service</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <select
+                value={serviceProfFilter}
+                onChange={(e) => setServiceProfFilter(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+              >
+                <option value="all">All Practitioners</option>
+                {professionals.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.full_name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowServiceModal(true)}
+                className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Service</span>
+              </button>
+            </div>
           </div>
 
           {services.length === 0 ? (
@@ -659,23 +1142,48 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     <th className="py-3 px-4">Modes</th>
                     <th className="py-3 px-4 text-right">Duration</th>
                     <th className="py-3 px-4 text-right">Fee (KES)</th>
+                    <th className="py-3 px-4 text-right">Status / Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {services.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-slate-900">{s.name}</p>
-                        <p className="text-[11px] text-slate-500">{s.description}</p>
-                      </td>
-                      <td className="py-3 px-4 text-slate-700">{s.professional_name || 'All Centre Practitioners'}</td>
-                      <td className="py-3 px-4 text-[11px] text-slate-600">{s.supported_modes.join(', ')}</td>
-                      <td className="py-3 px-4 text-right font-mono">{s.duration_minutes} min</td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
-                        KES {s.fee_kes.toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
+                  {services
+                    .filter((s) => (serviceProfFilter === 'all' ? true : !s.professional_id || s.professional_id === serviceProfFilter))
+                    .map((s) => (
+                      <tr key={s.id}>
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-slate-900">{s.name}</p>
+                          <p className="text-[11px] text-slate-500">{s.description}</p>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">{s.professional_name || 'All Centre Practitioners'}</td>
+                        <td className="py-3 px-4 text-[11px] text-slate-600">{s.supported_modes.join(', ')}</td>
+                        <td className="py-3 px-4 text-right font-mono">{s.duration_minutes} min</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
+                          KES {s.fee_kes.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleServiceActive(s)}
+                              className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                                s.is_active
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+                              }`}
+                            >
+                              {s.is_active ? 'Active' : 'Paused'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteService(s)}
+                              className="px-2 py-1 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded text-[11px] font-semibold cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
@@ -800,55 +1308,91 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               ))}
             </select>
 
-            <div className="space-y-2 max-h-64 overflow-y-auto">
+            <div className="space-y-2 max-h-72 overflow-y-auto">
               {availDraft.map((rule, idx) => (
-                <div key={idx} className="p-3 border border-slate-200 rounded-lg grid grid-cols-4 gap-2">
-                  <select
-                    value={rule.day_of_week ?? 1}
-                    onChange={(e) => {
-                      const copy = [...availDraft];
-                      copy[idx] = { ...copy[idx], day_of_week: Number(e.target.value) };
-                      setAvailDraft(copy);
-                    }}
-                    className="px-2 py-1.5 border border-slate-300 rounded bg-white"
-                  >
-                    {WEEK_DAYS.map((d, di) => (
-                      <option key={d} value={di}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="time"
-                    value={rule.start_time || '08:00'}
-                    onChange={(e) => {
-                      const copy = [...availDraft];
-                      copy[idx] = { ...copy[idx], start_time: e.target.value };
-                      setAvailDraft(copy);
-                    }}
-                    className="px-2 py-1.5 border border-slate-300 rounded"
-                  />
-                  <input
-                    type="time"
-                    value={rule.end_time || '17:00'}
-                    onChange={(e) => {
-                      const copy = [...availDraft];
-                      copy[idx] = { ...copy[idx], end_time: e.target.value };
-                      setAvailDraft(copy);
-                    }}
-                    className="px-2 py-1.5 border border-slate-300 rounded"
-                  />
-                  <input
-                    type="number"
-                    min="10"
-                    value={rule.slot_duration_minutes || 30}
-                    onChange={(e) => {
-                      const copy = [...availDraft];
-                      copy[idx] = { ...copy[idx], slot_duration_minutes: Number(e.target.value) || 30 };
-                      setAvailDraft(copy);
-                    }}
-                    className="px-2 py-1.5 border border-slate-300 rounded font-mono"
-                  />
+                <div key={idx} className="p-3 border border-slate-200 rounded-lg space-y-2">
+                  <div className="grid grid-cols-4 gap-2">
+                    <select
+                      value={rule.day_of_week ?? 1}
+                      onChange={(e) => {
+                        const copy = [...availDraft];
+                        copy[idx] = { ...copy[idx], day_of_week: Number(e.target.value) };
+                        setAvailDraft(copy);
+                      }}
+                      className="px-2 py-1.5 border border-slate-300 rounded bg-white"
+                    >
+                      {WEEK_DAYS.map((d, di) => (
+                        <option key={d} value={di}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="time"
+                      value={rule.start_time || '08:00'}
+                      onChange={(e) => {
+                        const copy = [...availDraft];
+                        copy[idx] = { ...copy[idx], start_time: e.target.value };
+                        setAvailDraft(copy);
+                      }}
+                      className="px-2 py-1.5 border border-slate-300 rounded"
+                    />
+                    <input
+                      type="time"
+                      value={rule.end_time || '17:00'}
+                      onChange={(e) => {
+                        const copy = [...availDraft];
+                        copy[idx] = { ...copy[idx], end_time: e.target.value };
+                        setAvailDraft(copy);
+                      }}
+                      className="px-2 py-1.5 border border-slate-300 rounded"
+                    />
+                    <input
+                      type="number"
+                      min="10"
+                      value={rule.slot_duration_minutes || 30}
+                      onChange={(e) => {
+                        const copy = [...availDraft];
+                        copy[idx] = { ...copy[idx], slot_duration_minutes: Number(e.target.value) || 30 };
+                        setAvailDraft(copy);
+                      }}
+                      className="px-2 py-1.5 border border-slate-300 rounded font-mono"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['physical', 'phone', 'video', 'chat'] as ConsultationMode[]).map((m) => {
+                        const activeModes = rule.allowed_modes || ['physical', 'phone', 'video', 'chat'];
+                        const checked = activeModes.includes(m);
+                        return (
+                          <label key={m} className="inline-flex items-center gap-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const copy = [...availDraft];
+                                const nextModes = e.target.checked
+                                  ? Array.from(new Set([...activeModes, m]))
+                                  : activeModes.filter((x) => x !== m);
+                                copy[idx] = { ...copy[idx], allowed_modes: nextModes };
+                                setAvailDraft(copy);
+                              }}
+                            />
+                            <span className="capitalize">{m}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {availDraft.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setAvailDraft(availDraft.filter((_, i) => i !== idx))}
+                        className="text-rose-600 hover:underline font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -865,6 +1409,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                       end_time: '17:00',
                       slot_duration_minutes: 30,
                       allowed_modes: ['physical', 'phone', 'video', 'chat'],
+                      consultation_room: rooms[0]?.name || 'Consultation Room 1',
                       is_active: true,
                     },
                   ])
@@ -889,6 +1434,38 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       {/* APPOINTMENTS & CLINICAL CONSULTATION WORKSPACE */}
       {activeTab === 'centre:appointments' && (
         <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Appointments &amp; Consultations ({appointments.length})</h3>
+              <p className="text-slate-500">Filter bookings across practitioners and manage encounters or follow-up plans.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={apptProfFilter}
+                onChange={(e) => setApptProfFilter(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="all">All Practitioners</option>
+                {professionals.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.full_name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={apptStatusFilter}
+                onChange={(e) => setApptStatusFilter(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="all">All Statuses</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="in_progress">In Progress</option>
+                <option value="completed">Completed</option>
+                <option value="pending_payment">Pending Payment</option>
+              </select>
+            </div>
+          </div>
+
           {appointments.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
               No appointments scheduled yet.
@@ -908,55 +1485,58 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {appointments.map((a) => (
-                    <tr key={a.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-mono font-semibold text-slate-900">{a.appointment_number}</td>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-slate-900">{a.customer_name}</p>
-                        <p className="text-[11px] text-slate-500 font-mono">{a.customer_phone}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-semibold text-slate-800">{a.professional_name}</p>
-                        <p className="text-[11px] text-slate-500">{a.professional_category}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-semibold text-slate-800">{a.consultation_mode.toUpperCase()}</p>
-                        <p className="text-[11px] text-slate-500 font-mono">
-                          {a.scheduled_date} · {a.scheduled_time}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-mono tabular-nums font-bold text-slate-900">
-                          KES {a.fee_kes.toLocaleString()}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {a.payment_status.toUpperCase()}
-                          {a.corporate_client_name ? ` (${a.corporate_client_name})` : ''}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 font-semibold uppercase text-[11px] text-slate-800">{a.status}</td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {a.consultation_mode === 'phone' && a.status !== 'completed' && (
+                  {appointments
+                    .filter((a) => (apptProfFilter === 'all' ? true : a.professional_id === apptProfFilter))
+                    .filter((a) => (apptStatusFilter === 'all' ? true : a.status === apptStatusFilter))
+                    .map((a) => (
+                      <tr key={a.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">{a.appointment_number}</td>
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-slate-900">{a.customer_name}</p>
+                          <p className="text-[11px] text-slate-500 font-mono">{a.customer_phone}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-slate-800">{a.professional_name}</p>
+                          <p className="text-[11px] text-slate-500">{a.professional_category}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-slate-800">{a.consultation_mode.toUpperCase()}</p>
+                          <p className="text-[11px] text-slate-500 font-mono">
+                            {a.scheduled_date} · {a.scheduled_time}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-mono tabular-nums font-bold text-slate-900">
+                            KES {a.fee_kes.toLocaleString()}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {a.payment_status.toUpperCase()}
+                            {a.corporate_client_name ? ` (${a.corporate_client_name})` : ''}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 font-semibold uppercase text-[11px] text-slate-800">{a.status}</td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {a.consultation_mode === 'phone' && a.status !== 'completed' && (
+                              <button
+                                type="button"
+                                onClick={() => handleTriggerPhone(a)}
+                                className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Call Patient
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleTriggerPhone(a)}
-                              className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                              onClick={() => openEncounter(a)}
+                              className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                             >
-                              Call Patient
+                              {a.status === 'completed' ? 'View Summary' : 'Conduct & Complete'}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openEncounter(a)}
-                            className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                          >
-                            {a.status === 'completed' ? 'View Summary' : 'Conduct & Complete'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
@@ -964,32 +1544,82 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         </div>
       )}
 
-      {/* CUSTOMERS */}
+      {/* CUSTOMERS & PATIENT RELATIONSHIPS */}
       {activeTab === 'centre:customers' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Centre Patient &amp; Client Directory ({customers.length})
-            </h3>
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Patient Relationships &amp; Continuity of Care ({customers.length})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Track patient relationships across practitioners, corporate accounts, and scheduled follow-ups under {facility.name}.
+              </p>
+            </div>
+            <select
+              value={customerProfFilter}
+              onChange={(e) => setCustomerProfFilter(e.target.value)}
+              className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+            >
+              <option value="all">All Practitioners</option>
+              {professionals.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.full_name}
+                </option>
+              ))}
+            </select>
           </div>
           {customers.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">No patient encounters recorded yet.</div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {customers.map((c) => (
-                <div key={c.customer_id} className="p-4 flex items-center justify-between text-xs">
-                  <div>
-                    <p className="font-bold text-slate-900">{c.customer_name}</p>
-                    <p className="text-[11px] text-slate-500 font-mono">
-                      {c.customer_phone} · {c.customer_email || 'No email'}
-                    </p>
+              {customers
+                .filter((c) =>
+                  customerProfFilter === 'all'
+                    ? true
+                    : Array.isArray(c.practitioners) &&
+                      c.practitioners.some((p: any) => p.professional_id === customerProfFilter)
+                )
+                .map((c) => (
+                  <div key={c.customer_id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-bold text-slate-900">{c.customer_name}</p>
+                        {c.corporate_client_name && (
+                          <span className="px-2 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded text-[10px] font-semibold">
+                            {c.corporate_client_name}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 font-mono">
+                        {c.customer_phone} · {c.customer_email || 'No email'}
+                      </p>
+                      {Array.isArray(c.practitioners) && c.practitioners.length > 0 && (
+                        <p className="text-[11px] text-slate-600">
+                          <strong className="text-slate-700">Practitioner(s):</strong>{' '}
+                          {c.practitioners.map((pr: any) => `${pr.professional_name} (${pr.visits})`).join(', ')}
+                        </p>
+                      )}
+                      {c.next_follow_up_date && (
+                        <p className="text-[11px] text-emerald-700 font-semibold">
+                          Follow-Up Scheduled: {c.next_follow_up_date}
+                          {c.next_follow_up_notes ? ` — ${c.next_follow_up_notes}` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <p className="font-bold text-slate-900">{c.appointments_count} Visit(s)</p>
+                      <p className="text-[11px] text-slate-500">
+                        Last: {c.last_visit} {c.last_mode ? `(${String(c.last_mode).toUpperCase()})` : ''}
+                      </p>
+                      {typeof c.total_spend_kes === 'number' && (
+                        <p className="text-[11px] text-slate-600 font-semibold">
+                          KES {c.total_spend_kes.toLocaleString()}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-right font-mono tabular-nums">
-                    <p className="font-bold text-slate-900">{c.appointments_count} Visits</p>
-                    <p className="text-[11px] text-slate-500">Last visit: {c.last_visit}</p>
-                  </div>
-                </div>
-              ))}
+                ))}
             </div>
           )}
         </div>
@@ -1017,19 +1647,54 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         </div>
       )}
 
-      {/* SETTINGS */}
+      {/* SETTINGS / ORGANISATION GOVERNANCE */}
       {activeTab === 'settings' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-slate-900">Facility Profile &amp; Governance</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 text-xs">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <div>
-              <p className="text-slate-500">Facility Code</p>
+              <h3 className="text-sm font-bold text-slate-900">Organisation Profile &amp; Governance</h3>
+              <p className="text-slate-500">
+                Single facility account &amp; subscription governing facility administration and clinical director oversight.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGovModal(true)}
+              className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
+            >
+              Update Governance
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <p className="text-slate-500">Facility Account Code</p>
               <p className="font-mono font-bold text-slate-900">{facility.pharmacy_code}</p>
             </div>
             <div>
-              <p className="text-slate-500">Practice Mode</p>
+              <p className="text-slate-500">Registration Model</p>
               <p className="font-semibold text-slate-900">
                 {facility.practice_mode === 'individual' ? 'Individual Practitioner Practice' : 'Corporate /Multi-Professional Centre'}
+              </p>
+            </div>
+            <div>
+              <p className="text-slate-500">Active Subscription</p>
+              <p className="font-semibold uppercase text-emerald-700">{facility.subscription_plan || 'standard'}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Administrator (Facility Management)</p>
+              <p className="font-semibold text-slate-900">
+                {governance?.administrator?.name || facility.administrator_name || 'N/A'}
+              </p>
+              <p className="text-[11px] text-slate-500">{governance?.administrator?.email || facility.email}</p>
+            </div>
+            <div>
+              <p className="text-slate-500">Clinical Director (Clinical Oversight)</p>
+              <p className="font-semibold text-slate-900">
+                {governance?.clinical_director?.name || facility.clinical_director_name || facility.superintendent_name || 'Unassigned'}
+              </p>
+              <p className="text-[11px] text-slate-500 font-mono">
+                {governance?.clinical_director?.licensing_body || facility.licensing_body} ·{' '}
+                {governance?.clinical_director?.reg_number || facility.clinical_director_reg_number || facility.superintendent_reg_number}
               </p>
             </div>
             <div>
@@ -1037,10 +1702,6 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               <p className="font-semibold text-slate-900">
                 {facility.county} · {facility.address}
               </p>
-            </div>
-            <div>
-              <p className="text-slate-500">Approval Status</p>
-              <p className="font-semibold text-emerald-700 uppercase">{facility.status}</p>
             </div>
           </div>
         </div>
@@ -1472,6 +2133,267 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDIT PRACTITIONER PROFILE */}
+      {editingProf && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">Edit Practitioner Profile · {editingProf.full_name}</h3>
+              <button type="button" onClick={() => setEditingProf(null)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleUpdatePractitioner} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Full Name</label>
+                  <input
+                    required
+                    value={editProfForm.full_name}
+                    onChange={(e) => setEditProfForm({ ...editProfForm, full_name: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Account Status</label>
+                  <select
+                    value={editProfForm.status}
+                    onChange={(e) => setEditProfForm({ ...editProfForm, status: e.target.value as any })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Registration / License Number</label>
+                  <input
+                    required
+                    value={editProfForm.registration_number}
+                    onChange={(e) => setEditProfForm({ ...editProfForm, registration_number: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Licensing Body</label>
+                  <input
+                    required
+                    value={editProfForm.licensing_body}
+                    onChange={(e) => setEditProfForm({ ...editProfForm, licensing_body: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Consultation Fee (KES)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editProfForm.consultation_fee_kes}
+                    onChange={(e) => setEditProfForm({ ...editProfForm, consultation_fee_kes: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Years Experience</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editProfForm.years_experience}
+                    onChange={(e) => setEditProfForm({ ...editProfForm, years_experience: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Qualifications (comma-separated)</label>
+                <input
+                  value={editProfForm.qualifications}
+                  onChange={(e) => setEditProfForm({ ...editProfForm, qualifications: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Specializations (comma-separated)</label>
+                <input
+                  value={editProfForm.specializations}
+                  onChange={(e) => setEditProfForm({ ...editProfForm, specializations: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Clinical Bio</label>
+                <textarea
+                  rows={2}
+                  value={editProfForm.bio}
+                  onChange={(e) => setEditProfForm({ ...editProfForm, bio: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingProf(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ORGANISATION GOVERNANCE (ADMINISTRATOR & CLINICAL DIRECTOR) */}
+      {showGovModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Organisation Governance &amp; Clinical Oversight</h3>
+                <p className="text-[11px] text-slate-500">
+                  Assign Facility Management (Administrator) and Clinical Oversight (Clinical Director) under {facility.name}.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowGovModal(false)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleSaveGovernance} className="space-y-4">
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                <p className="font-bold text-slate-900">1. Administrator (Facility Management)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Administrator Name</label>
+                    <input
+                      value={govForm.administrator_name}
+                      onChange={(e) => setGovForm({ ...govForm, administrator_name: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Administrator Email</label>
+                    <input
+                      type="email"
+                      value={govForm.administrator_email}
+                      onChange={(e) => setGovForm({ ...govForm, administrator_email: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Administrator Phone</label>
+                    <input
+                      value={govForm.administrator_phone}
+                      onChange={(e) => setGovForm({ ...govForm, administrator_phone: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+                <p className="font-bold text-slate-900">2. Clinical Director (Clinical Oversight)</p>
+                {professionals.length > 0 && (
+                  <div>
+                    <label className="block font-semibold mb-1">Quick-Assign from Existing Practitioners (Optional)</label>
+                    <select
+                      value={govForm.clinical_director_prof_id}
+                      onChange={(e) => {
+                        const profId = e.target.value;
+                        const matched = professionals.find((p) => p.id === profId);
+                        setGovForm({
+                          ...govForm,
+                          clinical_director_prof_id: profId,
+                          clinical_director_name: matched?.full_name || govForm.clinical_director_name,
+                          clinical_director_reg_number: matched?.registration_number || govForm.clinical_director_reg_number,
+                          clinical_director_licensing_body: matched?.licensing_body || govForm.clinical_director_licensing_body,
+                          clinical_director_email: matched?.email || govForm.clinical_director_email,
+                          clinical_director_phone: matched?.phone || govForm.clinical_director_phone,
+                        });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="">-- Enter manually or select a practitioner --</option>
+                      {professionals.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.full_name} ({p.category_name} · {p.licensing_body} {p.registration_number})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Clinical Director Full Name</label>
+                    <input
+                      value={govForm.clinical_director_name}
+                      onChange={(e) => setGovForm({ ...govForm, clinical_director_name: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">License / Registration No.</label>
+                    <input
+                      value={govForm.clinical_director_reg_number}
+                      onChange={(e) => setGovForm({ ...govForm, clinical_director_reg_number: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Licensing Body</label>
+                    <input
+                      value={govForm.clinical_director_licensing_body}
+                      onChange={(e) => setGovForm({ ...govForm, clinical_director_licensing_body: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Clinical Director Email</label>
+                    <input
+                      type="email"
+                      value={govForm.clinical_director_email}
+                      onChange={(e) => setGovForm({ ...govForm, clinical_director_email: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={govForm.create_clinical_director_login}
+                    onChange={(e) =>
+                      setGovForm({ ...govForm, create_clinical_director_login: e.target.checked })
+                    }
+                  />
+                  <span className="font-semibold text-slate-800">
+                    Provision / assign a dedicated Clinical Director sign-in account under {facility.name}
+                  </span>
+                </label>
+                {govForm.create_clinical_director_login && (
+                  <div>
+                    <label className="block font-semibold mb-1">Initial Password (optional, defaults to Afya#2026)</label>
+                    <input
+                      type="password"
+                      value={govForm.clinical_director_password}
+                      onChange={(e) => setGovForm({ ...govForm, clinical_director_password: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowGovModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                  Save Governance
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

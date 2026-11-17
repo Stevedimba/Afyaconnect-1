@@ -3,6 +3,7 @@ export type Role =
   | 'finance_officer'
   | 'admin'
   | 'centre_admin'
+  | 'clinical_director'
   | 'professional'
   | 'pharmacist'
   | 'pharmTech'
@@ -631,6 +632,16 @@ export interface PharmacyTenant {
   practice_mode?: PracticeMode;
   primary_category_id?: string;
   licensing_body?: string;
+  administrator_name?: string;
+  administrator_email?: string;
+  administrator_phone?: string;
+  clinical_director_name?: string;
+  clinical_director_reg_number?: string;
+  clinical_director_licensing_body?: string;
+  clinical_director_category_id?: string;
+  clinical_director_user_id?: string;
+  clinical_director_email?: string;
+  clinical_director_phone?: string;
   consultation_config?: FacilityConsultationConfig;
   consultation_rooms?: ConsultationRoom[];
   created_at: string;
@@ -1254,7 +1265,11 @@ export interface DeliveryTask {
   delivery_window?: string; // e.g. 'After 10:00 AM'
   recipient_name: string;
   delivery_address: string;
-  contact_phone: string;
+  contact_phone?: string;
+  masked_contact_phone?: string;
+  generic_package_ref?: string;
+  pod_requirement?: string;
+  sanitized_for_courier?: boolean;
   assigned_to_id: string;
   assigned_to_name: string;
   assigned_courier_name?: string;
@@ -3775,6 +3790,7 @@ export interface ProfessionalProfile {
   status: 'active' | 'inactive' | 'suspended';
   email?: string;
   phone?: string;
+  is_clinical_director?: boolean;
   rating?: number;
   reviews_count?: number;
   created_at: string;

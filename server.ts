@@ -148,8 +148,6 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(customerRouter);
-
 // Enterprise Store backed by StorageManager (Tenant isolated per Environment)
 let db = storageManager.getState();
 
@@ -430,6 +428,44 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
 };
 
 app.use(resolveUserSession);
+
+// Global Courier Role API Firewall: Couriers are strictly blocked from clinical, prescription,
+// inventory, customer health, and administrative endpoints across all routers.
+app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/') || req.user?.role !== 'courier') {
+    return next();
+  }
+  const allowedForCourier =
+    req.path.startsWith('/api/courier/') ||
+    req.path === '/api/delivery-tasks' ||
+    req.path.startsWith('/api/delivery-tasks/') ||
+    req.path.startsWith('/api/finance/rider/') ||
+    req.path.startsWith('/api/auth/') ||
+    req.path === '/api/users/change-password' ||
+    req.path === '/api/environment' ||
+    req.path.startsWith('/api/system/') ||
+    req.path.startsWith('/api/legal/') ||
+    req.path.startsWith('/api/compliance/legal') ||
+    req.path.startsWith('/api/compliance/consents');
+
+  if (!allowedForCourier) {
+    logAuditEvent(
+      req.user.pharmacy_id || 'all',
+      req.user.id,
+      req.user.name,
+      req.user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'high',
+      `Blocked courier ${req.user.id} from accessing restricted endpoint ${req.method} ${req.path}`,
+      req.ip || '127.0.0.1'
+    );
+    return res.status(403).json({
+      error: 'FORBIDDEN: Courier accounts have zero access to clinical, prescription, inventory, customer health, or administrative records.',
+    });
+  }
+  next();
+});
+
 app.use(complianceRouter);
 app.use(growthRouter);
 app.use(corporateRouter);
@@ -459,6 +495,16 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/public/facilities',
   '/api/public/professionals',
   '/api/corporate/verify-eligibility',
+  '/api/customer/auth/send-otp',
+  '/api/customer/auth/verify-otp',
+  '/api/customer/auth/register',
+  '/api/customer/auth/login-password',
+  '/api/customer/auth/login-otp',
+  '/api/customer/auth/recover-password',
+  '/api/facility/auth/forgot-password',
+  '/api/facility/auth/reset-password',
+  '/api/customer/pharmacies',
+  '/api/customer/professionals',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -469,6 +515,9 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     PUBLIC_SERVER_API_EXACT.has(req.path) ||
     req.path.startsWith('/api/webhooks/') ||
     req.path.startsWith('/api/public/professionals/') ||
+    /^\/api\/customer\/pharmacies\/[^/]+\/inventory$/.test(req.path) ||
+    (req.path === '/api/delivery-pricing' && req.method === 'GET') ||
+    (req.method === 'GET' && /^\/api\/tickets\/[^/]+\/attachment$/.test(req.path)) ||
     /^\/api\/pharmacies\/[^/]+\/(resubmit|approval-status)$/.test(req.path) ||
     /^\/api\/pharmacies\/[^/]+\/kyc\/[^/]+\/download$/.test(req.path);
 
@@ -477,6 +526,8 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   }
   next();
 });
+
+app.use(customerRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
@@ -2069,7 +2120,11 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
   const facilityStaff = users.filter(
     (u) =>
       u.pharmacy_id === pharmacy.id &&
-      (u.role === 'admin' || u.role === 'centre_admin' || u.role === 'professional' || u.role === 'pharmacist')
+      (u.role === 'admin' ||
+        u.role === 'centre_admin' ||
+        u.role === 'clinical_director' ||
+        u.role === 'professional' ||
+        u.role === 'pharmacist')
   );
   facilityStaff.forEach((u) => {
     u.status = 'active';
@@ -3625,6 +3680,7 @@ export function evaluateAuthorizationPipeline(
     superadmin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY', 'TRIAGE_ESCALATION'],
     admin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'EXECUTE_DELIVERY'],
     centre_admin: ['READ_OPERATIONAL', 'READ_CLINICAL'],
+    clinical_director: ['READ_OPERATIONAL', 'READ_CLINICAL', 'TRIAGE_ESCALATION'],
     professional: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
     pharmacist: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
     pharmTech: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS'],
@@ -7368,6 +7424,89 @@ function enrichDeliveryTask(task: DeliveryTask): DeliveryTask {
   };
 }
 
+function maskPhoneNumber(phone?: string): string {
+  const raw = (phone || '').trim();
+  if (!raw) return '+254 7•• ••• 000';
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 4) return '••• •••';
+  const last3 = digits.slice(-3);
+  if (digits.startsWith('254') && digits.length >= 12) {
+    return `+254 ${digits.charAt(3)}•• ••• ${last3}`;
+  }
+  if (digits.startsWith('0') && digits.length >= 10) {
+    return `+254 ${digits.charAt(1)}•• ••• ${last3}`;
+  }
+  return `+${digits.slice(0, 3)} ••• ••• ${last3}`;
+}
+
+function sanitizeDeliveryNotesForCourier(notes?: string): string | undefined {
+  if (!notes) return undefined;
+  const trimmed = notes.trim();
+  if (!trimmed) return undefined;
+  // Redact explicit prescription/medication instructions if accidentally embedded
+  const hasClinicalKeywords = /\b(rx|prescription|tablet|capsule|mg|ml|dosage|syrup|amoxicillin|metformin|insulin|antibiotic|medication|diagnosis)\b/i;
+  if (hasClinicalKeywords.test(trimmed)) {
+    return 'Handle as sealed pharmacy parcel. Deliver directly to authorised recipient upon POD verification.';
+  }
+  return trimmed;
+}
+
+/**
+ * Zero-Trust Courier Projection:
+ * Strictly strips ALL clinical, prescription, item manifest, secret OTP, and personal phone fields.
+ * Couriers ONLY receive approved logistics & package handover fields.
+ */
+function sanitizeDeliveryTaskForCourier(task: DeliveryTask): Omit<DeliveryTask, 'patient_id' | 'patient_name'> {
+  const ph = pharmacies.find((p) => p.id === task.pharmacy_id);
+  const rawTaskCode = task.task_code || `#AC-${task.id.slice(-5).toUpperCase()}`;
+  const taskCode = rawTaskCode.replace(/-+/g, '-');
+  const cleanCode = taskCode.replace(/^#/, '');
+  const feePayable = task.courier_fee_kes || Math.round((task.delivery_fee_kes || 150) * 0.85);
+
+  return {
+    id: task.id,
+    task_code: taskCode,
+    generic_package_ref: `PKG-${cleanCode}`,
+    pharmacy_id: task.pharmacy_id,
+    recipient_name: task.recipient_name || 'Approved Recipient',
+    masked_contact_phone: maskPhoneNumber(task.contact_phone),
+    delivery_address: task.delivery_address,
+    delivery_window: task.delivery_window || 'Standard Window',
+    delivery_notes: sanitizeDeliveryNotesForCourier(task.delivery_notes),
+    doorstep_instructions: sanitizeDeliveryNotesForCourier(task.doorstep_instructions || task.delivery_notes),
+    assigned_to_id: task.assigned_to_id,
+    assigned_to_name: task.assigned_to_name,
+    courier_id: task.courier_id,
+    courier_name: task.courier_name,
+    courier_vehicle_plate: task.courier_vehicle_plate,
+    fleet_partner_id: task.fleet_partner_id,
+    fleet_partner_name: task.fleet_partner_name,
+    pharmacy_name: task.pharmacy_name || ph?.name || 'AfyaConnect Dispensary',
+    pharmacy_code: task.pharmacy_code || ph?.pharmacy_code,
+    pharmacy_branch_name: task.pharmacy_branch_name || ph?.town_estate || ph?.sub_county || ph?.county,
+    pharmacy_phone: task.pharmacy_phone || ph?.phone || '+254 700 000 000',
+    pharmacy_address: task.pharmacy_address || ph?.address || ph?.town_estate || ph?.county || 'Nairobi Central Dispensary',
+    delivery_fee_kes: task.delivery_fee_kes,
+    courier_fee_kes: feePayable,
+    fleet_commission_kes: task.fleet_commission_kes,
+    cold_chain_required: Boolean(task.cold_chain_required),
+    tamper_seal_number: task.tamper_seal_number || 'SEAL-VERIFIED',
+    item_count: task.item_count || (task.order_items ? task.order_items.length : 1),
+    pod_requirement: 'Customer 6-digit OTP or Supervisor Override',
+    estimated_distance_km: task.estimated_distance_km,
+    status: task.status,
+    scheduled_date: task.scheduled_date,
+    accepted_at: task.accepted_at,
+    arrived_at_pickup_at: task.arrived_at_pickup_at,
+    picked_up_at: task.picked_up_at,
+    arrived_at_customer_at: task.arrived_at_customer_at,
+    delivered_at: task.delivered_at,
+    pod_completed_at: task.pod_completed_at,
+    customer_rating: task.customer_rating,
+    sanitized_for_courier: true,
+  };
+}
+
 function syncDeliveryTaskToLinkedRecords(task: DeliveryTask, actorName?: string) {
   const now = new Date().toISOString();
   const tickets = db.prescriptionTickets || [];
@@ -7528,7 +7667,7 @@ app.get('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
           t.courier_id === user.id ||
           (t.status === 'offered_to_courier' && (!t.courier_id || t.courier_id === courierId))
       )
-      .map(enrichDeliveryTask);
+      .map(sanitizeDeliveryTaskForCourier);
     return res.json(own);
   }
 
@@ -7538,8 +7677,30 @@ app.get('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
 
 app.patch('/api/delivery-tasks/:id/status', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'FORBIDDEN: Patients cannot directly mutate delivery dispatch status.' });
+  }
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery task not found' });
+
+  if (user.role === 'courier') {
+    const courier = getActiveCourier(user);
+    const courierId = courier ? courier.id : user.id;
+    if (task.courier_id !== courierId && task.courier_id !== user.id) {
+      logAuditEvent(
+        task.pharmacy_id,
+        user.id,
+        user.name,
+        user.role,
+        'IDOR_ATTEMPT_BLOCKED',
+        'critical',
+        `Courier "${user.name}" attempted unauthorized status mutation on delivery task ${task.id}`
+      );
+      return res.status(403).json({ error: 'FORBIDDEN: You can only update delivery tasks assigned to you.' });
+    }
+  } else if (user.role !== 'superadmin' && task.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Tenant isolation violation on delivery task.' });
+  }
 
   task.status = req.body.status;
   if (req.body.status === 'out_for_delivery' && !task.picked_up_at) {
@@ -7567,10 +7728,10 @@ app.patch('/api/delivery-tasks/:id/status', (req: AuthenticatedRequest, res: Res
     user.role,
     'PATIENT_EDITED',
     'info',
-    `Updated delivery task status to ${task.status} for ${task.patient_name}`
+    `Updated delivery task ${task.task_code || task.id} status to ${task.status}`
   );
 
-  res.json(enrichDeliveryTask(task));
+  res.json(user.role === 'courier' ? sanitizeDeliveryTaskForCourier(task) : enrichDeliveryTask(task));
 });
 
 // Pharmacy generates or regenerates 4-digit Rider Dispatch Handover OTP on a Delivery Task
@@ -9079,9 +9240,34 @@ app.patch('/api/fleet-couriers/:id/location', (req: AuthenticatedRequest, res: R
   res.json({ success: true, location: courier.current_location });
 });
 
-// 3. COURIER DASHBOARD & WORKFLOW OPERATIONS
+// 3. COURIER DASHBOARD & WORKFLOW OPERATIONS (STRICT RBAC, OWNERSHIP & SANITIZATION)
+function ensureCourierOwnership(user: UserSession, courierId: string, task: DeliveryTask, res: Response): boolean {
+  if (user.role === 'superadmin') return true;
+  if (user.role !== 'courier') {
+    res.status(403).json({ error: 'FORBIDDEN: Only authorised couriers can perform delivery operations.' });
+    return false;
+  }
+  if (task.courier_id !== courierId && task.courier_id !== user.id) {
+    logAuditEvent(
+      task.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'critical',
+      `Courier "${user.name}" (${courierId}) attempted unauthorized access to delivery ${task.task_code || task.id} assigned to ${task.courier_id || 'unassigned'}`
+    );
+    res.status(403).json({ error: 'FORBIDDEN: You are only authorised to manage deliveries assigned to you.' });
+    return false;
+  }
+  return true;
+}
+
 app.get('/api/courier/dashboard-summary', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (!['courier', 'superadmin'].includes(user.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
 
@@ -9165,6 +9351,9 @@ app.get('/api/courier/dashboard-summary', (req: AuthenticatedRequest, res: Respo
 
 app.get('/api/courier/requests', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (!['courier', 'superadmin'].includes(user.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
 
@@ -9182,13 +9371,16 @@ app.get('/api/courier/requests', (req: AuthenticatedRequest, res: Response) => {
       }
       return false;
     })
-    .map(enrichDeliveryTask);
+    .map(sanitizeDeliveryTaskForCourier);
 
   res.json({ success: true, requests });
 });
 
 app.get('/api/courier/active-deliveries', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (!['courier', 'superadmin'].includes(user.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
 
@@ -9198,7 +9390,7 @@ app.get('/api/courier/active-deliveries', (req: AuthenticatedRequest, res: Respo
         (t.courier_id === courierId || t.courier_id === user.id) &&
         ['accepted', 'assigned', 'arrived_at_pickup', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(t.status)
     )
-    .map(enrichDeliveryTask);
+    .map(sanitizeDeliveryTaskForCourier);
 
   res.json({ success: true, active_deliveries: active });
 });
@@ -9206,6 +9398,9 @@ app.get('/api/courier/active-deliveries', (req: AuthenticatedRequest, res: Respo
 // Acceptance (Transactional locking)
 app.post('/api/courier/deliveries/:id/accept', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (user.role !== 'courier' && user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised couriers can accept delivery assignments.' });
+  }
   const courier = getActiveCourier(user);
   if (!courier && user.role === 'courier') {
     return res.status(403).json({ error: 'Courier profile record could not be resolved.' });
@@ -9265,18 +9460,42 @@ app.post('/api/courier/deliveries/:id/accept', (req: AuthenticatedRequest, res: 
     reference_id: task.id,
   });
 
-  res.json({ success: true, task: enrichDeliveryTask(task), message: 'Delivery assignment accepted. Proceed to the pharmacy dispensary.' });
+  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Delivery assignment accepted. Proceed to the pharmacy dispensary.' });
 });
 
 // Rejection
 app.post('/api/courier/deliveries/:id/reject', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (user.role !== 'courier' && user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised couriers can reject delivery offers.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
   const courierName = courier ? courier.full_name : user.name;
 
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+
+  const isEligibleToReject =
+    user.role === 'superadmin' ||
+    task.courier_id === courierId ||
+    task.courier_id === user.id ||
+    (!task.courier_id &&
+      ['offered_to_courier', 'pending'].includes(task.status) &&
+      (!courier || isCourierAssignedToPharmacy(courier, task.pharmacy_id)));
+
+  if (!isEligibleToReject) {
+    logAuditEvent(
+      task.pharmacy_id,
+      user.id,
+      user.name,
+      user.role,
+      'IDOR_ATTEMPT_BLOCKED',
+      'critical',
+      `Courier "${courierName}" attempted unauthorized rejection on delivery ${task.task_code || task.id}`
+    );
+    return res.status(403).json({ error: 'FORBIDDEN: You are not authorised to reject a delivery assigned to another courier.' });
+  }
 
   const { reason = 'Unavailable' } = req.body;
 
@@ -9323,8 +9542,11 @@ app.post('/api/courier/deliveries/:id/reject', (req: AuthenticatedRequest, res: 
 // Step 2: Arrived at Pickup
 app.post('/api/courier/deliveries/:id/arrived-at-pickup', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  const courier = getActiveCourier(user);
+  const courierId = courier ? courier.id : user.id;
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
   task.status = 'arrived_at_pickup';
   task.arrived_at_pickup_at = new Date().toISOString();
@@ -9351,14 +9573,17 @@ app.post('/api/courier/deliveries/:id/arrived-at-pickup', (req: AuthenticatedReq
     reference_id: task.id,
   });
 
-  res.json({ success: true, task: enrichDeliveryTask(task), message: 'Arrived at pickup recorded. Request the 4-digit handover code from the pharmacist.' });
+  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Arrived at pickup recorded. Request the 4-digit handover code from the pharmacist.' });
 });
 
 // Step 3: Verify Pickup (Pharmacy Handover)
 app.post('/api/courier/deliveries/:id/verify-pickup', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  const courier = getActiveCourier(user);
+  const courierId = courier ? courier.id : user.id;
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
   const { pickup_code } = req.body;
   if (!pickup_code) {
@@ -9387,24 +9612,83 @@ app.post('/api/courier/deliveries/:id/verify-pickup', (req: AuthenticatedRequest
     user.role,
     'PRESCRIPTION_DISPENSED',
     'info',
-    `Dispensed & released medication package ${task.task_code} to courier "${task.courier_name || user.name}". Tamper seal: ${task.tamper_seal_number || 'VERIFIED'}`
+    `Handed over sealed package ${task.task_code} to courier "${task.courier_name || user.name}". Tamper seal: ${task.tamper_seal_number || 'VERIFIED'}`
   );
 
-  res.json({ success: true, task: enrichDeliveryTask(task), message: 'Pickup verified successfully. Delivery is now OUT FOR DELIVERY.' });
+  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Pickup verified successfully. Delivery is now OUT FOR DELIVERY.' });
 });
 
 // Step 4: Arrived at Customer
 app.post('/api/courier/deliveries/:id/arrived-at-customer', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  const courier = getActiveCourier(user);
+  const courierId = courier ? courier.id : user.id;
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
   task.status = 'arrived_at_customer';
   task.arrived_at_customer_at = new Date().toISOString();
 
   storageManager.saveImmediate();
 
-  res.json({ success: true, task: enrichDeliveryTask(task), message: 'Arrived at customer recorded. Request the 6-digit delivery OTP from the customer.' });
+  res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Arrived at customer recorded. Request the 6-digit delivery OTP from the customer.' });
+});
+
+// Controlled Masked Call Bridge (Protects personal customer phone numbers from courier devices)
+app.post('/api/courier/deliveries/:id/masked-call', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const courier = getActiveCourier(user);
+  const courierId = courier ? courier.id : user.id;
+  const task = deliveryTasks.find((t) => t.id === req.params.id);
+  if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
+
+  if (!['accepted', 'assigned', 'arrived_at_pickup', 'pickup_verified', 'out_for_delivery', 'arrived_at_customer'].includes(task.status)) {
+    return res.status(400).json({ error: 'Masked call bridge is only available for active assigned deliveries.' });
+  }
+
+  const now = new Date().toISOString();
+  const bridgeRef = `RELAY-${Date.now().toString().slice(-6)}`;
+  const maskedRecipient = maskPhoneNumber(task.contact_phone);
+  const callerDisplayed = task.pharmacy_phone || '+254 700 000 000';
+
+  if (Array.isArray(callRecords)) {
+    callRecords.unshift({
+      id: `call-${Date.now()}`,
+      pharmacy_id: task.pharmacy_id,
+      patient_id: task.patient_id || task.customer_id || 'recipient',
+      patient_name: task.recipient_name || 'Recipient',
+      phone_number: maskedRecipient,
+      initiated_by_id: user.id,
+      initiated_by_name: user.name,
+      initiated_by_role: user.role,
+      direction: 'outbound',
+      status: 'connected',
+      provider: 'rpdigital_masked_bridge',
+      started_at: now,
+      notes: `Masked courier communication relay (${bridgeRef}) for delivery ${task.task_code}`,
+    } as any);
+    storageManager.scheduleSave();
+  }
+
+  logAuditEvent(
+    task.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'COMMUNICATION_SENT',
+    'info',
+    `Initiated masked call bridge ${bridgeRef} for delivery ${task.task_code} (Recipient contact masked: ${maskedRecipient})`
+  );
+
+  res.json({
+    success: true,
+    bridge_reference: bridgeRef,
+    masked_recipient: maskedRecipient,
+    caller_id_displayed: callerDisplayed,
+    message: `Masked call relay ${bridgeRef} connected to ${task.recipient_name} (${maskedRecipient}). Personal telephone numbers remain protected.`,
+  });
 });
 
 // Step 5: Proof of Delivery (POD) Verification & Authoritative Closure
@@ -9416,6 +9700,7 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
 
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
   if (task.status === 'delivered') {
     return res.status(400).json({ error: 'This delivery has already been verified and closed.' });
@@ -9544,7 +9829,7 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
     user.role,
     'PRESCRIPTION_DISPENSED',
     'info',
-    `Proof of Delivery verified for ${task.task_code}. Medication handed over to ${podRecord.recipient_name}. Payable: KES ${feePayable}`
+    `Proof of Delivery verified for ${task.task_code}. Sealed parcel handed over to ${podRecord.recipient_name}. Payable: KES ${feePayable}`
   );
 
   // Notify pharmacy and superadmin
@@ -9571,7 +9856,7 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
 
   res.json({
     success: true,
-    task: enrichDeliveryTask(task),
+    task: sanitizeDeliveryTaskForCourier(task),
     pod: podRecord,
     earning: earningRecord,
     message: 'Delivery successfully verified and closed. Delivery earnings credited to your ledger.',
@@ -9587,6 +9872,7 @@ app.post('/api/courier/deliveries/:id/exception', (req: AuthenticatedRequest, re
 
   const task = deliveryTasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Delivery order not found.' });
+  if (!ensureCourierOwnership(user, courierId, task, res)) return;
 
   const { reason, reason_label, notes } = req.body;
   if (!reason) {
@@ -9642,6 +9928,9 @@ app.post('/api/courier/deliveries/:id/exception', (req: AuthenticatedRequest, re
 // Delivery History
 app.get('/api/courier/history', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (!['courier', 'superadmin'].includes(user.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
 
@@ -9649,7 +9938,7 @@ app.get('/api/courier/history', (req: AuthenticatedRequest, res: Response) => {
     .filter(
       (t) => (t.courier_id === courierId || t.courier_id === user.id) && ['delivered', 'failed', 'cancelled', 'return_to_pharmacy'].includes(t.status)
     )
-    .map(enrichDeliveryTask);
+    .map(sanitizeDeliveryTaskForCourier);
 
   res.json({ success: true, history });
 });
@@ -9657,6 +9946,9 @@ app.get('/api/courier/history', (req: AuthenticatedRequest, res: Response) => {
 // Earnings Ledger
 app.get('/api/courier/earnings', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (!['courier', 'superadmin', 'finance_officer', 'admin'].includes(user.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Courier or finance clearance required.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
 
@@ -9681,16 +9973,36 @@ app.get('/api/courier/earnings', (req: AuthenticatedRequest, res: Response) => {
 // Notifications
 app.get('/api/courier/notifications', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
+  if (!['courier', 'superadmin'].includes(user.role)) {
+    return res.status(403).json({ error: 'FORBIDDEN: Courier portal access required.' });
+  }
   const courier = getActiveCourier(user);
   const courierId = courier ? courier.id : user.id;
 
-  const myNotifs = courierNotifications.filter((n) => n.courier_id === courierId || !n.courier_id);
+  const myNotifs = courierNotifications
+    .filter((n) => n.courier_id === courierId || (!n.courier_id && user.role === 'superadmin'))
+    .map((n) => ({
+      ...n,
+      title: (n.title || '')
+        .replace(/NEW\s+PRESCRIPTION\s+DISPATCH/gi, 'NEW PHARMACY DISPATCH')
+        .replace(/NEW\s+OTC\s+DISPATCH/gi, 'NEW PHARMACY DISPATCH')
+        .replace(/\b(prescription|medication|clinical|rx)\b/gi, 'sealed parcel'),
+      message: (n.message || '')
+        .replace(/\b(prescription|medication|medications|medicine|medicines|clinical|rx|tkt-rx-\d{4}-\d+)\b/gi, 'sealed pharmacy parcel')
+        .replace(/\+?\d{3}[\s-]?\d{3}[\s-]?\d{6}/g, '[masked]'),
+    }));
   res.json({ success: true, notifications: myNotifs });
 });
 
 app.patch('/api/courier/notifications/:id/read', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const courier = getActiveCourier(user);
+  const courierId = courier ? courier.id : user.id;
   const notif = courierNotifications.find((n) => n.id === req.params.id);
   if (notif) {
+    if (user.role === 'courier' && notif.courier_id && notif.courier_id !== courierId && notif.courier_id !== user.id) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot update another courier notification.' });
+    }
     notif.is_read = true;
     storageManager.saveImmediate();
   }
@@ -9941,7 +10253,7 @@ app.get('/api/sponsors/:id/clinical-data', (req: AuthenticatedRequest, res: Resp
 
 app.get('/api/audit-logs', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  if (user.role === 'patient' || user.role === 'assistant') {
+  if (['patient', 'assistant', 'courier'].includes(user.role)) {
     return res.status(403).json({ error: 'Access forbidden: Audit logs require administrator clearance' });
   }
 

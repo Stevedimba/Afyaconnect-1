@@ -455,6 +455,26 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         </div>
       </div>
 
+      {/* 5-Stage Customer Consultation Journey Strip */}
+      <div className="bg-white rounded-xl border border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        {[
+          { step: '1. Discover', desc: 'Find verified practitioners across centres', active: viewMode === 'directory' && !activeBookingProf },
+          { step: '2. Book', desc: 'Pick channel & available time slot', active: Boolean(activeBookingProf) },
+          { step: '3. Consult', desc: 'Phone, Video, Chat or In-Person', active: Boolean(activeAppt && activeAppt.status !== 'completed') },
+          { step: '4. Pay', desc: 'M-Pesa, DTB Bank or Corporate cover', active: viewMode === 'sessions' && appointments.some((a) => a.status === 'pending_payment') },
+          { step: '5. Follow Up', desc: 'Review clinical summary & rebook', active: viewMode === 'sessions' && appointments.some((a) => a.status === 'completed' || Boolean(a.follow_up_date)) },
+        ].map((stage, idx, arr) => (
+          <React.Fragment key={stage.step}>
+            <div className={`flex items-center gap-2 ${stage.active ? 'text-emerald-700 font-bold' : 'text-slate-600'}`}>
+              <span className={`w-2 h-2 rounded-full ${stage.active ? 'bg-emerald-600' : 'bg-slate-300'}`} />
+              <span>{stage.step}</span>
+              <span className="hidden xl:inline text-[11px] font-normal text-slate-400">· {stage.desc}</span>
+            </div>
+            {idx < arr.length - 1 && <span className="text-slate-300 hidden sm:inline">/</span>}
+          </React.Fragment>
+        ))}
+      </div>
+
       {bookingNotice && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -749,6 +769,21 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         {appt.status === 'completed' ? 'View Summary & Chat' : 'Open Consultation Room'}
                       </button>
                     )}
+
+                    {appt.status === 'completed' && (() => {
+                      const matchedProf = professionals.find((p) => p.id === appt.professional_id);
+                      if (!matchedProf) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => openBookingModal(matchedProf)}
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                        >
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>Book Follow-Up</span>
+                        </button>
+                      );
+                    })()}
 
                     {['pending_payment', 'confirmed', 'awaiting_consultation'].includes(appt.status) && (
                       <button

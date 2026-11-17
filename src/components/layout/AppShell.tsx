@@ -276,48 +276,57 @@ export const AppShell: React.FC<AppShellProps> = ({
 
     if (
       currentRole === 'centre_admin' ||
+      currentRole === 'clinical_director' ||
       currentRole === 'professional' ||
       (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')
     ) {
+      const canManageFacilityOrg =
+        currentRole === 'centre_admin' ||
+        currentRole === 'clinical_director' ||
+        currentRole === 'admin';
       return [
         {
           title: 'HOME',
           items: [
-            { id: 'dashboard', label: 'Centre Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+            { id: 'dashboard', label: 'Organisation Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
           ],
         },
         {
-          title: 'CLINICAL PRACTICE',
+          title: 'CLINICAL GOVERNANCE & PRACTICE',
           items: [
-            { id: 'centre:professionals', label: 'Professionals', icon: <Stethoscope className="w-4 h-4" /> },
+            { id: 'centre:professionals', label: 'Practitioners & Team', icon: <Stethoscope className="w-4 h-4" /> },
             { id: 'centre:services', label: 'Consultation Services', icon: <Layers className="w-4 h-4" /> },
-            { id: 'centre:availability', label: 'Availability & Rooms', icon: <Clock className="w-4 h-4" /> },
+            { id: 'centre:availability', label: 'Schedules & Rooms', icon: <Clock className="w-4 h-4" /> },
             { id: 'centre:appointments', label: 'Appointments & Consultations', icon: <Calendar className="w-4 h-4" /> },
-            { id: 'centre:customers', label: 'Customers', icon: <Users className="w-4 h-4" /> },
+            { id: 'centre:customers', label: 'Patient Relationships', icon: <Users className="w-4 h-4" /> },
           ],
         },
-        {
-          title: 'CORPORATE BILLING',
-          items: [
-            { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> },
-            { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> },
-            { id: 'corporate:billing', label: 'Billing & Analytics', icon: <CreditCard className="w-4 h-4" /> },
-          ],
-        },
-        {
-          title: 'FINANCE & WALLET',
-          items: [
-            { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
-            { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
-            { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
-            { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
-          ],
-        },
+        ...(canManageFacilityOrg
+          ? [
+              {
+                title: 'CORPORATE WELLNESS',
+                items: [
+                  { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> },
+                  { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> },
+                  { id: 'corporate:billing', label: 'Contracts & Billing', icon: <CreditCard className="w-4 h-4" /> },
+                ],
+              },
+              {
+                title: 'SUBSCRIPTION & FINANCE',
+                items: [
+                  { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
+                  { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+                  { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
+                  { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
+                ],
+              },
+            ]
+          : []),
         {
           title: 'INSIGHTS & SETTINGS',
           items: [
             { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
-            { id: 'settings', label: 'Centre Settings', icon: <Settings className="w-4 h-4" /> },
+            { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> },
             { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
           ],
         },

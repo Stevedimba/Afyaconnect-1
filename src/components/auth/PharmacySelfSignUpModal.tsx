@@ -41,6 +41,8 @@ import {
   Video,
   MessageSquare,
   Award,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig, FacilityTypeCode, PracticeMode, ProfessionalCategory } from '../../types';
 import { api } from '../../services/api';
@@ -105,6 +107,28 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     video: true,
     chat: true,
   });
+
+  // Professional Centre Organisation Governance (Separate Clinical Director + Initial Multi-Practitioner Roster)
+  const [hasSeparateClinicalDirector, setHasSeparateClinicalDirector] = useState<boolean>(false);
+  const [clinicalDirectorName, setClinicalDirectorName] = useState<string>('');
+  const [clinicalDirectorCategoryId, setClinicalDirectorCategoryId] = useState<string>('cat-gp-doctor');
+  const [clinicalDirectorBody, setClinicalDirectorBody] = useState<string>('KMPDC');
+  const [clinicalDirectorReg, setClinicalDirectorReg] = useState<string>('');
+  const [clinicalDirectorEmail, setClinicalDirectorEmail] = useState<string>('');
+  const [clinicalDirectorPhone, setClinicalDirectorPhone] = useState<string>('+254 7');
+  const [clinicalDirectorPassword, setClinicalDirectorPassword] = useState<string>('');
+  const [initialAdditionalPractitioners, setInitialAdditionalPractitioners] = useState<
+    Array<{
+      id: string;
+      full_name: string;
+      category_id: string;
+      licensing_body: string;
+      registration_number: string;
+      consultation_fee_kes: number;
+      email: string;
+      phone: string;
+    }>
+  >([]);
 
   // Step 1: Facility Information & Geolocation Identifiers
   const [pharmacyName, setPharmacyName] = useState('');
@@ -827,6 +851,34 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 video_enabled: consultationModes.video,
                 chat_enabled: consultationModes.chat,
               },
+              ...(practiceMode === 'multi_professional' && hasSeparateClinicalDirector && clinicalDirectorName.trim()
+                ? {
+                    clinical_director: {
+                      name: clinicalDirectorName.trim(),
+                      category_id: clinicalDirectorCategoryId || primaryCategoryId,
+                      licensing_body: clinicalDirectorBody || licensingBody,
+                      registration_number: clinicalDirectorReg.trim() || superintendentRegNumber.trim(),
+                      email: clinicalDirectorEmail.trim().toLowerCase() || undefined,
+                      phone: clinicalDirectorPhone.trim() || adminPhone.trim() || facilityPhone.trim(),
+                      password: clinicalDirectorPassword.trim() || undefined,
+                    },
+                  }
+                : {}),
+              ...(practiceMode === 'multi_professional' && initialAdditionalPractitioners.length > 0
+                ? {
+                    additional_practitioners: initialAdditionalPractitioners
+                      .filter((ap) => ap.full_name.trim())
+                      .map((ap) => ({
+                        full_name: ap.full_name.trim(),
+                        category_id: ap.category_id,
+                        licensing_body: ap.licensing_body,
+                        registration_number: ap.registration_number.trim() || 'PENDING',
+                        consultation_fee_kes: Math.max(0, Number(ap.consultation_fee_kes) || 1500),
+                        email: ap.email.trim().toLowerCase() || undefined,
+                        phone: ap.phone.trim() || facilityPhone.trim(),
+                      })),
+                  }
+                : {}),
             }
           : { facility_type: 'pharmacy' as FacilityTypeCode }),
       };
@@ -956,6 +1008,36 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       if (adminPassword !== confirmPassword) {
         setErrorMsg('Passwords do not match. Please re-enter your password.');
         return false;
+      }
+      if (facilityType === 'professional_centre' && practiceMode === 'multi_professional') {
+        if (hasSeparateClinicalDirector) {
+          if (!clinicalDirectorName.trim()) {
+            setErrorMsg('Clinical Director full name is required when appointing a separate Clinical Director.');
+            return false;
+          }
+          if (!clinicalDirectorReg.trim()) {
+            setErrorMsg('Clinical Director regulatory registration number is required.');
+            return false;
+          }
+          if (!clinicalDirectorEmail.trim() || !clinicalDirectorEmail.includes('@')) {
+            setErrorMsg('A valid work email is required for the separate Clinical Director login.');
+            return false;
+          }
+          if (clinicalDirectorEmail.trim().toLowerCase() === adminEmail.trim().toLowerCase()) {
+            setErrorMsg('Separate Clinical Director email must differ from the Administrator work email.');
+            return false;
+          }
+          if (clinicalDirectorPassword && clinicalDirectorPassword.length < 6) {
+            setErrorMsg('Clinical Director password must be at least 6 characters (or leave blank to use default).');
+            return false;
+          }
+        }
+        for (const ap of initialAdditionalPractitioners) {
+          if (!ap.full_name.trim() || !ap.registration_number.trim()) {
+            setErrorMsg('Each practitioner added to the initial roster requires both a Full Name and Board Registration Number.');
+            return false;
+          }
+        }
       }
     }
 
@@ -1096,6 +1178,34 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 video_enabled: consultationModes.video,
                 chat_enabled: consultationModes.chat,
               },
+              ...(practiceMode === 'multi_professional' && hasSeparateClinicalDirector && clinicalDirectorName.trim()
+                ? {
+                    clinical_director: {
+                      name: clinicalDirectorName.trim(),
+                      category_id: clinicalDirectorCategoryId || primaryCategoryId,
+                      licensing_body: clinicalDirectorBody || licensingBody,
+                      registration_number: clinicalDirectorReg.trim() || superintendentRegNumber.trim(),
+                      email: clinicalDirectorEmail.trim().toLowerCase() || undefined,
+                      phone: clinicalDirectorPhone.trim() || adminPhone.trim() || facilityPhone.trim(),
+                      password: clinicalDirectorPassword.trim() || undefined,
+                    },
+                  }
+                : {}),
+              ...(practiceMode === 'multi_professional' && initialAdditionalPractitioners.length > 0
+                ? {
+                    additional_practitioners: initialAdditionalPractitioners
+                      .filter((ap) => ap.full_name.trim())
+                      .map((ap) => ({
+                        full_name: ap.full_name.trim(),
+                        category_id: ap.category_id,
+                        licensing_body: ap.licensing_body,
+                        registration_number: ap.registration_number.trim() || 'PENDING',
+                        consultation_fee_kes: Math.max(0, Number(ap.consultation_fee_kes) || 1500),
+                        email: ap.email.trim().toLowerCase() || undefined,
+                        phone: ap.phone.trim() || facilityPhone.trim(),
+                      })),
+                  }
+                : {}),
             }
           : { facility_type: 'pharmacy' as FacilityTypeCode }),
       };
@@ -1468,6 +1578,14 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         </p>
                       </div>
                     </div>
+
+                    {practiceMode === 'multi_professional' && (
+                      <div className="p-3 bg-white border border-cyan-200 rounded-lg text-[11px] text-slate-700 leading-relaxed">
+                        <span className="font-bold text-slate-900">One Organisation Account &amp; Subscription:</span>{' '}
+                        Register once as a Professional Centre to manage your <span className="font-semibold">Facility Administrator</span>,{' '}
+                        <span className="font-semibold">Clinical Director</span>, and multiple independently licensed practitioners (Doctors, Clinical Officers, Counsellors, Psychologists, Nutritionists, Clinical Pharmacists) under a unified account.
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -2234,6 +2352,289 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     }
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-cyan-600 focus:outline-none text-xs"
                   />
+                </div>
+              )}
+
+              {facilityType === 'professional_centre' && practiceMode === 'multi_professional' && (
+                <div className="space-y-4 pt-2">
+                  {/* Clinical Director Governance Assignment */}
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-cyan-700" />
+                          <span>Clinical Director Governance (Clinical Oversight)</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          By default, the Lead Practitioner entered in Step 1 serves as Clinical Director. Optionally provision a dedicated Clinical Director login under this same facility account.
+                        </p>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={hasSeparateClinicalDirector}
+                          onChange={(e) => setHasSeparateClinicalDirector(e.target.checked)}
+                          className="rounded border-slate-300 text-cyan-700"
+                        />
+                        <span>Separate Clinical Director login</span>
+                      </label>
+                    </div>
+
+                    {hasSeparateClinicalDirector && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">
+                            Clinical Director Full Name <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={clinicalDirectorName}
+                            onChange={(e) => setClinicalDirectorName(e.target.value)}
+                            placeholder="e.g. Dr. Peter Ochieng"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">
+                            Clinical Discipline &amp; Licensing Body
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={clinicalDirectorCategoryId}
+                              onChange={(e) => {
+                                const id = e.target.value;
+                                setClinicalDirectorCategoryId(id);
+                                const matched = professionalCategories.find((c) => c.id === id);
+                                if (matched?.licensing_body) setClinicalDirectorBody(matched.licensing_body);
+                              }}
+                              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                            >
+                              {professionalCategories.filter((c) => c.is_active !== false).map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.name}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={clinicalDirectorBody}
+                              onChange={(e) => setClinicalDirectorBody(e.target.value)}
+                              placeholder="KMPDC"
+                              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">
+                            Board Registration Number <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={clinicalDirectorReg}
+                            onChange={(e) => setClinicalDirectorReg(e.target.value)}
+                            placeholder="e.g. A19842"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">
+                            Clinical Director Work Email <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="email"
+                            value={clinicalDirectorEmail}
+                            onChange={(e) => setClinicalDirectorEmail(e.target.value)}
+                            placeholder="director@yourclinic.co.ke"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">Clinical Director Phone</label>
+                          <input
+                            type="text"
+                            value={clinicalDirectorPhone}
+                            onChange={(e) => setClinicalDirectorPhone(e.target.value)}
+                            placeholder="+254 7XX XXX XXX"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-800 mb-1">
+                            Clinical Director Password (Optional)
+                          </label>
+                          <input
+                            type="password"
+                            value={clinicalDirectorPassword}
+                            onChange={(e) => setClinicalDirectorPassword(e.target.value)}
+                            placeholder="Defaults to administrator password if blank"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Initial Multi-Practitioner Roster */}
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                          <Users className="w-4 h-4 text-cyan-700" />
+                          <span>Initial Practitioner Roster (Optional)</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Add Doctors, Clinical Officers, Counsellors, Psychologists, Nutritionists, or Clinical Pharmacists under this single clinic subscription. Each practitioner undergoes SuperAdmin credential review.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fallbackCat = professionalCategories.find((c) => c.id !== primaryCategoryId) || professionalCategories[0];
+                          setInitialAdditionalPractitioners((prev) => [
+                            ...prev,
+                            {
+                              id: `init-prof-${Date.now()}-${prev.length}`,
+                              full_name: '',
+                              category_id: fallbackCat?.id || 'cat-gp-doctor',
+                              licensing_body: fallbackCat?.licensing_body || 'KMPDC',
+                              registration_number: '',
+                              consultation_fee_kes: 1500,
+                              email: '',
+                              phone: '+254 7',
+                            },
+                          ]);
+                        }}
+                        className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Practitioner</span>
+                      </button>
+                    </div>
+
+                    {initialAdditionalPractitioners.length > 0 && (
+                      <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                        {initialAdditionalPractitioners.map((ap, idx) => (
+                          <div
+                            key={ap.id}
+                            className="p-3 bg-white border border-slate-200 rounded-lg space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-bold text-slate-700">
+                                Additional Practitioner #{idx + 1}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.filter((item) => item.id !== ap.id)
+                                  )
+                                }
+                                className="text-[11px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <input
+                                type="text"
+                                value={ap.full_name}
+                                onChange={(e) =>
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.map((item) =>
+                                      item.id === ap.id ? { ...item, full_name: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder="Full Name *"
+                                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                              />
+                              <select
+                                value={ap.category_id}
+                                onChange={(e) => {
+                                  const nextCatId = e.target.value;
+                                  const matched = professionalCategories.find((c) => c.id === nextCatId);
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.map((item) =>
+                                      item.id === ap.id
+                                        ? {
+                                            ...item,
+                                            category_id: nextCatId,
+                                            licensing_body: matched?.licensing_body || item.licensing_body,
+                                          }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-slate-900"
+                              >
+                                {professionalCategories.filter((c) => c.is_active !== false).map((cat) => (
+                                  <option key={cat.id} value={cat.id}>
+                                    {cat.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                value={ap.registration_number}
+                                onChange={(e) =>
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.map((item) =>
+                                      item.id === ap.id ? { ...item, registration_number: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder={`Reg No. (${ap.licensing_body}) *`}
+                                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                value={ap.licensing_body}
+                                onChange={(e) =>
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.map((item) =>
+                                      item.id === ap.id ? { ...item, licensing_body: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder="Licensing Body"
+                                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                value={ap.consultation_fee_kes}
+                                onChange={(e) =>
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.map((item) =>
+                                      item.id === ap.id
+                                        ? { ...item, consultation_fee_kes: Number(e.target.value) || 0 }
+                                        : item
+                                    )
+                                  )
+                                }
+                                placeholder="Fee (KES)"
+                                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="email"
+                                value={ap.email}
+                                onChange={(e) =>
+                                  setInitialAdditionalPractitioners((prev) =>
+                                    prev.map((item) =>
+                                      item.id === ap.id ? { ...item, email: e.target.value } : item
+                                    )
+                                  )
+                                }
+                                placeholder="Practitioner Work Email (optional login)"
+                                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
