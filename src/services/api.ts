@@ -155,6 +155,20 @@ import {
   FinanceAuditLog,
   SettlementJobLog,
   FinanceSettingsVersion,
+  NonPharmacyBillingCycle,
+  NonPharmacyFeatureDefinition,
+  NonPharmacySubscriptionPlan,
+  NonPharmacyAddonCatalogItem,
+  FacilitySubscription,
+  FacilitySubscriptionEntitlement,
+  NonPharmacySubscriptionAddonPurchase,
+  NonPharmacySubscriptionPayment,
+  NonPharmacySubscriptionInvoice,
+  SubscriptionChangeRequest,
+  SubscriptionAuditLog,
+  SubscriptionNotificationRecord,
+  MarketplaceFeeConfig,
+  MarketplaceFeeAuditRecord,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -6073,6 +6087,423 @@ export const api = {
     const res = await fetch(`/api/finance/corporate-portal/overview${qs}`, { headers: getHeaders() });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
     return res.json();
+  },
+
+  // ==========================================
+  // NON-PHARMACY SUBSCRIPTION & BILLING MODULE
+  // ==========================================
+
+  async getNonPharmacyPublicPlans(): Promise<{
+    plans: NonPharmacySubscriptionPlan[];
+    features: NonPharmacyFeatureDefinition[];
+    addons: NonPharmacyAddonCatalogItem[];
+    payment_config: PlatformPaymentConfig;
+    marketplace_fee_config: MarketplaceFeeConfig;
+  }> {
+    const res = await fetch('/api/non-pharmacy-subscriptions/plans');
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    return res.json();
+  },
+
+  async getFacilitySubscriptionOverview(facilityId: string): Promise<{
+    facility: {
+      id: string;
+      name: string;
+      pharmacy_code: string;
+      facility_type?: string;
+      practice_mode?: string;
+      status: string;
+    };
+    subscription: FacilitySubscription | null;
+    entitlements: FacilitySubscriptionEntitlement | null;
+    available_plans: NonPharmacySubscriptionPlan[];
+    features_catalog: NonPharmacyFeatureDefinition[];
+    addon_catalog: NonPharmacyAddonCatalogItem[];
+    addon_purchases: NonPharmacySubscriptionAddonPurchase[];
+    invoices: NonPharmacySubscriptionInvoice[];
+    payments: NonPharmacySubscriptionPayment[];
+    change_requests: SubscriptionChangeRequest[];
+    notifications: SubscriptionNotificationRecord[];
+    audit_logs: SubscriptionAuditLog[];
+    payment_config: PlatformPaymentConfig;
+    marketplace_fee_config: MarketplaceFeeConfig;
+  }> {
+    const res = await fetch(`/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async previewNonPharmacyQuote(
+    facilityId: string,
+    payload: {
+      target_plan_code: string;
+      target_billing_cycle?: NonPharmacyBillingCycle;
+      extra_practitioner_seats_delta?: number;
+      extra_branches_delta?: number;
+    }
+  ): Promise<{ success: boolean; quote: any }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}/preview-quote`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async requestNonPharmacyUpgrade(
+    facilityId: string,
+    payload: {
+      request_type?: 'upgrade' | 'renewal' | 'addon_purchase';
+      target_plan_code: string;
+      target_billing_cycle?: NonPharmacyBillingCycle;
+      extra_practitioner_seats_delta?: number;
+      extra_branches_delta?: number;
+      payment_method?: 'mpesa' | 'bank_transfer' | 'card' | 'sasapay';
+      transaction_reference?: string;
+      amount_paid_kes?: number;
+      payer_name?: string;
+      payer_phone?: string;
+      evidence_notes?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    invoice: NonPharmacySubscriptionInvoice;
+    payment?: NonPharmacySubscriptionPayment;
+    change_request: SubscriptionChangeRequest;
+    message: string;
+  }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}/upgrade`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async purchaseNonPharmacyAddons(
+    facilityId: string,
+    payload: {
+      extra_practitioner_seats?: number;
+      extra_branches?: number;
+      payment_method?: 'mpesa' | 'bank_transfer' | 'card' | 'sasapay';
+      transaction_reference?: string;
+      amount_paid_kes?: number;
+      payer_name?: string;
+      payer_phone?: string;
+      evidence_notes?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    invoice: NonPharmacySubscriptionInvoice;
+    payment?: NonPharmacySubscriptionPayment;
+    change_request: SubscriptionChangeRequest;
+    message: string;
+  }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}/addons`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async requestNonPharmacyDowngrade(
+    facilityId: string,
+    payload: { target_plan_code: string; target_billing_cycle?: NonPharmacyBillingCycle }
+  ): Promise<{ success: boolean; subscription: FacilitySubscription; change_request: SubscriptionChangeRequest; message: string }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}/downgrade`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitNonPharmacyPayment(
+    facilityId: string,
+    payload: {
+      invoice_id: string;
+      payment_method: 'mpesa' | 'bank_transfer' | 'card' | 'sasapay';
+      transaction_reference: string;
+      amount_paid_kes: number;
+      payer_name?: string;
+      payer_phone?: string;
+      evidence_notes?: string;
+    }
+  ): Promise<{ success: boolean; payment: NonPharmacySubscriptionPayment; message: string }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}/payments`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async exportFacilitySubscriptionData(facilityId: string): Promise<any> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/facility/${encodeURIComponent(facilityId)}/export`,
+      { headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminNonPharmacyOverview(): Promise<{
+    summary: {
+      total_subscribed_facilities: number;
+      active_count: number;
+      trial_count: number;
+      expiring_soon_count: number;
+      expired_count: number;
+      suspended_count: number;
+      pending_verification_count: number;
+      mrr_kes: number;
+      total_collected_kes: number;
+    };
+    plans: NonPharmacySubscriptionPlan[];
+    features: NonPharmacyFeatureDefinition[];
+    addons: NonPharmacyAddonCatalogItem[];
+    subscriptions: FacilitySubscription[];
+    entitlements: FacilitySubscriptionEntitlement[];
+    payments: NonPharmacySubscriptionPayment[];
+    invoices: NonPharmacySubscriptionInvoice[];
+    change_requests: SubscriptionChangeRequest[];
+    notifications: SubscriptionNotificationRecord[];
+    audit_logs: SubscriptionAuditLog[];
+    marketplace_fee_config: MarketplaceFeeConfig;
+    marketplace_fee_audits: MarketplaceFeeAuditRecord[];
+    payment_config: PlatformPaymentConfig;
+  }> {
+    const res = await fetch('/api/non-pharmacy-subscriptions/superadmin/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createNonPharmacyPlan(
+    payload: Partial<NonPharmacySubscriptionPlan> & { code: string; name: string }
+  ): Promise<{ success: boolean; plan: NonPharmacySubscriptionPlan }> {
+    const res = await fetch('/api/non-pharmacy-subscriptions/superadmin/plans', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateNonPharmacyPlan(
+    planId: string,
+    payload: Partial<NonPharmacySubscriptionPlan>
+  ): Promise<{ success: boolean; plan: NonPharmacySubscriptionPlan }> {
+    const res = await fetch(`/api/non-pharmacy-subscriptions/superadmin/plans/${encodeURIComponent(planId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async toggleNonPharmacyFeature(
+    featureKey: string,
+    payload: { is_active?: boolean; name?: string; description?: string }
+  ): Promise<{ success: boolean; feature: NonPharmacyFeatureDefinition }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/superadmin/features/${encodeURIComponent(featureKey)}`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateNonPharmacyAddon(
+    addonId: string,
+    payload: Partial<NonPharmacyAddonCatalogItem>
+  ): Promise<{ success: boolean; addon: NonPharmacyAddonCatalogItem }> {
+    const res = await fetch(`/api/non-pharmacy-subscriptions/superadmin/addons/${encodeURIComponent(addonId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async verifyNonPharmacyPayment(
+    paymentId: string,
+    payload: { action: 'approve' | 'reject'; notes?: string }
+  ): Promise<{
+    success: boolean;
+    payment: NonPharmacySubscriptionPayment;
+    invoice?: NonPharmacySubscriptionInvoice;
+    subscription: FacilitySubscription;
+    message: string;
+  }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/superadmin/payments/${encodeURIComponent(paymentId)}/verify`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async grantNonPharmacyTrial(
+    facilityId: string,
+    payload: { plan_code?: string; trial_days: number }
+  ): Promise<{ success: boolean; subscription: FacilitySubscription }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/superadmin/facilities/${encodeURIComponent(facilityId)}/trial`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async suspendNonPharmacySubscription(
+    facilityId: string,
+    reason: string
+  ): Promise<{ success: boolean; subscription: FacilitySubscription }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/superadmin/facilities/${encodeURIComponent(facilityId)}/suspend`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ reason }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reactivateNonPharmacySubscription(
+    facilityId: string,
+    extendDays?: number
+  ): Promise<{ success: boolean; subscription: FacilitySubscription }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/superadmin/facilities/${encodeURIComponent(facilityId)}/reactivate`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ extend_days: extendDays }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async migrateNonPharmacySubscription(
+    facilityId: string,
+    payload: {
+      plan_code?: string;
+      custom_practitioner_limit?: number | null;
+      custom_branch_limit?: number | null;
+      grace_period_days?: number;
+      override_features?: Record<string, boolean>;
+      apply_latest_plan_terms?: boolean;
+    }
+  ): Promise<{
+    success: boolean;
+    subscription: FacilitySubscription;
+    entitlements: FacilitySubscriptionEntitlement;
+  }> {
+    const res = await fetch(
+      `/api/non-pharmacy-subscriptions/superadmin/facilities/${encodeURIComponent(facilityId)}/migrate-plan`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateMarketplaceFeePolicy(payload: {
+    platform_sourced_fee_pct?: number;
+    independent_booking_fee_pct?: number;
+    gateway_processing_note?: string;
+    vat_inclusive?: boolean;
+  }): Promise<{ success: boolean; marketplace_fee_config: MarketplaceFeeConfig }> {
+    const res = await fetch('/api/non-pharmacy-subscriptions/superadmin/marketplace-fees', {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminNonPharmacyReports(): Promise<{
+    generated_at: string;
+    by_plan: Array<{
+      plan_code: string;
+      plan_name: string;
+      subscribers_count: number;
+      active_count: number;
+      trial_count: number;
+      mrr_kes: number;
+    }>;
+    total_invoices: number;
+    paid_invoices: number;
+    outstanding_invoices_kes: number;
+    total_marketplace_fees_kes: number;
+  }> {
+    const res = await fetch('/api/non-pharmacy-subscriptions/superadmin/reports', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
   },
 
   getSession,

@@ -97,6 +97,11 @@ import { growthRouter } from './src/server/growthRouter.ts';
 import { corporateRouter } from './src/server/corporateRouter.ts';
 import { facilityRouter } from './src/server/facilityRouter.ts';
 import { financeRouter } from './src/server/financeRouter.ts';
+import { nonPharmacySubscriptionRouter } from './src/server/subscription/nonPharmacySubscriptionRouter.ts';
+import {
+  isNonPharmacyFacility,
+  professionalSubscriptionEngine,
+} from './src/server/subscription/ProfessionalSubscriptionEngine.ts';
 import {
   allocateVerifiedPaymentToWallet,
   creditRiderEarningsOnVerifiedDelivery,
@@ -290,8 +295,9 @@ export function syncDatabaseReferences() {
     db.subscriptionPackages = entitlementEngine.packages;
   }
 
-  // Synchronize subscription plans and branch counts for each pharmacy
+  // Synchronize subscription plans and branch counts for each pharmacy (pharmacy engine strictly for pharmacies)
   pharmacies.forEach((p) => {
+    if (isNonPharmacyFacility(p)) return;
     if (p.id && p.subscription_plan) {
       const sub = entitlementEngine.getSubscription(p.id);
       if (sub && sub.plan !== p.subscription_plan && !sub.demo_mode) {
@@ -302,6 +308,9 @@ export function syncDatabaseReferences() {
       }
     }
   });
+
+  // Initialize / migrate non-pharmacy healthcare facility subscriptions separately
+  professionalSubscriptionEngine.migrateExistingNonPharmacyFacilities();
 }
 
 // Initial sync on server startup
@@ -471,6 +480,7 @@ app.use(growthRouter);
 app.use(corporateRouter);
 app.use(facilityRouter);
 app.use(financeRouter);
+app.use(nonPharmacySubscriptionRouter);
 
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
@@ -2131,6 +2141,31 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
   });
   const adminUser = facilityStaff[0];
 
+  if (isNonPharmacyFacility(pharmacy)) {
+    const dbState = professionalSubscriptionEngine.ensureCollections();
+    const pendingNpPay = dbState.nonPharmacySubscriptionPayments!.find(
+      (p) => p.facility_id === pharmacy.id && p.status === 'pending_verification'
+    );
+    if (pendingNpPay) {
+      try {
+        professionalSubscriptionEngine.verifyPayment({
+          payment_id: pendingNpPay.id,
+          action: 'approve',
+          notes: 'Activated on SuperAdmin facility onboarding approval.',
+          actor: { id: user.id, name: user.name, role: user.role },
+        });
+      } catch (npErr) {
+        console.error('[Non-Pharmacy Onboarding Payment Sync Warning]', npErr);
+      }
+    } else {
+      const npSub = professionalSubscriptionEngine.getSubscription(pharmacy.id);
+      if (npSub) {
+        npSub.marketplace_visible = npSub.status === 'ACTIVE' || npSub.status === 'FREE TRIAL';
+        professionalSubscriptionEngine.syncEntitlementSnapshot(pharmacy.id);
+      }
+    }
+  }
+
   // Send congratulatory SMS notification via communication router
   const recipientPhone = adminUser?.phone || pharmacy.phone;
   if (recipientPhone) {
@@ -3467,36 +3502,54 @@ app.post('/api/pharmacies/:id/branches', (req: AuthenticatedRequest, res: Respon
   const user = req.user!;
   const pharmacyId = req.params.id;
 
-  if (user.role !== 'superadmin' && (user.role !== 'admin' || user.pharmacy_id !== pharmacyId)) {
-    return res.status(403).json({ error: 'Unauthorized to add branch to this pharmacy.' });
+  if (
+    user.role !== 'superadmin' &&
+    (!['admin', 'centre_admin', 'clinical_director'].includes(user.role) || user.pharmacy_id !== pharmacyId)
+  ) {
+    return res.status(403).json({ error: 'Unauthorized to add branch to this facility.' });
   }
 
-  // Feature Entitlement Check: Multi-Branch requires Premium package
-  const access = entitlementEngine.canAccessFeature(pharmacyId, 'multi_branch');
-  if (!access.allowed) {
-    return res.status(403).json({
-      error: 'FEATURE_NOT_ENTITLED',
-      feature: 'multi_branch',
-      required_plan: access.required_plan,
-      reason: access.reason,
-      benefits: access.benefits,
-      monthly_price_kes: access.monthly_price_kes,
-    });
-  }
+  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
+  if (!pharmacy) return res.status(404).json({ error: 'Facility not found' });
 
-  // Usage Limit Check
-  const limitCheck = entitlementEngine.checkUsageLimit(pharmacyId, 'branches');
-  if (!limitCheck.allowed) {
-    return res.status(403).json({
-      error: 'USAGE_LIMIT_EXCEEDED',
-      metric: 'branches',
-      message: limitCheck.message,
-    });
+  if (isNonPharmacyFacility(pharmacy)) {
+    const branchGate = professionalSubscriptionEngine.checkBranchQuota(pharmacyId);
+    if (!branchGate.allowed) {
+      return res.status(403).json({
+        error: 'BRANCH_LIMIT_OR_ENTITLEMENT_REQUIRED',
+        upgrade_required: true,
+        branches_used: branchGate.branches_used,
+        branches_limit: branchGate.branches_limit,
+        extra_branch_fee_kes: branchGate.extra_branch_fee_kes,
+        message: branchGate.message,
+      });
+    }
+  } else {
+    // Pharmacy Feature Entitlement Check: Multi-Branch requires Premium package
+    const access = entitlementEngine.canAccessFeature(pharmacyId, 'multi_branch');
+    if (!access.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'multi_branch',
+        required_plan: access.required_plan,
+        reason: access.reason,
+        benefits: access.benefits,
+        monthly_price_kes: access.monthly_price_kes,
+      });
+    }
+
+    // Pharmacy Usage Limit Check
+    const limitCheck = entitlementEngine.checkUsageLimit(pharmacyId, 'branches');
+    if (!limitCheck.allowed) {
+      return res.status(403).json({
+        error: 'USAGE_LIMIT_EXCEEDED',
+        metric: 'branches',
+        message: limitCheck.message,
+      });
+    }
   }
 
   const { name, branch_code, premise_license_number, supervising_pharmacist_name, phone, email, address, county } = req.body;
-  const pharmacy = pharmacies.find((p) => p.id === pharmacyId);
-  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
 
   const newBranch: PharmacyBranch = {
     id: `branch-${Date.now()}`,
@@ -3504,7 +3557,7 @@ app.post('/api/pharmacies/:id/branches', (req: AuthenticatedRequest, res: Respon
     branch_code: branch_code || `BR-${Math.floor(10 + Math.random() * 90)}`,
     name: name || `${pharmacy.name} Branch`,
     premise_license_number: premise_license_number || `PPB/PREM/2026/${Math.floor(1000 + Math.random() * 9000)}`,
-    supervising_pharmacist_name: supervising_pharmacist_name || 'Designated Pharmacist',
+    supervising_pharmacist_name: supervising_pharmacist_name || 'Designated Lead',
     phone: phone || pharmacy.phone,
     email: email || pharmacy.email,
     address: address || pharmacy.address,
@@ -3516,8 +3569,12 @@ app.post('/api/pharmacies/:id/branches', (req: AuthenticatedRequest, res: Respon
   if (!pharmacy.branches) pharmacy.branches = [];
   pharmacy.branches.push(newBranch);
 
-  const sub = entitlementEngine.getSubscription(pharmacyId);
-  sub.usage.branches_count = pharmacy.branches.length;
+  if (isNonPharmacyFacility(pharmacy)) {
+    professionalSubscriptionEngine.syncEntitlementSnapshot(pharmacyId);
+  } else {
+    const sub = entitlementEngine.getSubscription(pharmacyId);
+    sub.usage.branches_count = pharmacy.branches.length;
+  }
 
   try {
     storageManager.saveImmediate();
@@ -12062,7 +12119,7 @@ export function evaluateSubscriptionLifecycleAndReminders() {
   const now = new Date().toISOString();
 
   pharmacies.forEach((pharmacy) => {
-    if (!pharmacy.id) return;
+    if (!pharmacy.id || isNonPharmacyFacility(pharmacy)) return;
     const sub = entitlementEngine.getSubscription(pharmacy.id);
 
     // 1. Process Scheduled Downgrades
@@ -12170,6 +12227,10 @@ export function evaluateSubscriptionLifecycleAndReminders() {
       }
     }
   });
+
+  // Separately evaluate non-pharmacy healthcare facility subscriptions & reminders
+  professionalSubscriptionEngine.migrateExistingNonPharmacyFacilities();
+  professionalSubscriptionEngine.evaluateLifecycle();
 }
 
 // Initial evaluation

@@ -29,6 +29,8 @@ import {
   ConsultationRoom,
   ConsultationSessionRecord,
   FacilityConsultationConfig,
+  FacilitySubscription,
+  FacilitySubscriptionEntitlement,
   PharmacyTenant,
   ProfessionalAvailabilitySlotRule,
   ProfessionalCategory,
@@ -40,6 +42,7 @@ import {
 import { api } from '../../services/api';
 import { CorporateManagementView } from '../corporate/CorporateManagementView';
 import { FacilityFinanceDashboard } from '../finance/FacilityFinanceDashboard';
+import { FacilitySubscriptionBillingView } from '../subscription/FacilitySubscriptionBillingView';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -59,7 +62,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 }) => {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [upgradePromptMsg, setUpgradePromptMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [facilitySub, setFacilitySub] = useState<FacilitySubscription | null>(null);
+  const [subEntitlements, setSubEntitlements] = useState<FacilitySubscriptionEntitlement | null>(null);
 
   const [categories, setCategories] = useState<ProfessionalCategory[]>([]);
   const [professionals, setProfessionals] = useState<ProfessionalProfile[]>([]);
@@ -241,6 +247,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         });
       }
       setStaffAccounts(dash.staff_accounts || []);
+      if (dash.subscription) setFacilitySub(dash.subscription);
+      if (dash.subscription_entitlements) setSubEntitlements(dash.subscription_entitlements);
       if (dash.consultation_config) setConsultationConfig(dash.consultation_config);
       setRooms(dash.consultation_rooms || []);
       setCategories(catRes.professional_categories || []);
@@ -311,7 +319,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       );
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const msg = String(err?.message || 'Failed to add practitioner.');
+      if (msg.includes('PRACTITIONER_SEAT_LIMIT_REACHED') || msg.includes('SUBSCRIPTION_RESTRICTED')) {
+        setShowProfModal(false);
+        setUpgradePromptMsg(msg);
+      } else {
+        setErrorMsg(msg);
+      }
     }
   };
 
@@ -530,6 +544,17 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     }
   };
 
+  // Delegate Subscription & Billing tab directly
+  if (activeTab === 'settings:subscription' || activeTab === 'subscription') {
+    return (
+      <FacilitySubscriptionBillingView
+        facilityId={facility.id}
+        facilityName={facility.name}
+        onSubscriptionUpdated={loadDashboard}
+      />
+    );
+  }
+
   // Delegate Finance tabs directly to reusable FacilityFinanceDashboard
   if (activeTab.startsWith('finance')) {
     return (
@@ -558,6 +583,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         facilityName={facility.name}
         facilityType="professional_centre"
         initialSubTab={initialSub}
+        onOpenSubscription={() => onTabChange('settings:subscription')}
       />
     );
   }
@@ -611,6 +637,36 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         </div>
       </div>
 
+      {upgradePromptMsg && (
+        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Subscription Upgrade or Extra Seat Required</p>
+              <p className="mt-0.5">{upgradePromptMsg}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setUpgradePromptMsg(null)}
+              className="px-3 py-1.5 border border-amber-300 rounded-lg font-semibold cursor-pointer"
+            >
+              Dismiss
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradePromptMsg(null);
+                onTabChange('settings:subscription');
+              }}
+              className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Manage Subscription &amp; Seats
+            </button>
+          </div>
+        </div>
+      )}
       {errorMsg && (
         <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between">
           <span>{errorMsg}</span>
@@ -814,7 +870,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Independently Licensed Practitioners ({professionals.length})
+                Independently Licensed Practitioners ({professionals.length}
+                {subEntitlements ? ` / ${subEntitlements.practitioner_limit} seats` : ''})
               </h3>
               <p className="text-xs text-slate-500">
                 Manage Doctors, Clinical Officers, Counsellors, Psychologists, Nutritionists &amp; Clinical Pharmacists under {facility.name}. Each practitioner holds individual credentials verified by SuperAdmin.
@@ -1657,13 +1714,22 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 Single facility account &amp; subscription governing facility administration and clinical director oversight.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowGovModal(true)}
-              className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-            >
-              Update Governance
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onTabChange('settings:subscription')}
+                className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+              >
+                Subscription &amp; Billing
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGovModal(true)}
+                className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
+              >
+                Update Governance
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>

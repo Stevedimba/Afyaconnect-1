@@ -24,6 +24,10 @@ import {
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
 import { entitlementEngine } from './subscription/FeatureEntitlementEngine.ts';
+import {
+  isNonPharmacyFacility,
+  professionalSubscriptionEngine,
+} from './subscription/ProfessionalSubscriptionEngine.ts';
 import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import { rpDigitalTelephonyService } from './telephony/RPDigitalTelephonyService.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
@@ -311,7 +315,13 @@ facilityRouter.get('/api/public/facilities', (req: Request, res: Response) => {
   const db = ensureFacilityCollections();
   const { facility_type, county, search } = req.query;
 
-  let list = db.pharmacies.filter((p) => p.status === 'active');
+  let list = db.pharmacies.filter((p) => {
+    if (p.status !== 'active') return false;
+    if (isNonPharmacyFacility(p)) {
+      return professionalSubscriptionEngine.isMarketplaceVisible(p.id).visible;
+    }
+    return true;
+  });
   if (facility_type && facility_type !== 'all') {
     list = list.filter((p) => (p.facility_type || 'pharmacy') === facility_type);
   }
@@ -357,7 +367,11 @@ facilityRouter.get('/api/public/professionals', (req: Request, res: Response) =>
   let list = db.professionals.filter((p) => {
     if (p.verification_status !== 'verified' || p.status !== 'active') return false;
     const fac = db.pharmacies.find((f) => f.id === p.facility_id);
-    return Boolean(fac && fac.status === 'active');
+    if (!fac || fac.status !== 'active') return false;
+    if (isNonPharmacyFacility(fac)) {
+      return professionalSubscriptionEngine.isMarketplaceVisible(fac.id).visible;
+    }
+    return true;
   });
 
   if (category_id && category_id !== 'all') {
@@ -418,6 +432,12 @@ facilityRouter.get('/api/public/professionals/:profId/slots', (req: Request, res
   if (!facility || facility.status !== 'active') {
     return res.status(404).json({ error: 'Parent facility is currently not active.' });
   }
+  if (isNonPharmacyFacility(facility)) {
+    const mpVis = professionalSubscriptionEngine.isMarketplaceVisible(facility.id);
+    if (!mpVis.visible) {
+      return res.status(403).json({ error: mpVis.reason || 'Facility subscription is not active for bookings.' });
+    }
+  }
 
   const date = (req.query.date as string) || new Date().toISOString().slice(0, 10);
   const mode = (req.query.mode as ConsultationMode) || undefined;
@@ -458,7 +478,10 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       superintendent_name,
       superintendent_reg_number,
       subscription_plan = 'standard',
+      subscription_plan_code,
       billing_cycle = 'monthly',
+      start_free_trial = false,
+      trial_days,
       admin_name,
       admin_email,
       admin_phone,
@@ -524,9 +547,15 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       });
     }
 
+    const isNonPharmTrial = facType === 'professional_centre' && Boolean(start_free_trial);
     const paymentRef = (payment?.reference || payment?.pasted_confirmation || payment?.confirmation_notes || '').trim();
-    if (!payment || !paymentRef || Number(payment.amount_kes) <= 0) {
+    if (!isNonPharmTrial && (!payment || !paymentRef || Number(payment.amount_kes) <= 0)) {
       return res.status(400).json({ error: 'Activation payment details and transaction reference are required.' });
+    }
+    if (facType === 'professional_centre' && paymentRef && professionalSubscriptionEngine.isDuplicateTransactionReference(paymentRef)) {
+      return res.status(409).json({
+        error: `DUPLICATE_TRANSACTION_REFERENCE: Transaction reference "${paymentRef}" has already been submitted.`,
+      });
     }
 
     const now = new Date().toISOString();
@@ -538,7 +567,13 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       facilityCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
     }
 
-    const normalizedPlan = entitlementEngine.normalizePlan(subscription_plan);
+    const normalizedPlan =
+      facType === 'pharmacy'
+        ? entitlementEngine.normalizePlan(subscription_plan)
+        : professionalSubscriptionEngine.getPlanByCodeOrId(
+            subscription_plan_code || subscription_plan,
+            pMode === 'individual' ? 'individual' : 'professional_centre'
+          ).code;
     const formattedKyc: Record<string, PharmacyKycDocument> = {};
     Object.entries(kyc_documents).forEach(([docKey, docVal]: [string, any]) => {
       if (docVal && (docVal.file_name || docVal.data_url)) {
@@ -557,20 +592,22 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       }
     });
 
-    const pastedConfirmation = payment.pasted_confirmation || payment.confirmation_notes || payment.reference;
-    const paymentRecord: PharmacyPaymentRecord = {
-      payment_id: `pay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      reference: payment.reference || paymentRef,
-      method: payment.method || 'mpesa',
-      phone_number: payment.phone_number || admin_phone || phone,
-      amount_kes: Number(payment.amount_kes),
-      plan: normalizedPlan,
-      billing_cycle: billing_cycle || 'monthly',
-      status: 'submitted_for_review',
-      confirmation_notes: payment.confirmation_notes || pastedConfirmation,
-      pasted_confirmation_raw: pastedConfirmation,
-      paid_at: now,
-    };
+    const pastedConfirmation = payment?.pasted_confirmation || payment?.confirmation_notes || payment?.reference || (isNonPharmTrial ? 'FREE_TRIAL' : '');
+    const paymentRecord: PharmacyPaymentRecord | undefined = paymentRef
+      ? {
+          payment_id: `pay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+          reference: payment?.reference || paymentRef,
+          method: payment?.method || 'mpesa',
+          phone_number: payment?.phone_number || admin_phone || phone,
+          amount_kes: Number(payment?.amount_kes || 0),
+          plan: normalizedPlan as any,
+          billing_cycle: billing_cycle || 'monthly',
+          status: 'submitted_for_review',
+          confirmation_notes: payment?.confirmation_notes || pastedConfirmation,
+          pasted_confirmation_raw: pastedConfirmation,
+          paid_at: now,
+        }
+      : undefined;
 
     const assignedDid = `+254 20 ${Math.floor(700 + Math.random() * 200)} ${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -727,7 +764,26 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
 
     db.pharmacies.push(newFacility);
     db.users.push(newAdmin);
-    entitlementEngine.changePlan(newFacilityId, normalizedPlan, 'Self sign-up submitted');
+
+    let createdNonPharmacySub: any = undefined;
+    if (facType === 'pharmacy') {
+      entitlementEngine.changePlan(newFacilityId, normalizedPlan as any, 'Self sign-up submitted');
+    } else {
+      createdNonPharmacySub = professionalSubscriptionEngine.createSubscriptionForNewFacility({
+        facility: newFacility,
+        plan_code: normalizedPlan,
+        billing_cycle: (billing_cycle || 'monthly') as any,
+        start_free_trial: isNonPharmTrial,
+        trial_days: trial_days ? Number(trial_days) : undefined,
+        payment_method: payment?.method === 'bank_transfer' ? 'bank_transfer' : 'mpesa',
+        transaction_reference: paymentRef || undefined,
+        amount_paid_kes: payment?.amount_kes ? Number(payment.amount_kes) : undefined,
+        payer_name: String(admin_name).trim(),
+        payer_phone: (admin_phone || phone).trim(),
+        evidence_notes: pastedConfirmation,
+        actor: { id: newAdminId, name: newAdmin.name, role: adminRole },
+      });
+    }
 
     // Optional dedicated Clinical Director user account under the SAME single facility organisation
     let clinicalDirectorUserId: string | undefined;
@@ -896,68 +952,70 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       }
     }
 
-    // Create onboarding invoice + payment submission for SuperAdmin review
-    const paymentAmount = Number(payment.amount_kes) || 1500;
-    const newInvoice: PharmacyInvoice = {
-      id: `inv-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      invoice_number: `INV-${1000 + db.invoices.length}`,
-      pharmacy_id: newFacilityId,
-      pharmacy_name: trimmedName,
-      customer_name: String(admin_name).trim(),
-      customer_phone: String(phone).trim(),
-      customer_email: email?.trim() || trimmedAdminEmail,
-      items: [
-        {
-          id: `item-${Date.now()}`,
-          description: `AfyaConnect ${facType === 'professional_centre' ? 'Professional Centre' : 'Pharmacy'} (${normalizedPlan.toUpperCase()}) Onboarding`,
-          quantity: 1,
-          unit_price_kes: paymentAmount,
-          total_kes: paymentAmount,
-        },
-      ],
-      subtotal_kes: paymentAmount,
-      tax_kes: 0,
-      discount_kes: 0,
-      total_kes: paymentAmount,
-      amount_paid_kes: 0,
-      balance_due_kes: paymentAmount,
-      currency: 'KES',
-      status: 'ISSUED',
-      due_date: now.slice(0, 10),
-      notes: `Onboarding reference: ${paymentRef}`,
-      created_by_id: newAdminId,
-      created_by_name: newAdmin.name,
-      created_at: now,
-      updated_at: now,
-    };
-    db.invoices.unshift(newInvoice);
+    // Create onboarding invoice + payment submission for SuperAdmin review (Pharmacy legacy flow + Pharmacy review visibility)
+    const paymentAmount = Number(payment?.amount_kes || 0);
+    if (facType === 'pharmacy' || paymentRef) {
+      const newInvoice: PharmacyInvoice = {
+        id: `inv-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        invoice_number: `INV-${1000 + db.invoices.length}`,
+        pharmacy_id: newFacilityId,
+        pharmacy_name: trimmedName,
+        customer_name: String(admin_name).trim(),
+        customer_phone: String(phone).trim(),
+        customer_email: email?.trim() || trimmedAdminEmail,
+        items: [
+          {
+            id: `item-${Date.now()}`,
+            description: `AfyaConnect ${facType === 'professional_centre' ? 'Professional Centre' : 'Pharmacy'} (${normalizedPlan.toUpperCase()}) Onboarding`,
+            quantity: 1,
+            unit_price_kes: paymentAmount,
+            total_kes: paymentAmount,
+          },
+        ],
+        subtotal_kes: paymentAmount,
+        tax_kes: 0,
+        discount_kes: 0,
+        total_kes: paymentAmount,
+        amount_paid_kes: 0,
+        balance_due_kes: paymentAmount,
+        currency: 'KES',
+        status: 'ISSUED',
+        due_date: now.slice(0, 10),
+        notes: `Onboarding reference: ${paymentRef || 'TRIAL'}`,
+        created_by_id: newAdminId,
+        created_by_name: newAdmin.name,
+        created_at: now,
+        updated_at: now,
+      };
+      db.invoices.unshift(newInvoice);
 
-    const newSub: PaymentSubmissionRecord = {
-      id: `sub-pay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      pharmacy_id: newFacilityId,
-      pharmacy_name: trimmedName,
-      pharmacy_code: facilityCode,
-      invoice_id: newInvoice.id,
-      invoice_number: newInvoice.invoice_number,
-      submission_type: 'UPGRADE',
-      current_plan: normalizedPlan,
-      target_plan: normalizedPlan,
-      billing_cycle: billing_cycle || 'monthly',
-      payment_method: payment.method === 'bank_transfer' ? 'BANK_TRANSFER' : 'SASAPAY_MPESA',
-      amount_expected: paymentAmount,
-      amount_paid: paymentAmount,
-      currency: 'KES',
-      transaction_reference: paymentRef,
-      transaction_date: now.slice(0, 10),
-      payer_name: String(admin_name).trim(),
-      payer_phone: String(phone).trim(),
-      evidence_notes: pastedConfirmation,
-      status: 'PENDING_REVIEW',
-      submitted_by_id: newAdminId,
-      submitted_by_name: newAdmin.name,
-      submitted_at: now,
-    };
-    db.paymentSubmissions.unshift(newSub);
+      const newSub: PaymentSubmissionRecord = {
+        id: `sub-pay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        pharmacy_id: newFacilityId,
+        pharmacy_name: trimmedName,
+        pharmacy_code: facilityCode,
+        invoice_id: newInvoice.id,
+        invoice_number: newInvoice.invoice_number,
+        submission_type: 'UPGRADE',
+        current_plan: normalizedPlan as any,
+        target_plan: normalizedPlan as any,
+        billing_cycle: billing_cycle || 'monthly',
+        payment_method: payment?.method === 'bank_transfer' ? 'BANK_TRANSFER' : 'SASAPAY_MPESA',
+        amount_expected: paymentAmount,
+        amount_paid: paymentAmount,
+        currency: 'KES',
+        transaction_reference: paymentRef,
+        transaction_date: now.slice(0, 10),
+        payer_name: String(admin_name).trim(),
+        payer_phone: String(phone).trim(),
+        evidence_notes: pastedConfirmation,
+        status: 'PENDING_REVIEW',
+        submitted_by_id: newAdminId,
+        submitted_by_name: newAdmin.name,
+        submitted_at: now,
+      };
+      db.paymentSubmissions.unshift(newSub);
+    }
 
     db.inAppNotifications.unshift({
       id: `notif-fac-${Date.now()}`,
@@ -988,6 +1046,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       user: newAdmin,
       professional: createdProfessional,
       additional_professionals: createdAdditionalProfessionals,
+      non_pharmacy_subscription: createdNonPharmacySub?.subscription,
       message: `Application submitted for "${trimmedName}" (${facilityCode}). Pending SuperAdmin verification & approval.`,
     });
   } catch (err: any) {
@@ -1124,6 +1183,10 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
     availability,
     appointments,
     customers: Array.from(uniqueCustomers.values()),
+    subscription: isNonPharmacyFacility(facility) ? professionalSubscriptionEngine.getSubscription(facilityId) : undefined,
+    subscription_entitlements: isNonPharmacyFacility(facility)
+      ? professionalSubscriptionEngine.getEntitlements(facilityId)
+      : undefined,
     stats: {
       total_professionals: professionals.length,
       verified_professionals: professionals.filter((p) => p.verification_status === 'verified').length,
@@ -1283,7 +1346,24 @@ facilityRouter.put('/api/facilities/:facilityId/consultation-config', (req: Auth
   const facility = db.pharmacies.find((p) => p.id === facilityId);
   if (!facility) return res.status(404).json({ error: 'Facility not found.' });
 
+  const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
+  if (!opGate.allowed) {
+    return res.status(403).json({ error: opGate.code, message: opGate.message });
+  }
+
   const { consultation_config, consultation_rooms, address, county, operating_hours } = req.body || {};
+  if (Array.isArray(consultation_rooms) && consultation_rooms.length > 1) {
+    const roomGate = professionalSubscriptionEngine.checkFeatureAccess(facilityId, 'room_resource_allocation');
+    if (!roomGate.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'room_resource_allocation',
+        upgrade_required: true,
+        required_plan: roomGate.required_plan || 'Professional Centre Plus',
+        message: roomGate.message,
+      });
+    }
+  }
   if (consultation_config) {
     facility.consultation_config = {
       ...(facility.consultation_config || defaultConsultationConfig()),
@@ -1332,6 +1412,28 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   const db = ensureFacilityCollections();
   const facility = db.pharmacies.find((p) => p.id === facilityId);
   if (!facility) return res.status(404).json({ error: 'Facility not found.' });
+
+  // Subscription Lifecycle & Practitioner Seat Quota Enforcement
+  const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
+  if (!opGate.allowed) {
+    return res.status(403).json({
+      error: opGate.code || 'SUBSCRIPTION_RESTRICTED',
+      upgrade_required: true,
+      message: opGate.message,
+    });
+  }
+  const seatQuota = professionalSubscriptionEngine.checkPractitionerSeatQuota(facilityId);
+  if (!seatQuota.allowed) {
+    return res.status(403).json({
+      error: 'PRACTITIONER_SEAT_LIMIT_REACHED',
+      upgrade_required: true,
+      seats_used: seatQuota.seats_used,
+      seats_limit: seatQuota.seats_limit,
+      extra_practitioner_fee_kes: seatQuota.extra_practitioner_fee_kes,
+      plan_name: seatQuota.plan_name,
+      message: seatQuota.message,
+    });
+  }
 
   const {
     full_name,
@@ -1631,6 +1733,11 @@ facilityRouter.post('/api/facilities/:facilityId/services', (req: AuthedReq, res
 
   if (!name) return res.status(400).json({ error: 'Service name is required.' });
 
+  const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
+  if (!opGate.allowed) {
+    return res.status(403).json({ error: opGate.code, message: opGate.message });
+  }
+
   const db = ensureFacilityCollections();
   const prof = professional_id
     ? db.professionals.find((p) => p.id === professional_id && p.facility_id === facilityId)
@@ -1707,6 +1814,17 @@ facilityRouter.put('/api/facilities/:facilityId/professionals/:profId/availabili
   const { facilityId, profId } = req.params;
   if (!isFacilityAuthorized(user, facilityId)) {
     return res.status(403).json({ error: 'Cross-facility access denied.' });
+  }
+
+  const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
+  if (!opGate.allowed) {
+    return res.status(403).json({
+      error: 'SUBSCRIPTION_RESTRICTED',
+      read_only_restricted: true,
+      upgrade_required: true,
+      status: opGate.status,
+      message: opGate.message,
+    });
   }
 
   const db = ensureFacilityCollections();
@@ -1836,6 +1954,15 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   const facility = db.pharmacies.find((f) => f.id === targetFacilityId);
   if (!facility || facility.status !== 'active') {
     return res.status(403).json({ error: 'Selected healthcare facility is currently inactive or unapproved.' });
+  }
+  if (isNonPharmacyFacility(facility)) {
+    const mpVis = professionalSubscriptionEngine.isMarketplaceVisible(facility.id);
+    if (!mpVis.visible) {
+      return res.status(403).json({
+        error: 'SUBSCRIPTION_INACTIVE',
+        message: mpVis.reason || 'Facility subscription is not active to accept consultation bookings.',
+      });
+    }
   }
 
   const facConfig = facility.consultation_config || defaultConsultationConfig();
@@ -2044,6 +2171,14 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       (newAppointment.payment_status === 'paid' || newAppointment.payment_status === 'partial_paid') &&
       customerPaidPortion > 0
     ) {
+      const feeDecision = isNonPharmacyFacility(facility)
+        ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
+            facility_id: facility.id,
+            appointment_id: newAppointment.id,
+            booking_source: req.body?.booking_source === 'independent_direct' ? 'independent_direct' : 'afyaconnect_marketplace',
+            gross_amount_kes: customerPaidPortion,
+          })
+        : undefined;
       allocateVerifiedPaymentToWallet({
         source_payment_id: newAppointment.payment_reference || newAppointment.id,
         source_type: 'consultation_appointment',
@@ -2052,6 +2187,7 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
         gross_amount_kes: customerPaidPortion,
         external_reference: newAppointment.payment_reference,
         narration: `Consultation ${newAppointment.appointment_number} (${newAppointment.consultation_mode}) fee`,
+        commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
       });
     }
   } catch (finErr) {
@@ -2114,6 +2250,15 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
     const customerPaidPortion =
       appt.corporate_covered_kes > 0 ? appt.customer_copay_kes : appt.fee_kes;
     if (customerPaidPortion > 0) {
+      const fac = db.pharmacies.find((p) => p.id === appt.facility_id);
+      const feeDecision = isNonPharmacyFacility(fac)
+        ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
+            facility_id: appt.facility_id,
+            appointment_id: appt.id,
+            booking_source: req.body?.booking_source === 'independent_direct' ? 'independent_direct' : 'afyaconnect_marketplace',
+            gross_amount_kes: customerPaidPortion,
+          })
+        : undefined;
       allocateVerifiedPaymentToWallet({
         source_payment_id: appt.payment_reference || appt.id,
         source_type: 'consultation_appointment',
@@ -2122,6 +2267,7 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
         gross_amount_kes: customerPaidPortion,
         external_reference: appt.payment_reference,
         narration: `Consultation ${appt.appointment_number} payment (${payment_method})`,
+        commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
       });
     }
   } catch (finErr) {

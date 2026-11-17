@@ -4592,6 +4592,361 @@ export interface FinanceSettingsVersion {
   created_at: string;
 }
 
+// =============================================================================
+// NON-PHARMACY HEALTHCARE FACILITIES SUBSCRIPTION & BILLING MODULE TYPES
+// =============================================================================
 
+export type NonPharmacyFacilityCategory = 'individual' | 'professional_centre' | 'enterprise';
 
+export type NonPharmacyBillingCycle = 'monthly' | 'quarterly' | 'annual';
 
+export type NonPharmacySubscriptionStatus =
+  | 'FREE TRIAL'
+  | 'ACTIVE'
+  | 'PAYMENT PENDING'
+  | 'PAYMENT VERIFICATION PENDING'
+  | 'EXPIRING SOON'
+  | 'EXPIRED'
+  | 'SUSPENDED'
+  | 'CANCELLED';
+
+export type NonPharmacyFeatureKey =
+  | 'verified_professional_profile'
+  | 'marketplace_listing'
+  | 'appointment_scheduling'
+  | 'physical_consultation_booking'
+  | 'phone_consultation_booking'
+  | 'video_consultation_booking'
+  | 'chat_consultation_booking'
+  | 'patient_directory'
+  | 'basic_consultation_management'
+  | 'payment_collection'
+  | 'basic_revenue_reports'
+  | 'appointment_notifications'
+  | 'centralised_reception'
+  | 'staff_role_management'
+  | 'shared_calendar'
+  | 'multiple_service_categories'
+  | 'followup_management'
+  | 'payment_tracking'
+  | 'invoice_management'
+  | 'centre_level_analytics'
+  | 'customer_communication_tools'
+  | 'advanced_scheduling'
+  | 'room_resource_allocation'
+  | 'advanced_revenue_analytics'
+  | 'practitioner_performance_reporting'
+  | 'corporate_management'
+  | 'automated_reminders'
+  | 'advanced_followup_workflows'
+  | 'priority_support'
+  | 'multi_branch_management'
+  | 'centralised_admin'
+  | 'consolidated_reporting'
+  | 'advanced_role_permissions'
+  | 'corporate_institutional_billing'
+  | 'api_integrations'
+  | 'custom_configurations'
+  | 'dedicated_account_management'
+  | 'custom_onboarding';
+
+export interface NonPharmacyFeatureDefinition {
+  key: NonPharmacyFeatureKey;
+  name: string;
+  category: 'core' | 'operations' | 'analytics' | 'enterprise';
+  description: string;
+  minimum_plan_code: string;
+  is_active: boolean;
+}
+
+export interface NonPharmacySubscriptionPlan {
+  id: string;
+  code: string;
+  name: string;
+  tagline: string;
+  supported_categories: NonPharmacyFacilityCategory[];
+  monthly_price_kes: number;
+  quarterly_price_kes: number;
+  annual_price_kes: number;
+  is_custom_quoted?: boolean;
+  flagship_recommended?: boolean;
+  included_practitioners: number;
+  included_branches: number;
+  extra_practitioner_fee_kes: number;
+  extra_branch_fee_kes: number;
+  trial_days_default: number;
+  grace_period_days_default: number;
+  sms_monthly_credits: number;
+  whatsapp_monthly_credits: number;
+  promo_discount_pct?: number;
+  promo_label?: string;
+  features: Record<string, boolean>;
+  feature_highlights: string[];
+  status: 'active' | 'inactive' | 'archived';
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NonPharmacyAddonCatalogItem {
+  id: string;
+  code: 'extra_practitioner' | 'extra_branch' | 'standard_onboarding' | 'custom_integration' | 'sms_whatsapp_bundle';
+  name: string;
+  billing_type: 'recurring_monthly' | 'one_time' | 'quotation' | 'usage_based';
+  unit_price_kes: number;
+  unit_label: string;
+  description: string;
+  is_active: boolean;
+}
+
+export interface FacilitySubscription {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  facility_code: string;
+  facility_category: NonPharmacyFacilityCategory;
+  plan_id: string;
+  plan_code: string;
+  plan_name: string;
+  status: NonPharmacySubscriptionStatus;
+  billing_cycle: NonPharmacyBillingCycle;
+  currency: 'KES';
+  base_price_kes: number;
+  grandfathered_price_locked: boolean;
+  grandfathered_snapshot?: {
+    plan_code: string;
+    plan_name: string;
+    monthly_price_kes: number;
+    quarterly_price_kes: number;
+    annual_price_kes: number;
+    included_practitioners: number;
+    included_branches: number;
+    extra_practitioner_fee_kes: number;
+    extra_branch_fee_kes: number;
+    features: Record<string, boolean>;
+    locked_at: string;
+  };
+  promo_discount_pct: number;
+  included_practitioners: number;
+  extra_practitioner_seats: number;
+  extra_practitioner_unit_fee_kes: number;
+  included_branches: number;
+  extra_branches: number;
+  extra_branch_unit_fee_kes: number;
+  custom_practitioner_limit?: number | null;
+  custom_branch_limit?: number | null;
+  total_recurring_kes: number;
+  has_ever_activated: boolean;
+  start_date: string;
+  renewal_date: string;
+  trial_ends_at?: string;
+  grace_period_days: number;
+  grace_ends_at?: string;
+  is_read_only_restricted: boolean;
+  marketplace_visible: boolean;
+  scheduled_downgrade?: {
+    target_plan_id: string;
+    target_plan_code: string;
+    target_plan_name: string;
+    target_billing_cycle: NonPharmacyBillingCycle;
+    effective_date: string;
+    requested_at: string;
+    requested_by_id: string;
+    requested_by_name: string;
+  };
+  override_features?: Record<string, boolean>;
+  suspended_reason?: string;
+  suspended_at?: string;
+  cancelled_at?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FacilitySubscriptionEntitlement {
+  facility_id: string;
+  subscription_id: string;
+  plan_code: string;
+  plan_name: string;
+  status: NonPharmacySubscriptionStatus;
+  is_read_only_restricted: boolean;
+  in_grace_period: boolean;
+  grace_days_remaining: number;
+  marketplace_visible: boolean;
+  practitioners_used: number;
+  practitioners_limit: number;
+  practitioners_remaining: number;
+  branches_used: number;
+  branches_limit: number;
+  branches_remaining: number;
+  features: Record<string, boolean>;
+  updated_at: string;
+}
+
+export interface NonPharmacySubscriptionAddonPurchase {
+  id: string;
+  subscription_id: string;
+  facility_id: string;
+  addon_code: NonPharmacyAddonCatalogItem['code'];
+  name: string;
+  quantity: number;
+  unit_price_kes: number;
+  total_kes: number;
+  billing_cycle: NonPharmacyBillingCycle;
+  status: 'active' | 'pending_verification' | 'rejected' | 'cancelled';
+  activated_at?: string;
+  created_at: string;
+}
+
+export interface NonPharmacySubscriptionPayment {
+  id: string;
+  subscription_id: string;
+  facility_id: string;
+  facility_name: string;
+  invoice_id: string;
+  change_request_id?: string;
+  payment_method: 'mpesa' | 'bank_transfer' | 'card' | 'enterprise_invoice';
+  transaction_reference: string;
+  amount_expected_kes: number;
+  amount_paid_kes: number;
+  currency: 'KES';
+  payer_name: string;
+  payer_phone: string;
+  evidence_notes?: string;
+  status: 'pending_verification' | 'verified' | 'rejected';
+  submitted_by_id: string;
+  submitted_by_name: string;
+  submitted_at: string;
+  verified_by_id?: string;
+  verified_by_name?: string;
+  verified_at?: string;
+  rejection_reason?: string;
+}
+
+export interface NonPharmacySubscriptionInvoice {
+  id: string;
+  invoice_number: string;
+  subscription_id: string;
+  facility_id: string;
+  facility_name: string;
+  facility_code: string;
+  billing_cycle: NonPharmacyBillingCycle;
+  period_start: string;
+  period_end: string;
+  due_date: string;
+  items: Array<{
+    description: string;
+    quantity: number;
+    unit_price_kes: number;
+    total_kes: number;
+  }>;
+  subtotal_kes: number;
+  discount_kes: number;
+  tax_kes: number;
+  total_kes: number;
+  amount_paid_kes: number;
+  balance_due_kes: number;
+  currency: 'KES';
+  status: 'ISSUED' | 'PENDING_VERIFICATION' | 'PAID' | 'OVERDUE' | 'VOID';
+  payment_reference?: string;
+  paid_at?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubscriptionChangeRequest {
+  id: string;
+  subscription_id: string;
+  facility_id: string;
+  facility_name: string;
+  request_type: 'initial_activation' | 'upgrade' | 'downgrade' | 'renewal' | 'addon_purchase' | 'enterprise_quote';
+  current_plan_code: string;
+  current_plan_name: string;
+  target_plan_code: string;
+  target_plan_name: string;
+  target_billing_cycle: NonPharmacyBillingCycle;
+  extra_practitioner_seats_delta: number;
+  extra_branches_delta: number;
+  itemized_charges: Array<{ label: string; quantity?: number; unit_price_kes?: number; amount_kes: number }>;
+  prorated_credit_kes: number;
+  total_due_kes: number;
+  effective_mode: 'on_payment_verification' | 'end_of_cycle' | 'on_approval';
+  effective_date: string;
+  payment_id?: string;
+  invoice_id?: string;
+  status: 'pending_payment' | 'pending_verification' | 'scheduled' | 'approved' | 'rejected' | 'cancelled';
+  requested_by_id: string;
+  requested_by_name: string;
+  requested_at: string;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  review_notes?: string;
+}
+
+export interface SubscriptionAuditLog {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  subscription_id?: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  details: string;
+  before_state?: Record<string, any>;
+  after_state?: Record<string, any>;
+  created_at: string;
+}
+
+export interface SubscriptionNotificationRecord {
+  id: string;
+  facility_id: string;
+  facility_name: string;
+  subscription_id: string;
+  recipient_role: 'facility_admin' | 'superadmin';
+  notification_type:
+    | 'expiry_7d'
+    | 'expiry_final'
+    | 'grace_started'
+    | 'restricted_readonly'
+    | 'payment_submitted'
+    | 'payment_verified'
+    | 'payment_rejected'
+    | 'upgrade_approved'
+    | 'downgrade_scheduled'
+    | 'trial_started'
+    | 'suspended'
+    | 'reactivated';
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface MarketplaceFeeConfig {
+  id: string;
+  platform_sourced_fee_pct: number;
+  independent_booking_fee_pct: number;
+  gateway_processing_note: string;
+  vat_inclusive: boolean;
+  effective_from: string;
+  updated_by_id: string;
+  updated_by_name: string;
+  updated_at: string;
+}
+
+export interface MarketplaceFeeAuditRecord {
+  id: string;
+  appointment_id: string;
+  facility_id: string;
+  facility_name: string;
+  booking_source: 'afyaconnect_marketplace' | 'independent_direct';
+  gross_amount_kes: number;
+  fee_pct_applied: number;
+  platform_fee_kes: number;
+  net_facility_kes: number;
+  gateway_note: string;
+  created_at: string;
+}

@@ -327,6 +327,9 @@ export const AppShell: React.FC<AppShellProps> = ({
           items: [
             { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
             { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> },
+            ...(canManageFacilityOrg
+              ? [{ id: 'settings:subscription', label: 'Subscription & Billing', icon: <CreditCard className="w-4 h-4" /> }]
+              : []),
             { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
           ],
         },

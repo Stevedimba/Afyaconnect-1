@@ -18,6 +18,10 @@ import {
   getOrInitFacilityBillingProfile,
   processCompletedCorporateServiceFee,
 } from './financeEngine.ts';
+import {
+  isNonPharmacyFacility,
+  professionalSubscriptionEngine,
+} from './subscription/ProfessionalSubscriptionEngine.ts';
 
 export const corporateRouter = express.Router();
 
@@ -653,6 +657,19 @@ corporateRouter.post('/api/corporate/clients', (req: AuthedReq, res: Response) =
     return res.status(404).json({ error: 'Parent facility not found.' });
   }
 
+  if (isNonPharmacyFacility(facility)) {
+    const gate = professionalSubscriptionEngine.checkFeatureAccess(facilityId, 'corporate_management');
+    if (!gate.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'corporate_management',
+        upgrade_required: true,
+        required_plan: gate.required_plan || 'Professional Centre Plus',
+        message: gate.message,
+      });
+    }
+  }
+
   const duplicate = db.corporateClients.find(
     (c) =>
       c.facility_id === facilityId &&
@@ -749,6 +766,19 @@ corporateRouter.patch('/api/corporate/clients/:clientId', (req: AuthedReq, res: 
   if (!isFacilityAdminOrStaff(user, client.facility_id)) {
     return res.status(403).json({ error: 'Cross-facility access denied.' });
   }
+  const fac = db.pharmacies.find((p) => p.id === client.facility_id);
+  if (isNonPharmacyFacility(fac)) {
+    const gate = professionalSubscriptionEngine.checkFeatureAccess(client.facility_id, 'corporate_management');
+    if (!gate.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'corporate_management',
+        upgrade_required: true,
+        required_plan: gate.required_plan || 'Professional Centre Plus',
+        message: gate.message,
+      });
+    }
+  }
 
   const updatable = [
     'organization_name',
@@ -790,6 +820,19 @@ corporateRouter.put('/api/corporate/clients/:clientId/entitlements', (req: Authe
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
   if (!isFacilityAdminOrStaff(user, client.facility_id)) {
     return res.status(403).json({ error: 'Cross-facility access denied.' });
+  }
+  const fac = db.pharmacies.find((p) => p.id === client.facility_id);
+  if (isNonPharmacyFacility(fac)) {
+    const gate = professionalSubscriptionEngine.checkFeatureAccess(client.facility_id, 'corporate_management');
+    if (!gate.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'corporate_management',
+        upgrade_required: true,
+        required_plan: gate.required_plan || 'Professional Centre Plus',
+        message: gate.message,
+      });
+    }
   }
 
   const { entitlements } = req.body || {};
@@ -876,6 +919,19 @@ corporateRouter.post('/api/corporate/clients/:clientId/members', (req: AuthedReq
   if (!isFacilityAdminOrStaff(user, client.facility_id)) {
     return res.status(403).json({ error: 'Cross-facility access denied.' });
   }
+  const fac = db.pharmacies.find((p) => p.id === client.facility_id);
+  if (isNonPharmacyFacility(fac)) {
+    const gate = professionalSubscriptionEngine.checkFeatureAccess(client.facility_id, 'corporate_management');
+    if (!gate.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'corporate_management',
+        upgrade_required: true,
+        required_plan: gate.required_plan || 'Professional Centre Plus',
+        message: gate.message,
+      });
+    }
+  }
 
   const {
     full_name,
@@ -940,6 +996,19 @@ corporateRouter.post('/api/corporate/clients/:clientId/members/bulk-import', (re
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
   if (!isFacilityAdminOrStaff(user, client.facility_id)) {
     return res.status(403).json({ error: 'Cross-facility access denied.' });
+  }
+  const fac = db.pharmacies.find((p) => p.id === client.facility_id);
+  if (isNonPharmacyFacility(fac)) {
+    const gate = professionalSubscriptionEngine.checkFeatureAccess(client.facility_id, 'corporate_management');
+    if (!gate.allowed) {
+      return res.status(403).json({
+        error: 'FEATURE_NOT_ENTITLED',
+        feature: 'corporate_management',
+        upgrade_required: true,
+        required_plan: gate.required_plan || 'Professional Centre Plus',
+        message: gate.message,
+      });
+    }
   }
 
   const { csv_text, rows } = req.body || {};

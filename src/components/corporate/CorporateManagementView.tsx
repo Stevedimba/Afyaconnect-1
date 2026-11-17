@@ -35,6 +35,7 @@ interface CorporateManagementViewProps {
   facilityName: string;
   facilityType?: FacilityTypeCode;
   initialSubTab?: 'clients' | 'members' | 'billing' | 'analytics' | 'portal';
+  onOpenSubscription?: () => void;
 }
 
 const SERVICE_CATEGORY_LABELS: Array<{ value: CorporateServiceCategory; label: string }> = [
@@ -51,6 +52,7 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
   facilityName,
   facilityType = 'pharmacy',
   initialSubTab = 'clients',
+  onOpenSubscription,
 }) => {
   const [subTab, setSubTab] = useState<'clients' | 'members' | 'billing' | 'analytics' | 'portal'>(initialSubTab);
   const [loading, setLoading] = useState(true);
@@ -244,7 +246,11 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
       notifySuccess(`Corporate client "${res.client.organization_name}" registered.`);
       loadAll();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const msg = String(err?.message || 'Failed to register corporate client.');
+      if (msg.includes('FEATURE_NOT_ENTITLED') || msg.includes('SUBSCRIPTION_RESTRICTED') || msg.includes('Professional Centre Plus')) {
+        setShowClientModal(false);
+      }
+      setErrorMsg(msg);
     }
   };
 
@@ -444,11 +450,22 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between">
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-600 font-semibold cursor-pointer">
-            Dismiss
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenSubscription && (errorMsg.includes('FEATURE_NOT_ENTITLED') || errorMsg.includes('SUBSCRIPTION_RESTRICTED') || errorMsg.includes('Professional Centre Plus')) && (
+              <button
+                type="button"
+                onClick={onOpenSubscription}
+                className="px-3 py-1 bg-slate-900 text-white rounded-md font-semibold cursor-pointer"
+              >
+                Upgrade Subscription
+              </button>
+            )}
+            <button type="button" onClick={() => setErrorMsg(null)} className="text-rose-600 font-semibold cursor-pointer">
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
       {successMsg && (

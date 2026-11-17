@@ -927,6 +927,7 @@ export function allocateVerifiedPaymentToWallet(params: {
   external_reference?: string;
   narration?: string;
   holding_hours?: number;
+  commission_pct_override?: number;
 }): { duplicate: boolean; settlement?: SettlementTransaction; platform_fee_kes: number; facility_net_kes: number } {
   const db = ensureFinanceCollections();
   const grossCents = toCents(params.gross_amount_kes);
@@ -956,9 +957,11 @@ export function allocateVerifiedPaymentToWallet(params: {
   const holdingHours = params.holding_hours ?? settings.default_holding_hours ?? 24;
 
   const commissionPct =
-    params.source_type === 'consultation_appointment'
-      ? profile.consultation_commission_pct
-      : profile.customer_order_commission_pct;
+    typeof params.commission_pct_override === 'number'
+      ? Math.max(0, params.commission_pct_override)
+      : params.source_type === 'consultation_appointment'
+        ? profile.consultation_commission_pct
+        : profile.customer_order_commission_pct;
 
   const deliveryFeeCents = Math.min(grossCents, Math.max(0, toCents(params.delivery_fee_kes || 0)));
   const productGrossCents = Math.max(0, grossCents - deliveryFeeCents);

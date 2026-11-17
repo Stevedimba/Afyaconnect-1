@@ -70,6 +70,7 @@ import { ExpandedSecuritySuite } from './ExpandedSecuritySuite';
 import { AddPharmacyWizardModal } from './AddPharmacyWizardModal';
 import { CommunicationProviderSettingsModal } from './CommunicationProviderSettingsModal';
 import { SubscriptionPackageManagement } from './SubscriptionPackageManagement';
+import { NonPharmacySubscriptionManagement } from './NonPharmacySubscriptionManagement';
 import { RoleReportsView } from '../reports/RoleReportsView';
 import { ResetAdminPasswordModal } from './ResetAdminPasswordModal';
 import { PharmacyReviewApprovalModal } from './PharmacyReviewApprovalModal';
@@ -113,6 +114,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [resetAdminPharmacyId, setResetAdminPharmacyId] = useState<string | null>(null);
   const [reviewApprovalTarget, setReviewApprovalTarget] = useState<PharmacyTenant | null>(null);
   const [internalTab, setInternalTab] = useState<string>(activeTab || 'tenants');
+  const [subscriptionDomainTab, setSubscriptionDomainTab] = useState<'professional' | 'pharmacy'>('professional');
   const [facilityTypeFilter, setFacilityTypeFilter] = useState<'all' | 'pharmacy' | 'professional_centre'>('all');
 
   // Multi-Facility Governance State
@@ -422,11 +424,47 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       ) : effectiveTab === 'tickets:analytics' || effectiveTab === 'tickets' || effectiveTab === 'prescription_tickets' ? (
         <SuperAdminTicketAnalytics allPharmacies={pharmacies} />
       ) : effectiveTab === 'subscriptions' ? (
-        <SubscriptionPackageManagement
-          pharmacies={pharmacies}
-          onRefreshParent={onRefresh}
-          initialSubTab="packages"
-        />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3">
+            <div className="text-xs text-slate-600">
+              Select Subscription Scope: Pharmacy facilities and Non-Pharmacy professional facilities maintain separate packages, quotas, and billing rules.
+            </div>
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSubscriptionDomainTab('professional')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  subscriptionDomainTab === 'professional'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Professional Facilities
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubscriptionDomainTab('pharmacy')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  subscriptionDomainTab === 'pharmacy'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Pharmacy Subscriptions
+              </button>
+            </div>
+          </div>
+
+          {subscriptionDomainTab === 'professional' ? (
+            <NonPharmacySubscriptionManagement onRefreshParent={onRefresh} />
+          ) : (
+            <SubscriptionPackageManagement
+              pharmacies={pharmacies}
+              onRefreshParent={onRefresh}
+              initialSubTab="packages"
+            />
+          )}
+        </div>
       ) : effectiveTab === 'customers' ? (
         <CustomerManagementView />
       ) : effectiveTab === 'onboarding' ? (

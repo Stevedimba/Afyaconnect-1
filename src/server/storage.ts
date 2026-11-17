@@ -124,6 +124,19 @@ import {
   FinanceAuditLog,
   SettlementJobLog,
   FinanceSettingsVersion,
+  NonPharmacySubscriptionPlan,
+  NonPharmacyFeatureDefinition,
+  NonPharmacyAddonCatalogItem,
+  FacilitySubscription,
+  FacilitySubscriptionEntitlement,
+  NonPharmacySubscriptionAddonPurchase,
+  NonPharmacySubscriptionPayment,
+  NonPharmacySubscriptionInvoice,
+  SubscriptionChangeRequest,
+  SubscriptionAuditLog,
+  SubscriptionNotificationRecord,
+  MarketplaceFeeConfig,
+  MarketplaceFeeAuditRecord,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -140,6 +153,12 @@ import {
   DEFAULT_PLATFORM_SERVICE_CATEGORIES,
   DEFAULT_PROFESSIONAL_CATEGORIES,
 } from '../data/defaultFacilityConfig';
+import {
+  DEFAULT_MARKETPLACE_FEE_CONFIG,
+  DEFAULT_NON_PHARMACY_ADDONS,
+  DEFAULT_NON_PHARMACY_FEATURES,
+  DEFAULT_NON_PHARMACY_PLANS,
+} from '../data/defaultNonPharmacySubscriptions';
 import {
   INITIAL_PHARMACIES,
   INITIAL_USERS,
@@ -308,6 +327,19 @@ export interface DatabaseState {
   financeAuditLogs?: FinanceAuditLog[];
   settlementJobLogs?: SettlementJobLog[];
   financeSettingsHistory?: FinanceSettingsVersion[];
+  nonPharmacySubscriptionPlans?: NonPharmacySubscriptionPlan[];
+  nonPharmacySubscriptionFeatures?: NonPharmacyFeatureDefinition[];
+  nonPharmacyAddonCatalog?: NonPharmacyAddonCatalogItem[];
+  facilitySubscriptions?: FacilitySubscription[];
+  facilitySubscriptionEntitlements?: FacilitySubscriptionEntitlement[];
+  nonPharmacySubscriptionAddons?: NonPharmacySubscriptionAddonPurchase[];
+  nonPharmacySubscriptionPayments?: NonPharmacySubscriptionPayment[];
+  nonPharmacySubscriptionInvoices?: NonPharmacySubscriptionInvoice[];
+  subscriptionChangeRequests?: SubscriptionChangeRequest[];
+  subscriptionAuditLogs?: SubscriptionAuditLog[];
+  subscriptionNotifications?: SubscriptionNotificationRecord[];
+  marketplaceFeeConfig?: MarketplaceFeeConfig;
+  marketplaceFeeAudits?: MarketplaceFeeAuditRecord[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -513,6 +545,19 @@ class StorageManager {
       financeAuditLogs: [],
       settlementJobLogs: [],
       financeSettingsHistory: [],
+      nonPharmacySubscriptionPlans: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_PLANS)),
+      nonPharmacySubscriptionFeatures: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_FEATURES)),
+      nonPharmacyAddonCatalog: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_ADDONS)),
+      facilitySubscriptions: [],
+      facilitySubscriptionEntitlements: [],
+      nonPharmacySubscriptionAddons: [],
+      nonPharmacySubscriptionPayments: [],
+      nonPharmacySubscriptionInvoices: [],
+      subscriptionChangeRequests: [],
+      subscriptionAuditLogs: [],
+      subscriptionNotifications: [],
+      marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
+      marketplaceFeeAudits: [],
     };
   }
 
@@ -629,6 +674,19 @@ class StorageManager {
       financeAuditLogs: [],
       settlementJobLogs: [],
       financeSettingsHistory: [],
+      nonPharmacySubscriptionPlans: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_PLANS)),
+      nonPharmacySubscriptionFeatures: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_FEATURES)),
+      nonPharmacyAddonCatalog: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_ADDONS)),
+      facilitySubscriptions: [],
+      facilitySubscriptionEntitlements: [],
+      nonPharmacySubscriptionAddons: [],
+      nonPharmacySubscriptionPayments: [],
+      nonPharmacySubscriptionInvoices: [],
+      subscriptionChangeRequests: [],
+      subscriptionAuditLogs: [],
+      subscriptionNotifications: [],
+      marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
+      marketplaceFeeAudits: [],
     };
   }
 
@@ -749,6 +807,27 @@ class StorageManager {
         if (!this.state.financeAuditLogs) this.state.financeAuditLogs = [];
         if (!this.state.settlementJobLogs) this.state.settlementJobLogs = [];
         if (!this.state.financeSettingsHistory) this.state.financeSettingsHistory = [];
+        if (!this.state.nonPharmacySubscriptionPlans || this.state.nonPharmacySubscriptionPlans.length === 0) {
+          this.state.nonPharmacySubscriptionPlans = JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_PLANS));
+        }
+        if (!this.state.nonPharmacySubscriptionFeatures || this.state.nonPharmacySubscriptionFeatures.length === 0) {
+          this.state.nonPharmacySubscriptionFeatures = JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_FEATURES));
+        }
+        if (!this.state.nonPharmacyAddonCatalog || this.state.nonPharmacyAddonCatalog.length === 0) {
+          this.state.nonPharmacyAddonCatalog = JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_ADDONS));
+        }
+        if (!this.state.facilitySubscriptions) this.state.facilitySubscriptions = [];
+        if (!this.state.facilitySubscriptionEntitlements) this.state.facilitySubscriptionEntitlements = [];
+        if (!this.state.nonPharmacySubscriptionAddons) this.state.nonPharmacySubscriptionAddons = [];
+        if (!this.state.nonPharmacySubscriptionPayments) this.state.nonPharmacySubscriptionPayments = [];
+        if (!this.state.nonPharmacySubscriptionInvoices) this.state.nonPharmacySubscriptionInvoices = [];
+        if (!this.state.subscriptionChangeRequests) this.state.subscriptionChangeRequests = [];
+        if (!this.state.subscriptionAuditLogs) this.state.subscriptionAuditLogs = [];
+        if (!this.state.subscriptionNotifications) this.state.subscriptionNotifications = [];
+        if (!this.state.marketplaceFeeConfig) {
+          this.state.marketplaceFeeConfig = JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG));
+        }
+        if (!this.state.marketplaceFeeAudits) this.state.marketplaceFeeAudits = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {
