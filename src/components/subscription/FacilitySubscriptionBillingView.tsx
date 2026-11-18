@@ -141,7 +141,7 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
         });
         if (active) {
           setQuote(res.quote);
-          setTxAmount(String(res.quote?.net_payable_kes ?? 0));
+          setTxAmount(String(res.quote?.total_due_kes ?? 0));
         }
       } catch (err: any) {
         if (active) setErrorMsg(err.message);
@@ -168,7 +168,7 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
         extra_branches_delta: upgradeBranchesDelta,
         payment_method: txRef.trim() ? payMethod : undefined,
         transaction_reference: txRef.trim() || undefined,
-        amount_paid_kes: txRef.trim() ? Number(txAmount || quote?.net_payable_kes || 0) : undefined,
+        amount_paid_kes: txRef.trim() ? Number(txAmount || quote?.total_due_kes || 0) : undefined,
         evidence_notes: txNotes.trim() || undefined,
       });
       setShowUpgradeModal(false);
@@ -285,24 +285,24 @@ table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:10px;bor
 .right{text-align:right}.muted{color:#64748b;font-size:12px}</style></head>
 <body>
 <h1>AfyaConnect Subscription Invoice</h1>
-<p class="muted">Invoice #: ${inv.invoice_number} · Status: ${inv.status} · Issued: ${inv.issued_at.slice(0, 10)}</p>
-<p><strong>Billed To:</strong> ${inv.facility_name}<br/><strong>Package:</strong> ${inv.plan_name} (${inv.billing_cycle})</p>
+<p class="muted">Invoice #: ${inv.invoice_number} · Status: ${inv.status} · Issued: ${inv.created_at.slice(0, 10)}</p>
+<p><strong>Billed To:</strong> ${inv.facility_name}<br/><strong>Details:</strong> ${inv.notes || subscription?.plan_name || 'Facility Subscription'} (${inv.billing_cycle})</p>
 <table>
 <thead><tr><th>Description</th><th class="right">Qty</th><th class="right">Unit KES</th><th class="right">Line Total KES</th></tr></thead>
 <tbody>
-${inv.line_items
+${inv.items
   .map(
     (li) =>
-      `<tr><td>${li.description}</td><td class="right">${li.quantity}</td><td class="right">${li.unit_price_kes.toLocaleString()}</td><td class="right">${li.line_total_kes.toLocaleString()}</td></tr>`
+      `<tr><td>${li.description}</td><td class="right">${li.quantity}</td><td class="right">${li.unit_price_kes.toLocaleString()}</td><td class="right">${li.total_kes.toLocaleString()}</td></tr>`
   )
   .join('')}
-${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td class="right">-KES ${inv.proration_credit_kes.toLocaleString()}</td></tr>` : ''}
+${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><td class="right">-KES ${inv.discount_kes.toLocaleString()}</td></tr>` : ''}
 <tr><td colspan="3"><strong>Total Payable</strong></td><td class="right"><strong>KES ${inv.total_kes.toLocaleString()}</strong></td></tr>
 <tr><td colspan="3">Amount Paid</td><td class="right">KES ${inv.amount_paid_kes.toLocaleString()}</td></tr>
 <tr><td colspan="3">Balance Due</td><td class="right">KES ${inv.balance_due_kes.toLocaleString()}</td></tr>
 </tbody>
 </table>
-<p class="muted" style="margin-top:24px">Paybill: ${paymentConfig?.mpesa_paybill_number || '756756'} · Bank: ${paymentConfig?.bank_name || 'DTB Bank'} (${paymentConfig?.bank_account_number || '0982834001'})</p>
+<p class="muted" style="margin-top:24px">Paybill: ${paymentConfig?.mpesa_paybill?.paybill_number || '756756'} · Bank: ${paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} (${paymentConfig?.bank_transfer?.account_number || '0982834001'})</p>
 </body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -322,11 +322,11 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
   }
 
   const seatsUsed = entitlements?.practitioners_used ?? 0;
-  const seatLimit = entitlements?.practitioner_limit ?? 1;
+  const seatLimit = entitlements?.practitioners_limit ?? 1;
   const seatPct = Math.min(100, Math.round((seatsUsed / Math.max(1, seatLimit)) * 100));
 
   const branchesUsed = entitlements?.branches_used ?? 1;
-  const branchLimit = entitlements?.branch_limit ?? 1;
+  const branchLimit = entitlements?.branches_limit ?? 1;
   const branchPct = Math.min(100, Math.round((branchesUsed / Math.max(1, branchLimit)) * 100));
 
   const isReadOnly = Boolean(subscription?.is_read_only_restricted);
@@ -643,7 +643,7 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
                       <td className="py-2.5 px-4">
                         <p className="font-mono font-bold text-slate-900">{inv.invoice_number}</p>
                         <p className="text-slate-500">
-                          {inv.plan_name} · {inv.issued_at.slice(0, 10)}
+                          {inv.notes || subscription?.plan_name || inv.billing_cycle} · {inv.created_at.slice(0, 10)}
                         </p>
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
@@ -697,7 +697,7 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
           <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Payment Submissions &amp; Verification</h3>
             <span className="text-xs text-slate-500">
-              Paybill {paymentConfig?.mpesa_paybill_number || '756756'}
+              Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'}
             </span>
           </div>
           {payments.length === 0 ? (
@@ -856,24 +856,24 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
                 </div>
                 {quote && (
                   <div className="space-y-1">
-                    {(quote.line_items || []).map((li: any, idx: number) => (
+                    {(quote.itemized_charges || []).map((li: any, idx: number) => (
                       <div key={idx} className="flex items-center justify-between text-slate-700">
-                        <span>{li.description}</span>
-                        <span className="font-mono tabular-nums">KES {Number(li.line_total_kes).toLocaleString()}</span>
+                        <span>{li.label}</span>
+                        <span className="font-mono tabular-nums">KES {Number(li.amount_kes).toLocaleString()}</span>
                       </div>
                     ))}
-                    {quote.proration_credit_kes > 0 && (
+                    {quote.prorated_credit_kes > 0 && (
                       <div className="flex items-center justify-between text-emerald-700 font-semibold">
                         <span>Prorated Credit (Unused Current Cycle)</span>
                         <span className="font-mono tabular-nums">
-                          -KES {Number(quote.proration_credit_kes).toLocaleString()}
+                          -KES {Number(quote.prorated_credit_kes).toLocaleString()}
                         </span>
                       </div>
                     )}
                     <div className="flex items-center justify-between font-bold text-slate-900 pt-2 border-t border-slate-200 text-sm">
                       <span>Total Net Payable</span>
                       <span className="font-mono tabular-nums">
-                        KES {Number(quote.net_payable_kes).toLocaleString()}
+                        KES {Number(quote.total_due_kes).toLocaleString()}
                       </span>
                     </div>
                   </div>
@@ -883,8 +883,8 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
               {/* Payment Reference Submission */}
               <div className="border border-slate-200 rounded-xl p-4 space-y-3">
                 <p className="font-bold text-slate-900">
-                  M-Pesa Paybill {paymentConfig?.mpesa_paybill_number || '756756'} (Account: {facilityId}) ·{' '}
-                  {paymentConfig?.bank_name || 'DTB Bank'} ({paymentConfig?.bank_account_number || '0982834001'})
+                  M-Pesa Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'} (Account: {facilityId}) ·{' '}
+                  {paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} ({paymentConfig?.bank_transfer?.account_number || '0982834001'})
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
@@ -1205,7 +1205,7 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
               <div>
                 <p className="font-mono font-bold text-slate-900">{viewInvoice.invoice_number}</p>
                 <p className="text-slate-500">
-                  {viewInvoice.facility_name} · Issued {viewInvoice.issued_at.slice(0, 10)}
+                  {viewInvoice.facility_name} · Issued {viewInvoice.created_at.slice(0, 10)}
                 </p>
               </div>
               <button type="button" onClick={() => setViewInvoice(null)} className="text-slate-500 cursor-pointer">
@@ -1213,21 +1213,21 @@ ${inv.proration_credit_kes > 0 ? `<tr><td colspan="3">Proration Credit</td><td c
               </button>
             </div>
             <div className="space-y-2 border border-slate-200 rounded-lg p-3.5">
-              {viewInvoice.line_items.map((li, idx) => (
+              {viewInvoice.items.map((li, idx) => (
                 <div key={idx} className="flex items-center justify-between gap-2">
                   <span>
                     {li.description} (x{li.quantity})
                   </span>
                   <span className="font-mono tabular-nums font-semibold">
-                    KES {li.line_total_kes.toLocaleString()}
+                    KES {li.total_kes.toLocaleString()}
                   </span>
                 </div>
               ))}
-              {viewInvoice.proration_credit_kes > 0 && (
+              {viewInvoice.discount_kes > 0 && (
                 <div className="flex items-center justify-between text-emerald-700 pt-1 border-t border-slate-100">
-                  <span>Prorated Credit</span>
+                  <span>Discounts / Prorated Credit</span>
                   <span className="font-mono tabular-nums">
-                    -KES {viewInvoice.proration_credit_kes.toLocaleString()}
+                    -KES {viewInvoice.discount_kes.toLocaleString()}
                   </span>
                 </div>
               )}

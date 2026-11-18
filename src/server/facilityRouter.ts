@@ -640,7 +640,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       status: 'pending_approval',
       approval_status: 'pending_approval',
       pasted_payment_confirmation: pastedConfirmation,
-      subscription_plan: normalizedPlan,
+      subscription_plan: normalizedPlan as any,
       communication_profile_type: 'PHARMACY_STANDARD',
       superintendent_name: (superintendent_name || clinical_director?.name || admin_name).trim(),
       superintendent_reg_number: (

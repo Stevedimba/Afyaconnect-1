@@ -1144,9 +1144,9 @@ export class ProfessionalSubscriptionEngine {
       sub.has_ever_activated &&
       sub.base_price_kes > 0
     ) {
-      const daysLeft = Math.max(0, daysBetween(Date.now(), new Date(sub.renewal_date).getTime()));
       const totalDays = cycleDurationDays(sub.billing_cycle);
-      if (daysLeft > 0 && daysLeft < totalDays) {
+      const daysLeft = Math.min(totalDays, Math.max(0, daysBetween(Date.now(), new Date(sub.renewal_date).getTime())));
+      if (daysLeft > 0 && daysLeft <= totalDays) {
         proratedCredit = Math.min(planCharge, Math.round((sub.base_price_kes * daysLeft) / totalDays));
         if (proratedCredit > 0) {
           itemized.push({

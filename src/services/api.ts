@@ -5198,6 +5198,8 @@ export const api = {
     availability: ProfessionalAvailabilitySlotRule[];
     appointments: ConsultationAppointment[];
     customers: any[];
+    subscription?: FacilitySubscription;
+    subscription_entitlements?: FacilitySubscriptionEntitlement;
     stats: any;
   }> {
     const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dashboard`, { headers: getHeaders() });

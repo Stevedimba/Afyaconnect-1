@@ -871,7 +871,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             <div>
               <h3 className="text-sm font-bold text-slate-900">
                 Independently Licensed Practitioners ({professionals.length}
-                {subEntitlements ? ` / ${subEntitlements.practitioner_limit} seats` : ''})
+                {subEntitlements ? ` / ${subEntitlements.practitioners_limit} seats` : ''})
               </h3>
               <p className="text-xs text-slate-500">
                 Manage Doctors, Clinical Officers, Counsellors, Psychologists, Nutritionists &amp; Clinical Pharmacists under {facility.name}. Each practitioner holds individual credentials verified by SuperAdmin.

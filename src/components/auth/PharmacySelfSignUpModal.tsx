@@ -44,7 +44,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig, FacilityTypeCode, PracticeMode, ProfessionalCategory } from '../../types';
+import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig, FacilityTypeCode, PracticeMode, ProfessionalCategory, NonPharmacySubscriptionPlan, NonPharmacyBillingCycle } from '../../types';
 import { api } from '../../services/api';
 import {
   KENYA_COUNTIES,
@@ -208,7 +208,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
   // Step 3: Subscription Package & Billing Cycle (Dynamically fetched from SuperAdmin Profile)
   const [selectedPlan, setSelectedPlan] = useState<string>('standard');
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [billingCycle, setBillingCycle] = useState<NonPharmacyBillingCycle>('monthly');
+  const [nonPharmacyPlans, setNonPharmacyPlans] = useState<NonPharmacySubscriptionPlan[]>([]);
+  const [startFreeTrial, setStartFreeTrial] = useState<boolean>(false);
   const [superadminPackages, setSuperadminPackages] = useState<Record<string, PackageDefinition> | null>(null);
   const [packageTiers, setPackageTiers] = useState<string[]>(['basic', 'standard', 'premium']);
   const [loadingPackages, setLoadingPackages] = useState<boolean>(true);
@@ -336,10 +338,11 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     const fetchSuperadminBilling = async () => {
       try {
         setLoadingPackages(true);
-        const [res, cfgRes, catRes] = await Promise.all([
+        const [res, cfgRes, catRes, npRes] = await Promise.all([
           api.getSubscriptionPackages(),
           api.getSubscriptionPaymentConfig().catch(() => null),
           api.getPublicFacilityCategories().catch(() => null),
+          api.getNonPharmacyPublicPlans().catch(() => null),
         ]);
         if (active && res && res.packages) {
           setSuperadminPackages(res.packages);
@@ -348,6 +351,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           } else {
             setPackageTiers(Object.keys(res.packages));
           }
+        }
+        if (active && npRes?.plans?.length) {
+          setNonPharmacyPlans(npRes.plans);
         }
         if (active && cfgRes && cfgRes.config) {
           setPlatformPaymentConfig(cfgRes.config);
@@ -369,6 +375,32 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     };
   }, [isOpen]);
 
+  // Keep selectedPlan aligned when toggling between Pharmacy and Professional Centre
+  useEffect(() => {
+    if (facilityType === 'professional_centre' && nonPharmacyPlans.length > 0) {
+      const existsInNp = nonPharmacyPlans.some((p) => p.code === selectedPlan);
+      if (!existsInNp) {
+        setSelectedPlan(practiceMode === 'individual' ? 'individual_professional' : 'professional_centre');
+      }
+    } else if (facilityType === 'pharmacy') {
+      if (billingCycle === 'quarterly') setBillingCycle('monthly');
+      if (!['basic', 'standard', 'premium'].includes(selectedPlan)) {
+        setSelectedPlan('standard');
+      }
+    }
+  }, [facilityType, practiceMode, nonPharmacyPlans.length]);
+
+  const currentNonPharmacyPlan = React.useMemo(() => {
+    if (facilityType !== 'professional_centre' || nonPharmacyPlans.length === 0) return undefined;
+    return (
+      nonPharmacyPlans.find((p) => p.code === selectedPlan) ||
+      nonPharmacyPlans.find((p) =>
+        practiceMode === 'individual' ? p.code === 'individual_professional' : p.code === 'professional_centre'
+      ) ||
+      nonPharmacyPlans[0]
+    );
+  }, [facilityType, nonPharmacyPlans, selectedPlan, practiceMode]);
+
   // Current package from SuperAdmin profile
   const currentPackage: PackageDefinition | undefined = React.useMemo(() => {
     if (!superadminPackages) return undefined;
@@ -379,8 +411,19 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     return superadminPackages['standard'] || Object.values(superadminPackages)[0];
   }, [superadminPackages, selectedPlan]);
 
-  // Dynamic price from SuperAdmin profile (annual or monthly)
+  // Dynamic price from SuperAdmin profile (monthly, quarterly, or annual)
   const currentPrice: number = React.useMemo(() => {
+    if (facilityType === 'professional_centre' && currentNonPharmacyPlan) {
+      if (startFreeTrial) return 0;
+      const raw =
+        billingCycle === 'annual'
+          ? currentNonPharmacyPlan.annual_price_kes
+          : billingCycle === 'quarterly'
+            ? currentNonPharmacyPlan.quarterly_price_kes
+            : currentNonPharmacyPlan.monthly_price_kes;
+      const promo = currentNonPharmacyPlan.promo_discount_pct || 0;
+      return Math.max(0, Math.round(raw - (raw * promo) / 100));
+    }
     if (currentPackage) {
       if (billingCycle === 'annual') {
         return currentPackage.annual_price_kes || (currentPackage.monthly_price_kes * 10);
@@ -389,7 +432,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
     // Baseline fallback
     return billingCycle === 'annual' ? 35000 : 3500;
-  }, [currentPackage, billingCycle]);
+  }, [facilityType, currentNonPharmacyPlan, startFreeTrial, currentPackage, billingCycle]);
 
   const selectedCategory: ProfessionalCategory | undefined = React.useMemo(() => {
     return (
@@ -811,21 +854,33 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         superintendent_name: superintendentName.trim() || 'Dr. Registered Superintendent',
         superintendent_reg_number: superintendentRegNumber.trim() || 'PS/2026/VALID',
         subscription_plan: selectedPlan,
+        subscription_plan_code: facilityType === 'professional_centre' ? selectedPlan : undefined,
+        start_free_trial: facilityType === 'professional_centre' ? startFreeTrial : false,
         billing_cycle: billingCycle,
         admin_name: adminName.trim() || 'Pharmacy Administrator',
         admin_email: adminEmail.trim().toLowerCase() || `admin@${pharmacyName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'pharmacy'}.co.ke`,
         admin_phone: adminPhone.trim() || facilityPhone.trim(),
         admin_password: adminPassword || 'Afya#2026',
         kyc_documents: docs,
-        payment: {
-          reference: ref,
-          method: paymentMethod,
-          phone_number: mpesaPhone,
-          amount_kes: currentPrice,
-          pasted_confirmation: pastedPaymentDetails.trim(),
-          confirmation_notes: pastedPaymentDetails.trim(),
-          status: 'completed',
-        },
+        payment: startFreeTrial && facilityType === 'professional_centre'
+          ? {
+              reference: `TRIAL-${Date.now().toString().slice(-6)}`,
+              method: 'mpesa',
+              phone_number: adminPhone.trim() || facilityPhone.trim(),
+              amount_kes: 0,
+              pasted_confirmation: 'FREE_TRIAL',
+              confirmation_notes: 'Started Free Trial upon onboarding',
+              status: 'trial',
+            }
+          : {
+              reference: ref,
+              method: paymentMethod,
+              phone_number: mpesaPhone,
+              amount_kes: currentPrice,
+              pasted_confirmation: pastedPaymentDetails.trim(),
+              confirmation_notes: pastedPaymentDetails.trim(),
+              status: 'completed',
+            },
         ...(facilityType === 'professional_centre'
           ? {
               facility_type: 'professional_centre' as FacilityTypeCode,
@@ -1057,6 +1112,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
 
     if (targetStep > 5) {
+      if (facilityType === 'professional_centre' && startFreeTrial) {
+        return true;
+      }
       if (paymentMethod === 'card') {
         setErrorMsg('Debit / Credit Card channel is coming soon. Please complete your subscription activation via Lipa Na M-Pesa or Bank Transfer.');
         return false;
@@ -1075,6 +1133,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
   const handleNext = () => {
     if (step === 5) {
+      if (facilityType === 'professional_centre' && startFreeTrial) {
+        setPaymentStatus('completed');
+        setPaymentReference(`TRIAL-${Date.now().toString().slice(-6)}`);
+        setStep(6);
+        return;
+      }
       if (pastedPaymentDetails.trim() || paymentReference) {
         handleConfirmPaymentAndSubmit();
         return;
@@ -1138,21 +1202,33 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         superintendent_name: superintendentName.trim(),
         superintendent_reg_number: superintendentRegNumber.trim(),
         subscription_plan: selectedPlan,
+        subscription_plan_code: facilityType === 'professional_centre' ? selectedPlan : undefined,
+        start_free_trial: facilityType === 'professional_centre' ? startFreeTrial : false,
         billing_cycle: billingCycle,
         admin_name: adminName.trim(),
         admin_email: adminEmail.trim().toLowerCase(),
         admin_phone: adminPhone.trim() || facilityPhone.trim(),
         admin_password: adminPassword,
         kyc_documents: kycDocs,
-        payment: {
-          reference: paymentReference,
-          method: paymentMethod,
-          phone_number: mpesaPhone,
-          amount_kes: currentPrice,
-          pasted_confirmation: pastedPaymentDetails.trim(),
-          confirmation_notes: pastedPaymentDetails.trim(),
-          status: 'completed',
-        },
+        payment: startFreeTrial && facilityType === 'professional_centre'
+          ? {
+              reference: paymentReference || `TRIAL-${Date.now().toString().slice(-6)}`,
+              method: 'mpesa',
+              phone_number: adminPhone.trim() || facilityPhone.trim(),
+              amount_kes: 0,
+              pasted_confirmation: 'FREE_TRIAL',
+              confirmation_notes: 'Started Free Trial upon onboarding',
+              status: 'trial',
+            }
+          : {
+              reference: paymentReference,
+              method: paymentMethod,
+              phone_number: mpesaPhone,
+              amount_kes: currentPrice,
+              pasted_confirmation: pastedPaymentDetails.trim(),
+              confirmation_notes: pastedPaymentDetails.trim(),
+              status: 'completed',
+            },
         ...(facilityType === 'professional_centre'
           ? {
               facility_type: 'professional_centre' as FacilityTypeCode,
@@ -2681,6 +2757,19 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   >
                     Monthly
                   </button>
+                  {facilityType === 'professional_centre' && (
+                    <button
+                      type="button"
+                      onClick={() => setBillingCycle('quarterly')}
+                      className={`px-3 py-1 rounded-lg font-semibold text-xs transition-colors cursor-pointer ${
+                        billingCycle === 'quarterly'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Quarterly
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setBillingCycle('annual')}
@@ -2698,7 +2787,87 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               </div>
 
-              {loadingPackages && !superadminPackages ? (
+              {facilityType === 'professional_centre' && nonPharmacyPlans.length > 0 ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {nonPharmacyPlans.map((npPlan) => {
+                      const isSelected = currentNonPharmacyPlan?.code === npPlan.code;
+                      const rawPrice =
+                        billingCycle === 'annual'
+                          ? npPlan.annual_price_kes
+                          : billingCycle === 'quarterly'
+                            ? npPlan.quarterly_price_kes
+                            : npPlan.monthly_price_kes;
+                      const promo = npPlan.promo_discount_pct || 0;
+                      const netPrice = Math.max(0, Math.round(rawPrice - (rawPrice * promo) / 100));
+                      return (
+                        <div
+                          key={npPlan.id}
+                          onClick={() => setSelectedPlan(npPlan.code)}
+                          className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between relative ${
+                            isSelected
+                              ? 'border-emerald-600 bg-emerald-50/50 shadow-md ring-1 ring-emerald-500'
+                              : 'border-slate-200 hover:border-slate-300 bg-white'
+                          }`}
+                        >
+                          {npPlan.flagship_recommended && (
+                            <div className="absolute -top-2.5 right-4 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs">
+                              Flagship Recommended
+                            </div>
+                          )}
+                          <div className="space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-sm text-slate-900">{npPlan.name}</span>
+                              {isSelected && (
+                                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+                                  <Check className="w-3.5 h-3.5" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xl font-black text-slate-900 font-mono tabular-nums">
+                              KES {netPrice.toLocaleString()}
+                              <span className="text-xs font-normal text-slate-500">
+                                /{billingCycle === 'monthly' ? 'mo' : billingCycle === 'quarterly' ? 'qtr' : 'yr'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 leading-snug">{npPlan.tagline}</p>
+                            <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 text-[10px] text-slate-700 font-mono tabular-nums">
+                              {npPlan.included_practitioners} Practitioner{npPlan.included_practitioners === 1 ? '' : 's'} · {npPlan.included_branches} Branch{npPlan.included_branches === 1 ? '' : 'es'} · Extra Seat KES {npPlan.extra_practitioner_fee_kes}/mo
+                            </div>
+                            <ul className="space-y-1 text-[11px] text-slate-700 pt-1">
+                              {(npPlan.feature_highlights || []).slice(0, 5).map((hl, i) => (
+                                <li key={i} className="flex items-start gap-1.5">
+                                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                  <span>{hl}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {currentNonPharmacyPlan && currentNonPharmacyPlan.trial_days_default > 0 && (
+                    <label className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-start gap-2.5 cursor-pointer text-xs text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={startFreeTrial}
+                        onChange={(e) => setStartFreeTrial(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300"
+                      />
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          Start with {currentNonPharmacyPlan.trial_days_default}-Day Free Trial (No Upfront Activation Payment)
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          SuperAdmin KYC verification is still required before going live; your billing cycle starts after trial expiry.
+                        </p>
+                      </div>
+                    </label>
+                  )}
+                </div>
+              ) : loadingPackages && !superadminPackages ? (
                 <div className="py-12 text-center space-y-2 bg-slate-50 rounded-xl border border-slate-200">
                   <RefreshCw className="w-6 h-6 animate-spin text-emerald-600 mx-auto" />
                   <div className="text-xs font-semibold text-slate-700">Loading authorized commercial packages from SuperAdmin profile...</div>
@@ -3097,12 +3266,18 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <CreditCard className="w-5 h-5 text-emerald-600" />
-                    <span>Step 5: Mandatory Activation Subscription Payment</span>
+                    <span>
+                      {facilityType === 'professional_centre' && startFreeTrial
+                        ? `Step 5: ${currentNonPharmacyPlan?.trial_days_default || 14}-Day Free Trial Activation`
+                        : 'Step 5: Mandatory Activation Subscription Payment'}
+                    </span>
                   </h3>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    {facilityType === 'professional_centre'
-                      ? 'Payment must be completed and verified before your Professional Centre profile becomes active.'
-                      : 'Payment must be completed and verified before your pharmacy profile becomes active.'}
+                    {facilityType === 'professional_centre' && startFreeTrial
+                      ? 'Your trial activates upon SuperAdmin KYC review with zero upfront charge.'
+                      : facilityType === 'professional_centre'
+                        ? 'Payment must be completed and verified before your Professional Centre profile becomes active.'
+                        : 'Payment must be completed and verified before your pharmacy profile becomes active.'}
                   </p>
                 </div>
 
@@ -3114,7 +3289,20 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               </div>
 
+              {facilityType === 'professional_centre' && startFreeTrial && (
+                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-1.5">
+                  <p className="font-bold">
+                    Free Trial Selected: {currentNonPharmacyPlan?.name || 'Professional Centre'} ({currentNonPharmacyPlan?.trial_days_default || 14} days)
+                  </p>
+                  <p>
+                    Click <strong>Continue</strong> below to review your compliance acknowledgments and submit your application for SuperAdmin approval.
+                  </p>
+                </div>
+              )}
+
               {/* Payment Method Selector */}
+              {!(facilityType === 'professional_centre' && startFreeTrial) && (
+                <>
               <div className="grid grid-cols-3 gap-3">
                 <button
                   type="button"
@@ -3462,6 +3650,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   </div>
                 </div>
               )}
+                </>
+              )}
             </div>
           )}
 
@@ -3544,7 +3734,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     {adminName}
                   </div>
                   <div className="text-xs text-slate-700"><strong>Login Email:</strong> {adminEmail}</div>
-                  <div className="text-xs text-slate-700"><strong>Commercial Plan:</strong> {currentPackage?.name || selectedPlan.toUpperCase()} ({billingCycle === 'annual' ? 'Annual Plan' : 'Monthly Plan'} · KES {currentPrice.toLocaleString()})</div>
+                  <div className="text-xs text-slate-700">
+                    <strong>Commercial Plan:</strong>{' '}
+                    {facilityType === 'professional_centre'
+                      ? `${currentNonPharmacyPlan?.name || selectedPlan} (${billingCycle === 'annual' ? 'Annual Plan' : billingCycle === 'quarterly' ? 'Quarterly Plan' : 'Monthly Plan'} · KES ${currentPrice.toLocaleString()})`
+                      : `${currentPackage?.name || selectedPlan.toUpperCase()} (${billingCycle === 'annual' ? 'Annual Plan' : 'Monthly Plan'} · KES ${currentPrice.toLocaleString()})`}
+                  </div>
                   <div className="text-xs text-slate-700"><strong>Cloud Telephony:</strong> RP Digital Phone Assigned</div>
                 </div>
 
@@ -3566,13 +3761,31 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <div className="p-3.5 bg-emerald-50/60 border border-emerald-300 rounded-xl space-y-1.5">
                   <div className="font-bold text-emerald-950 flex items-center gap-1.5">
                     <CreditCard className="w-4 h-4 text-emerald-700" />
-                    <span>Activation Payment Verified</span>
+                    <span>
+                      {facilityType === 'professional_centre' && startFreeTrial
+                        ? `${currentNonPharmacyPlan?.trial_days_default || 14}-Day Free Trial Enrollment`
+                        : 'Activation Payment Reference Submitted'}
+                    </span>
                   </div>
                   <div className="text-[11px] text-slate-700 space-y-0.5">
-                    <div><strong>Amount Paid:</strong> KES {currentPrice.toLocaleString()}</div>
-                    <div><strong>Method:</strong> {paymentMethod.toUpperCase()}</div>
-                    <div><strong>Receipt / Reference:</strong> <span className="font-mono">{paymentReference}</span></div>
-                    <div><strong>Status:</strong> <span className="font-bold text-emerald-800">ACTIVE / COMPLETED</span></div>
+                    <div><strong>Amount Due Now:</strong> KES {currentPrice.toLocaleString()}</div>
+                    <div>
+                      <strong>Method:</strong>{' '}
+                      {facilityType === 'professional_centre' && startFreeTrial
+                        ? 'FREE TRIAL'
+                        : paymentMethod.toUpperCase()}
+                    </div>
+                    {!(facilityType === 'professional_centre' && startFreeTrial) && (
+                      <div><strong>Receipt / Reference:</strong> <span className="font-mono">{paymentReference || 'Pending Verification'}</span></div>
+                    )}
+                    <div>
+                      <strong>Status:</strong>{' '}
+                      <span className="font-bold text-emerald-800">
+                        {facilityType === 'professional_centre' && startFreeTrial
+                          ? 'FREE TRIAL (PENDING KYC APPROVAL)'
+                          : 'PENDING SUPERADMIN VERIFICATION'}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>

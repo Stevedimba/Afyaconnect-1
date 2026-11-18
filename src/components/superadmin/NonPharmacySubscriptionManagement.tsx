@@ -756,7 +756,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                     </button>
                   </div>
                   <p className="font-mono tabular-nums font-bold text-slate-900">
-                    {addon.is_quotation_based
+                    {addon.billing_type === 'quotation'
                       ? 'Quotation-based'
                       : addon.unit_price_kes === 0
                         ? `Free (${addon.unit_label})`
@@ -835,9 +835,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                   {filteredSubscriptions.map((sub) => {
                     const ent = entitlementMap.get(sub.facility_id);
                     const seatsUsed = ent?.practitioners_used ?? 0;
-                    const seatLimit = ent?.practitioner_limit ?? sub.included_practitioners + sub.extra_practitioner_seats;
+                    const seatLimit = ent?.practitioners_limit ?? sub.included_practitioners + sub.extra_practitioner_seats;
                     const brUsed = ent?.branches_used ?? 1;
-                    const brLimit = ent?.branch_limit ?? sub.included_branches + sub.extra_branches;
+                    const brLimit = ent?.branches_limit ?? sub.included_branches + sub.extra_branches;
                     return (
                       <tr key={sub.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4">
@@ -964,7 +964,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Subscription Payment Verification Queue</h3>
                 <p className="text-slate-500">
-                  M-Pesa Paybill {paymentConfig?.mpesa_paybill_number || '756756'} &amp; DTB Bank transfers. Paid upgrades never activate until verified here.
+                  M-Pesa Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'} &amp; DTB Bank transfers. Paid upgrades never activate until verified here.
                 </p>
               </div>
               <select
@@ -1080,7 +1080,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                             ` · +${cr.extra_practitioner_seats_delta} seats, +${cr.extra_branches_delta} branches`}
                         </td>
                         <td className="py-2.5 px-4 font-mono tabular-nums font-bold text-slate-900">
-                          KES {cr.net_payable_kes.toLocaleString()}
+                          KES {cr.total_due_kes.toLocaleString()}
                         </td>
                         <td className="py-2.5 px-4 font-mono tabular-nums text-slate-600">
                           {cr.effective_date.slice(0, 10)}
@@ -1168,10 +1168,10 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                         <td className="py-2.5 px-4 font-mono font-semibold text-slate-900">{inv.invoice_number}</td>
                         <td className="py-2.5 px-4 text-slate-800">{inv.facility_name}</td>
                         <td className="py-2.5 px-4 text-slate-600">
-                          {inv.plan_name} · <span className="capitalize">{inv.billing_cycle}</span>
+                          {inv.notes || inv.billing_cycle} · <span className="capitalize">{inv.billing_cycle}</span>
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-700">
-                          -KES {inv.proration_credit_kes.toLocaleString()}
+                          -KES {inv.discount_kes.toLocaleString()}
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
                           KES {inv.total_kes.toLocaleString()}
@@ -1315,7 +1315,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums">
                           {a.gross_amount_kes.toLocaleString()}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">{a.fee_pct}%</td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">{a.fee_pct_applied}%</td>
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
                           {a.platform_fee_kes.toLocaleString()}
                         </td>
@@ -1919,20 +1919,20 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               </button>
             </div>
             <div className="space-y-2 border border-slate-200 rounded-lg p-3">
-              {inspectInvoice.line_items.map((li, idx) => (
+              {inspectInvoice.items.map((li, idx) => (
                 <div key={idx} className="flex items-center justify-between gap-3">
                   <span>
                     {li.description} (x{li.quantity})
                   </span>
                   <span className="font-mono tabular-nums font-semibold">
-                    KES {li.line_total_kes.toLocaleString()}
+                    KES {li.total_kes.toLocaleString()}
                   </span>
                 </div>
               ))}
-              {inspectInvoice.proration_credit_kes > 0 && (
+              {inspectInvoice.discount_kes > 0 && (
                 <div className="flex items-center justify-between text-emerald-700 pt-1 border-t border-slate-100">
-                  <span>Prorated Unused Cycle Credit</span>
-                  <span className="font-mono tabular-nums">-KES {inspectInvoice.proration_credit_kes.toLocaleString()}</span>
+                  <span>Discounts / Prorated Credit</span>
+                  <span className="font-mono tabular-nums">-KES {inspectInvoice.discount_kes.toLocaleString()}</span>
                 </div>
               )}
               <div className="flex items-center justify-between font-bold text-slate-900 pt-2 border-t border-slate-200">
@@ -1942,7 +1942,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
             </div>
             {auditLogs.filter((l) => l.facility_id === inspectInvoice.facility_id).length > 0 && (
               <div className="text-[11px] text-slate-500">
-                Issued {inspectInvoice.issued_at.slice(0, 10)} · Balance due: KES{' '}
+                Issued {inspectInvoice.created_at.slice(0, 10)} · Balance due: KES{' '}
                 {inspectInvoice.balance_due_kes.toLocaleString()}
               </div>
             )}

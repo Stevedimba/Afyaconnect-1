@@ -711,6 +711,7 @@ nonPharmacySubscriptionRouter.post(
       custom_practitioner_limit,
       custom_branch_limit,
       grace_period_days,
+      renewal_date,
       override_features,
       apply_latest_plan_terms,
     } = req.body || {};
@@ -751,6 +752,13 @@ nonPharmacySubscriptionRouter.post(
         custom_branch_limit === null || custom_branch_limit === ''
           ? null
           : Math.max(1, Number(custom_branch_limit));
+    }
+    if (renewal_date && !Number.isNaN(new Date(renewal_date).getTime())) {
+      sub.renewal_date = new Date(renewal_date).toISOString();
+      sub.status = 'ACTIVE';
+      sub.grace_ends_at = new Date(
+        new Date(sub.renewal_date).getTime() + (sub.grace_period_days ?? 7) * 86400000
+      ).toISOString();
     }
     if (grace_period_days !== undefined) {
       sub.grace_period_days = Math.max(0, Number(grace_period_days));
