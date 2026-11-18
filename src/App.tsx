@@ -28,6 +28,8 @@ import { CorporateClientPortalView } from './components/finance/CorporateClientP
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } from './types';
 import { api, getSession, setSession, clearSession } from './services/api';
+import { isCentreStaffRole } from './data/defaultCentreRbac';
+import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
 import { PublicLegalPage } from './components/legal/PublicLegalPage';
 
@@ -213,7 +215,7 @@ export default function App() {
       setActiveTab('finance:dashboard');
     } else if (user.role === 'corporate_admin') {
       setActiveTab('corporate_portal');
-    } else if (user.role === 'admin' || user.role === 'centre_admin' || user.role === 'clinical_director' || user.role === 'professional') {
+    } else if (user.role === 'admin' || isCentreStaffRole(user.role)) {
       setActiveTab('dashboard');
     } else if (user.role === 'pharmacist' || user.role === 'pharmTech') {
       setActiveTab('dashboard');
@@ -335,7 +337,7 @@ export default function App() {
       setActiveTab('finance:dashboard');
     } else if (newRole === 'corporate_admin') {
       setActiveTab('corporate_portal');
-    } else if (newRole === 'admin' || newRole === 'centre_admin' || newRole === 'clinical_director' || newRole === 'professional') {
+    } else if (newRole === 'admin' || isCentreStaffRole(newRole)) {
       setActiveTab('dashboard');
     } else if (newRole === 'pharmacist' || newRole === 'pharmTech') {
       setActiveTab('dashboard');
@@ -555,6 +557,17 @@ export default function App() {
       environment={environment}
       onRoleChange={handleRoleChange}
       onPharmacyChange={handlePharmacyChange}
+      onFacilitySwitched={({ facility, role_code }) => {
+        const updatedUser: UserSession = { ...currentUser, pharmacy_id: facility.id, role: role_code };
+        setSession(updatedUser);
+        setCurrentUser(updatedUser);
+        setCurrentRole(role_code);
+        setActivePharmacy(facility);
+        setActiveTab('dashboard');
+        refreshData();
+        setNotification(`Switched active facility to ${facility.name} (${role_code.toUpperCase()})`);
+        setTimeout(() => setNotification(null), 3500);
+      }}
       impersonatedTenant={impersonatedTenant}
       onExitImpersonation={() => setImpersonatedTenant(null)}
       activeTab={activeTab}
@@ -570,6 +583,8 @@ export default function App() {
         if (query.trim()) {
           if (currentRole === 'pharmacist' || currentRole === 'pharmTech') {
             setActiveTab('patients');
+          } else if (isCentreStaffRole(currentRole) || (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) {
+            setActiveTab('centre:appointments');
           } else if (currentRole === 'admin') {
             setActiveTab('patients:directory');
           } else if (currentRole === 'assistant') {
@@ -647,18 +662,22 @@ export default function App() {
           {/* CORPORATE CLIENT PORTAL ADMIN VIEWS */}
           {currentRole === 'corporate_admin' && <CorporateClientPortalView />}
 
-          {/* PROFESSIONAL CENTRE WORKSPACE (CENTRE ADMIN, INDIVIDUAL PRACTITIONER, OR ADMIN OF CENTRE) */}
-          {(currentRole === 'centre_admin' ||
-            currentRole === 'clinical_director' ||
-            currentRole === 'professional' ||
+          {/* PROFESSIONAL CENTRE WORKSPACE (ALL 11 CENTRE ROLES OR ADMIN OF CENTRE) */}
+          {(isCentreStaffRole(currentRole) ||
             (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
-            <ProfessionalCentreDashboard
-              facility={activePharmacy}
-              currentUser={currentUser}
-              activeTab={activeTab}
-              onTabChange={setActiveTab}
-              onFacilityUpdated={refreshData}
-            />
+            <CentreRbacProvider
+              facilityId={activePharmacy.id}
+              currentRole={currentRole}
+              userId={currentUser.id}
+            >
+              <ProfessionalCentreDashboard
+                facility={activePharmacy}
+                currentUser={currentUser}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                onFacilityUpdated={refreshData}
+              />
+            </CentreRbacProvider>
           )}
 
           {/* PHARMACY ADMINISTRATOR VIEWS */}
@@ -795,7 +814,7 @@ export default function App() {
           )}
 
           {/* FALLBACK VIEW FOR UNMAPPED ROLES */}
-          {!['superadmin', 'finance_officer', 'corporate_admin', 'admin', 'centre_admin', 'clinical_director', 'professional', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && (
+          {!['superadmin', 'finance_officer', 'corporate_admin', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && !isCentreStaffRole(currentRole) && (
             <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
               <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center font-bold">
                 !

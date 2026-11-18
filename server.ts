@@ -102,6 +102,13 @@ import {
   isNonPharmacyFacility,
   professionalSubscriptionEngine,
 } from './src/server/subscription/ProfessionalSubscriptionEngine.ts';
+import { centreRbacRouter } from './src/server/rbac/centreRbacRouter.ts';
+import {
+  centreRbacEngine,
+  getNormalizedFacilityType,
+  isProfessionalCentreFacility,
+} from './src/server/rbac/CentreRbacEngine.ts';
+import { CENTRE_ROLE_CODE_SET, isCentreStaffRole } from './src/data/defaultCentreRbac.ts';
 import {
   allocateVerifiedPaymentToWallet,
   creditRiderEarningsOnVerifiedDelivery,
@@ -311,6 +318,9 @@ export function syncDatabaseReferences() {
 
   // Initialize / migrate non-pharmacy healthcare facility subscriptions separately
   professionalSubscriptionEngine.migrateExistingNonPharmacyFacilities();
+
+  // Initialize / migrate Professional Centre RBAC collections & facility assignments
+  centreRbacEngine.ensureRbacCollections();
 }
 
 // Initial sync on server startup
@@ -475,12 +485,79 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   next();
 });
 
+// Global Active Account Firewall: Deactivated or suspended accounts lose API access immediately.
+app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/') || !req.user) {
+    return next();
+  }
+  const publicAuthPaths = new Set(['/api/auth/login', '/api/environment', '/api/system/env-health']);
+  if (publicAuthPaths.has(req.path)) {
+    return next();
+  }
+  if (req.user.status && req.user.status !== 'active') {
+    return res.status(403).json({
+      error: `ACCOUNT_${req.user.status.toUpperCase()}: Your account has been ${req.user.status}. Access revoked.`,
+      code: req.user.status === 'deactivated' ? 'ACCOUNT_DEACTIVATED' : 'ACCOUNT_SUSPENDED',
+    });
+  }
+  next();
+});
+
+// Global Facility-Type Isolation Firewall:
+// Professional Centre staff cannot access Pharmacy-only operational endpoints (inventory, dispensing, POS, pharmacy Rx/patients)
+// unless explicitly assigned to an active PHARMACY facility for that context.
+app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/') || !req.user) {
+    return next();
+  }
+  if (req.user.role === 'superadmin' || req.user.role === 'patient' || req.user.role === 'courier') {
+    return next();
+  }
+  const isPharmacyOperationalEndpoint =
+    req.path === '/api/inventory' ||
+    req.path.startsWith('/api/inventory/') ||
+    req.path.startsWith('/api/pos/') ||
+    req.path === '/api/prescriptions' ||
+    req.path.startsWith('/api/prescriptions/') ||
+    req.path === '/api/dispensing' ||
+    req.path.startsWith('/api/dispensing/') ||
+    req.path === '/api/patients' ||
+    req.path.startsWith('/api/patients/') ||
+    req.path.startsWith('/api/refill-requests');
+
+  if (!isPharmacyOperationalEndpoint) {
+    return next();
+  }
+
+  const activeFac = pharmacies.find((p) => p.id === req.user!.pharmacy_id);
+  const isCentreOnlyRole = CENTRE_ROLE_CODE_SET.has(req.user.role as any);
+  if (isCentreOnlyRole || isProfessionalCentreFacility(activeFac)) {
+    centreRbacEngine.recordAudit({
+      facility_id: req.user.pharmacy_id || 'klinik_platform',
+      user: req.user,
+      action: req.method,
+      resource: 'facility_management',
+      resource_id: req.path,
+      outcome: 'denied',
+      access_scope: 'entire_facility',
+      after_state: { reason: 'Blocked Professional Centre user from Pharmacy operational endpoint' },
+      ip_address: req.ip || '127.0.0.1',
+    });
+    return res.status(403).json({
+      error: 'FACILITY_TYPE_ISOLATION_DENIED: Professional Centre accounts cannot access Pharmacy dispensary, inventory, or POS endpoints.',
+      code: 'FACILITY_TYPE_ISOLATION_DENIED',
+    });
+  }
+  next();
+});
+
 app.use(complianceRouter);
 app.use(growthRouter);
 app.use(corporateRouter);
 app.use(facilityRouter);
 app.use(financeRouter);
 app.use(nonPharmacySubscriptionRouter);
+app.use(centreRbacRouter);
 
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
@@ -847,7 +924,22 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     });
   }
 
-  // Check user account status
+  // Check user account status (block both suspended & deactivated accounts)
+  if (matchedUser.status === 'deactivated') {
+    logAuditEvent(
+      matchedUser.pharmacy_id,
+      matchedUser.id,
+      matchedUser.name,
+      matchedUser.role,
+      'ACCESS_BLOCKED',
+      'high',
+      `Login blocked: user account is deactivated for ${matchedUser.email}`
+    );
+    return res.status(403).json({
+      error: 'Account deactivated. Your access has been permanently revoked by your facility administrator.',
+      code: 'ACCOUNT_DEACTIVATED',
+    });
+  }
   if (matchedUser.status === 'suspended') {
     const userPharmacy = matchedUser.pharmacy_id ? pharmacies.find((p) => p.id === matchedUser.pharmacy_id) : null;
     if (userPharmacy) {
@@ -1181,7 +1273,7 @@ app.get('/api/system/vulnerability-register', (req: AuthenticatedRequest, res: R
 // 1. TENANT & PHARMACY MANAGEMENT (SuperAdmin & Admin)
 // ==========================================
 
-// Get all pharmacies (SuperAdmin) or own pharmacy (Admin)
+// Get all pharmacies (SuperAdmin) or explicitly assigned facilities
 app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user;
   if (!user) {
@@ -1190,7 +1282,18 @@ app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
   if (user.role === 'superadmin') {
     return res.json(pharmacies);
   }
-  if (user.role === 'admin' || user.role === 'pharmacist' || user.role === 'pharmTech' || user.role === 'assistant') {
+  if (
+    user.role === 'admin' ||
+    user.role === 'pharmacist' ||
+    user.role === 'pharmTech' ||
+    user.role === 'assistant' ||
+    isCentreStaffRole(user.role)
+  ) {
+    const assignments = centreRbacEngine.getUserFacilityAssignments(user.id).filter((a) => a.status === 'active');
+    if (assignments.length > 0) {
+      const assignedIds = new Set(assignments.map((a) => a.facility_id));
+      return res.json(pharmacies.filter((p) => assignedIds.has(p.id)));
+    }
     const own = pharmacies.filter((p) => p.id === user.pharmacy_id);
     return res.json(own);
   }
@@ -1204,8 +1307,11 @@ app.get('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
   }
   const targetId = req.params.id;
+  const hasAssignment = centreRbacEngine
+    .getUserFacilityAssignments(user.id)
+    .some((a) => a.facility_id === targetId && a.status === 'active');
 
-  if (user.role !== 'superadmin' && user.pharmacy_id !== targetId) {
+  if (user.role !== 'superadmin' && user.pharmacy_id !== targetId && !hasAssignment) {
     logAuditEvent(
       user.pharmacy_id,
       user.id,
@@ -1274,17 +1380,28 @@ app.get('/api/auth/pipeline-audit', (req: AuthenticatedRequest, res: Response) =
 });
 
 // Pharmacy Onboarding Wizard (SuperAdmin)
-// Update master profile details for pharmacy (SuperAdmin or assigned Pharmacy Admin)
+// Update master profile details for pharmacy (SuperAdmin or assigned Facility Admin/Owner)
 app.put('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const targetId = req.params.id;
-
-  if (user.role !== 'superadmin' && (user.role !== 'admin' || user.pharmacy_id !== targetId)) {
-    return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other pharmacy facility.' });
-  }
-
   const pharmacy = pharmacies.find((p) => p.id === targetId);
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
+
+  if (user.role !== 'superadmin') {
+    if (isProfessionalCentreFacility(pharmacy)) {
+      const auth = centreRbacEngine.authorize({
+        user,
+        facilityId: targetId,
+        category: 'facility_management',
+        action: 'UPDATE',
+      });
+      if (!auth.allowed) {
+        return res.status(auth.status).json({ error: auth.error, code: auth.code });
+      }
+    } else if (user.role !== 'admin' || user.pharmacy_id !== targetId) {
+      return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other pharmacy facility.' });
+    }
+  }
 
   const {
     name,
@@ -2131,6 +2248,7 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     (u) =>
       u.pharmacy_id === pharmacy.id &&
       (u.role === 'admin' ||
+        u.role === 'centre_owner' ||
         u.role === 'centre_admin' ||
         u.role === 'clinical_director' ||
         u.role === 'professional' ||
@@ -2139,6 +2257,13 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
   facilityStaff.forEach((u) => {
     u.status = 'active';
   });
+  const rbacDb = centreRbacEngine.ensureRbacCollections();
+  rbacDb.facilityUserAssignments
+    .filter((a) => a.facility_id === pharmacy.id && a.status === 'suspended')
+    .forEach((a) => {
+      a.status = 'active';
+      a.updated_at = new Date().toISOString();
+    });
   const adminUser = facilityStaff[0];
 
   if (isNonPharmacyFacility(pharmacy)) {
@@ -3736,9 +3861,17 @@ export function evaluateAuthorizationPipeline(
   const rolePermissions: Record<Role, string[]> = {
     superadmin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY', 'TRIAGE_ESCALATION'],
     admin: ['READ_OPERATIONAL', 'READ_CLINICAL', 'EXECUTE_DELIVERY'],
-    centre_admin: ['READ_OPERATIONAL', 'READ_CLINICAL'],
+    centre_owner: ['READ_OPERATIONAL'], // Owner has NO implicit access to clinical notes
+    centre_admin: ['READ_OPERATIONAL'], // Facility Admin has NO implicit access to clinical notes
     clinical_director: ['READ_OPERATIONAL', 'READ_CLINICAL', 'TRIAGE_ESCALATION'],
+    receptionist: ['READ_OPERATIONAL'],
+    intake_officer: ['READ_OPERATIONAL', 'RECORD_VITALS'],
     professional: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
+    clinical_support_assistant: ['READ_OPERATIONAL', 'RECORD_VITALS'],
+    centre_finance_officer: ['READ_OPERATIONAL'],
+    customer_care_officer: ['READ_OPERATIONAL'],
+    corporate_account_manager: ['READ_OPERATIONAL'],
+    reports_compliance_officer: ['READ_OPERATIONAL'],
     pharmacist: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
     pharmTech: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS'],
     assistant: ['READ_OPERATIONAL', 'RECORD_VITALS', 'EXECUTE_DELIVERY'], // NO READ_CLINICAL!
@@ -3762,10 +3895,15 @@ export function evaluateAuthorizationPipeline(
   }
 
   // Step 4: user permissions verification (Data Minimization statutory rule under Kenya DPA 2019 Section 29)
-  // Assistant users have operational clearance, but clinical diagnosis visibility is strictly false!
-  const clinicalAccessAllowed = user.role === 'pharmacist' || user.role === 'pharmTech' || isSuperAdmin;
+  // Assistant & non-clinical Professional Centre roles have operational clearance, NOT clinical diagnosis access.
+  const clinicalAccessAllowed =
+    user.role === 'pharmacist' ||
+    user.role === 'pharmTech' ||
+    user.role === 'clinical_director' ||
+    user.role === 'professional' ||
+    isSuperAdmin;
   const user_permissions_verified = action !== 'READ_CLINICAL' || clinicalAccessAllowed;
-  const data_minimization_applied = user.role === 'assistant';
+  const data_minimization_applied = user.role === 'assistant' || !clinicalAccessAllowed;
 
   if (!user_permissions_verified) {
     return {
@@ -10318,8 +10456,28 @@ app.get('/api/audit-logs', (req: AuthenticatedRequest, res: Response) => {
     return res.json(auditLogs);
   }
 
-  // Pharmacy Admin sees only their pharmacy's audit logs
+  const fac = pharmacies.find((p) => p.id === user.pharmacy_id);
+  if (isCentreStaffRole(user.role) || isProfessionalCentreFacility(fac)) {
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId: user.pharmacy_id,
+      category: 'audit_logs',
+      action: 'READ',
+    });
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error, code: auth.code });
+    }
+  }
+
+  // Facility Admin / Compliance Officer sees only their facility's audit logs
   res.json(auditLogs.filter((l) => l.pharmacy_id === user.pharmacy_id));
+});
+
+app.all('/api/audit-logs*', (_req: AuthenticatedRequest, res: Response) => {
+  return res.status(403).json({
+    error: 'Immutable Audit Trail Policy: Audit logs are append-only and cannot be manually created, modified, or deleted.',
+    code: 'IMMUTABLE_AUDIT_LOG',
+  });
 });
 
 // Security stats for SuperAdmin Dashboard
@@ -11382,13 +11540,13 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
   }
 
   // Tenant scoping check:
-  // Admin can only provision for their own pharmacy, and CANNOT provision SuperAdmins or Administrators
+  // Admin can only provision for their own pharmacy, and CANNOT provision SuperAdmins, Owners, or Administrators
   let targetPharmacyId = pharmacy_id;
   if (user.role === 'admin') {
     targetPharmacyId = user.pharmacy_id;
-    if (role === 'superadmin' || role === 'admin') {
+    if (role === 'superadmin' || role === 'admin' || role === 'centre_owner' || role === 'centre_admin') {
       return res.status(403).json({
-        error: 'Permission Denied: Administrators cannot provision other Administrator accounts. Only SuperAdmin can create an Administrator.',
+        error: 'Permission Denied: Administrators cannot provision Owner or Administrator accounts.',
       });
     }
   } else if (user.role === 'superadmin') {

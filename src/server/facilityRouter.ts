@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import {
+  CentrePermissionCategory,
   ConsultationAppointment,
   ConsultationMessageRecord,
   ConsultationMode,
@@ -8,6 +9,7 @@ import {
   FacilityConsultationConfig,
   FacilityTypeCode,
   PaymentSubmissionRecord,
+  PermissionAction,
   PharmacyInvoice,
   PharmacyKycDocument,
   PharmacyPaymentRecord,
@@ -39,6 +41,11 @@ import {
   DEFAULT_PLATFORM_SERVICE_CATEGORIES,
   DEFAULT_PROFESSIONAL_CATEGORIES,
 } from '../data/defaultFacilityConfig.ts';
+import {
+  centreRbacEngine,
+  isProfessionalCentreFacility,
+  PHARMACY_ONLY_ROLES,
+} from './rbac/CentreRbacEngine.ts';
 
 export const facilityRouter = express.Router();
 
@@ -142,9 +149,44 @@ function resolveRequestUser(req: AuthedReq): UserSession | undefined {
 
 function isFacilityAuthorized(user: UserSession | undefined, facilityId: string): boolean {
   if (!user) return false;
+  if (user.status && user.status !== 'active') return false;
   if (user.role === 'superadmin') return true;
   if (user.role === 'patient' || user.role === 'courier') return false;
+  if (PHARMACY_ONLY_ROLES.includes(user.role)) return false;
+  const assignments = centreRbacEngine.getUserFacilityAssignments(user.id);
+  if (assignments.length > 0) {
+    return assignments.some((a) => a.facility_id === facilityId && a.status === 'active');
+  }
   return user.pharmacy_id === facilityId;
+}
+
+function authorizeCentreRoute(
+  req: AuthedReq,
+  res: Response,
+  facilityId: string,
+  category: CentrePermissionCategory,
+  action: PermissionAction,
+  target?: { patient_id?: string; appointment_id?: string; professional_id?: string; resource_id?: string }
+) {
+  const user = resolveRequestUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return null;
+  }
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId,
+    category,
+    action,
+    target,
+    ipAddress: (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || '127.0.0.1',
+    deviceInfo: String(req.headers['user-agent'] || 'Unknown').slice(0, 120),
+  });
+  if (!auth.allowed) {
+    res.status(auth.status).json({ error: auth.error, code: auth.code });
+    return null;
+  }
+  return { user, context: auth.context, facility: auth.facility, via_break_glass: auth.via_break_glass };
 }
 
 function addFacilityAudit(
@@ -746,7 +788,14 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
     };
 
     const newAdminId = `user-${facType === 'pharmacy' ? 'admin' : 'centre'}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const adminRole: Role = facType === 'pharmacy' ? 'admin' : pMode === 'individual' ? 'professional' : 'centre_admin';
+    const adminRole: Role =
+      facType === 'pharmacy'
+        ? 'admin'
+        : pMode === 'individual'
+          ? 'professional'
+          : req.body?.admin_role === 'centre_owner'
+            ? 'centre_owner'
+            : 'centre_admin';
 
     const newAdmin: UserSession = {
       id: newAdminId,
@@ -764,6 +813,13 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
 
     db.pharmacies.push(newFacility);
     db.users.push(newAdmin);
+    centreRbacEngine.upsertAssignment({
+      user_id: newAdminId,
+      facility_id: newFacilityId,
+      role_code: adminRole,
+      status: 'suspended',
+      actor: newAdmin,
+    });
 
     let createdNonPharmacySub: any = undefined;
     if (facType === 'pharmacy') {
@@ -797,7 +853,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       if (!db.users.some((u) => u.email.trim().toLowerCase() === cdEmail)) {
         clinicalDirectorUserId = `user-cd-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
         newFacility.clinical_director_user_id = clinicalDirectorUserId;
-        db.users.push({
+        const cdUser: UserSession = {
           id: clinicalDirectorUserId,
           pharmacy_id: newFacilityId,
           name: (clinical_director.name || superintendent_name || 'Clinical Director').trim(),
@@ -809,6 +865,14 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
           temp_password: clinical_director.password || admin_password,
           must_change_password: !clinical_director.password,
           created_at: now,
+        };
+        db.users.push(cdUser);
+        centreRbacEngine.upsertAssignment({
+          user_id: clinicalDirectorUserId,
+          facility_id: newFacilityId,
+          role_code: 'clinical_director',
+          status: 'suspended',
+          actor: newAdmin,
         });
       }
     }
@@ -907,6 +971,14 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
               temp_password: ap.password || admin_password,
               must_change_password: !ap.password,
               created_at: now,
+            });
+            centreRbacEngine.upsertAssignment({
+              user_id: apUserId,
+              facility_id: newFacilityId,
+              role_code: 'professional',
+              practitioner_subtype: apCat.name as any,
+              status: 'suspended',
+              actor: newAdmin,
             });
           }
           const apProfile: ProfessionalProfile = {
@@ -1060,35 +1132,41 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
 // ==========================================
 
 facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'dashboard', 'READ');
+  if (!auth) return;
 
+  const { context, facility } = auth;
   const db = ensureFacilityCollections();
-  const facility = db.pharmacies.find((p) => p.id === facilityId);
-  if (!facility) return res.status(404).json({ error: 'Facility not found.' });
 
   const professionals = db.professionals.filter((p) => p.facility_id === facilityId);
   const credentials = db.professionalCredentials.filter((c) => c.facility_id === facilityId);
   const services = db.professionalServices.filter((s) => s.facility_id === facilityId);
   const availability = db.professionalAvailability.filter((a) => a.facility_id === facilityId);
-  const appointments = db.consultationAppointments.filter((a) => a.facility_id === facilityId);
+  const rawAppointments = db.consultationAppointments.filter((a) => a.facility_id === facilityId);
+  const canReadAppointments = context.permissions.some(
+    (p) => p.category === 'appointments' && p.actions.includes('READ')
+  );
+  const appointments = canReadAppointments
+    ? centreRbacEngine.filterAppointmentsForContext(rawAppointments, context)
+    : [];
   const corporateClients = db.corporateClients.filter((c) => c.facility_id === facilityId);
 
-  const staffAccounts = db.users
-    .filter((u) => u.pharmacy_id === facilityId)
-    .map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      phone: u.phone,
-      role: u.role,
-      status: u.status,
-      last_login: u.last_login,
-    }));
+  const canReadStaff = context.permissions.some(
+    (p) => p.category === 'staff_management' && p.actions.includes('READ')
+  );
+  const allFacilityUsers = db.users.filter((u) => u.pharmacy_id === facilityId);
+  const staffAccounts = canReadStaff
+    ? allFacilityUsers.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        phone: u.phone,
+        role: u.role,
+        status: u.status,
+        last_login: u.last_login,
+      }))
+    : [];
 
   const uniqueCustomers = new Map<string, any>();
   appointments.forEach((a) => {
@@ -1106,7 +1184,7 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
         total_spend_kes: a.payment_status !== 'pending' ? a.fee_kes : 0,
         corporate_client_name: a.corporate_client_name,
         next_follow_up_date: a.follow_up_date,
-        next_follow_up_notes: a.follow_up_notes,
+        next_follow_up_notes: context.can_view_clinical_notes ? a.follow_up_notes : undefined,
         practitioners: [
           {
             professional_id: a.professional_id,
@@ -1129,7 +1207,7 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
       }
       if (a.follow_up_date && (!existing.next_follow_up_date || a.follow_up_date > existing.next_follow_up_date)) {
         existing.next_follow_up_date = a.follow_up_date;
-        existing.next_follow_up_notes = a.follow_up_notes;
+        existing.next_follow_up_notes = context.can_view_clinical_notes ? a.follow_up_notes : undefined;
       }
       const pEntry = existing.practitioners.find((p: any) => p.professional_id === a.professional_id);
       if (pEntry) {
@@ -1146,12 +1224,18 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
   });
 
   const adminAccount =
-    staffAccounts.find((s) => s.role === 'centre_admin' || s.role === 'admin') || staffAccounts[0];
-  const cdAccount = staffAccounts.find((s) => s.role === 'clinical_director');
+    allFacilityUsers.find((s) => s.role === 'centre_admin' || s.role === 'centre_owner' || s.role === 'admin') || allFacilityUsers[0];
+  const cdAccount = allFacilityUsers.find((s) => s.role === 'clinical_director');
   const cdProf = professionals.find((p) => p.is_clinical_director);
 
   res.json({
     facility,
+    rbac_context: {
+      role_code: context.role_code,
+      role_display_name: context.role_display_name,
+      can_view_clinical_notes: context.can_view_clinical_notes,
+      permissions: context.permissions,
+    },
     organisation_governance: {
       facility_code: facility.pharmacy_code,
       subscription_plan: facility.subscription_plan,
@@ -1172,13 +1256,13 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
         user_id: facility.clinical_director_user_id || cdAccount?.id || cdProf?.user_id,
         professional_id: cdProf?.id,
       },
-      staff_accounts_count: staffAccounts.length,
+      staff_accounts_count: allFacilityUsers.length,
     },
     staff_accounts: staffAccounts,
     consultation_config: facility.consultation_config || defaultConsultationConfig(),
     consultation_rooms: facility.consultation_rooms || [],
     professionals,
-    credentials,
+    credentials: canReadStaff || context.role_code === 'clinical_director' ? credentials : [],
     services,
     availability,
     appointments,
@@ -1197,7 +1281,7 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
       ).length,
       completed_consultations: appointments.filter((a) => a.status === 'completed').length,
       follow_ups_scheduled: appointments.filter((a) => Boolean(a.follow_up_date)).length,
-      consultation_revenue_kes: appointments
+      consultation_revenue_kes: rawAppointments
         .filter((a) => a.payment_status === 'paid' || a.payment_status === 'corporate_billed' || a.payment_status === 'partial_paid')
         .reduce((s, a) => s + a.fee_kes, 0),
       active_corporate_clients: corporateClients.filter((c) => c.status === 'active').length,
@@ -1206,15 +1290,10 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
 });
 
 facilityRouter.put('/api/facilities/:facilityId/governance', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility governance update denied.' });
-  }
-  if (!['centre_admin', 'clinical_director', 'admin', 'superadmin', 'professional'].includes(user.role)) {
-    return res.status(403).json({ error: 'Insufficient role privileges to update organisation governance.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'facility_management', 'UPDATE');
+  if (!auth) return;
+  const { user } = auth;
 
   const db = ensureFacilityCollections();
   const facility = db.pharmacies.find((p) => p.id === facilityId);
@@ -1335,12 +1414,9 @@ facilityRouter.put('/api/facilities/:facilityId/governance', (req: AuthedReq, re
 });
 
 facilityRouter.put('/api/facilities/:facilityId/consultation-config', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility configuration update denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'settings', 'UPDATE');
+  if (!auth) return;
 
   const db = ensureFacilityCollections();
   const facility = db.pharmacies.find((p) => p.id === facilityId);
@@ -1388,12 +1464,9 @@ facilityRouter.put('/api/facilities/:facilityId/consultation-config', (req: Auth
 });
 
 facilityRouter.get('/api/facilities/:facilityId/professionals', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'dashboard', 'READ');
+  if (!auth) return;
 
   const db = ensureFacilityCollections();
   const professionals = db.professionals.filter((p) => p.facility_id === facilityId);
@@ -1402,12 +1475,10 @@ facilityRouter.get('/api/facilities/:facilityId/professionals', (req: AuthedReq,
 });
 
 facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'CREATE');
+  if (!auth) return;
+  const { user } = auth;
 
   const db = ensureFacilityCollections();
   const facility = db.pharmacies.find((p) => p.id === facilityId);
@@ -1571,12 +1642,12 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
 });
 
 facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId, profId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility update denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+    professional_id: profId,
+  });
+  if (!auth) return;
+  const { user } = auth;
 
   const db = ensureFacilityCollections();
   const prof = db.professionals.find((p) => p.id === profId && p.facility_id === facilityId);
@@ -1647,12 +1718,11 @@ facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: 
 });
 
 facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentials', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId, profId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+    professional_id: profId,
+  });
+  if (!auth) return;
 
   const db = ensureFacilityCollections();
   const prof = db.professionals.find((p) => p.id === profId && p.facility_id === facilityId);
@@ -1702,11 +1772,8 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentia
 
 // Services CRUD
 facilityRouter.get('/api/facilities/:facilityId/services', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (!isFacilityAuthorized(user, req.params.facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, req.params.facilityId, 'dashboard', 'READ');
+  if (!auth) return;
   const db = ensureFacilityCollections();
   res.json({
     services: db.professionalServices.filter((s) => s.facility_id === req.params.facilityId),
@@ -1714,12 +1781,9 @@ facilityRouter.get('/api/facilities/:facilityId/services', (req: AuthedReq, res:
 });
 
 facilityRouter.post('/api/facilities/:facilityId/services', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'facility_management', 'UPDATE');
+  if (!auth) return;
 
   const {
     professional_id,
@@ -1766,11 +1830,8 @@ facilityRouter.post('/api/facilities/:facilityId/services', (req: AuthedReq, res
 });
 
 facilityRouter.patch('/api/facilities/:facilityId/services/:serviceId', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (!isFacilityAuthorized(user, req.params.facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, req.params.facilityId, 'facility_management', 'UPDATE');
+  if (!auth) return;
 
   const db = ensureFacilityCollections();
   const svc = db.professionalServices.find(
@@ -1792,11 +1853,8 @@ facilityRouter.patch('/api/facilities/:facilityId/services/:serviceId', (req: Au
 });
 
 facilityRouter.delete('/api/facilities/:facilityId/services/:serviceId', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (!isFacilityAuthorized(user, req.params.facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, req.params.facilityId, 'facility_management', 'UPDATE');
+  if (!auth) return;
   const db = ensureFacilityCollections();
   const idx = db.professionalServices.findIndex(
     (s) => s.id === req.params.serviceId && s.facility_id === req.params.facilityId
@@ -1809,12 +1867,11 @@ facilityRouter.delete('/api/facilities/:facilityId/services/:serviceId', (req: A
 
 // Availability Rules
 facilityRouter.put('/api/facilities/:facilityId/professionals/:profId/availability', (req: AuthedReq, res: Response) => {
-  const user = resolveRequestUser(req);
-  if (!user) return res.status(401).json({ error: 'Authentication required.' });
   const { facilityId, profId } = req.params;
-  if (!isFacilityAuthorized(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
-  }
+  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+    professional_id: profId,
+  });
+  if (!auth) return;
 
   const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
   if (!opGate.allowed) {
@@ -1885,15 +1942,20 @@ facilityRouter.get('/api/consultations/appointments', (req: AuthedReq, res: Resp
     });
   }
 
-  // Facility clinician or admin strictly scoped to their facility
-  let facAppts = db.consultationAppointments.filter((a) => a.facility_id === user.pharmacy_id);
-  if (user.role === 'professional') {
-    const myProf = db.professionals.find((p) => p.user_id === user.id && p.facility_id === user.pharmacy_id);
-    if (myProf) {
-      facAppts = facAppts.filter((a) => a.professional_id === myProf.id);
-    }
+  const targetFacilityId = (req.query.facility_id as string) || user.pharmacy_id;
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId: targetFacilityId,
+    category: 'appointments',
+    action: 'READ',
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
   }
-  res.json({ appointments: facAppts });
+
+  const rawAppts = db.consultationAppointments.filter((a) => a.facility_id === targetFacilityId);
+  const filtered = centreRbacEngine.filterAppointmentsForContext(rawAppts, auth.context);
+  res.json({ appointments: filtered });
 });
 
 /**
@@ -2286,11 +2348,6 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   if (!appt) return res.status(404).json({ error: 'Appointment not found.' });
 
   const isOwningCustomer = user.role === 'patient' && appt.customer_id === user.id;
-  const isOwningFacilityStaff = isFacilityAuthorized(user, appt.facility_id) && user.role !== 'superadmin';
-  if (!isOwningCustomer && !isOwningFacilityStaff) {
-    return res.status(403).json({ error: 'Not authorized to update this appointment.' });
-  }
-
   const {
     status,
     scheduled_date,
@@ -2310,6 +2367,33 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   // Customers can only cancel or reschedule their own pending/confirmed appointments
   if (isOwningCustomer && !['cancelled', 'rescheduled'].includes(status)) {
     return res.status(403).json({ error: 'Only the assigned practitioner or facility may complete consultations.' });
+  }
+
+  if (!isOwningCustomer) {
+    if (user.role === 'superadmin') {
+      return res.status(403).json({ error: 'SuperAdmin cannot alter confidential consultation sessions.' });
+    }
+    const isClinicalMutation =
+      status === 'completed' ||
+      confidential_clinical_notes !== undefined ||
+      prescribed_medications !== undefined ||
+      recommendations !== undefined ||
+      follow_up_notes !== undefined;
+
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId: appt.facility_id,
+      category: isClinicalMutation ? 'clinical_consultations' : 'appointments',
+      action: 'UPDATE',
+      target: {
+        appointment_id: appt.id,
+        patient_id: appt.customer_id,
+        professional_id: appt.professional_id,
+      },
+    });
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error, code: auth.code });
+    }
   }
 
   const now = new Date().toISOString();
@@ -2506,6 +2590,7 @@ facilityRouter.get('/api/consultations/appointments/:id/session', (req: AuthedRe
   if (user.role === 'superadmin') {
     return res.status(403).json({
       error: 'Clinical Confidentiality Enforced: SuperAdmin does not have access to confidential consultation notes or transcripts.',
+      code: 'SUPERADMIN_CLINICAL_PRIVACY_BLOCK',
     });
   }
 
@@ -2514,9 +2599,22 @@ facilityRouter.get('/api/consultations/appointments/:id/session', (req: AuthedRe
   if (!appt) return res.status(404).json({ error: 'Appointment not found.' });
 
   const isOwningCustomer = user.role === 'patient' && appt.customer_id === user.id;
-  const isFacilityClinician = isFacilityAuthorized(user, appt.facility_id);
-  if (!isOwningCustomer && !isFacilityClinician) {
-    return res.status(403).json({ error: 'Access denied to this consultation session.' });
+  if (!isOwningCustomer) {
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId: appt.facility_id,
+      category: 'clinical_consultations',
+      action: 'READ',
+      target: {
+        appointment_id: appt.id,
+        patient_id: appt.customer_id,
+        professional_id: appt.professional_id,
+      },
+      auditOnAllow: true,
+    });
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error, code: auth.code });
+    }
   }
 
   const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
@@ -2544,9 +2642,21 @@ facilityRouter.post('/api/consultations/appointments/:id/messages', (req: Authed
   if (!appt) return res.status(404).json({ error: 'Appointment not found.' });
 
   const isOwningCustomer = user.role === 'patient' && appt.customer_id === user.id;
-  const isFacilityClinician = isFacilityAuthorized(user, appt.facility_id);
-  if (!isOwningCustomer && !isFacilityClinician) {
-    return res.status(403).json({ error: 'Unauthorized consultation chat participant.' });
+  if (!isOwningCustomer) {
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId: appt.facility_id,
+      category: 'clinical_consultations',
+      action: 'UPDATE',
+      target: {
+        appointment_id: appt.id,
+        patient_id: appt.customer_id,
+        professional_id: appt.professional_id,
+      },
+    });
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error, code: auth.code });
+    }
   }
 
   const { message_text, attachment_url } = req.body || {};

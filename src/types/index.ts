@@ -2,9 +2,17 @@ export type Role =
   | 'superadmin'
   | 'finance_officer'
   | 'admin'
+  | 'centre_owner'
   | 'centre_admin'
   | 'clinical_director'
+  | 'receptionist'
+  | 'intake_officer'
   | 'professional'
+  | 'clinical_support_assistant'
+  | 'centre_finance_officer'
+  | 'customer_care_officer'
+  | 'corporate_account_manager'
+  | 'reports_compliance_officer'
   | 'pharmacist'
   | 'pharmTech'
   | 'assistant'
@@ -655,7 +663,7 @@ export interface UserSession {
   email: string;
   role: Role;
   phone: string;
-  status: 'active' | 'suspended';
+  status: 'active' | 'suspended' | 'deactivated';
   mfa_enabled: boolean;
   last_login?: string;
   avatar_url?: string;
@@ -664,6 +672,11 @@ export interface UserSession {
   must_change_password?: boolean;
   created_at?: string;
   employee_id?: string;
+  practitioner_subtype?: PractitionerSubtype;
+  department_ids?: string[];
+  branch_ids?: string[];
+  assigned_corporate_client_ids?: string[];
+  assigned_facility_ids?: string[];
 }
 
 export interface ChronicCondition {
@@ -4950,3 +4963,331 @@ export interface MarketplaceFeeAuditRecord {
   gateway_note: string;
   created_at: string;
 }
+
+// ==========================================
+// PROFESSIONAL CENTRE RBAC & CLINICAL PRIVACY FRAMEWORK
+// ==========================================
+
+export type FacilityCategoryType = 'PHARMACY' | 'PROFESSIONAL_CENTRE';
+
+export type CentreRoleCode =
+  | 'centre_owner'
+  | 'centre_admin'
+  | 'clinical_director'
+  | 'receptionist'
+  | 'intake_officer'
+  | 'professional'
+  | 'clinical_support_assistant'
+  | 'centre_finance_officer'
+  | 'customer_care_officer'
+  | 'corporate_account_manager'
+  | 'reports_compliance_officer';
+
+export type PractitionerSubtype =
+  | 'General Practitioner'
+  | 'Clinical Officer'
+  | 'Clinical Pharmacist'
+  | 'Nutritionist & Dietitian'
+  | 'Psychologist'
+  | 'Counsellor'
+  | 'Other approved healthcare practitioners';
+
+export type CentrePermissionCategory =
+  | 'dashboard'
+  | 'facility_management'
+  | 'staff_management'
+  | 'practitioner_management'
+  | 'departments'
+  | 'appointments'
+  | 'patient_registration'
+  | 'patient_records'
+  | 'clinical_consultations'
+  | 'prescriptions'
+  | 'laboratory_requests'
+  | 'counselling_therapy'
+  | 'corporate_clients'
+  | 'employee_enrolment'
+  | 'corporate_wellness'
+  | 'billing'
+  | 'payments'
+  | 'reports'
+  | 'audit_logs'
+  | 'settings';
+
+export type PermissionAction = 'CREATE' | 'READ' | 'UPDATE' | 'DELETE' | 'APPROVE' | 'EXPORT';
+
+export type RecordScope =
+  | 'own_records'
+  | 'assigned_patients'
+  | 'assigned_department'
+  | 'entire_facility'
+  | 'assigned_corporate_account';
+
+export interface CentrePermissionEntry {
+  category: CentrePermissionCategory;
+  actions: PermissionAction[];
+  scope: RecordScope;
+  clinical_restricted?: boolean;
+  notes?: string;
+}
+
+export interface CentreRoleDefinition {
+  id: string;
+  role_code: CentreRoleCode;
+  display_name: string;
+  facility_type: 'PROFESSIONAL_CENTRE';
+  description: string;
+  is_system_role: boolean;
+  is_clinical_role: boolean;
+  requires_owner_approval_to_assign: boolean;
+  sensitive_data_clearance: 'none' | 'intake_vitals' | 'assigned_clinical' | 'clinical_governance';
+  default_permissions: CentrePermissionEntry[];
+  updated_at: string;
+  updated_by?: string;
+}
+
+export interface CentreDepartment {
+  id: string;
+  facility_id: string;
+  name: string;
+  code: string;
+  category: 'medical' | 'counselling_mental_health' | 'nutrition' | 'laboratory' | 'operations' | 'corporate_wellness';
+  head_user_id?: string;
+  head_name?: string;
+  branch_id?: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FacilityUserAssignment {
+  id: string;
+  user_id: string;
+  facility_id: string;
+  facility_type: FacilityCategoryType;
+  role_code: Role;
+  practitioner_subtype?: PractitionerSubtype;
+  department_ids: string[];
+  branch_ids: string[];
+  assigned_corporate_client_ids: string[];
+  custom_permission_overrides?: CentrePermissionEntry[];
+  status: 'active' | 'suspended' | 'deactivated';
+  assigned_by_id: string;
+  assigned_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SensitiveRoleChangeRequest {
+  id: string;
+  facility_id: string;
+  target_user_id: string;
+  target_user_name: string;
+  current_role: Role;
+  requested_role: Role;
+  requested_overrides?: CentrePermissionEntry[];
+  justification: string;
+  requested_by_id: string;
+  requested_by_name: string;
+  status: 'pending_owner_approval' | 'approved' | 'rejected';
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  review_notes?: string;
+  created_at: string;
+  reviewed_at?: string;
+}
+
+export interface ClinicalBreakGlassGrant {
+  id: string;
+  facility_id: string;
+  user_id: string;
+  user_name: string;
+  user_role: Role;
+  patient_id?: string;
+  appointment_id?: string;
+  reason: string;
+  granted_at: string;
+  expires_at: string;
+  revoked_at?: string;
+  ip_address: string;
+  device_info?: string;
+  alert_dispatched: boolean;
+}
+
+export interface CentrePatientRegistration {
+  id: string;
+  facility_id: string;
+  patient_number: string;
+  customer_id?: string;
+  full_name: string;
+  phone: string;
+  email?: string;
+  date_of_birth?: string;
+  gender?: string;
+  national_id_masked?: string;
+  emergency_contact_name?: string;
+  emergency_contact_phone?: string;
+  corporate_client_id?: string;
+  corporate_client_name?: string;
+  department_id?: string;
+  assigned_practitioner_id?: string;
+  assigned_practitioner_name?: string;
+  intake_status: 'registered' | 'triage_completed' | 'in_care' | 'discharged';
+  intake_vitals?: {
+    systolic_bp?: number;
+    diastolic_bp?: number;
+    pulse_bpm?: number;
+    temperature_c?: number;
+    weight_kg?: number;
+    triage_priority?: 'routine' | 'priority' | 'urgent';
+    triage_notes?: string;
+    recorded_by_name?: string;
+    recorded_at?: string;
+  };
+  created_by_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CentreClinicalRecord {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  appointment_id?: string;
+  department_id?: string;
+  practitioner_id: string;
+  practitioner_name: string;
+  practitioner_subtype?: PractitionerSubtype;
+  record_type: 'consultation' | 'clinical_governance_review' | 'follow_up_plan';
+  chief_complaint: string;
+  clinical_findings: string;
+  diagnosis_summary: string;
+  icd10_code?: string;
+  confidential_clinical_notes: string;
+  treatment_plan: string;
+  follow_up_date?: string;
+  follow_up_instructions?: string;
+  reviewed_by_director_id?: string;
+  reviewed_by_director_name?: string;
+  reviewed_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CentrePrescriptionRecord {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  appointment_id?: string;
+  prescriber_id: string;
+  prescriber_name: string;
+  prescriber_subtype?: PractitionerSubtype;
+  medications: Array<{
+    drug_name: string;
+    strength: string;
+    dosage: string;
+    duration_days: number;
+    instructions: string;
+  }>;
+  clinical_indication?: string;
+  status: 'draft' | 'issued' | 'approved' | 'dispensed' | 'cancelled';
+  approved_by_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CentreLabRequestRecord {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  appointment_id?: string;
+  requested_by_id: string;
+  requested_by_name: string;
+  test_panel: string;
+  urgency: 'routine' | 'urgent' | 'stat';
+  specimen_type?: string;
+  specimen_collected_at?: string;
+  specimen_collected_by?: string;
+  clinical_findings?: string;
+  status: 'ordered' | 'sample_collected' | 'in_lab' | 'results_ready' | 'reviewed';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CentreCounsellingRecord {
+  id: string;
+  facility_id: string;
+  patient_id: string;
+  patient_name: string;
+  appointment_id?: string;
+  clinician_id: string;
+  clinician_name: string;
+  clinician_subtype?: PractitionerSubtype;
+  modality: 'individual_therapy' | 'couples_therapy' | 'group_wellness' | 'psychological_assessment';
+  session_number: number;
+  session_theme: string;
+  confidential_therapy_notes: string;
+  risk_assessment_level: 'low' | 'moderate' | 'high';
+  next_session_date?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CorporateWellnessPackage {
+  id: string;
+  facility_id: string;
+  corporate_client_id: string;
+  corporate_client_name: string;
+  package_name: string;
+  covered_services: string[];
+  annual_benefit_per_employee_kes: number;
+  sessions_per_employee: number;
+  cohort_department?: string;
+  status: 'active' | 'paused' | 'expired';
+  start_date: string;
+  end_date?: string;
+  created_by_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CentreRbacAuditLog {
+  id: string;
+  facility_id: string;
+  facility_name?: string;
+  user_id: string;
+  user_name: string;
+  user_role: Role;
+  action: string;
+  resource: CentrePermissionCategory | 'break_glass' | 'role_assignment' | 'authentication' | 'audit_logs';
+  resource_id?: string;
+  outcome: 'allowed' | 'denied';
+  access_scope: RecordScope | 'platform' | 'break_glass';
+  before_state?: Record<string, any>;
+  after_state?: Record<string, any>;
+  emergency_reason?: string;
+  ip_address: string;
+  device_info?: string;
+  timestamp: string;
+  integrity_hash: string;
+}
+
+export interface ResolvedCentreRbacContext {
+  facility_id: string;
+  facility_type: FacilityCategoryType;
+  user_id: string;
+  role_code: CentreRoleCode | 'superadmin' | 'admin';
+  role_display_name: string;
+  practitioner_subtype?: PractitionerSubtype;
+  department_ids: string[];
+  branch_ids: string[];
+  assigned_corporate_client_ids: string[];
+  is_clinical_role: boolean;
+  can_view_clinical_notes: boolean;
+  permissions: CentrePermissionEntry[];
+  active_break_glass_grants: ClinicalBreakGlassGrant[];
+}
+

@@ -49,7 +49,20 @@ import {
   Landmark,
   Scale,
 } from 'lucide-react';
-import { Role, UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
+import {
+  Role,
+  UserSession,
+  PharmacyTenant,
+  SubscriptionTier,
+  CentrePermissionCategory,
+  PermissionAction,
+  ResolvedCentreRbacContext,
+  FacilityCategoryType,
+} from '../../types';
+import {
+  isCentreStaffRole,
+  DEFAULT_CENTRE_ROLE_DEFINITIONS,
+} from '../../data/defaultCentreRbac';
 import { NotificationDrawer } from './NotificationDrawer';
 import { HelpGuideModal } from './HelpGuideModal';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
@@ -62,6 +75,7 @@ interface AppShellProps {
   allPharmacies: PharmacyTenant[];
   onRoleChange: (newRole: Role, userId: string, pharmacyId: string) => void;
   onPharmacyChange: (pharmacyId: string) => void;
+  onFacilitySwitched?: (res: { facility: PharmacyTenant; role_code: Role }) => void;
   impersonatedTenant?: PharmacyTenant | null;
   onExitImpersonation?: () => void;
   activeTab: string;
@@ -95,6 +109,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   allPharmacies,
   onRoleChange,
   onPharmacyChange,
+  onFacilitySwitched,
   impersonatedTenant,
   onExitImpersonation,
   activeTab,
@@ -113,9 +128,22 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [pharmacyDropdownOpen, setPharmacyDropdownOpen] = useState(false);
+  const [myFacilityDropdownOpen, setMyFacilityDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [showPackageModal, setShowPackageModal] = useState(false);
+  const [centreRbacCtx, setCentreRbacCtx] = useState<ResolvedCentreRbacContext | null>(null);
+  const [myFacilities, setMyFacilities] = useState<
+    Array<{
+      facility_id: string;
+      facility_name: string;
+      pharmacy_code: string;
+      facility_type: FacilityCategoryType;
+      role_code: Role;
+      status: string;
+    }>
+  >([]);
+  const [facilitySwitchError, setFacilitySwitchError] = useState<string | null>(null);
   const [showCongratulationsBanner, setShowCongratulationsBanner] = useState<boolean>(() => {
     try {
       const phId = activePharmacy?.id || currentUser?.pharmacy_id;
@@ -173,7 +201,46 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [pickupTicketsCount, setPickupTicketsCount] = useState<number>(0);
   const [totalTicketsCount, setTotalTicketsCount] = useState<number>(0);
 
+  const isCentreWorkspace =
+    isCentreStaffRole(currentRole) ||
+    (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre');
+
+  useEffect(() => {
+    if (currentRole === 'superadmin' || currentRole === 'patient' || currentRole === 'courier') {
+      setMyFacilities([]);
+      return;
+    }
+    api
+      .getMyFacilities()
+      .then((res) => setMyFacilities(res.facilities || []))
+      .catch(() => {});
+  }, [currentUser.id, currentRole, activePharmacy?.id]);
+
+  useEffect(() => {
+    const facId = activePharmacy?.id || currentUser.pharmacy_id;
+    if (!isCentreWorkspace || !facId) {
+      setCentreRbacCtx(null);
+      return;
+    }
+    api
+      .getCentreMyPermissions(facId)
+      .then((res) => setCentreRbacCtx(res.context))
+      .catch(() => setCentreRbacCtx(null));
+  }, [isCentreWorkspace, activePharmacy?.id, currentUser.id, currentRole]);
+
+  const canCentre = (category: CentrePermissionCategory, action: PermissionAction = 'READ'): boolean => {
+    if (centreRbacCtx) {
+      const entry = centreRbacCtx.permissions.find((p) => p.category === category);
+      return Boolean(entry && entry.actions.includes(action));
+    }
+    const mappedRole = currentRole === 'admin' ? 'centre_admin' : currentRole;
+    const def = DEFAULT_CENTRE_ROLE_DEFINITIONS.find((d) => d.role_code === mappedRole);
+    const entry = def?.default_permissions.find((p) => p.category === category);
+    return Boolean(entry && entry.actions.includes(action));
+  };
+
   React.useEffect(() => {
+    if (isCentreWorkspace) return;
     const fetchUnread = async () => {
       try {
         const phId = currentRole === 'superadmin' ? undefined : activePharmacy?.id || currentUser.pharmacy_id;
@@ -196,7 +263,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     fetchUnread();
     const interval = setInterval(fetchUnread, 12000);
     return () => clearInterval(interval);
-  }, [currentRole, activePharmacy?.id, currentUser.pharmacy_id]);
+  }, [currentRole, activePharmacy?.id, currentUser.pharmacy_id, isCentreWorkspace]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,6 +276,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   const searchPlaceholder =
     currentRole === 'pharmacist' || currentRole === 'pharmTech'
       ? 'Search patient, medication or prescription...'
+      : isCentreWorkspace
+      ? 'Search practitioner, patient intake, appointment or account...'
       : currentRole === 'admin'
       ? 'Search patient, staff, task or delivery...'
       : currentRole === 'assistant'
@@ -274,66 +343,103 @@ export const AppShell: React.FC<AppShellProps> = ({
       ];
     }
 
-    if (
-      currentRole === 'centre_admin' ||
-      currentRole === 'clinical_director' ||
-      currentRole === 'professional' ||
-      (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')
-    ) {
-      const canManageFacilityOrg =
-        currentRole === 'centre_admin' ||
-        currentRole === 'clinical_director' ||
-        currentRole === 'admin';
-      return [
+    if (isCentreWorkspace) {
+      const staffGovItems = [
+        canCentre('staff_management', 'READ')
+          ? { id: 'centre:staff_rbac', label: 'Staff & RBAC', icon: <UserCheck className="w-4 h-4" /> }
+          : null,
+        canCentre('departments', 'READ')
+          ? { id: 'centre:departments', label: 'Departments', icon: <Building2 className="w-4 h-4" /> }
+          : null,
+      ].filter(Boolean) as NavSection['items'];
+
+      const hasClinicalWorkspaceAccess =
+        canCentre('clinical_consultations', 'READ') ||
+        canCentre('prescriptions', 'READ') ||
+        canCentre('laboratory_requests', 'READ') ||
+        canCentre('counselling_therapy', 'READ') ||
+        canCentre('patient_records', 'READ');
+
+      const practiceItems = [
+        canCentre('practitioner_management', 'READ') || canCentre('facility_management', 'READ')
+          ? { id: 'centre:professionals', label: 'Practitioners & Team', icon: <Stethoscope className="w-4 h-4" /> }
+          : null,
+        canCentre('facility_management', 'READ') || canCentre('practitioner_management', 'READ')
+          ? { id: 'centre:services', label: 'Consultation Services', icon: <Layers className="w-4 h-4" /> }
+          : null,
+        canCentre('practitioner_management', 'READ') || canCentre('appointments', 'READ')
+          ? { id: 'centre:availability', label: 'Schedules & Rooms', icon: <Clock className="w-4 h-4" /> }
+          : null,
+        canCentre('patient_registration', 'READ') || canCentre('patient_records', 'READ')
+          ? { id: 'centre:patients', label: 'Patient Intake & Triage', icon: <Users className="w-4 h-4" /> }
+          : null,
+        canCentre('appointments', 'READ')
+          ? { id: 'centre:appointments', label: 'Appointments & Queue', icon: <Calendar className="w-4 h-4" /> }
+          : null,
+        hasClinicalWorkspaceAccess
+          ? { id: 'centre:clinical', label: 'Clinical Workspace', icon: <HeartPulse className="w-4 h-4" /> }
+          : null,
+      ].filter(Boolean) as NavSection['items'];
+
+      const corporateItems = [
+        canCentre('corporate_clients', 'READ')
+          ? { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> }
+          : null,
+        canCentre('employee_enrolment', 'READ')
+          ? { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> }
+          : null,
+        canCentre('corporate_wellness', 'READ') || canCentre('billing', 'READ') || canCentre('corporate_clients', 'READ')
+          ? { id: 'corporate:billing', label: 'Wellness & Contracts', icon: <CreditCard className="w-4 h-4" /> }
+          : null,
+      ].filter(Boolean) as NavSection['items'];
+
+      const financeItems =
+        canCentre('billing', 'READ') || canCentre('payments', 'READ')
+          ? [
+              { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
+              { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
+              { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
+              { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
+            ]
+          : [];
+
+      const complianceItems = [
+        canCentre('reports', 'READ')
+          ? { id: 'reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> }
+          : null,
+        canCentre('audit_logs', 'READ')
+          ? { id: 'centre:audit_logs', label: 'Audit Logs', icon: <ShieldCheck className="w-4 h-4" /> }
+          : null,
+        canCentre('settings', 'READ') || canCentre('facility_management', 'READ')
+          ? { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> }
+          : null,
+        (canCentre('settings', 'READ') || canCentre('billing', 'READ')) &&
+        ['centre_owner', 'centre_admin', 'centre_finance_officer', 'admin'].includes(currentRole)
+          ? { id: 'settings:subscription', label: 'Subscription & Billing', icon: <CreditCard className="w-4 h-4" /> }
+          : null,
+        { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
+      ].filter(Boolean) as NavSection['items'];
+
+      const sections: NavSection[] = [
         {
           title: 'HOME',
-          items: [
-            { id: 'dashboard', label: 'Organisation Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
-          ],
-        },
-        {
-          title: 'CLINICAL GOVERNANCE & PRACTICE',
-          items: [
-            { id: 'centre:professionals', label: 'Practitioners & Team', icon: <Stethoscope className="w-4 h-4" /> },
-            { id: 'centre:services', label: 'Consultation Services', icon: <Layers className="w-4 h-4" /> },
-            { id: 'centre:availability', label: 'Schedules & Rooms', icon: <Clock className="w-4 h-4" /> },
-            { id: 'centre:appointments', label: 'Appointments & Consultations', icon: <Calendar className="w-4 h-4" /> },
-            { id: 'centre:customers', label: 'Patient Relationships', icon: <Users className="w-4 h-4" /> },
-          ],
-        },
-        ...(canManageFacilityOrg
-          ? [
-              {
-                title: 'CORPORATE WELLNESS',
-                items: [
-                  { id: 'corporate:clients', label: 'Corporate Clients', icon: <Building2 className="w-4 h-4" /> },
-                  { id: 'corporate:members', label: 'Corporate Members', icon: <UserCheck className="w-4 h-4" /> },
-                  { id: 'corporate:billing', label: 'Contracts & Billing', icon: <CreditCard className="w-4 h-4" /> },
-                ],
-              },
-              {
-                title: 'SUBSCRIPTION & FINANCE',
-                items: [
-                  { id: 'finance:wallet', label: 'Facility Wallet & Ledger', icon: <Wallet className="w-4 h-4" /> },
-                  { id: 'finance:invoices', label: 'Platform Invoices & Proof', icon: <FileText className="w-4 h-4" /> },
-                  { id: 'finance:withdrawals', label: 'Withdrawals & Accounts', icon: <Landmark className="w-4 h-4" /> },
-                  { id: 'finance:statements', label: 'Statements & Credit', icon: <Scale className="w-4 h-4" /> },
-                ],
-              },
-            ]
-          : []),
-        {
-          title: 'INSIGHTS & SETTINGS',
-          items: [
-            { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
-            { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> },
-            ...(canManageFacilityOrg
-              ? [{ id: 'settings:subscription', label: 'Subscription & Billing', icon: <CreditCard className="w-4 h-4" /> }]
-              : []),
-            { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
-          ],
+          items: [{ id: 'dashboard', label: 'Organisation Overview', icon: <LayoutDashboard className="w-4 h-4" /> }],
         },
       ];
+      if (staffGovItems.length > 0) {
+        sections.push({ title: 'STAFF & GOVERNANCE', items: staffGovItems });
+      }
+      if (practiceItems.length > 0) {
+        sections.push({ title: 'PRACTICE & CARE', items: practiceItems });
+      }
+      if (corporateItems.length > 0) {
+        sections.push({ title: 'CORPORATE WELLNESS', items: corporateItems });
+      }
+      if (financeItems.length > 0) {
+        sections.push({ title: 'FINANCE & PAYMENTS', items: financeItems });
+      }
+      sections.push({ title: 'COMPLIANCE & SETTINGS', items: complianceItems });
+      return sections;
     }
 
     if (currentRole === 'admin') {
@@ -529,6 +635,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {
           title: 'GOVERNANCE',
           items: [
+            { id: 'centre_rbac', label: 'Centre RBAC & Privacy', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: <Activity className="w-4 h-4" /> },
             { id: 'security', label: 'Security Operations', icon: <ShieldCheck className="w-4 h-4" /> },
             { id: 'access_review', label: 'Access Review', icon: <UserCheck className="w-4 h-4" /> },
@@ -648,6 +755,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'telephony' && (currentTab === 'telephony' || currentTab.startsWith('telephony:'))) return true;
     if (itemId === 'professionals_review' && currentTab === 'professionals_review') return true;
     if (itemId === 'facility_governance' && currentTab === 'facility_governance') return true;
+    if (itemId === 'centre_rbac' && currentTab === 'centre_rbac') return true;
     if (itemId === 'corporate_consultations' && currentTab === 'corporate_consultations') return true;
     if (itemId.startsWith('corporate:') && currentTab === itemId) return true;
     if (itemId.startsWith('centre:') && currentTab === itemId) return true;
@@ -778,6 +886,66 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
               </div>
 
+              {/* Multi-Facility Switcher for assigned staff belonging to >= 2 facilities */}
+              {currentRole !== 'superadmin' && myFacilities.length > 1 && (
+                <div className="relative hidden md:block">
+                  <button
+                    type="button"
+                    onClick={() => setMyFacilityDropdownOpen(!myFacilityDropdownOpen)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200 cursor-pointer whitespace-nowrap shrink-0"
+                    title="Switch between your assigned facilities"
+                  >
+                    <Building2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <span className="max-w-[140px] truncate">
+                      {activePharmacy?.name || 'Switch Facility'}
+                    </span>
+                    <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+                  </button>
+                  {myFacilityDropdownOpen && (
+                    <div className="absolute left-0 mt-1 w-72 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-50 text-xs">
+                      <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
+                        Assigned Facilities ({myFacilities.length})
+                      </div>
+                      <div className="max-h-60 overflow-y-auto divide-y divide-slate-50">
+                        {myFacilities.map((f) => (
+                          <button
+                            key={f.facility_id}
+                            type="button"
+                            onClick={async () => {
+                              setFacilitySwitchError(null);
+                              try {
+                                const res = await api.switchFacility(f.facility_id);
+                                setMyFacilityDropdownOpen(false);
+                                if (onFacilitySwitched) {
+                                  onFacilitySwitched({ facility: res.facility, role_code: res.role_code });
+                                } else {
+                                  onPharmacyChange(res.facility.id);
+                                }
+                              } catch (err: any) {
+                                setFacilitySwitchError(err.message || 'Unable to switch facility.');
+                              }
+                            }}
+                            className={`w-full text-left px-3 py-2 flex flex-col hover:bg-slate-50 cursor-pointer ${
+                              activePharmacy?.id === f.facility_id ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'text-slate-700'
+                            }`}
+                          >
+                            <span className="font-semibold truncate">{f.facility_name}</span>
+                            <span className="text-[10px] text-slate-500 font-mono">
+                              {f.pharmacy_code} · {f.facility_type} · Role: {f.role_code}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      {facilitySwitchError && (
+                        <div className="px-3 py-1.5 text-[11px] text-rose-700 bg-rose-50 border-t border-rose-200">
+                          {facilitySwitchError}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Tenant switcher when SuperAdmin */}
               {currentRole === 'superadmin' && allPharmacies.length > 0 && (
                 <div className="relative hidden md:block">
@@ -903,10 +1071,10 @@ export const AppShell: React.FC<AppShellProps> = ({
               )}
 
               {/* Subscription Pill (Clean & Non-Intrusive - Requirement 22) for non-superadmin */}
-              {currentRole !== 'superadmin' && currentRole !== 'patient' && activePharmacy && (
+              {currentRole !== 'superadmin' && currentRole !== 'patient' && activePharmacy && !isCentreWorkspace && (
                 <button
                   onClick={() => setShowPackageModal(true)}
-                  className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   title="View Subscription & Feature Entitlements"
                 >
                   <CreditCard className="w-3.5 h-3.5 text-slate-500" />
@@ -1289,7 +1457,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* MAIN WORKSPACE AREA */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
           {/* Urgent PAID TICKETS Alert Banner (Requirement 4: Pack & Attach Courier / Verify Pickup) */}
-          {paidTicketsCount > 0 && currentRole !== 'patient' && (
+          {paidTicketsCount > 0 && currentRole !== 'patient' && !isCentreWorkspace && (
             <div className="mb-5 p-4 bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 border-2 border-emerald-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">
               <div className="flex items-start sm:items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center shrink-0 animate-pulse">
@@ -1325,7 +1493,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           )}
 
           {/* Prominent NEW TICKET Alert Banner (Requirement 2) */}
-          {unreadTicketsCount > 0 && currentRole !== 'patient' && (
+          {unreadTicketsCount > 0 && currentRole !== 'patient' && !isCentreWorkspace && (
             <div className="mb-5 p-4 bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 border-2 border-purple-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">
               <div className="flex items-start sm:items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center shrink-0 animate-pulse">

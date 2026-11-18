@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Send,
   XCircle,
+  Lock,
 } from 'lucide-react';
 import {
   ConsultationAppointment,
@@ -28,6 +29,7 @@ import {
   ConsultationMode,
   ConsultationRoom,
   ConsultationSessionRecord,
+  CorporateClient,
   FacilityConsultationConfig,
   FacilitySubscription,
   FacilitySubscriptionEntitlement,
@@ -40,9 +42,12 @@ import {
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import { useCentreRbac } from '../../context/CentreRbacContext';
 import { CorporateManagementView } from '../corporate/CorporateManagementView';
 import { FacilityFinanceDashboard } from '../finance/FacilityFinanceDashboard';
 import { FacilitySubscriptionBillingView } from '../subscription/FacilitySubscriptionBillingView';
+import { CentreStaffRbacView } from './CentreStaffRbacView';
+import { CentreClinicalWorkspace } from './CentreClinicalWorkspace';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -60,12 +65,15 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   activeTab,
   onTabChange,
 }) => {
+  const { context: rbacContext, can, canViewClinicalNotes } = useCentreRbac();
+
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [upgradePromptMsg, setUpgradePromptMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [facilitySub, setFacilitySub] = useState<FacilitySubscription | null>(null);
   const [subEntitlements, setSubEntitlements] = useState<FacilitySubscriptionEntitlement | null>(null);
+  const [corporateClients, setCorporateClients] = useState<CorporateClient[]>([]);
 
   const [categories, setCategories] = useState<ProfessionalCategory[]>([]);
   const [professionals, setProfessionals] = useState<ProfessionalProfile[]>([]);
@@ -261,6 +269,12 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       }
       if (!availProfId && dash.professionals?.length > 0) {
         setAvailProfId(dash.professionals[0].id);
+      }
+      if (can('corporate_clients', 'READ') || can('patient_registration', 'CREATE')) {
+        api
+          .getCorporateClients(facility.id)
+          .then((res) => setCorporateClients(res.clients || []))
+          .catch(() => {});
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to load Professional Centre dashboard.');
@@ -544,8 +558,31 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     }
   };
 
+  const handleNonClinicalAppointmentStatus = async (
+    appt: ConsultationAppointment,
+    status: 'confirmed' | 'cancelled'
+  ) => {
+    setErrorMsg(null);
+    try {
+      await api.updateConsultationStatus(appt.id, { status });
+      notifySuccess(`Appointment ${appt.appointment_number} marked ${status.toUpperCase()}.`);
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update appointment status.');
+    }
+  };
+
   // Delegate Subscription & Billing tab directly
   if (activeTab === 'settings:subscription' || activeTab === 'subscription') {
+    if (!can('settings', 'READ') && !can('billing', 'READ')) {
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-600 space-y-2">
+          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
+          <p className="font-bold text-slate-900">Subscription Settings Restricted</p>
+          <p>Your assigned role ({rbacContext?.role_display_name || currentUser.role}) does not include subscription administration rights.</p>
+        </div>
+      );
+    }
     return (
       <FacilitySubscriptionBillingView
         facilityId={facility.id}
@@ -557,6 +594,15 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
   // Delegate Finance tabs directly to reusable FacilityFinanceDashboard
   if (activeTab.startsWith('finance')) {
+    if (!can('billing', 'READ') && !can('payments', 'READ')) {
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-600 space-y-2">
+          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
+          <p className="font-bold text-slate-900">Financial Workspace Restricted</p>
+          <p>Your assigned role ({rbacContext?.role_display_name || currentUser.role}) does not permit access to billing or treasury modules.</p>
+        </div>
+      );
+    }
     return (
       <FacilityFinanceDashboard
         facilityId={facility.id}
@@ -569,6 +615,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
   // Delegate Corporate tabs directly to reusable CorporateManagementView
   if (activeTab.startsWith('corporate')) {
+    if (
+      !can('corporate_clients', 'READ') &&
+      !can('employee_enrolment', 'READ') &&
+      !can('corporate_wellness', 'READ')
+    ) {
+      return (
+        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-600 space-y-2">
+          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
+          <p className="font-bold text-slate-900">Corporate Accounts Restricted</p>
+          <p>Your assigned role ({rbacContext?.role_display_name || currentUser.role}) cannot access corporate accounts or benefit reports.</p>
+        </div>
+      );
+    }
     const initialSub =
       activeTab === 'corporate:members'
         ? 'members'
@@ -576,7 +635,9 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           ? 'billing'
           : activeTab === 'corporate:analytics'
             ? 'analytics'
-            : 'clients';
+            : activeTab === 'corporate:wellness'
+              ? 'wellness'
+              : 'clients';
     return (
       <CorporateManagementView
         facilityId={facility.id}
@@ -584,6 +645,40 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         facilityType="professional_centre"
         initialSubTab={initialSub}
         onOpenSubscription={() => onTabChange('settings:subscription')}
+      />
+    );
+  }
+
+  // Delegate Centre RBAC, Departments & Immutable Audit Logs
+  if (
+    activeTab === 'centre:staff_rbac' ||
+    activeTab === 'centre:departments' ||
+    activeTab === 'centre:audit_logs'
+  ) {
+    const initialView =
+      activeTab === 'centre:departments'
+        ? 'departments'
+        : activeTab === 'centre:audit_logs'
+          ? 'audit_logs'
+          : 'staff';
+    return (
+      <CentreStaffRbacView
+        facilityId={facility.id}
+        facilityName={facility.name}
+        initialView={initialView}
+      />
+    );
+  }
+
+  // Delegate Patients / Intake Triage & Clinical Workspace
+  if (activeTab === 'centre:patients' || activeTab === 'centre:clinical') {
+    return (
+      <CentreClinicalWorkspace
+        facilityId={facility.id}
+        facilityName={facility.name}
+        mode={activeTab === 'centre:patients' ? 'patients' : 'clinical'}
+        professionals={professionals}
+        corporateClients={corporateClients}
       />
     );
   }
@@ -599,11 +694,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           <h1 className="text-xl font-bold text-slate-900 mt-0.5">{facility.name}</h1>
           <p className="text-xs text-slate-500 mt-0.5">
             Signed in as <strong className="text-slate-800">{currentUser.name}</strong> (
-            {currentUser.role === 'clinical_director'
-              ? 'Clinical Director · Clinical Oversight'
-              : currentUser.role === 'professional'
-                ? 'Licensed Practitioner'
-                : 'Facility Administrator · Facility Management'}
+            {rbacContext?.role_display_name || currentUser.role}
+            {rbacContext?.practitioner_subtype ? ` · ${rbacContext.practitioner_subtype}` : ''}
             ) · Unified Subscription:{' '}
             <strong className="uppercase text-emerald-700">{facility.subscription_plan || 'STANDARD'}</strong>
           </p>
@@ -618,22 +710,36 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Sync</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setShowGovModal(true)}
-            className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Governance</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowProfModal(true)}
-            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Practitioner</span>
-          </button>
+          {can('staff_management', 'READ') && (
+            <button
+              type="button"
+              onClick={() => onTabChange('centre:staff_rbac')}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5 text-slate-700" />
+              <span>Staff &amp; RBAC</span>
+            </button>
+          )}
+          {can('facility_management', 'UPDATE') && (
+            <button
+              type="button"
+              onClick={() => setShowGovModal(true)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Governance</span>
+            </button>
+          )}
+          {can('practitioner_management', 'CREATE') && (
+            <button
+              type="button"
+              onClick={() => setShowProfModal(true)}
+              className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Practitioner</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -690,7 +796,21 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               { label: 'Verified Practitioners', value: `${stats.verified_professionals || 0} / ${stats.total_professionals || 0}`, sub: `${stats.pending_verification || 0} pending credential review` },
               { label: 'Upcoming Consultations', value: String(stats.upcoming_appointments || 0), sub: `${stats.completed_consultations || 0} completed · ${stats.follow_ups_scheduled || 0} follow-ups` },
               { label: 'Active Clinical Services', value: String(stats.active_services || 0), sub: 'Physical & Virtual modes enabled' },
-              { label: 'Consultation Revenue', value: `KES ${(stats.consultation_revenue_kes || 0).toLocaleString()}`, sub: `${stats.active_corporate_clients || 0} active corporate accounts` },
+              ...(can('billing', 'READ') || can('reports', 'READ')
+                ? [
+                    {
+                      label: 'Consultation Revenue',
+                      value: `KES ${(stats.consultation_revenue_kes || 0).toLocaleString()}`,
+                      sub: `${stats.active_corporate_clients || 0} active corporate accounts`,
+                    },
+                  ]
+                : [
+                    {
+                      label: 'Operational Scope',
+                      value: rbacContext?.role_display_name || 'Centre Staff',
+                      sub: canViewClinicalNotes ? 'Clinical clearance active' : 'Non-clinical privacy mode',
+                    },
+                  ]),
             ].map((card) => (
               <div key={card.label} className="bg-white border border-slate-200 rounded-xl p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{card.label}</p>
@@ -711,13 +831,15 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   One facility account and subscription governing independently licensed practitioners, credentials, schedules, services, and patient care.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowGovModal(true)}
-                className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Assign Roles &amp; Governance
-              </button>
+              {can('facility_management', 'UPDATE') && (
+                <button
+                  type="button"
+                  onClick={() => setShowGovModal(true)}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Assign Roles &amp; Governance
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -848,13 +970,23 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] font-semibold uppercase text-slate-700">{a.status}</span>
-                      <button
-                        type="button"
-                        onClick={() => openEncounter(a)}
-                        className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        Open Encounter
-                      </button>
+                      {canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
+                        <button
+                          type="button"
+                          onClick={() => openEncounter(a)}
+                          className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Open Encounter
+                        </button>
+                      ) : can('appointments', 'UPDATE') && a.status !== 'completed' && a.status !== 'confirmed' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleNonClinicalAppointmentStatus(a, 'confirmed')}
+                          className="px-3 py-1.5 border border-slate-300 text-slate-800 hover:bg-slate-50 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Check-In / Confirm
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -900,14 +1032,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <option value="pending_review">Pending Review</option>
                 <option value="rejected">Rejected</option>
               </select>
-              <button
-                type="button"
-                onClick={() => setShowProfModal(true)}
-                className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Practitioner</span>
-              </button>
+              {can('practitioner_management', 'CREATE') && (
+                <button
+                  type="button"
+                  onClick={() => setShowProfModal(true)}
+                  className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Practitioner</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1082,7 +1216,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                             Schedule
                           </button>
                         </div>
-                        {!p.is_clinical_director && (
+                        {!p.is_clinical_director && can('facility_management', 'UPDATE') && (
                           <button
                             type="button"
                             onClick={() => handleAppointClinicalDirector(p)}
@@ -1574,7 +1708,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         <td className="py-3 px-4 font-semibold uppercase text-[11px] text-slate-800">{a.status}</td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1.5">
-                            {a.consultation_mode === 'phone' && a.status !== 'completed' && (
+                            {canViewClinicalNotes && a.consultation_mode === 'phone' && a.status !== 'completed' && (
                               <button
                                 type="button"
                                 onClick={() => handleTriggerPhone(a)}
@@ -1583,13 +1717,38 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 Call Patient
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => openEncounter(a)}
-                              className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                            >
-                              {a.status === 'completed' ? 'View Summary' : 'Conduct & Complete'}
-                            </button>
+                            {canViewClinicalNotes && can('clinical_consultations', 'READ') ? (
+                              <button
+                                type="button"
+                                onClick={() => openEncounter(a)}
+                                className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                {a.status === 'completed' ? 'View Summary' : 'Conduct & Complete'}
+                              </button>
+                            ) : can('appointments', 'UPDATE') && a.status !== 'completed' ? (
+                              <>
+                                {a.status !== 'confirmed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleNonClinicalAppointmentStatus(a, 'confirmed')}
+                                    className="px-2.5 py-1 border border-emerald-300 text-emerald-700 hover:bg-emerald-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    Check-In
+                                  </button>
+                                )}
+                                {a.status !== 'cancelled' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleNonClinicalAppointmentStatus(a, 'cancelled')}
+                                    className="px-2.5 py-1 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Clinical notes masked</span>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2076,8 +2235,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         </div>
       )}
 
-      {/* MODAL: CONSULTATION ENCOUNTER WORKSPACE */}
-      {activeEncounterAppt && (
+      {/* MODAL: CONSULTATION ENCOUNTER WORKSPACE (Clinical Roles Only) */}
+      {activeEncounterAppt && canViewClinicalNotes && can('clinical_consultations', 'READ') && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto text-xs">
             <div className="flex items-start justify-between border-b border-slate-200 pb-3">

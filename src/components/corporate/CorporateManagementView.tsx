@@ -16,6 +16,7 @@ import {
   Edit3,
   ShieldCheck,
   RefreshCw,
+  HeartHandshake,
 } from 'lucide-react';
 import {
   CorporateClient,
@@ -25,6 +26,7 @@ import {
   CorporateServiceCategory,
   CorporateServiceEntitlement,
   CorporateTransaction,
+  CorporateWellnessPackage,
   FacilityTypeCode,
 } from '../../types';
 import { api } from '../../services/api';
@@ -34,7 +36,7 @@ interface CorporateManagementViewProps {
   facilityId: string;
   facilityName: string;
   facilityType?: FacilityTypeCode;
-  initialSubTab?: 'clients' | 'members' | 'billing' | 'analytics' | 'portal';
+  initialSubTab?: 'clients' | 'members' | 'billing' | 'analytics' | 'wellness' | 'portal';
   onOpenSubscription?: () => void;
 }
 
@@ -54,7 +56,7 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
   initialSubTab = 'clients',
   onOpenSubscription,
 }) => {
-  const [subTab, setSubTab] = useState<'clients' | 'members' | 'billing' | 'analytics' | 'portal'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'clients' | 'members' | 'billing' | 'analytics' | 'wellness' | 'portal'>(initialSubTab);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -75,6 +77,42 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
   const [invoices, setInvoices] = useState<CorporateInvoice[]>([]);
   const [payments, setPayments] = useState<CorporatePayment[]>([]);
   const [analytics, setAnalytics] = useState<{ summary: any; by_organization: any[] } | null>(null);
+  const [wellnessPackages, setWellnessPackages] = useState<CorporateWellnessPackage[]>([]);
+  const [utilizationReport, setUtilizationReport] = useState<{
+    k_anonymity_threshold: number;
+    privacy_guarantee: string;
+    generated_at: string;
+    organizations: Array<{
+      corporate_client_id: string;
+      organization_name: string;
+      status: string;
+      enrolled_employees: number | string;
+      active_employees: number | string;
+      utilizing_employees: number | string;
+      k_anonymity_suppressed: boolean;
+      suppression_threshold: number;
+      suppression_notice: string;
+      total_corporate_spend_kes: number;
+      credit_limit_kes: number;
+      current_balance_kes: number;
+      active_wellness_packages_count: number;
+      service_utilization_breakdown: Array<{
+        service_category: string;
+        sessions_count: number | string;
+        total_covered_kes: number | string;
+        suppressed: boolean;
+      }>;
+    }>;
+  } | null>(null);
+  const [showWellnessModal, setShowWellnessModal] = useState(false);
+  const [wellnessForm, setWellnessForm] = useState({
+    corporate_client_id: '',
+    package_name: '',
+    annual_benefit_per_employee_kes: '15000',
+    sessions_per_employee: '6',
+    cohort_department: '',
+    covered_services: ['consultations', 'diagnostics'],
+  });
 
   // Filters
   const [memberSearch, setMemberSearch] = useState('');
@@ -163,6 +201,19 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
         setMembers(memRes.members || []);
       } else {
         setMembers([]);
+      }
+
+      if (facilityType === 'professional_centre') {
+        await Promise.all([
+          api
+            .getCorporateWellnessPackages(facilityId)
+            .then((res) => setWellnessPackages(res.packages || []))
+            .catch(() => {}),
+          api
+            .getCorporateUtilizationReport(facilityId)
+            .then((res) => setUtilizationReport(res))
+            .catch(() => {}),
+        ]);
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to load corporate client workspace.');
@@ -384,6 +435,34 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
     }
   };
 
+  const handleCreateWellnessPackage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    try {
+      await api.createCorporateWellnessPackage(facilityId, {
+        corporate_client_id: wellnessForm.corporate_client_id || selectedClientId,
+        package_name: wellnessForm.package_name.trim(),
+        annual_benefit_per_employee_kes: Number(wellnessForm.annual_benefit_per_employee_kes) || 15000,
+        sessions_per_employee: Number(wellnessForm.sessions_per_employee) || 6,
+        cohort_department: wellnessForm.cohort_department.trim() || undefined,
+        covered_services: wellnessForm.covered_services,
+      });
+      setShowWellnessModal(false);
+      setWellnessForm({
+        corporate_client_id: '',
+        package_name: '',
+        annual_benefit_per_employee_kes: '15000',
+        sessions_per_employee: '6',
+        cohort_department: '',
+        covered_services: ['consultations', 'diagnostics'],
+      });
+      notifySuccess('Corporate wellness package created.');
+      loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to create corporate wellness package.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -427,6 +506,9 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
           { id: 'members', label: 'Whitelisted Members', icon: Users },
           { id: 'billing', label: `Invoices & Receivables (${invoices.length})`, icon: Receipt },
           { id: 'analytics', label: 'Utilisation Reports', icon: BarChart3 },
+          ...(facilityType === 'professional_centre'
+            ? [{ id: 'wellness', label: `Wellness & K-Anonymity (${wellnessPackages.length})`, icon: HeartHandshake }]
+            : []),
           { id: 'portal', label: 'Client Finance Portal View', icon: ShieldCheck },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -932,6 +1014,226 @@ export const CorporateManagementView: React.FC<CorporateManagementViewProps> = (
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {subTab === 'wellness' && facilityType === 'professional_centre' && (
+        <div className="space-y-5 text-xs">
+          {/* Privacy Notice */}
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-emerald-950">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                K-Anonymity Privacy Threshold Enforced (k &ge; {utilizationReport?.k_anonymity_threshold ?? 5})
+              </p>
+              <p className="text-[11px] text-emerald-800 mt-0.5">
+                {utilizationReport?.privacy_guarantee ||
+                  'Individual employee diagnoses, clinical notes, prescriptions, and therapy narratives are excluded. Cohorts with fewer than 5 active utilizing members are automatically suppressed.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Wellness Packages */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Corporate Wellness Programmes ({wellnessPackages.length})</h3>
+                <p className="text-[11px] text-slate-500">Structured annual mental health, nutrition, and preventive wellness packages.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setWellnessForm((prev) => ({
+                    ...prev,
+                    corporate_client_id: selectedClientId || clients[0]?.id || '',
+                  }));
+                  setShowWellnessModal(true);
+                }}
+                className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Wellness Package</span>
+              </button>
+            </div>
+            {wellnessPackages.length === 0 ? (
+              <div className="p-8 text-center text-slate-500">No corporate wellness packages configured yet.</div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {wellnessPackages.map((pkg) => (
+                  <div key={pkg.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900">{pkg.package_name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {pkg.corporate_client_name} · Cohort: {pkg.cohort_department || 'All Employees'} · Services: {pkg.covered_services.join(', ')}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono tabular-nums">
+                      <p className="font-bold text-slate-900">
+                        KES {pkg.annual_benefit_per_employee_kes.toLocaleString()} / employee
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {pkg.sessions_per_employee} sessions · {pkg.status.toUpperCase()}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* K-Anonymity Utilization Table */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+              <h3 className="text-sm font-bold text-slate-900">Aggregated Corporate Utilization Report (De-Identified)</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Organization</th>
+                    <th className="py-3 px-4 text-right">Enrolled</th>
+                    <th className="py-3 px-4 text-right">Active / Utilizing</th>
+                    <th className="py-3 px-4">K-Anonymity Status</th>
+                    <th className="py-3 px-4 text-right">Corporate Spend</th>
+                    <th className="py-3 px-4">Service Breakdown</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(utilizationReport?.organizations || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-500">
+                        No corporate utilization metrics available.
+                      </td>
+                    </tr>
+                  ) : (
+                    (utilizationReport?.organizations || []).map((row) => (
+                      <tr key={row.corporate_client_id}>
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-slate-900">{row.organization_name}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {row.active_wellness_packages_count} active wellness plan(s) · {row.status.toUpperCase()}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-800">
+                          {row.enrolled_employees}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-800">
+                          <div>{row.active_employees} active</div>
+                          <div className="text-[11px] text-slate-500">{row.utilizing_employees} utilizing</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p
+                            className={
+                              row.k_anonymity_suppressed
+                                ? 'font-bold text-amber-700'
+                                : 'font-semibold text-emerald-700'
+                            }
+                          >
+                            {row.k_anonymity_suppressed ? 'Suppressed (k < 5)' : 'K-Anonymized (k >= 5)'}
+                          </p>
+                          <p className="text-[11px] text-slate-500 max-w-xs">{row.suppression_notice}</p>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
+                          KES {row.total_corporate_spend_kes.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 text-[11px] text-slate-600">
+                          {row.service_utilization_breakdown.length === 0
+                            ? 'No sessions recorded'
+                            : row.service_utilization_breakdown
+                                .map((s) => `${s.service_category}: ${s.sessions_count}`)
+                                .join(' · ')}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {showWellnessModal && (
+            <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+              <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="text-base font-bold text-slate-900">Create Corporate Wellness Package</h3>
+                  <button type="button" onClick={() => setShowWellnessModal(false)} className="text-slate-500 cursor-pointer">
+                    Close
+                  </button>
+                </div>
+                <form onSubmit={handleCreateWellnessPackage} className="space-y-3">
+                  <div>
+                    <label className="block font-semibold mb-1">Corporate Organization *</label>
+                    <select
+                      required
+                      value={wellnessForm.corporate_client_id}
+                      onChange={(e) => setWellnessForm({ ...wellnessForm, corporate_client_id: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="">-- Select Corporate Client --</option>
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.organization_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Package Name *</label>
+                    <input
+                      required
+                      value={wellnessForm.package_name}
+                      onChange={(e) => setWellnessForm({ ...wellnessForm, package_name: e.target.value })}
+                      placeholder="e.g. Executive Mental Health & Nutrition Plan"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold mb-1">Annual Benefit / Employee (KES)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={wellnessForm.annual_benefit_per_employee_kes}
+                        onChange={(e) =>
+                          setWellnessForm({ ...wellnessForm, annual_benefit_per_employee_kes: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Sessions / Employee</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={wellnessForm.sessions_per_employee}
+                        onChange={(e) =>
+                          setWellnessForm({ ...wellnessForm, sessions_per_employee: e.target.value })
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Cohort Department (Optional)</label>
+                    <input
+                      value={wellnessForm.cohort_department}
+                      onChange={(e) => setWellnessForm({ ...wellnessForm, cohort_department: e.target.value })}
+                      placeholder="All Employees"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => setShowWellnessModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                      Cancel
+                    </button>
+                    <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                      Save Package
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

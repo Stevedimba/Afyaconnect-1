@@ -22504,7 +22504,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-18T14:37:02.238Z"
+      "updated_at": "2026-11-18T15:36:51.927Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -22562,7 +22562,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-18T14:37:02.238Z"
+      "updated_at": "2026-11-18T15:36:51.927Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -22582,5 +22582,1577 @@
     "updated_by_name": "AfyaConnect Commercial Policy",
     "updated_at": "2026-01-01T00:00:00.000Z"
   },
-  "marketplaceFeeAudits": []
+  "marketplaceFeeAudits": [],
+  "centreRoleDefinitions": [
+    {
+      "id": "role-def-centre-owner",
+      "role_code": "centre_owner",
+      "display_name": "Facility Owner",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Ultimate legal & commercial owner of the Professional Centre. Approves sensitive role elevations, administers billing/treasury, and oversees compliance without implicit access to confidential clinical notes.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": true,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "facility_management",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "staff_management",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE",
+            "APPROVE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "practitioner_management",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "departments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Operational scheduling metadata only; clinical notes masked"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_clients",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "employee_enrolment",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_wellness",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE",
+            "APPROVE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "billing",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "payments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "audit_logs",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "settings",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
+    },
+    {
+      "id": "role-def-centre-admin",
+      "role_code": "centre_admin",
+      "display_name": "Facility Administrator",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Manages facility operations, staff onboarding, departments, schedules, and subscriptions. Cannot promote self or others to Facility Owner, and cannot view confidential clinical consultations or therapy notes.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": true,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "facility_management",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "staff_management",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Cannot promote to Facility Owner or self-escalate"
+        },
+        {
+          "category": "practitioner_management",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "departments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "DELETE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Scheduling metadata only"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_clients",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "employee_enrolment",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_wellness",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "billing",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "payments",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Operational and utilization reports only"
+        },
+        {
+          "category": "audit_logs",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "settings",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
+    },
+    {
+      "id": "role-def-clinical-director",
+      "role_code": "clinical_director",
+      "display_name": "Clinical Director",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Governs clinical safety, practitioner licensing oversight, peer reviews, and clinical protocols across the facility. All clinical record and break-glass views are immutably audited.",
+      "is_system_role": true,
+      "is_clinical_role": true,
+      "requires_owner_approval_to_assign": true,
+      "sensitive_data_clearance": "clinical_governance",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "practitioner_management",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "departments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true,
+          "notes": "Clinical governance privilege"
+        },
+        {
+          "category": "clinical_consultations",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "prescriptions",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "laboratory_requests",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "counselling_therapy",
+          "actions": [
+            "READ",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true,
+          "notes": "Audited clinical governance oversight"
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "audit_logs",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
+    },
+    {
+      "id": "role-def-receptionist",
+      "role_code": "receptionist",
+      "display_name": "Receptionist / Front Desk",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Handles patient check-in, appointment scheduling, demographic registration, and front-desk fee collection. Zero access to clinical notes, diagnoses, prescriptions, or counselling records.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Booking & check-in only; clinical notes redacted"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "billing",
+          "actions": [
+            "CREATE",
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "payments",
+          "actions": [
+            "CREATE",
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
+    },
+    {
+      "id": "role-def-intake-officer",
+      "role_code": "intake_officer",
+      "display_name": "Intake Officer",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Captures patient onboarding, triage vitals, and corporate eligibility intake. Restricted from confidential consultation notes, diagnoses, prescriptions, and therapy records.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "intake_vitals",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Check-in & triage queue only"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "CREATE",
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Intake demographics & baseline vitals ONLY; medical history/notes excluded"
+        }
+      ]
+    },
+    {
+      "id": "role-def-professional",
+      "role_code": "professional",
+      "display_name": "Healthcare Professional",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Licensed practitioner (Doctor, Clinical Officer, Clinical Pharmacist, Nutritionist, Psychologist, Counsellor). Accesses assigned patients & own consultations unless emergency Break-Glass is invoked.",
+      "is_system_role": true,
+      "is_clinical_role": true,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "assigned_clinical",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "own_records",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": true
+        },
+        {
+          "category": "clinical_consultations",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": true
+        },
+        {
+          "category": "prescriptions",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": true
+        },
+        {
+          "category": "laboratory_requests",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": true
+        },
+        {
+          "category": "counselling_therapy",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": true
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ"
+          ],
+          "scope": "own_records",
+          "clinical_restricted": false
+        }
+      ]
+    },
+    {
+      "id": "role-def-clinical-support",
+      "role_code": "clinical_support_assistant",
+      "display_name": "Clinical Support Assistant",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Assists assigned clinicians or departments with vitals capture, sample collection, and lab request logistics. Blocked from confidential counselling/therapy records and prescribing.",
+      "is_system_role": true,
+      "is_clinical_role": true,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "intake_vitals",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "assigned_department",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_department",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_department",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false,
+          "notes": "Vitals & clinical prep only"
+        },
+        {
+          "category": "laboratory_requests",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_department",
+          "clinical_restricted": false
+        }
+      ]
+    },
+    {
+      "id": "role-def-finance-officer",
+      "role_code": "centre_finance_officer",
+      "display_name": "Finance Officer",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Manages billing, invoicing, payment reconciliation, settlements, and corporate receivables. Strictly isolated from clinical notes, prescriptions, lab findings, and therapy records.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Billing metadata only; clinical fields masked"
+        },
+        {
+          "category": "corporate_clients",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_wellness",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "billing",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "payments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Financial & revenue reports only"
+        }
+      ]
+    },
+    {
+      "id": "role-def-customer-care",
+      "role_code": "customer_care_officer",
+      "display_name": "Customer Care Officer",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Supports booking inquiries, rescheduling, corporate member verification support, and non-clinical follow-up coordination. Blocked from clinical records and financial payouts.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Non-clinical scheduling support"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_clients",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "Service SLA metrics only"
+        }
+      ]
+    },
+    {
+      "id": "role-def-corporate-manager",
+      "role_code": "corporate_account_manager",
+      "display_name": "Corporate Account Manager",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Manages corporate clients, employee enrolment, wellness packages, and k-anonymized aggregate utilization reports. Never accesses individual employee diagnoses, prescriptions, or clinical notes.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_clients",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false
+        },
+        {
+          "category": "employee_enrolment",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "EXPORT"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_wellness",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "EXPORT"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false
+        },
+        {
+          "category": "billing",
+          "actions": [
+            "CREATE",
+            "READ"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false
+        },
+        {
+          "category": "payments",
+          "actions": [
+            "READ"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "assigned_corporate_account",
+          "clinical_restricted": false,
+          "notes": "Aggregated k-anonymized utilization reports only"
+        }
+      ]
+    },
+    {
+      "id": "role-def-compliance-officer",
+      "role_code": "reports_compliance_officer",
+      "display_name": "Reports & Compliance Officer",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Monitors ODPC privacy compliance, audit logs, security events, and non-clinical statutory reporting across the facility. Cannot read raw confidential clinical or therapy narratives.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "none",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "facility_management",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "corporate_wellness",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false,
+          "notes": "De-identified compliance & operational analytics"
+        },
+        {
+          "category": "audit_logs",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
+    }
+  ],
+  "centreDepartments": [],
+  "facilityUserAssignments": [
+    {
+      "id": "fua-mig-user-admin-1791962027267-464-pharmacy-1791962027266-876",
+      "user_id": "user-admin-1791962027267-464",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-new-pharmacist-pharmacy-1791962027266-876",
+      "user_id": "user-new-pharmacist",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-new-admin-pharmacy-1791962027266-876",
+      "user_id": "user-new-admin",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792052382244-477-pharmacy-1792052382244-166",
+      "user_id": "user-admin-1792052382244-477",
+      "facility_id": "pharmacy-1792052382244-166",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792052536326-824-pharmacy-1792052536325-925",
+      "user_id": "user-admin-1792052536326-824",
+      "facility_id": "pharmacy-1792052536325-925",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792052540522-774-pharmacy-1792052540522-726",
+      "user_id": "user-admin-1792052540522-774",
+      "facility_id": "pharmacy-1792052540522-726",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792052544712-529-pharmacy-1792052544712-941",
+      "user_id": "user-admin-1792052544712-529",
+      "facility_id": "pharmacy-1792052544712-941",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792052601230-267-pharmacy-1792052601229-290",
+      "user_id": "user-admin-1792052601230-267",
+      "facility_id": "pharmacy-1792052601229-290",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmtech-1791962027266-pharmacy-1791962027266-876",
+      "user_id": "user-pharmtech-1791962027266",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-assistant-1791962027266-pharmacy-1791962027266-876",
+      "user_id": "user-assistant-1791962027266",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "assistant",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmacist-1792052382244-pharmacy-1792052382244-166",
+      "user_id": "user-pharmacist-1792052382244",
+      "facility_id": "pharmacy-1792052382244-166",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmtech-1792052382244-pharmacy-1792052382244-166",
+      "user_id": "user-pharmtech-1792052382244",
+      "facility_id": "pharmacy-1792052382244-166",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-assistant-1792052382244-pharmacy-1792052382244-166",
+      "user_id": "user-assistant-1792052382244",
+      "facility_id": "pharmacy-1792052382244-166",
+      "facility_type": "PHARMACY",
+      "role_code": "assistant",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmacist-1792052536325-pharmacy-1792052536325-925",
+      "user_id": "user-pharmacist-1792052536325",
+      "facility_id": "pharmacy-1792052536325-925",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmtech-1792052536325-pharmacy-1792052536325-925",
+      "user_id": "user-pharmtech-1792052536325",
+      "facility_id": "pharmacy-1792052536325-925",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-assistant-1792052536325-pharmacy-1792052536325-925",
+      "user_id": "user-assistant-1792052536325",
+      "facility_id": "pharmacy-1792052536325-925",
+      "facility_type": "PHARMACY",
+      "role_code": "assistant",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmacist-1792052540522-pharmacy-1792052540522-726",
+      "user_id": "user-pharmacist-1792052540522",
+      "facility_id": "pharmacy-1792052540522-726",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmtech-1792052540522-pharmacy-1792052540522-726",
+      "user_id": "user-pharmtech-1792052540522",
+      "facility_id": "pharmacy-1792052540522-726",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-assistant-1792052540522-pharmacy-1792052540522-726",
+      "user_id": "user-assistant-1792052540522",
+      "facility_id": "pharmacy-1792052540522-726",
+      "facility_type": "PHARMACY",
+      "role_code": "assistant",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmacist-1792052544712-pharmacy-1792052544712-941",
+      "user_id": "user-pharmacist-1792052544712",
+      "facility_id": "pharmacy-1792052544712-941",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmtech-1792052544712-pharmacy-1792052544712-941",
+      "user_id": "user-pharmtech-1792052544712",
+      "facility_id": "pharmacy-1792052544712-941",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-assistant-1792052544712-pharmacy-1792052544712-941",
+      "user_id": "user-assistant-1792052544712",
+      "facility_id": "pharmacy-1792052544712-941",
+      "facility_type": "PHARMACY",
+      "role_code": "assistant",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmacist-1792052601229-pharmacy-1792052601229-290",
+      "user_id": "user-pharmacist-1792052601229",
+      "facility_id": "pharmacy-1792052601229-290",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-pharmtech-1792052601229-pharmacy-1792052601229-290",
+      "user_id": "user-pharmtech-1792052601229",
+      "facility_id": "pharmacy-1792052601229-290",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-assistant-1792052601229-pharmacy-1792052601229-290",
+      "user_id": "user-assistant-1792052601229",
+      "facility_id": "pharmacy-1792052601229-290",
+      "facility_type": "PHARMACY",
+      "role_code": "assistant",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-18T15:36:51.927Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792309783766-571-pharmacy-1792309783765-804",
+      "user_id": "user-admin-1792309783766-571",
+      "facility_id": "pharmacy-1792309783765-804",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-18T07:49:43.766Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792310337304-673-pharmacy-1792310337303-173",
+      "user_id": "user-admin-1792310337304-673",
+      "facility_id": "pharmacy-1792310337303-173",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-18T07:58:57.304Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792311297854-891-pharmacy-1792311297854-704",
+      "user_id": "user-admin-1792311297854-891",
+      "facility_id": "pharmacy-1792311297854-704",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-18T08:14:57.854Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792311660433-390-pharmacy-1792311660432-792",
+      "user_id": "user-admin-1792311660433-390",
+      "facility_id": "pharmacy-1792311660432-792",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-18T08:21:00.433Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-1792479871125-766-pharmacy-1791962027266-876",
+      "user_id": "user-1792479871125-766",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmacist",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-20T07:04:31.125Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-1792480917235-313-pharmacy-1791962027266-876",
+      "user_id": "user-1792480917235-313",
+      "facility_id": "pharmacy-1791962027266-876",
+      "facility_type": "PHARMACY",
+      "role_code": "pharmTech",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-20T07:21:57.235Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792665874298-449-pharmacy-1792665874298-256",
+      "user_id": "user-admin-1792665874298-449",
+      "facility_id": "pharmacy-1792665874298-256",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-22T10:44:34.298Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1792746746008-434-pharmacy-1792746746008-932",
+      "user_id": "user-admin-1792746746008-434",
+      "facility_id": "pharmacy-1792746746008-932",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-10-23T09:12:26.008Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-centre-1794852846821-101-centre-1794852846821-458",
+      "user_id": "user-centre-1794852846821-101",
+      "facility_id": "centre-1794852846821-458",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "professional",
+      "practitioner_subtype": "Counsellor",
+      "department_ids": [],
+      "branch_ids": [
+        "branch-centre-1794852846821-458-main"
+      ],
+      "assigned_corporate_client_ids": [],
+      "status": "suspended",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-16T18:14:06.821Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-centre-1794852846846-332-centre-1794852846846-106",
+      "user_id": "user-centre-1794852846846-332",
+      "facility_id": "centre-1794852846846-106",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "centre_admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "suspended",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-16T18:14:06.846Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    },
+    {
+      "id": "fua-mig-user-admin-1794852846871-901-pharmacy-1794852846871-547",
+      "user_id": "user-admin-1794852846871-901",
+      "facility_id": "pharmacy-1794852846871-547",
+      "facility_type": "PHARMACY",
+      "role_code": "admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "suspended",
+      "assigned_by_id": "system-migration",
+      "assigned_by_name": "AfyaConnect RBAC Migration",
+      "created_at": "2026-11-16T18:14:06.871Z",
+      "updated_at": "2026-11-18T15:36:51.927Z"
+    }
+  ],
+  "sensitiveRoleChangeRequests": [],
+  "clinicalBreakGlassGrants": [],
+  "centrePatientRegistrations": [],
+  "centreClinicalRecords": [],
+  "centrePrescriptions": [],
+  "centreLabRequests": [],
+  "centreCounsellingRecords": [],
+  "corporateWellnessPackages": [],
+  "centreRbacAuditLogs": []
 }

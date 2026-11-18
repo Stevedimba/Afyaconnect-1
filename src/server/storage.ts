@@ -137,6 +137,18 @@ import {
   SubscriptionNotificationRecord,
   MarketplaceFeeConfig,
   MarketplaceFeeAuditRecord,
+  CentreRoleDefinition,
+  CentreDepartment,
+  FacilityUserAssignment,
+  SensitiveRoleChangeRequest,
+  ClinicalBreakGlassGrant,
+  CentrePatientRegistration,
+  CentreClinicalRecord,
+  CentrePrescriptionRecord,
+  CentreLabRequestRecord,
+  CentreCounsellingRecord,
+  CorporateWellnessPackage,
+  CentreRbacAuditLog,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -159,6 +171,7 @@ import {
   DEFAULT_NON_PHARMACY_FEATURES,
   DEFAULT_NON_PHARMACY_PLANS,
 } from '../data/defaultNonPharmacySubscriptions';
+import { DEFAULT_CENTRE_ROLE_DEFINITIONS } from '../data/defaultCentreRbac';
 import {
   INITIAL_PHARMACIES,
   INITIAL_USERS,
@@ -340,6 +353,18 @@ export interface DatabaseState {
   subscriptionNotifications?: SubscriptionNotificationRecord[];
   marketplaceFeeConfig?: MarketplaceFeeConfig;
   marketplaceFeeAudits?: MarketplaceFeeAuditRecord[];
+  centreRoleDefinitions?: CentreRoleDefinition[];
+  centreDepartments?: CentreDepartment[];
+  facilityUserAssignments?: FacilityUserAssignment[];
+  sensitiveRoleChangeRequests?: SensitiveRoleChangeRequest[];
+  clinicalBreakGlassGrants?: ClinicalBreakGlassGrant[];
+  centrePatientRegistrations?: CentrePatientRegistration[];
+  centreClinicalRecords?: CentreClinicalRecord[];
+  centrePrescriptions?: CentrePrescriptionRecord[];
+  centreLabRequests?: CentreLabRequestRecord[];
+  centreCounsellingRecords?: CentreCounsellingRecord[];
+  corporateWellnessPackages?: CorporateWellnessPackage[];
+  centreRbacAuditLogs?: CentreRbacAuditLog[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -558,6 +583,18 @@ class StorageManager {
       subscriptionNotifications: [],
       marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
       marketplaceFeeAudits: [],
+      centreRoleDefinitions: JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS)),
+      centreDepartments: [],
+      facilityUserAssignments: [],
+      sensitiveRoleChangeRequests: [],
+      clinicalBreakGlassGrants: [],
+      centrePatientRegistrations: [],
+      centreClinicalRecords: [],
+      centrePrescriptions: [],
+      centreLabRequests: [],
+      centreCounsellingRecords: [],
+      corporateWellnessPackages: [],
+      centreRbacAuditLogs: [],
     };
   }
 
@@ -687,6 +724,18 @@ class StorageManager {
       subscriptionNotifications: [],
       marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
       marketplaceFeeAudits: [],
+      centreRoleDefinitions: JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS)),
+      centreDepartments: [],
+      facilityUserAssignments: [],
+      sensitiveRoleChangeRequests: [],
+      clinicalBreakGlassGrants: [],
+      centrePatientRegistrations: [],
+      centreClinicalRecords: [],
+      centrePrescriptions: [],
+      centreLabRequests: [],
+      centreCounsellingRecords: [],
+      corporateWellnessPackages: [],
+      centreRbacAuditLogs: [],
     };
   }
 
@@ -828,6 +877,20 @@ class StorageManager {
           this.state.marketplaceFeeConfig = JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG));
         }
         if (!this.state.marketplaceFeeAudits) this.state.marketplaceFeeAudits = [];
+        if (!this.state.centreRoleDefinitions || this.state.centreRoleDefinitions.length === 0) {
+          this.state.centreRoleDefinitions = JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS));
+        }
+        if (!this.state.centreDepartments) this.state.centreDepartments = [];
+        if (!this.state.facilityUserAssignments) this.state.facilityUserAssignments = [];
+        if (!this.state.sensitiveRoleChangeRequests) this.state.sensitiveRoleChangeRequests = [];
+        if (!this.state.clinicalBreakGlassGrants) this.state.clinicalBreakGlassGrants = [];
+        if (!this.state.centrePatientRegistrations) this.state.centrePatientRegistrations = [];
+        if (!this.state.centreClinicalRecords) this.state.centreClinicalRecords = [];
+        if (!this.state.centrePrescriptions) this.state.centrePrescriptions = [];
+        if (!this.state.centreLabRequests) this.state.centreLabRequests = [];
+        if (!this.state.centreCounsellingRecords) this.state.centreCounsellingRecords = [];
+        if (!this.state.corporateWellnessPackages) this.state.corporateWellnessPackages = [];
+        if (!this.state.centreRbacAuditLogs) this.state.centreRbacAuditLogs = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {

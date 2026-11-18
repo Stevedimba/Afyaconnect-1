@@ -35,6 +35,8 @@ import {
   updateFinanceSettings,
   verifyFacilityInvoicePayment,
 } from './financeEngine.ts';
+import { centreRbacEngine, isProfessionalCentreFacility } from './rbac/CentreRbacEngine.ts';
+import { isCentreStaffRole } from '../data/defaultCentreRbac.ts';
 
 interface AuthedReq extends Request {
   user?: UserSession;
@@ -63,10 +65,28 @@ function isFinanceAdmin(user?: UserSession): boolean {
   return Boolean(user && ['superadmin', 'finance_officer'].includes(user.role));
 }
 
-function isFacilityAdmin(user: UserSession | undefined, facilityId: string): boolean {
+function isFacilityAdmin(
+  user: UserSession | undefined,
+  facilityId: string,
+  action: 'READ' | 'CREATE' | 'UPDATE' = 'READ'
+): boolean {
   if (!user) return false;
+  if (user.status && user.status !== 'active') return false;
   if (isFinanceAdmin(user)) return true;
-  if (['admin', 'centre_admin'].includes(user.role) && user.pharmacy_id === facilityId) return true;
+
+  const db = storageManager.getState();
+  const fac = db.pharmacies.find((p) => p.id === facilityId);
+  if (isProfessionalCentreFacility(fac) || isCentreStaffRole(user.role)) {
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId,
+      category: action === 'READ' ? 'billing' : 'payments',
+      action,
+    });
+    return auth.allowed;
+  }
+
+  if (user.role === 'admin' && user.pharmacy_id === facilityId) return true;
   return false;
 }
 
@@ -415,7 +435,7 @@ financeRouter.get('/api/finance/disputes', (req: AuthedReq, res: Response) => {
   if (isFinanceAdmin(user)) {
     return res.json({ disputes: db.financeDisputes, refunds: db.refundTransactions || [] });
   }
-  if (['admin', 'centre_admin'].includes(user.role)) {
+  if (['admin', 'centre_owner', 'centre_admin', 'centre_finance_officer'].includes(user.role)) {
     return res.json({
       disputes: db.financeDisputes!.filter((d) => d.facility_id === user.pharmacy_id),
       refunds: (db.refundTransactions || []).filter((r) => r.pharmacy_id === user.pharmacy_id),
@@ -427,7 +447,7 @@ financeRouter.get('/api/finance/disputes', (req: AuthedReq, res: Response) => {
 financeRouter.post('/api/finance/disputes', (req: AuthedReq, res: Response) => {
   const user = resolveActor(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (!['superadmin', 'finance_officer', 'admin', 'centre_admin', 'patient'].includes(user.role)) {
+  if (!['superadmin', 'finance_officer', 'admin', 'centre_owner', 'centre_admin', 'centre_finance_officer', 'patient'].includes(user.role)) {
     return res.status(403).json({ error: 'Forbidden.' });
   }
 
@@ -769,7 +789,7 @@ financeRouter.get('/api/finance/facility/:facilityId/summary', (req: AuthedReq, 
 financeRouter.post('/api/finance/facility/:facilityId/invoices/:invoiceId/submit-payment', (req: AuthedReq, res: Response) => {
   const user = resolveActor(req);
   const { facilityId, invoiceId } = req.params;
-  if (!isFacilityAdmin(user, facilityId)) {
+  if (!isFacilityAdmin(user, facilityId, 'CREATE')) {
     return res.status(403).json({ error: 'Forbidden.' });
   }
   const { submitted_amount_kes, payment_channel = 'mpesa_paybill', external_payment_ref, evidence_url, evidence_filename } =
@@ -798,7 +818,7 @@ financeRouter.post('/api/finance/facility/:facilityId/invoices/:invoiceId/submit
 financeRouter.post('/api/finance/facility/:facilityId/destinations', (req: AuthedReq, res: Response) => {
   const user = resolveActor(req);
   const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId)) return res.status(403).json({ error: 'Forbidden.' });
+  if (!isFacilityAdmin(user, facilityId, 'CREATE')) return res.status(403).json({ error: 'Forbidden.' });
   const fac = storageManager.getState().pharmacies.find((p) => p.id === facilityId);
   if (!fac) return res.status(404).json({ error: 'Facility not found.' });
 
@@ -825,7 +845,7 @@ financeRouter.post('/api/finance/facility/:facilityId/destinations', (req: Authe
 financeRouter.post('/api/finance/facility/:facilityId/withdrawals', (req: AuthedReq, res: Response) => {
   const user = resolveActor(req);
   const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId)) {
+  if (!isFacilityAdmin(user, facilityId, 'CREATE')) {
     return res.status(403).json({ error: 'Forbidden: Cross-facility withdrawal denied.' });
   }
   const { destination_id, requested_amount_kes } = req.body || {};
@@ -972,7 +992,7 @@ financeRouter.post('/api/finance/rider/withdrawals', (req: AuthedReq, res: Respo
 financeRouter.get('/api/finance/corporate-portal/overview', (req: AuthedReq, res: Response) => {
   const user = resolveActor(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (!['superadmin', 'finance_officer', 'admin', 'centre_admin', 'corporate_admin'].includes(user.role)) {
+  if (!['superadmin', 'finance_officer', 'admin', 'centre_owner', 'centre_admin', 'centre_finance_officer', 'corporate_account_manager', 'corporate_admin'].includes(user.role)) {
     return res.status(403).json({ error: 'Forbidden.' });
   }
 

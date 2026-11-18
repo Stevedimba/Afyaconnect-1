@@ -47,8 +47,13 @@ import {
   PlatformServiceCategory,
   CorporateClient,
   CorporateInvoice,
+  CentreRbacAuditLog,
+  CentreRoleCode,
+  CentreRoleDefinition,
+  Role,
 } from '../../types';
 import { api } from '../../services/api';
+import { ALL_PERMISSION_ACTIONS, CENTRE_PERMISSION_CATEGORIES } from '../../data/defaultCentreRbac';
 import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
 import { CreateUserModal } from '../users/CreateUserModal';
 import { PerformanceMetricsDashboard } from './PerformanceMetricsDashboard';
@@ -143,6 +148,33 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     appointments: any[];
     privacy_notice: string;
   } | null>(null);
+  const [saCentreRbac, setSaCentreRbac] = useState<{
+    centres: Array<{
+      facility_id: string;
+      name: string;
+      pharmacy_code: string;
+      county: string;
+      registration_status: string;
+      facility_status: string;
+      subscription_status: string;
+      staff_count: number;
+      active_staff_count: number;
+      admins_and_owners: Array<{
+        user_id: string;
+        name: string;
+        email: string;
+        role_code: Role;
+        status: string;
+      }>;
+      break_glass_count: number;
+      denied_security_events: number;
+    }>;
+    role_definitions: CentreRoleDefinition[];
+    recent_security_events: CentreRbacAuditLog[];
+    privacy_notice: string;
+  } | null>(null);
+  const [selectedGlobalRoleCode, setSelectedGlobalRoleCode] = useState<CentreRoleCode>('receptionist');
+  const [roleTemplateNotice, setRoleTemplateNotice] = useState<string | null>(null);
   const [governanceLoading, setGovernanceLoading] = useState(false);
 
   const pendingApprovals = pharmacies.filter(
@@ -209,6 +241,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           setSaCorporateOverview(corp);
           setSaConsultOverview(cons);
         })
+        .finally(() => setGovernanceLoading(false));
+    } else if (effectiveTab === 'centre_rbac') {
+      setGovernanceLoading(true);
+      api
+        .getSuperAdminCentreRbacOverview()
+        .then((res) => setSaCentreRbac(res))
+        .catch(() => {})
         .finally(() => setGovernanceLoading(false));
     }
   }, [effectiveTab]);
@@ -367,6 +406,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'professionals_review', label: 'Practitioner Verification', icon: Stethoscope },
             { id: 'facility_governance', label: 'Categories & Services', icon: Layers },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: Briefcase },
+            { id: 'centre_rbac', label: 'Centre RBAC & Privacy', icon: ShieldCheck },
             { id: 'finance:dashboard', label: 'Finance & Wallets', icon: Wallet },
             { id: 'growth:executive', label: 'Growth & Success Centre', icon: TrendingUp },
             { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: FileText },
@@ -942,6 +982,306 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      ) : effectiveTab === 'centre_rbac' ? (
+        <div className="space-y-6">
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-2.5 text-xs text-emerald-950">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">SuperAdmin Clinical Tenancy &amp; ODPC Privacy Isolation</p>
+              <p className="text-[11px] text-emerald-800 mt-0.5">
+                {saCentreRbac?.privacy_notice ||
+                  'SuperAdmin governs Professional Centre tenant status, facility ownership, global RBAC role templates, and security telemetry. Confidential clinical consultation notes, diagnoses, prescriptions, and therapy narratives are strictly inaccessible.'}
+              </p>
+            </div>
+          </div>
+
+          {roleTemplateNotice && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-medium">
+              {roleTemplateNotice}
+            </div>
+          )}
+
+          {/* Professional Centres Oversight Table */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Professional Centres RBAC &amp; Compliance Oversight ({saCentreRbac?.centres?.length || 0})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Monitor facility status, active staff counts, owners/admins, Break-Glass alerts, and denied security events.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setGovernanceLoading(true);
+                  api
+                    .getSuperAdminCentreRbacOverview()
+                    .then((res) => setSaCentreRbac(res))
+                    .finally(() => setGovernanceLoading(false));
+                }}
+                className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Refresh Oversight
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
+                  <tr>
+                    <th className="px-4 py-3">Professional Centre</th>
+                    <th className="px-4 py-3">Status &amp; Subscription</th>
+                    <th className="px-4 py-3">Authorized Owners &amp; Admins</th>
+                    <th className="px-4 py-3 text-right">Staff (Active/Total)</th>
+                    <th className="px-4 py-3 text-right">Break-Glass / Denials</th>
+                    <th className="px-4 py-3 text-right">Governance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {governanceLoading && !saCentreRbac ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        Loading Professional Centre RBAC telemetry...
+                      </td>
+                    </tr>
+                  ) : (saCentreRbac?.centres || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        No Professional Centres registered yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (saCentreRbac?.centres || []).map((c) => (
+                      <tr key={c.facility_id} className="hover:bg-slate-50">
+                        <td className="px-4 py-3">
+                          <p className="font-bold text-slate-900">{c.name}</p>
+                          <p className="text-[11px] font-mono text-slate-500">
+                            {c.pharmacy_code} · {c.county}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-[11px]">
+                          <p className="font-bold uppercase text-slate-800">{c.facility_status}</p>
+                          <p className="text-slate-500">
+                            Reg: {c.registration_status} · Sub: {c.subscription_status}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-[11px]">
+                          {c.admins_and_owners.length === 0 ? (
+                            <span className="text-slate-400">No owner/admin mapped</span>
+                          ) : (
+                            c.admins_and_owners.map((ao) => (
+                              <p key={ao.user_id} className="text-slate-700">
+                                {ao.name} ({ao.role_code}) · <span className="font-mono">{ao.email}</span>
+                              </p>
+                            ))
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                          {c.active_staff_count} / {c.staff_count}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-[11px]">
+                          <span className="text-amber-700 font-bold">{c.break_glass_count} BG</span> ·{' '}
+                          <span className="text-rose-700 font-bold">{c.denied_security_events} 403</span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextStatus = c.facility_status === 'active' ? 'suspended' : 'active';
+                              await api.suspendSuperAdminCentre(c.facility_id, nextStatus);
+                              const refreshed = await api.getSuperAdminCentreRbacOverview();
+                              setSaCentreRbac(refreshed);
+                              onRefresh();
+                            }}
+                            className={`px-3 py-1.5 rounded-lg font-semibold text-[11px] cursor-pointer whitespace-nowrap ${
+                              c.facility_status === 'active'
+                                ? 'border border-rose-300 text-rose-700 hover:bg-rose-50'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }`}
+                          >
+                            {c.facility_status === 'active' ? 'Suspend Centre' : 'Reactivate Centre'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Global 11-Role Template Editor */}
+          {saCentreRbac && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 text-xs">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Global Professional Centre RBAC Role Templates</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Configure platform-wide permission defaults for any of the 11 Centre roles. Changes take effect dynamically on active sessions.
+                  </p>
+                </div>
+                <select
+                  value={selectedGlobalRoleCode}
+                  onChange={(e) => setSelectedGlobalRoleCode(e.target.value as CentreRoleCode)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
+                >
+                  {saCentreRbac.role_definitions.map((r) => (
+                    <option key={r.role_code} value={r.role_code}>
+                      {r.display_name} ({r.role_code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {(() => {
+                const activeRoleDef = saCentreRbac.role_definitions.find(
+                  (r) => r.role_code === selectedGlobalRoleCode
+                );
+                if (!activeRoleDef) return null;
+                return (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                      <div>
+                        <p className="font-bold text-slate-900">{activeRoleDef.display_name}</p>
+                        <p className="text-[11px] text-slate-600">{activeRoleDef.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await api.updateSuperAdminCentreRbacRole(activeRoleDef.role_code, {
+                            default_permissions: activeRoleDef.default_permissions,
+                            requires_owner_approval_to_assign: activeRoleDef.requires_owner_approval_to_assign,
+                          });
+                          setSaCentreRbac((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  role_definitions: prev.role_definitions.map((r) =>
+                                    r.role_code === res.role.role_code ? res.role : r
+                                  ),
+                                }
+                              : prev
+                          );
+                          setRoleTemplateNotice(
+                            `Saved live RBAC template for ${res.role.display_name}. Active staff permissions updated.`
+                          );
+                        }}
+                        className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Save Template Changes
+                      </button>
+                    </div>
+
+                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                          <tr>
+                            <th className="py-2 px-3">Category</th>
+                            {ALL_PERMISSION_ACTIONS.map((act) => (
+                              <th key={act} className="py-2 px-2 text-center">
+                                {act}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {CENTRE_PERMISSION_CATEGORIES.map((cat) => {
+                            const entry = activeRoleDef.default_permissions.find(
+                              (p) => p.category === cat.id
+                            );
+                            return (
+                              <tr key={cat.id}>
+                                <td className="py-2 px-3 font-semibold text-slate-800">{cat.label}</td>
+                                {ALL_PERMISSION_ACTIONS.map((act) => {
+                                  const checked = Boolean(entry?.actions.includes(act));
+                                  return (
+                                    <td key={act} className="py-2 px-2 text-center">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={(e) => {
+                                          const nextPerms = [...activeRoleDef.default_permissions];
+                                          const idx = nextPerms.findIndex((p) => p.category === cat.id);
+                                          if (idx >= 0) {
+                                            const cur = nextPerms[idx];
+                                            const nextActions = e.target.checked
+                                              ? Array.from(new Set([...cur.actions, act]))
+                                              : cur.actions.filter((x) => x !== act);
+                                            nextPerms[idx] = { ...cur, actions: nextActions };
+                                          } else if (e.target.checked) {
+                                            nextPerms.push({
+                                              category: cat.id,
+                                              actions: [act],
+                                              scope: 'entire_facility',
+                                              clinical_restricted: cat.is_clinical,
+                                            });
+                                          }
+                                          setSaCentreRbac((prev) =>
+                                            prev
+                                              ? {
+                                                  ...prev,
+                                                  role_definitions: prev.role_definitions.map((r) =>
+                                                    r.role_code === activeRoleDef.role_code
+                                                      ? { ...r, default_permissions: nextPerms }
+                                                      : r
+                                                  ),
+                                                }
+                                              : prev
+                                          );
+                                        }}
+                                      />
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Recent RBAC Security & Break-Glass Events */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-xs">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+              <h3 className="font-bold text-slate-900">
+                Recent Cross-Tenant RBAC Security Events &amp; Break-Glass Alerts ({saCentreRbac?.recent_security_events?.length || 0})
+              </h3>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {(saCentreRbac?.recent_security_events || []).length === 0 ? (
+                <div className="p-6 text-center text-slate-500">No denied access or Break-Glass alerts recorded.</div>
+              ) : (
+                (saCentreRbac?.recent_security_events || []).slice(0, 25).map((ev) => (
+                  <div key={ev.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-slate-900">
+                        {ev.user_name} ({ev.user_role}) · {ev.action} · {ev.resource}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {ev.facility_name || ev.facility_id} · {ev.timestamp.slice(0, 19).replace('T', ' ')}
+                        {ev.emergency_reason ? ` · Reason: ${ev.emergency_reason}` : ''}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-bold uppercase text-[11px] ${
+                        ev.outcome === 'denied' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {ev.outcome === 'denied' ? 'DENIED (403)' : 'BREAK-GLASS'}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

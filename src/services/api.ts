@@ -169,6 +169,25 @@ import {
   SubscriptionNotificationRecord,
   MarketplaceFeeConfig,
   MarketplaceFeeAuditRecord,
+  FacilityCategoryType,
+  CentreRoleCode,
+  PractitionerSubtype,
+  CentrePermissionCategory,
+  PermissionAction,
+  CentrePermissionEntry,
+  CentreRoleDefinition,
+  CentreDepartment,
+  FacilityUserAssignment,
+  SensitiveRoleChangeRequest,
+  ClinicalBreakGlassGrant,
+  CentrePatientRegistration,
+  CentreClinicalRecord,
+  CentrePrescriptionRecord,
+  CentreLabRequestRecord,
+  CentreCounsellingRecord,
+  CorporateWellnessPackage,
+  CentreRbacAuditLog,
+  ResolvedCentreRbacContext,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -6503,6 +6522,632 @@ export const api = {
     total_marketplace_fees_kes: number;
   }> {
     const res = await fetch('/api/non-pharmacy-subscriptions/superadmin/reports', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // PROFESSIONAL CENTRE RBAC & CLINICAL PRIVACY API
+  // ==========================================
+
+  async getMyFacilities(): Promise<{
+    facilities: Array<{
+      facility_id: string;
+      facility_name: string;
+      pharmacy_code: string;
+      facility_type: FacilityCategoryType;
+      role_code: Role;
+      practitioner_subtype?: PractitionerSubtype;
+      department_ids?: string[];
+      branch_ids?: string[];
+      status: string;
+    }>;
+  }> {
+    const res = await fetch('/api/auth/my-facilities', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async switchFacility(facilityId: string): Promise<{
+    success: boolean;
+    facility: PharmacyTenant;
+    facility_type: FacilityCategoryType;
+    role_code: Role;
+    assignment?: FacilityUserAssignment;
+  }> {
+    const res = await fetch('/api/auth/switch-facility', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ facility_id: facilityId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreMyPermissions(facilityId: string): Promise<{
+    context: ResolvedCentreRbacContext;
+    role_definitions: CentreRoleDefinition[];
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/rbac/my-permissions`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreStaff(facilityId: string): Promise<{
+    staff: Array<
+      UserSession & {
+        assignment: FacilityUserAssignment | null;
+        effective_role: Role;
+        assignment_status: string;
+        practitioner_subtype?: PractitionerSubtype;
+        department_ids: string[];
+        branch_ids: string[];
+        assigned_corporate_client_ids: string[];
+      }
+    >;
+    pending_role_requests: SensitiveRoleChangeRequest[];
+    role_definitions: CentreRoleDefinition[];
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/staff`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentreStaff(
+    facilityId: string,
+    payload: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      role_code: CentreRoleCode;
+      practitioner_subtype?: PractitionerSubtype;
+      department_ids?: string[];
+      branch_ids?: string[];
+      assigned_corporate_client_ids?: string[];
+      employee_id?: string;
+      temp_password?: string;
+      existing_user_id?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    staff: UserSession & { assignment: FacilityUserAssignment };
+    assignment: FacilityUserAssignment;
+    onboarding_notice?: string;
+  }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/staff`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCentreStaff(
+    facilityId: string,
+    userId: string,
+    payload: {
+      name?: string;
+      phone?: string;
+      role_code?: CentreRoleCode;
+      practitioner_subtype?: PractitionerSubtype;
+      department_ids?: string[];
+      branch_ids?: string[];
+      assigned_corporate_client_ids?: string[];
+      custom_permission_overrides?: CentrePermissionEntry[];
+      justification?: string;
+    }
+  ): Promise<{
+    success?: boolean;
+    pending_owner_approval?: boolean;
+    request?: SensitiveRoleChangeRequest;
+    message?: string;
+    staff?: UserSession & { assignment: FacilityUserAssignment };
+    assignment?: FacilityUserAssignment;
+  }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/staff/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reviewCentreRoleChangeRequest(
+    facilityId: string,
+    reqId: string,
+    payload: { decision: 'approve' | 'reject'; notes?: string }
+  ): Promise<{ success: boolean; request: SensitiveRoleChangeRequest }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/role-change-requests/${encodeURIComponent(reqId)}/review`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCentreStaffStatus(
+    facilityId: string,
+    userId: string,
+    status: 'active' | 'suspended' | 'deactivated'
+  ): Promise<{ success: boolean; user: UserSession; assignment?: FacilityUserAssignment }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/staff/${encodeURIComponent(userId)}/status`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify({ status }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async resetCentreStaffPassword(
+    facilityId: string,
+    userId: string
+  ): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/staff/${encodeURIComponent(userId)}/reset-password`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreDepartments(facilityId: string): Promise<{ departments: CentreDepartment[] }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/departments`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentreDepartment(
+    facilityId: string,
+    payload: {
+      name: string;
+      code?: string;
+      category?: CentreDepartment['category'];
+      head_user_id?: string;
+      head_name?: string;
+      branch_id?: string;
+    }
+  ): Promise<{ success: boolean; department: CentreDepartment }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/departments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentrePatients(facilityId: string): Promise<{ patients: CentrePatientRegistration[] }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentrePatient(
+    facilityId: string,
+    payload: {
+      full_name: string;
+      phone: string;
+      email?: string;
+      date_of_birth?: string;
+      gender?: string;
+      emergency_contact_name?: string;
+      emergency_contact_phone?: string;
+      corporate_client_id?: string;
+      department_id?: string;
+      assigned_practitioner_id?: string;
+    }
+  ): Promise<{ success: boolean; patient: CentrePatientRegistration }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/patients`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCentrePatientTriage(
+    facilityId: string,
+    patientId: string,
+    vitals: {
+      systolic_bp?: number;
+      diastolic_bp?: number;
+      pulse_bpm?: number;
+      temperature_c?: number;
+      weight_kg?: number;
+      triage_priority?: 'routine' | 'priority' | 'urgent';
+      triage_notes?: string;
+    }
+  ): Promise<{ success: boolean; patient: CentrePatientRegistration }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/patients/${encodeURIComponent(patientId)}/triage`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify(vitals),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreClinicalRecords(
+    facilityId: string,
+    patientId?: string
+  ): Promise<{ records: CentreClinicalRecord[]; via_break_glass?: boolean }> {
+    const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/records${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentreClinicalRecord(
+    facilityId: string,
+    payload: {
+      patient_id: string;
+      appointment_id?: string;
+      department_id?: string;
+      record_type?: CentreClinicalRecord['record_type'];
+      chief_complaint: string;
+      clinical_findings?: string;
+      diagnosis_summary?: string;
+      icd10_code?: string;
+      confidential_clinical_notes?: string;
+      treatment_plan?: string;
+      follow_up_date?: string;
+      follow_up_instructions?: string;
+    }
+  ): Promise<{ success: boolean; record: CentreClinicalRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/records`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreClinicalPrescriptions(
+    facilityId: string,
+    patientId?: string
+  ): Promise<{ prescriptions: CentrePrescriptionRecord[] }> {
+    const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/prescriptions${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentreClinicalPrescription(
+    facilityId: string,
+    payload: {
+      patient_id: string;
+      appointment_id?: string;
+      medications: CentrePrescriptionRecord['medications'];
+      clinical_indication?: string;
+    }
+  ): Promise<{ success: boolean; prescription: CentrePrescriptionRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/prescriptions`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreLabRequests(
+    facilityId: string,
+    patientId?: string
+  ): Promise<{ lab_requests: CentreLabRequestRecord[] }> {
+    const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/lab-requests${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentreLabRequest(
+    facilityId: string,
+    payload: {
+      patient_id: string;
+      appointment_id?: string;
+      test_panel: string;
+      urgency?: 'routine' | 'urgent' | 'stat';
+      specimen_type?: string;
+    }
+  ): Promise<{ success: boolean; lab_request: CentreLabRequestRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/lab-requests`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreCounsellingRecords(
+    facilityId: string,
+    patientId?: string
+  ): Promise<{ counselling_records: CentreCounsellingRecord[] }> {
+    const qs = patientId ? `?patient_id=${encodeURIComponent(patientId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/counselling${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCentreCounsellingRecord(
+    facilityId: string,
+    payload: {
+      patient_id: string;
+      appointment_id?: string;
+      modality?: CentreCounsellingRecord['modality'];
+      session_number?: number;
+      session_theme: string;
+      confidential_therapy_notes: string;
+      risk_assessment_level?: 'low' | 'moderate' | 'high';
+      next_session_date?: string;
+    }
+  ): Promise<{ success: boolean; counselling_record: CentreCounsellingRecord }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/counselling`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreBreakGlassGrants(facilityId: string): Promise<{ grants: ClinicalBreakGlassGrant[] }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/break-glass`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async requestCentreBreakGlass(
+    facilityId: string,
+    payload: {
+      patient_id?: string;
+      appointment_id?: string;
+      reason: string;
+      duration_minutes?: number;
+    }
+  ): Promise<{ success: boolean; grant: ClinicalBreakGlassGrant; message: string }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/break-glass`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async revokeCentreBreakGlass(
+    facilityId: string,
+    grantId: string
+  ): Promise<{ success: boolean; grant: ClinicalBreakGlassGrant }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/clinical/break-glass/${encodeURIComponent(grantId)}/revoke`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCorporateWellnessPackages(facilityId: string): Promise<{ packages: CorporateWellnessPackage[] }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/corporate/wellness-packages`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCorporateWellnessPackage(
+    facilityId: string,
+    payload: {
+      corporate_client_id: string;
+      package_name: string;
+      covered_services?: string[];
+      annual_benefit_per_employee_kes?: number;
+      sessions_per_employee?: number;
+      cohort_department?: string;
+      start_date?: string;
+      end_date?: string;
+    }
+  ): Promise<{ success: boolean; package: CorporateWellnessPackage }> {
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/corporate/wellness-packages`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCorporateUtilizationReport(
+    facilityId: string,
+    corporateClientId?: string
+  ): Promise<{
+    k_anonymity_threshold: number;
+    privacy_guarantee: string;
+    generated_at: string;
+    organizations: Array<{
+      corporate_client_id: string;
+      organization_name: string;
+      status: string;
+      enrolled_employees: number | string;
+      active_employees: number | string;
+      utilizing_employees: number | string;
+      k_anonymity_suppressed: boolean;
+      suppression_threshold: number;
+      suppression_notice: string;
+      total_corporate_spend_kes: number;
+      credit_limit_kes: number;
+      current_balance_kes: number;
+      active_wellness_packages_count: number;
+      service_utilization_breakdown: Array<{
+        service_category: string;
+        sessions_count: number | string;
+        total_covered_kes: number | string;
+        suppressed: boolean;
+      }>;
+    }>;
+  }> {
+    const qs = corporateClientId ? `?corporate_client_id=${encodeURIComponent(corporateClientId)}` : '';
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/corporate/utilization-report${qs}`,
+      { headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCentreAuditLogs(
+    facilityId: string,
+    userId?: string
+  ): Promise<{ logs: CentreRbacAuditLog[] }> {
+    const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : '';
+    const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/audit-logs${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminCentreRbacOverview(): Promise<{
+    centres: Array<{
+      facility_id: string;
+      name: string;
+      pharmacy_code: string;
+      county: string;
+      registration_status: string;
+      facility_status: string;
+      subscription_status: string;
+      staff_count: number;
+      active_staff_count: number;
+      admins_and_owners: Array<{
+        user_id: string;
+        name: string;
+        email: string;
+        role_code: Role;
+        status: string;
+      }>;
+      break_glass_count: number;
+      denied_security_events: number;
+    }>;
+    role_definitions: CentreRoleDefinition[];
+    recent_security_events: CentreRbacAuditLog[];
+    privacy_notice: string;
+  }> {
+    const res = await fetch('/api/superadmin/centre-rbac/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminCentreRbacRoles(): Promise<{ roles: CentreRoleDefinition[] }> {
+    const res = await fetch('/api/superadmin/centre-rbac/roles', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateSuperAdminCentreRbacRole(
+    roleCode: CentreRoleCode,
+    payload: {
+      display_name?: string;
+      description?: string;
+      default_permissions?: CentrePermissionEntry[];
+      requires_owner_approval_to_assign?: boolean;
+    }
+  ): Promise<{ success: boolean; role: CentreRoleDefinition }> {
+    const res = await fetch(`/api/superadmin/centre-rbac/roles/${encodeURIComponent(roleCode)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async suspendSuperAdminCentre(
+    facilityId: string,
+    status: 'active' | 'suspended'
+  ): Promise<{ success: boolean; facility: PharmacyTenant }> {
+    const res = await fetch(
+      `/api/superadmin/centre-rbac/centres/${encodeURIComponent(facilityId)}/suspend`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify({ status }),
+      }
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;

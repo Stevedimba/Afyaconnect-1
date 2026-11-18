@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import {
+  CentrePermissionCategory,
   CorporateClient,
   CorporateEligibilityCheckResult,
   CorporateInvoice,
@@ -8,6 +9,7 @@ import {
   CorporateServiceCategory,
   CorporateServiceEntitlement,
   CorporateTransaction,
+  PermissionAction,
   Role,
   UserSession,
 } from '../types/index.ts';
@@ -22,6 +24,8 @@ import {
   isNonPharmacyFacility,
   professionalSubscriptionEngine,
 } from './subscription/ProfessionalSubscriptionEngine.ts';
+import { centreRbacEngine, isProfessionalCentreFacility } from './rbac/CentreRbacEngine.ts';
+import { isCentreStaffRole } from '../data/defaultCentreRbac.ts';
 
 export const corporateRouter = express.Router();
 
@@ -99,10 +103,62 @@ function phonesMatch(a?: string, b?: string): boolean {
 
 function isFacilityAdminOrStaff(user: UserSession | undefined, facilityId?: string): boolean {
   if (!user) return false;
+  if (user.status && user.status !== 'active') return false;
   if (user.role === 'superadmin') return true;
   if (user.role === 'patient' || user.role === 'courier') return false;
   if (!facilityId) return true;
+  const assignments = centreRbacEngine.getUserFacilityAssignments(user.id);
+  if (assignments.length > 0) {
+    return assignments.some((a) => a.facility_id === facilityId && a.status === 'active');
+  }
   return user.pharmacy_id === facilityId;
+}
+
+function authorizeCorporateOperation(
+  user: UserSession | undefined,
+  facilityId: string | undefined,
+  category: CentrePermissionCategory,
+  action: PermissionAction,
+  corporateClientId?: string
+): { allowed: true; assignedCorporateIds?: string[] } | { allowed: false; status: number; error: string } {
+  if (!user) return { allowed: false, status: 401, error: 'Authentication required.' };
+  if (user.status && user.status !== 'active') {
+    return { allowed: false, status: 403, error: `Account is ${user.status}. Access denied.` };
+  }
+  if (user.role === 'superadmin') return { allowed: true };
+  if (user.role === 'patient' || user.role === 'courier') {
+    return { allowed: false, status: 403, error: 'Facility staff or SuperAdmin role required.' };
+  }
+
+  const targetFacId = facilityId || user.pharmacy_id;
+  const db = ensureCorporateCollections();
+  const fac = db.pharmacies.find((p) => p.id === targetFacId);
+
+  if (isProfessionalCentreFacility(fac) || isCentreStaffRole(user.role)) {
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId: targetFacId,
+      category,
+      action,
+      target: corporateClientId ? { corporate_client_id: corporateClientId } : undefined,
+    });
+    if (!auth.allowed) {
+      return { allowed: false, status: auth.status, error: auth.error };
+    }
+    return {
+      allowed: true,
+      assignedCorporateIds:
+        auth.context.assigned_corporate_client_ids.length > 0
+          ? auth.context.assigned_corporate_client_ids
+          : undefined,
+    };
+  }
+
+  // Existing Pharmacy facility authorization preserved intact
+  if (!isFacilityAdminOrStaff(user, targetFacId)) {
+    return { allowed: false, status: 403, error: 'Cross-facility access denied for corporate client records.' };
+  }
+  return { allowed: true };
 }
 
 function recordCorporateAudit(
@@ -589,15 +645,20 @@ corporateRouter.get('/api/corporate/clients', (req: AuthedReq, res: Response) =>
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
   const requestedFacilityId = (req.query.facility_id as string) || user.pharmacy_id;
-  if (user.role !== 'superadmin' && requestedFacilityId !== user.pharmacy_id) {
-    return res.status(403).json({ error: 'Cross-facility access denied for corporate client records.' });
+  const auth = authorizeCorporateOperation(user, requestedFacilityId, 'corporate_clients', 'READ');
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const db = ensureCorporateCollections();
-  const clients =
+  let clients =
     user.role === 'superadmin' && (!req.query.facility_id || req.query.facility_id === 'all')
       ? db.corporateClients
       : db.corporateClients.filter((c) => c.facility_id === requestedFacilityId);
+
+  if (auth.assignedCorporateIds && auth.assignedCorporateIds.length > 0) {
+    clients = clients.filter((c) => auth.assignedCorporateIds!.includes(c.id));
+  }
 
   const enriched = clients.map((c) => {
     const members = db.corporateMembers.filter((m) => m.corporate_client_id === c.id);
@@ -625,8 +686,9 @@ corporateRouter.post('/api/corporate/clients', (req: AuthedReq, res: Response) =
 
   const body = req.body || {};
   const facilityId = user.role === 'superadmin' && body.facility_id ? body.facility_id : user.pharmacy_id;
-  if (!isFacilityAdminOrStaff(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-facility corporate creation denied.' });
+  const auth = authorizeCorporateOperation(user, facilityId, 'corporate_clients', 'CREATE');
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const {
@@ -763,8 +825,9 @@ corporateRouter.patch('/api/corporate/clients/:clientId', (req: AuthedReq, res: 
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === req.params.clientId);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, client.facility_id, 'corporate_clients', 'UPDATE', client.id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
   const fac = db.pharmacies.find((p) => p.id === client.facility_id);
   if (isNonPharmacyFacility(fac)) {
@@ -818,8 +881,9 @@ corporateRouter.put('/api/corporate/clients/:clientId/entitlements', (req: Authe
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === req.params.clientId);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, client.facility_id, 'corporate_clients', 'UPDATE', client.id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
   const fac = db.pharmacies.find((p) => p.id === client.facility_id);
   if (isNonPharmacyFacility(fac)) {
@@ -878,8 +942,9 @@ corporateRouter.get('/api/corporate/clients/:clientId/members', (req: AuthedReq,
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === req.params.clientId);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, client.facility_id, 'employee_enrolment', 'READ', client.id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const { status, search } = req.query;
@@ -916,8 +981,9 @@ corporateRouter.post('/api/corporate/clients/:clientId/members', (req: AuthedReq
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === req.params.clientId);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, client.facility_id, 'employee_enrolment', 'CREATE', client.id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
   const fac = db.pharmacies.find((p) => p.id === client.facility_id);
   if (isNonPharmacyFacility(fac)) {
@@ -994,8 +1060,9 @@ corporateRouter.post('/api/corporate/clients/:clientId/members/bulk-import', (re
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === req.params.clientId);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, client.facility_id, 'employee_enrolment', 'CREATE', client.id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
   const fac = db.pharmacies.find((p) => p.id === client.facility_id);
   if (isNonPharmacyFacility(fac)) {
@@ -1110,8 +1177,9 @@ corporateRouter.patch('/api/corporate/clients/:clientId/members/:memberId', (req
     (m) => m.id === req.params.memberId && m.corporate_client_id === req.params.clientId
   );
   if (!member) return res.status(404).json({ error: 'Corporate member not found.' });
-  if (!isFacilityAdminOrStaff(user, member.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const authPatch = authorizeCorporateOperation(user, member.facility_id, 'employee_enrolment', 'UPDATE', member.corporate_client_id);
+  if (!authPatch.allowed) {
+    return res.status(authPatch.status).json({ error: authPatch.error });
   }
 
   const fields = [
@@ -1152,8 +1220,9 @@ corporateRouter.delete('/api/corporate/clients/:clientId/members/:memberId', (re
     (m) => m.id === req.params.memberId && m.corporate_client_id === req.params.clientId
   );
   if (idx < 0) return res.status(404).json({ error: 'Corporate member not found.' });
-  if (!isFacilityAdminOrStaff(user, db.corporateMembers[idx].facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const authDel = authorizeCorporateOperation(user, db.corporateMembers[idx].facility_id, 'employee_enrolment', 'DELETE', db.corporateMembers[idx].corporate_client_id);
+  if (!authDel.allowed) {
+    return res.status(authDel.status).json({ error: authDel.error });
   }
 
   const [removed] = db.corporateMembers.splice(idx, 1);
@@ -1168,8 +1237,9 @@ corporateRouter.post('/api/corporate/clients/:clientId/members/remove-expired', 
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === req.params.clientId);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const authRem = authorizeCorporateOperation(user, client.facility_id, 'employee_enrolment', 'UPDATE', client.id);
+  if (!authRem.allowed) {
+    return res.status(authRem.status).json({ error: authRem.error });
   }
 
   const current = todayISO();
@@ -1208,8 +1278,11 @@ corporateRouter.post('/api/corporate/charges', (req: AuthedReq, res: Response) =
     return res.status(400).json({ error: 'facility_id and gross_amount_kes are required.' });
   }
 
-  if (user.role !== 'patient' && !isFacilityAdminOrStaff(user, targetFacilityId)) {
-    return res.status(403).json({ error: 'Cross-facility charge denied.' });
+  if (user.role !== 'patient') {
+    const auth = authorizeCorporateOperation(user, targetFacilityId, 'billing', 'CREATE', corporate_client_id);
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error });
+    }
   }
 
   const charge = executeAtomicCorporateCharge({
@@ -1254,8 +1327,9 @@ corporateRouter.get('/api/corporate/transactions', (req: AuthedReq, res: Respons
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
   const requestedFacilityId = (req.query.facility_id as string) || user.pharmacy_id;
-  if (user.role !== 'superadmin' && requestedFacilityId !== user.pharmacy_id) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, requestedFacilityId, 'billing', 'READ');
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const db = ensureCorporateCollections();
@@ -1264,6 +1338,9 @@ corporateRouter.get('/api/corporate/transactions', (req: AuthedReq, res: Respons
       ? db.corporateTransactions
       : db.corporateTransactions.filter((t) => t.facility_id === requestedFacilityId);
 
+  if (auth.assignedCorporateIds && auth.assignedCorporateIds.length > 0) {
+    txs = txs.filter((t) => auth.assignedCorporateIds!.includes(t.corporate_client_id));
+  }
   if (req.query.corporate_client_id && req.query.corporate_client_id !== 'all') {
     txs = txs.filter((t) => t.corporate_client_id === req.query.corporate_client_id);
   }
@@ -1279,20 +1356,26 @@ corporateRouter.get('/api/corporate/invoices', (req: AuthedReq, res: Response) =
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
   const requestedFacilityId = (req.query.facility_id as string) || user.pharmacy_id;
-  if (user.role !== 'superadmin' && requestedFacilityId !== user.pharmacy_id) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, requestedFacilityId, 'billing', 'READ');
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const db = ensureCorporateCollections();
-  const invs =
+  let invs =
     user.role === 'superadmin' && (!req.query.facility_id || req.query.facility_id === 'all')
       ? db.corporateInvoices
       : db.corporateInvoices.filter((i) => i.facility_id === requestedFacilityId);
 
-  const payments =
+  let payments =
     user.role === 'superadmin' && (!req.query.facility_id || req.query.facility_id === 'all')
       ? db.corporatePayments
       : db.corporatePayments.filter((p) => p.facility_id === requestedFacilityId);
+
+  if (auth.assignedCorporateIds && auth.assignedCorporateIds.length > 0) {
+    invs = invs.filter((i) => auth.assignedCorporateIds!.includes(i.corporate_client_id));
+    payments = payments.filter((p) => auth.assignedCorporateIds!.includes(p.corporate_client_id));
+  }
 
   res.json({ invoices: invs, payments });
 });
@@ -1305,8 +1388,9 @@ corporateRouter.post('/api/corporate/invoices', (req: AuthedReq, res: Response) 
   const db = ensureCorporateCollections();
   const client = db.corporateClients.find((c) => c.id === corporate_client_id);
   if (!client) return res.status(404).json({ error: 'Corporate client not found.' });
-  if (!isFacilityAdminOrStaff(user, client.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, client.facility_id, 'billing', 'CREATE', client.id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const uninvoiced = db.corporateTransactions.filter(
@@ -1360,8 +1444,9 @@ corporateRouter.post('/api/corporate/invoices/:invoiceId/payments', (req: Authed
   const db = ensureCorporateCollections();
   const invoice = db.corporateInvoices.find((i) => i.id === req.params.invoiceId);
   if (!invoice) return res.status(404).json({ error: 'Corporate invoice not found.' });
-  if (!isFacilityAdminOrStaff(user, invoice.facility_id)) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, invoice.facility_id, 'payments', 'CREATE', invoice.corporate_client_id);
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const { amount_kes, payment_method = 'bank_transfer', payment_reference, notes } = req.body || {};
@@ -1417,17 +1502,24 @@ corporateRouter.get('/api/corporate/analytics', (req: AuthedReq, res: Response) 
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
   const requestedFacilityId = (req.query.facility_id as string) || user.pharmacy_id;
-  if (user.role !== 'superadmin' && requestedFacilityId !== user.pharmacy_id) {
-    return res.status(403).json({ error: 'Cross-facility access denied.' });
+  const auth = authorizeCorporateOperation(user, requestedFacilityId, 'reports', 'READ');
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error });
   }
 
   const db = ensureCorporateCollections();
   const isAll = user.role === 'superadmin' && (!req.query.facility_id || req.query.facility_id === 'all');
-  const clients = isAll ? db.corporateClients : db.corporateClients.filter((c) => c.facility_id === requestedFacilityId);
-  const txs = isAll
+  let clients = isAll ? db.corporateClients : db.corporateClients.filter((c) => c.facility_id === requestedFacilityId);
+  let txs = isAll
     ? db.corporateTransactions
     : db.corporateTransactions.filter((t) => t.facility_id === requestedFacilityId);
-  const invoices = isAll ? db.corporateInvoices : db.corporateInvoices.filter((i) => i.facility_id === requestedFacilityId);
+  let invoices = isAll ? db.corporateInvoices : db.corporateInvoices.filter((i) => i.facility_id === requestedFacilityId);
+
+  if (auth.assignedCorporateIds && auth.assignedCorporateIds.length > 0) {
+    clients = clients.filter((c) => auth.assignedCorporateIds!.includes(c.id));
+    txs = txs.filter((t) => auth.assignedCorporateIds!.includes(t.corporate_client_id));
+    invoices = invoices.filter((i) => auth.assignedCorporateIds!.includes(i.corporate_client_id));
+  }
 
   const monthFilter = typeof req.query.month === 'string' && req.query.month ? req.query.month : '';
   const filteredTxs = monthFilter ? txs.filter((t) => t.created_at.startsWith(monthFilter)) : txs;
