@@ -112,6 +112,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
         return 'bg-cyan-100 text-cyan-800 border-cyan-200';
       case 'patient':
         return 'bg-amber-100 text-amber-800 border-amber-200';
+      case 'klinik_internal_staff':
+        return 'bg-cyan-100 text-cyan-800 border-cyan-200';
       default:
         return 'bg-slate-100 text-slate-800 border-slate-200';
     }
@@ -131,6 +133,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
         return 'Pharmacy Assistant · Patient Care Navigation & Refill Delivery';
       case 'patient':
         return 'Patient Health Portal · Chronic Regimens & Care Circle Access';
+      case 'klinik_internal_staff':
+        return 'Klinik Internal Staff · Department Operations & Governance Portal';
       default:
         return 'Authorized Staff Profile';
     }

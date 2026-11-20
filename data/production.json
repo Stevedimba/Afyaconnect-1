@@ -22504,7 +22504,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-18T15:36:51.927Z"
+      "updated_at": "2026-11-19T23:27:53.234Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -22562,7 +22562,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-18T15:36:51.927Z"
+      "updated_at": "2026-11-19T23:27:53.234Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -23155,7 +23155,8 @@
           "category": "patient_records",
           "actions": [
             "CREATE",
-            "READ"
+            "READ",
+            "UPDATE"
           ],
           "scope": "entire_facility",
           "clinical_restricted": false,

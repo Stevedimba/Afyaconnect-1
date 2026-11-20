@@ -32,6 +32,7 @@ import { isCentreStaffRole } from './data/defaultCentreRbac';
 import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
 import { PublicLegalPage } from './components/legal/PublicLegalPage';
+import { KlinikInternalPortal } from './components/klinik/KlinikInternalPortal';
 
 export default function App() {
   const initialSession = getSession();
@@ -44,6 +45,8 @@ export default function App() {
       ? 'finance:dashboard'
       : initialSession.role === 'corporate_admin'
       ? 'corporate_portal'
+      : initialSession.role === 'klinik_internal_staff'
+      ? 'klinik:home'
       : 'dashboard'
   );
   const [pharmacies, setPharmacies] = useState<PharmacyTenant[]>([]);
@@ -197,7 +200,7 @@ export default function App() {
       console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
     }
 
-    if (user.role !== 'superadmin' && user.role !== 'patient') {
+    if (user.role !== 'superadmin' && user.role !== 'patient' && user.role !== 'klinik_internal_staff') {
       try {
         const ptList = await api.getPatients();
         setPatients(ptList);
@@ -215,6 +218,8 @@ export default function App() {
       setActiveTab('finance:dashboard');
     } else if (user.role === 'corporate_admin') {
       setActiveTab('corporate_portal');
+    } else if (user.role === 'klinik_internal_staff') {
+      setActiveTab('klinik:home');
     } else if (user.role === 'admin' || isCentreStaffRole(user.role)) {
       setActiveTab('dashboard');
     } else if (user.role === 'pharmacist' || user.role === 'pharmTech') {
@@ -337,6 +342,8 @@ export default function App() {
       setActiveTab('finance:dashboard');
     } else if (newRole === 'corporate_admin') {
       setActiveTab('corporate_portal');
+    } else if (newRole === 'klinik_internal_staff') {
+      setActiveTab('klinik:home');
     } else if (newRole === 'admin' || isCentreStaffRole(newRole)) {
       setActiveTab('dashboard');
     } else if (newRole === 'pharmacist' || newRole === 'pharmTech') {
@@ -349,7 +356,7 @@ export default function App() {
 
     // Refresh patients with new session credentials
     try {
-      if (newRole !== 'patient') {
+      if (newRole !== 'patient' && newRole !== 'klinik_internal_staff') {
         const ptList = await api.getPatients();
         setPatients(ptList);
       }
@@ -662,6 +669,11 @@ export default function App() {
           {/* CORPORATE CLIENT PORTAL ADMIN VIEWS */}
           {currentRole === 'corporate_admin' && <CorporateClientPortalView />}
 
+          {/* KLINIK INTERNAL STAFF & 6-DEPARTMENT PORTAL VIEWS */}
+          {currentRole === 'klinik_internal_staff' && (
+            <KlinikInternalPortal activeTab={activeTab} onTabChange={setActiveTab} />
+          )}
+
           {/* PROFESSIONAL CENTRE WORKSPACE (ALL 11 CENTRE ROLES OR ADMIN OF CENTRE) */}
           {(isCentreStaffRole(currentRole) ||
             (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
@@ -814,7 +826,7 @@ export default function App() {
           )}
 
           {/* FALLBACK VIEW FOR UNMAPPED ROLES */}
-          {!['superadmin', 'finance_officer', 'corporate_admin', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && !isCentreStaffRole(currentRole) && (
+          {!['superadmin', 'finance_officer', 'corporate_admin', 'klinik_internal_staff', 'admin', 'pharmacist', 'pharmTech', 'assistant', 'patient'].includes(currentRole) && !isCentreStaffRole(currentRole) && (
             <div className="p-8 max-w-xl mx-auto my-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
               <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center font-bold">
                 !

@@ -18,7 +18,8 @@ export type Role =
   | 'assistant'
   | 'patient'
   | 'courier'
-  | 'corporate_admin';
+  | 'corporate_admin'
+  | 'klinik_internal_staff';
 
 export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
@@ -5290,4 +5291,331 @@ export interface ResolvedCentreRbacContext {
   permissions: CentrePermissionEntry[];
   active_break_glass_grants: ClinicalBreakGlassGrant[];
 }
+
+// ==========================================
+// KLINIK INTERNAL STAFF & DEPARTMENT ROLE MANAGEMENT
+// ==========================================
+
+export type KlinikDepartmentCode =
+  | 'business_development'
+  | 'customer_success'
+  | 'pharmacy_operations'
+  | 'logistics_operations'
+  | 'clinical_governance'
+  | 'finance';
+
+export type KlinikPermissionLevel =
+  | 'department_head'
+  | 'department_officer'
+  | 'department_viewer';
+
+export type KlinikPermissionAction =
+  | 'view'
+  | 'create'
+  | 'edit'
+  | 'submit'
+  | 'approve'
+  | 'reject'
+  | 'export'
+  | 'assign'
+  | 'delete';
+
+export type KlinikModuleCode =
+  | 'bd_leads'
+  | 'bd_prospective_facilities'
+  | 'bd_corporate_pipeline'
+  | 'bd_contracts'
+  | 'cs_onboarding'
+  | 'cs_tickets'
+  | 'cs_facilities'
+  | 'cs_training'
+  | 'cs_engagement'
+  | 'po_facilities'
+  | 'po_fulfilment'
+  | 'po_inventory_summaries'
+  | 'po_audits'
+  | 'po_tickets'
+  | 'lo_deliveries'
+  | 'lo_partners'
+  | 'lo_pod'
+  | 'lo_exceptions'
+  | 'cg_credentials'
+  | 'cg_incidents'
+  | 'cg_audits'
+  | 'cg_complaints'
+  | 'cg_protocols'
+  | 'cg_capa'
+  | 'cg_clinical_inspection'
+  | 'fin_dashboard'
+  | 'fin_subscriptions'
+  | 'fin_invoices'
+  | 'fin_reconciliation'
+  | 'fin_wallets'
+  | 'fin_refunds_adjustments'
+  | 'fin_approvals'
+  | 'dept_team_management'
+  | 'dept_tasks'
+  | 'dept_handovers'
+  | 'dept_escalations'
+  | 'dept_reports';
+
+export interface KlinikModulePermissionEntry {
+  module: KlinikModuleCode;
+  actions: KlinikPermissionAction[];
+}
+
+export interface KlinikDepartment {
+  id: string;
+  code: KlinikDepartmentCode;
+  name: string;
+  mandate: string;
+  responsibilities: string[];
+  access_summary: string[];
+  restrictions: string[];
+  kpi_definitions: Array<{
+    key: string;
+    label: string;
+    unit: string;
+    target_label: string;
+  }>;
+  head_staff_id?: string;
+  head_staff_name?: string;
+  status: 'active' | 'inactive';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KlinikDepartmentRoleTemplate {
+  id: string;
+  department_code: KlinikDepartmentCode;
+  permission_level: KlinikPermissionLevel;
+  role_title: string;
+  description: string;
+  permissions: KlinikModulePermissionEntry[];
+  updated_at: string;
+  updated_by?: string;
+}
+
+export interface KlinikTemporaryResponsibility {
+  id: string;
+  title: string;
+  module: KlinikModuleCode;
+  actions: KlinikPermissionAction[];
+  expires_at: string;
+  reason: string;
+  granted_by_id: string;
+  granted_by_name: string;
+  granted_at: string;
+  revoked_at?: string;
+}
+
+export interface KlinikInternalStaffProfile {
+  id: string;
+  user_id: string;
+  employee_id: string;
+  full_name: string;
+  official_email: string;
+  phone: string;
+  department_id: string;
+  department_code: KlinikDepartmentCode;
+  department_name: string;
+  job_title: string;
+  permission_level: KlinikPermissionLevel;
+  assigned_role_label: string;
+  reporting_manager_id?: string;
+  reporting_manager_name?: string;
+  account_status: 'invited' | 'active' | 'suspended' | 'deactivated';
+  profile_photo_url?: string;
+  mfa_enabled: boolean;
+  invitation_token?: string;
+  invitation_expires_at?: string;
+  invitation_accepted_at?: string;
+  custom_permissions?: KlinikModulePermissionEntry[];
+  temporary_responsibilities: KlinikTemporaryResponsibility[];
+  date_created: string;
+  last_login?: string;
+  updated_at: string;
+}
+
+export interface KlinikInternalSession {
+  id: string;
+  token: string;
+  user_id: string;
+  staff_id: string;
+  department_code: KlinikDepartmentCode;
+  mfa_verified: boolean;
+  revoked: boolean;
+  revoked_reason?: string;
+  ip_address: string;
+  created_at: string;
+  expires_at: string;
+  last_activity_at: string;
+}
+
+export type KlinikHandoverRouteCode =
+  | 'bd_to_cs'
+  | 'cs_to_pharmacy_ops'
+  | 'cs_to_clinical_gov'
+  | 'pharmacy_ops_to_logistics'
+  | 'logistics_to_cs'
+  | 'dept_to_finance'
+  | 'clinical_gov_to_dept';
+
+export interface KlinikCrossDeptHandover {
+  id: string;
+  route_code: KlinikHandoverRouteCode;
+  source_department: KlinikDepartmentCode;
+  target_department: KlinikDepartmentCode;
+  facility_id?: string;
+  facility_name?: string;
+  order_id?: string;
+  subject: string;
+  summary: string;
+  payload: Record<string, any>;
+  priority: 'low' | 'medium' | 'high' | 'critical';
+  status: 'submitted' | 'acknowledged' | 'in_progress' | 'completed' | 'rejected';
+  submitted_by_staff_id: string;
+  submitted_by_name: string;
+  assigned_to_staff_id?: string;
+  assigned_to_name?: string;
+  resolution_notes?: string;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string;
+}
+
+export interface KlinikDepartmentTask {
+  id: string;
+  department_code: KlinikDepartmentCode;
+  title: string;
+  description: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'open' | 'in_progress' | 'blocked' | 'completed';
+  assigned_to_staff_id?: string;
+  assigned_to_name?: string;
+  created_by_staff_id: string;
+  created_by_name: string;
+  related_entity_type?: string;
+  related_entity_id?: string;
+  due_date?: string;
+  completed_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KlinikEscalationRecord {
+  id: string;
+  source_department: KlinikDepartmentCode;
+  target_department: KlinikDepartmentCode;
+  title: string;
+  description: string;
+  severity: 'medium' | 'high' | 'critical';
+  status: 'open' | 'investigating' | 'capa_issued' | 'resolved' | 'closed';
+  related_facility_id?: string;
+  related_facility_name?: string;
+  raised_by_staff_id: string;
+  raised_by_name: string;
+  owner_staff_id?: string;
+  owner_name?: string;
+  corrective_action_notes?: string;
+  clinical_oversight_retained: boolean;
+  created_at: string;
+  updated_at: string;
+  resolved_at?: string;
+}
+
+export interface KlinikDepartmentAnnouncement {
+  id: string;
+  department_code: KlinikDepartmentCode | 'all';
+  title: string;
+  message: string;
+  author_id: string;
+  author_name: string;
+  priority: 'normal' | 'important';
+  created_at: string;
+}
+
+export interface KlinikInternalNotification {
+  id: string;
+  recipient_staff_id: string;
+  department_code: KlinikDepartmentCode;
+  title: string;
+  message: string;
+  category: 'invitation' | 'task' | 'handover' | 'escalation' | 'approval' | 'security';
+  read: boolean;
+  reference_id?: string;
+  created_at: string;
+}
+
+export interface KlinikFinancialApprovalRequest {
+  id: string;
+  request_type: 'refund' | 'credit_note' | 'commission_adjustment' | 'disbursement' | 'debt_writeoff';
+  facility_id?: string;
+  facility_name?: string;
+  amount_kes: number;
+  threshold_kes: number;
+  requires_dual_approval: boolean;
+  reference_code: string;
+  justification: string;
+  status: 'pending_approval' | 'approved' | 'rejected' | 'executed';
+  prepared_by_staff_id: string;
+  prepared_by_name: string;
+  approved_by_staff_id?: string;
+  approved_by_name?: string;
+  review_notes?: string;
+  created_at: string;
+  reviewed_at?: string;
+}
+
+export interface KlinikCommercialLead {
+  id: string;
+  lead_type: 'pharmacy' | 'professional_centre' | 'corporate_client' | 'institutional_partner';
+  organization_name: string;
+  contact_person: string;
+  contact_email: string;
+  contact_phone: string;
+  county: string;
+  stage: 'prospect' | 'demo_scheduled' | 'negotiation' | 'commercial_signed' | 'handed_over' | 'lost';
+  estimated_monthly_value_kes: number;
+  assigned_staff_id?: string;
+  assigned_staff_name?: string;
+  notes?: string;
+  handover_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KlinikStaffAuditLog {
+  id: string;
+  staff_id: string;
+  employee_id?: string;
+  employee_name: string;
+  department_code: KlinikDepartmentCode | 'platform_superadmin';
+  department_name: string;
+  action_performed: string;
+  module_accessed: string;
+  record_affected?: string;
+  timestamp: string;
+  ip_address: string;
+  session_id?: string;
+  previous_value?: Record<string, any>;
+  new_value?: Record<string, any>;
+  approval_status?: 'pending' | 'approved' | 'rejected' | 'not_applicable';
+  outcome: 'allowed' | 'denied';
+  integrity_hash: string;
+}
+
+export interface ResolvedKlinikInternalContext {
+  staff: KlinikInternalStaffProfile;
+  department: KlinikDepartment;
+  effective_permissions: KlinikModulePermissionEntry[];
+  restricted_modules: KlinikModuleCode[];
+  reporting_manager?: {
+    staff_id: string;
+    full_name: string;
+    job_title: string;
+    official_email: string;
+  } | null;
+}
+
 

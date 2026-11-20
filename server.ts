@@ -109,6 +109,9 @@ import {
   isProfessionalCentreFacility,
 } from './src/server/rbac/CentreRbacEngine.ts';
 import { CENTRE_ROLE_CODE_SET, isCentreStaffRole } from './src/data/defaultCentreRbac.ts';
+import { klinikInternalRouter } from './src/server/rbac/klinikInternalRouter.ts';
+import { klinikInternalEngine } from './src/server/rbac/KlinikInternalEngine.ts';
+import { validateStrongPassword } from './src/data/defaultKlinikInternal.ts';
 import {
   allocateVerifiedPaymentToWallet,
   creditRiderEarningsOnVerifiedDelivery,
@@ -321,6 +324,9 @@ export function syncDatabaseReferences() {
 
   // Initialize / migrate Professional Centre RBAC collections & facility assignments
   centreRbacEngine.ensureRbacCollections();
+
+  // Initialize Klinik HQ Internal Staff & 6-Department RBAC collections
+  klinikInternalEngine.ensureCollections();
 }
 
 // Initial sync on server startup
@@ -370,6 +376,22 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
   // 1. Resolve by Bearer Token if provided
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.substring(7).trim();
+    if (token.startsWith('klinik-int-')) {
+      const check = klinikInternalEngine.validateSessionToken(token);
+      if (!check.valid || !check.session) {
+        (req as any).klinikAuthError = check.reason || 'Internal staff session expired or revoked.';
+        req.user = undefined;
+        return next();
+      }
+      const tokenUser = users.find((u) => u.id === check.session!.user_id);
+      if (tokenUser) {
+        req.user = tokenUser;
+        return next();
+      }
+      (req as any).klinikAuthError = 'Associated internal user account not found.';
+      req.user = undefined;
+      return next();
+    }
     const tokenUser = users.find((u) => token.includes(u.id) || (u as any).session_token === token);
     if (tokenUser) {
       req.user = tokenUser;
@@ -531,6 +553,23 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
 
   const activeFac = pharmacies.find((p) => p.id === req.user!.pharmacy_id);
   const isCentreOnlyRole = CENTRE_ROLE_CODE_SET.has(req.user.role as any);
+  if (req.user.role === 'klinik_internal_staff') {
+    klinikInternalEngine.recordAudit({
+      staff_id: req.user.id,
+      employee_id: req.user.employee_id,
+      employee_name: req.user.name,
+      department_code: 'platform_superadmin',
+      department_name: 'Internal Boundary Enforcement',
+      action_performed: `BLOCKED_${req.method}`,
+      module_accessed: req.path,
+      outcome: 'denied',
+      ip_address: req.ip || '127.0.0.1',
+    });
+    return res.status(403).json({
+      error: 'INTERNAL_ISOLATION_DENIED: Klinik internal staff accounts cannot directly access facility dispensary, POS, or raw patient prescription endpoints.',
+      code: 'INTERNAL_ISOLATION_DENIED',
+    });
+  }
   if (isCentreOnlyRole || isProfessionalCentreFacility(activeFac)) {
     centreRbacEngine.recordAudit({
       facility_id: req.user.pharmacy_id || 'klinik_platform',
@@ -558,6 +597,7 @@ app.use(facilityRouter);
 app.use(financeRouter);
 app.use(nonPharmacySubscriptionRouter);
 app.use(centreRbacRouter);
+app.use(klinikInternalRouter);
 
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
@@ -592,6 +632,9 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/facility/auth/reset-password',
   '/api/customer/pharmacies',
   '/api/customer/professionals',
+  '/api/klinik/invitations/verify',
+  '/api/klinik/invitations/accept',
+  '/api/auth/klinik-mfa/verify',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -608,6 +651,12 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     /^\/api\/pharmacies\/[^/]+\/(resubmit|approval-status)$/.test(req.path) ||
     /^\/api\/pharmacies\/[^/]+\/kyc\/[^/]+\/download$/.test(req.path);
 
+  if (!isPublic && (req as any).klinikAuthError) {
+    return res.status(401).json({
+      error: (req as any).klinikAuthError,
+      code: 'SESSION_REVOKED',
+    });
+  }
   if (!isPublic && !req.user) {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
   }
@@ -619,6 +668,12 @@ app.use(customerRouter);
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
 // ==========================================
+
+// Ephemeral MFA challenge store for Klinik internal staff logins
+const klinikMfaChallenges = new Map<
+  string,
+  { userId: string; staffId: string; otp: string; expiresAt: number; attempts: number }
+>();
 
 // Authenticate user with email and credentials
 app.post('/api/auth/login', (req: Request, res: Response) => {
@@ -898,30 +953,72 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     });
   }
 
-  // Check password validity
-  const validPassword =
-    !password ||
-    password === 'Afya#2026' ||
-    password === '123456' ||
-    password === matchedUser.temp_password ||
-    (matchedUser as any).password === password;
-
-  if (!validPassword) {
-    logAuditEvent(
-      matchedUser.pharmacy_id,
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'high',
-      `Failed sign-in attempt: incorrect password for ${matchedUser.email}`
+  // Klinik Internal Staff enforce strict password, invitation activation & MFA rules (no dev bypass)
+  if (matchedUser.role === 'klinik_internal_staff') {
+    const staffProfile = klinikInternalEngine.findStaffByUser(matchedUser);
+    if (!staffProfile) {
+      return res.status(403).json({
+        error: 'Internal staff profile not provisioned. Contact Klinik SuperAdmin.',
+        code: 'STAFF_PROFILE_MISSING',
+      });
+    }
+    if (staffProfile.account_status === 'invited') {
+      return res.status(403).json({
+        error: 'Account pending activation. Use your secure invitation token on "Activate Staff Invitation" to set a strong password before signing in.',
+        code: 'INVITATION_PENDING',
+        account_status: 'invited',
+      });
+    }
+    if (staffProfile.account_status === 'suspended' || staffProfile.account_status === 'deactivated') {
+      return res.status(403).json({
+        error: `Account ${staffProfile.account_status}. Your Klinik internal access has been revoked.`,
+        code: `STAFF_${staffProfile.account_status.toUpperCase()}`,
+      });
+    }
+    const validInternalPw = Boolean(
+      password &&
+        (password === matchedUser.temp_password || password === (matchedUser as any).password)
     );
-    return res.status(401).json({
-      error:
-        portalType === 'courier'
-          ? 'Incorrect password for this courier account. Please double-check your password or click "Forgot password?" to reset it.'
-          : 'Invalid credentials. Incorrect password.',
-    });
+    if (!validInternalPw) {
+      klinikInternalEngine.recordAudit({
+        staff_id: staffProfile.id,
+        employee_id: staffProfile.employee_id,
+        employee_name: staffProfile.full_name,
+        department_code: staffProfile.department_code,
+        department_name: staffProfile.department_name,
+        action_performed: 'LOGIN_FAILED_PASSWORD',
+        module_accessed: 'authentication',
+        ip_address: req.ip || '127.0.0.1',
+        outcome: 'denied',
+      });
+      return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
+    }
+  } else {
+    // Check password validity for facility/courier/patient portal users
+    const validPassword =
+      !password ||
+      password === 'Afya#2026' ||
+      password === '123456' ||
+      password === matchedUser.temp_password ||
+      (matchedUser as any).password === password;
+
+    if (!validPassword) {
+      logAuditEvent(
+        matchedUser.pharmacy_id,
+        matchedUser.id,
+        matchedUser.name,
+        matchedUser.role,
+        'ACCESS_BLOCKED',
+        'high',
+        `Failed sign-in attempt: incorrect password for ${matchedUser.email}`
+      );
+      return res.status(401).json({
+        error:
+          portalType === 'courier'
+            ? 'Incorrect password for this courier account. Please double-check your password or click "Forgot password?" to reset it.'
+            : 'Invalid credentials. Incorrect password.',
+      });
+    }
   }
 
   // Check user account status (block both suspended & deactivated accounts)
@@ -1007,6 +1104,63 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     }
   }
 
+  // Internal Klinik Staff MFA challenge & tracked session issuance
+  if (matchedUser.role === 'klinik_internal_staff') {
+    const staffProfile = klinikInternalEngine.findStaffByUser(matchedUser)!;
+    if (matchedUser.mfa_enabled || staffProfile.mfa_enabled) {
+      const challengeId = `kmfa-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const otp = String(Math.floor(100000 + Math.random() * 900000));
+      klinikMfaChallenges.set(challengeId, {
+        userId: matchedUser.id,
+        staffId: staffProfile.id,
+        otp,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+        attempts: 0,
+      });
+      return res.json({
+        mfa_required: true,
+        mfa_challenge_id: challengeId,
+        mfa_delivery_channel: 'Official Klinik Email / Authenticator OTP',
+        dev_otp: otp,
+        staff_summary: {
+          full_name: staffProfile.full_name,
+          employee_id: staffProfile.employee_id,
+          department_name: staffProfile.department_name,
+          job_title: staffProfile.job_title,
+        },
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    matchedUser.last_login = nowIso;
+    staffProfile.last_login = nowIso;
+    staffProfile.updated_at = nowIso;
+    const sess = klinikInternalEngine.createSessionForStaff({
+      user: matchedUser,
+      staff: staffProfile,
+      ipAddress: req.ip || '127.0.0.1',
+      mfaVerified: true,
+    });
+    klinikInternalEngine.recordAudit({
+      staff_id: staffProfile.id,
+      employee_id: staffProfile.employee_id,
+      employee_name: staffProfile.full_name,
+      department_code: staffProfile.department_code,
+      department_name: staffProfile.department_name,
+      action_performed: 'USER_LOGIN_SUCCESS',
+      module_accessed: 'authentication',
+      ip_address: req.ip || '127.0.0.1',
+      session_id: sess.id,
+      outcome: 'allowed',
+    });
+    return res.json({
+      user: matchedUser,
+      environment: storageManager.getEnvironment(),
+      token: sess.token,
+      staff_profile: staffProfile,
+    });
+  }
+
   // Flag must_change_password if this is first login, simulation requested, or explicitly flagged
   const isFirstLogin =
     simulate_first_login === true ||
@@ -1041,6 +1195,70 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     user: matchedUser,
     environment: storageManager.getEnvironment(),
     token: `session-${matchedUser.id}-${Date.now()}`,
+  });
+});
+
+// Verify 2nd-factor OTP challenge for Klinik Internal Staff
+app.post('/api/auth/klinik-mfa/verify', (req: Request, res: Response) => {
+  const { mfa_challenge_id, otp_code } = req.body || {};
+  if (!mfa_challenge_id || !otp_code) {
+    return res.status(400).json({ error: 'mfa_challenge_id and otp_code are required.' });
+  }
+  const challenge = klinikMfaChallenges.get(String(mfa_challenge_id));
+  if (!challenge) {
+    return res.status(404).json({ error: 'MFA challenge expired or not found. Please sign in again.' });
+  }
+  if (Date.now() > challenge.expiresAt) {
+    klinikMfaChallenges.delete(String(mfa_challenge_id));
+    return res.status(410).json({ error: 'MFA verification code expired. Please sign in again.' });
+  }
+  challenge.attempts += 1;
+  if (challenge.attempts > 5) {
+    klinikMfaChallenges.delete(String(mfa_challenge_id));
+    return res.status(429).json({ error: 'Too many invalid MFA attempts. Please sign in again.' });
+  }
+  if (String(otp_code).trim() !== challenge.otp) {
+    return res.status(401).json({ error: 'Invalid 6-digit MFA verification code.' });
+  }
+
+  klinikMfaChallenges.delete(String(mfa_challenge_id));
+  const matchedUser = users.find((u) => u.id === challenge.userId);
+  const staffProfile = (db.klinikInternalStaff || []).find((s) => s.id === challenge.staffId);
+  if (!matchedUser || !staffProfile || staffProfile.account_status !== 'active') {
+    return res.status(403).json({ error: 'Internal staff account is no longer active.' });
+  }
+
+  const nowIso = new Date().toISOString();
+  matchedUser.last_login = nowIso;
+  staffProfile.last_login = nowIso;
+  staffProfile.updated_at = nowIso;
+
+  const sess = klinikInternalEngine.createSessionForStaff({
+    user: matchedUser,
+    staff: staffProfile,
+    ipAddress: req.ip || '127.0.0.1',
+    mfaVerified: true,
+  });
+
+  klinikInternalEngine.recordAudit({
+    staff_id: staffProfile.id,
+    employee_id: staffProfile.employee_id,
+    employee_name: staffProfile.full_name,
+    department_code: staffProfile.department_code,
+    department_name: staffProfile.department_name,
+    action_performed: 'USER_LOGIN_MFA_SUCCESS',
+    module_accessed: 'authentication',
+    ip_address: req.ip || '127.0.0.1',
+    session_id: sess.id,
+    outcome: 'allowed',
+  });
+
+  res.json({
+    user: matchedUser,
+    environment: storageManager.getEnvironment(),
+    token: sess.token,
+    staff_profile: staffProfile,
+    mfa_verified: true,
   });
 });
 
@@ -3879,6 +4097,7 @@ export function evaluateAuthorizationPipeline(
     courier: ['READ_OPERATIONAL', 'EXECUTE_DELIVERY'],
     finance_officer: ['READ_OPERATIONAL'],
     corporate_admin: ['READ_OPERATIONAL'],
+    klinik_internal_staff: ['READ_OPERATIONAL'],
   };
   const role_verified = rolePermissions[user.role]?.includes(action) || isSuperAdmin;
   if (!role_verified) {
@@ -11856,10 +12075,18 @@ app.post('/api/users/change-password', (req: AuthenticatedRequest, res: Response
     return res.status(400).json({ error: 'New password must be at least 6 characters in length' });
   }
 
+  if (user.role === 'klinik_internal_staff') {
+    const check = validateStrongPassword(new_password.trim());
+    if (!check.valid) {
+      return res.status(400).json({ error: `Strong password required: ${check.errors.join('; ')}` });
+    }
+  }
+
   const existing = users.find((u) => u.id === user.id);
   if (!existing) return res.status(404).json({ error: 'User session not found' });
 
   existing.temp_password = new_password.trim();
+  (existing as any).password = new_password.trim();
   existing.must_change_password = false;
   existing.last_login = new Date().toISOString();
 

@@ -149,6 +149,18 @@ import {
   CentreCounsellingRecord,
   CorporateWellnessPackage,
   CentreRbacAuditLog,
+  KlinikDepartment,
+  KlinikDepartmentRoleTemplate,
+  KlinikInternalStaffProfile,
+  KlinikInternalSession,
+  KlinikCrossDeptHandover,
+  KlinikDepartmentTask,
+  KlinikEscalationRecord,
+  KlinikDepartmentAnnouncement,
+  KlinikInternalNotification,
+  KlinikFinancialApprovalRequest,
+  KlinikCommercialLead,
+  KlinikStaffAuditLog,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -172,6 +184,10 @@ import {
   DEFAULT_NON_PHARMACY_PLANS,
 } from '../data/defaultNonPharmacySubscriptions';
 import { DEFAULT_CENTRE_ROLE_DEFINITIONS } from '../data/defaultCentreRbac';
+import {
+  DEFAULT_KLINIK_DEPARTMENTS,
+  DEFAULT_KLINIK_ROLE_TEMPLATES,
+} from '../data/defaultKlinikInternal';
 import {
   INITIAL_PHARMACIES,
   INITIAL_USERS,
@@ -365,6 +381,18 @@ export interface DatabaseState {
   centreCounsellingRecords?: CentreCounsellingRecord[];
   corporateWellnessPackages?: CorporateWellnessPackage[];
   centreRbacAuditLogs?: CentreRbacAuditLog[];
+  klinikDepartments?: KlinikDepartment[];
+  klinikRoleTemplates?: KlinikDepartmentRoleTemplate[];
+  klinikInternalStaff?: KlinikInternalStaffProfile[];
+  klinikInternalSessions?: KlinikInternalSession[];
+  klinikCrossDeptHandovers?: KlinikCrossDeptHandover[];
+  klinikDepartmentTasks?: KlinikDepartmentTask[];
+  klinikEscalations?: KlinikEscalationRecord[];
+  klinikDepartmentAnnouncements?: KlinikDepartmentAnnouncement[];
+  klinikInternalNotifications?: KlinikInternalNotification[];
+  klinikFinancialRequests?: KlinikFinancialApprovalRequest[];
+  klinikCommercialLeads?: KlinikCommercialLead[];
+  klinikStaffAuditLogs?: KlinikStaffAuditLog[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -595,6 +623,18 @@ class StorageManager {
       centreCounsellingRecords: [],
       corporateWellnessPackages: [],
       centreRbacAuditLogs: [],
+      klinikDepartments: JSON.parse(JSON.stringify(DEFAULT_KLINIK_DEPARTMENTS)),
+      klinikRoleTemplates: JSON.parse(JSON.stringify(DEFAULT_KLINIK_ROLE_TEMPLATES)),
+      klinikInternalStaff: [],
+      klinikInternalSessions: [],
+      klinikCrossDeptHandovers: [],
+      klinikDepartmentTasks: [],
+      klinikEscalations: [],
+      klinikDepartmentAnnouncements: [],
+      klinikInternalNotifications: [],
+      klinikFinancialRequests: [],
+      klinikCommercialLeads: [],
+      klinikStaffAuditLogs: [],
     };
   }
 
@@ -736,6 +776,18 @@ class StorageManager {
       centreCounsellingRecords: [],
       corporateWellnessPackages: [],
       centreRbacAuditLogs: [],
+      klinikDepartments: JSON.parse(JSON.stringify(DEFAULT_KLINIK_DEPARTMENTS)),
+      klinikRoleTemplates: JSON.parse(JSON.stringify(DEFAULT_KLINIK_ROLE_TEMPLATES)),
+      klinikInternalStaff: [],
+      klinikInternalSessions: [],
+      klinikCrossDeptHandovers: [],
+      klinikDepartmentTasks: [],
+      klinikEscalations: [],
+      klinikDepartmentAnnouncements: [],
+      klinikInternalNotifications: [],
+      klinikFinancialRequests: [],
+      klinikCommercialLeads: [],
+      klinikStaffAuditLogs: [],
     };
   }
 
@@ -891,6 +943,22 @@ class StorageManager {
         if (!this.state.centreCounsellingRecords) this.state.centreCounsellingRecords = [];
         if (!this.state.corporateWellnessPackages) this.state.corporateWellnessPackages = [];
         if (!this.state.centreRbacAuditLogs) this.state.centreRbacAuditLogs = [];
+        if (!this.state.klinikDepartments || this.state.klinikDepartments.length === 0) {
+          this.state.klinikDepartments = JSON.parse(JSON.stringify(DEFAULT_KLINIK_DEPARTMENTS));
+        }
+        if (!this.state.klinikRoleTemplates || this.state.klinikRoleTemplates.length === 0) {
+          this.state.klinikRoleTemplates = JSON.parse(JSON.stringify(DEFAULT_KLINIK_ROLE_TEMPLATES));
+        }
+        if (!this.state.klinikInternalStaff) this.state.klinikInternalStaff = [];
+        if (!this.state.klinikInternalSessions) this.state.klinikInternalSessions = [];
+        if (!this.state.klinikCrossDeptHandovers) this.state.klinikCrossDeptHandovers = [];
+        if (!this.state.klinikDepartmentTasks) this.state.klinikDepartmentTasks = [];
+        if (!this.state.klinikEscalations) this.state.klinikEscalations = [];
+        if (!this.state.klinikDepartmentAnnouncements) this.state.klinikDepartmentAnnouncements = [];
+        if (!this.state.klinikInternalNotifications) this.state.klinikInternalNotifications = [];
+        if (!this.state.klinikFinancialRequests) this.state.klinikFinancialRequests = [];
+        if (!this.state.klinikCommercialLeads) this.state.klinikCommercialLeads = [];
+        if (!this.state.klinikStaffAuditLogs) this.state.klinikStaffAuditLogs = [];
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {

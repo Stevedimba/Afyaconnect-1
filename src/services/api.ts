@@ -188,6 +188,24 @@ import {
   CorporateWellnessPackage,
   CentreRbacAuditLog,
   ResolvedCentreRbacContext,
+  KlinikDepartmentCode,
+  KlinikPermissionLevel,
+  KlinikPermissionAction,
+  KlinikModuleCode,
+  KlinikModulePermissionEntry,
+  KlinikDepartment,
+  KlinikDepartmentRoleTemplate,
+  KlinikInternalStaffProfile,
+  KlinikCrossDeptHandover,
+  KlinikHandoverRouteCode,
+  KlinikDepartmentTask,
+  KlinikEscalationRecord,
+  KlinikDepartmentAnnouncement,
+  KlinikInternalNotification,
+  KlinikFinancialApprovalRequest,
+  KlinikCommercialLead,
+  KlinikStaffAuditLog,
+  ResolvedKlinikInternalContext,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -224,12 +242,21 @@ const getStoredSession = (): UserSession => {
 };
 
 let currentSession: UserSession = getStoredSession();
+let currentAuthToken: string | null =
+  typeof window !== 'undefined'
+    ? sessionStorage.getItem('afyaconnect_auth_token') || localStorage.getItem('afyaconnect_auth_token')
+    : null;
 
 export const getSession = (): UserSession => currentSession;
 
-export const setSession = (user: UserSession, rememberMe?: boolean) => {
+export const getAuthToken = (): string | null => currentAuthToken;
+
+export const setSession = (user: UserSession, rememberMe?: boolean, token?: string) => {
   currentSession = user;
   hasActiveSession = Boolean(user && user.id && user.role);
+  if (token !== undefined) {
+    currentAuthToken = token || null;
+  }
   if (typeof window !== 'undefined') {
     try {
       if (rememberMe === false) {
@@ -239,10 +266,17 @@ export const setSession = (user: UserSession, rememberMe?: boolean) => {
       }
       const isEphemeralOnly = sessionStorage.getItem('afyaconnect_ephemeral_only') === '1';
       sessionStorage.setItem('afyaconnect_session', JSON.stringify(user));
+      if (currentAuthToken) {
+        sessionStorage.setItem('afyaconnect_auth_token', currentAuthToken);
+      }
       if (isEphemeralOnly) {
         localStorage.removeItem('afyaconnect_session');
+        localStorage.removeItem('afyaconnect_auth_token');
       } else {
         localStorage.setItem('afyaconnect_session', JSON.stringify(user));
+        if (currentAuthToken) {
+          localStorage.setItem('afyaconnect_auth_token', currentAuthToken);
+        }
       }
     } catch (e) {
       console.warn('[AfyaConnect Auth] Could not persist session to browser storage:', e);
@@ -253,11 +287,14 @@ export const setSession = (user: UserSession, rememberMe?: boolean) => {
 export const clearSession = () => {
   currentSession = DEFAULT_SESSION;
   hasActiveSession = false;
+  currentAuthToken = null;
   if (typeof window !== 'undefined') {
     try {
       sessionStorage.removeItem('afyaconnect_session');
+      sessionStorage.removeItem('afyaconnect_auth_token');
       sessionStorage.removeItem('afyaconnect_ephemeral_only');
       localStorage.removeItem('afyaconnect_session');
+      localStorage.removeItem('afyaconnect_auth_token');
     } catch (e) {
       console.warn('[AfyaConnect Auth] Could not clear stored session:', e);
     }
@@ -271,6 +308,7 @@ const getHeaders = (overrideHeaders?: Record<string, string>) => ({
         'x-user-id': currentSession.id,
         'x-user-role': currentSession.role,
         'x-pharmacy-id': currentSession.pharmacy_id,
+        ...(currentAuthToken ? { Authorization: `Bearer ${currentAuthToken}` } : {}),
       }
     : {}),
   ...overrideHeaders,
@@ -2498,7 +2536,23 @@ export const api = {
     return res.json();
   },
 
-  async login(credentials: { email: string; password?: string; simulate_first_login?: boolean; portal_type?: 'facility' | 'patient' | 'courier'; rememberMe?: boolean }): Promise<{ user: UserSession; environment: string; token: string }> {
+  async login(credentials: {
+    email: string;
+    password?: string;
+    simulate_first_login?: boolean;
+    portal_type?: 'facility' | 'patient' | 'courier';
+    rememberMe?: boolean;
+  }): Promise<{
+    user?: UserSession;
+    environment?: string;
+    token?: string;
+    staff_profile?: KlinikInternalStaffProfile;
+    mfa_required?: boolean;
+    mfa_challenge_id?: string;
+    mfa_delivery_channel?: string;
+    dev_otp?: string;
+    staff_summary?: { full_name: string; employee_id: string; department_name: string; job_title: string };
+  }> {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: {
@@ -2511,6 +2565,7 @@ export const api = {
       const err = await res.json().catch(() => ({ error: res.statusText }));
       const customErr: any = new Error(err.error || `HTTP ${res.status}`);
       customErr.status = res.status;
+      customErr.code = err.code;
       customErr.approval_status = err.approval_status;
       customErr.rejection_reason = err.rejection_reason;
       customErr.pharmacy_id = err.pharmacy_id;
@@ -2521,7 +2576,34 @@ export const api = {
       throw customErr;
     }
     const data = await res.json();
-    setSession(data.user, credentials.rememberMe ?? true);
+    if (!data.mfa_required && data.user) {
+      setSession(data.user, credentials.rememberMe ?? true, data.token);
+    }
+    return data;
+  },
+
+  async verifyKlinikMfa(params: {
+    mfa_challenge_id: string;
+    otp_code: string;
+    rememberMe?: boolean;
+  }): Promise<{
+    user: UserSession;
+    environment: string;
+    token: string;
+    staff_profile: KlinikInternalStaffProfile;
+    mfa_verified: boolean;
+  }> {
+    const res = await fetch('/api/auth/klinik-mfa/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mfa_challenge_id: params.mfa_challenge_id,
+        otp_code: params.otp_code,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    setSession(data.user, params.rememberMe ?? true, data.token);
     return data;
   },
 
@@ -7148,6 +7230,612 @@ export const api = {
         body: JSON.stringify({ status }),
       }
     );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // KLINIK INTERNAL STAFF & 6-DEPARTMENT RBAC APIs
+  // ==========================================
+
+  async verifyKlinikInvitation(token: string): Promise<{
+    valid: boolean;
+    full_name: string;
+    official_email: string;
+    employee_id: string;
+    department_name: string;
+    job_title: string;
+    permission_level: KlinikPermissionLevel;
+    account_status: string;
+  }> {
+    const res = await fetch(`/api/klinik/invitations/verify?token=${encodeURIComponent(token)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async acceptKlinikInvitation(payload: {
+    invitation_token: string;
+    official_email?: string;
+    new_password: string;
+  }): Promise<{ success: boolean; message: string; staff: any }> {
+    const res = await fetch('/api/klinik/invitations/accept', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikMyContext(): Promise<{
+    is_superadmin: boolean;
+    context?: ResolvedKlinikInternalContext;
+    team_members?: KlinikInternalStaffProfile[];
+    departments?: KlinikDepartment[];
+    modules_catalog: Array<{ code: KlinikModuleCode; label: string; department_scope: KlinikDepartmentCode | 'shared'; description: string }>;
+    handover_routes: Array<{ route_code: KlinikHandoverRouteCode; source: KlinikDepartmentCode; target: KlinikDepartmentCode; label: string }>;
+  }> {
+    const res = await fetch('/api/klinik/my-context', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikNotifications(): Promise<{ notifications: KlinikInternalNotification[] }> {
+    const res = await fetch('/api/klinik/notifications', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async markKlinikNotificationRead(id: string): Promise<{ success: boolean }> {
+    const res = await fetch(`/api/klinik/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikAnnouncements(): Promise<{ announcements: KlinikDepartmentAnnouncement[] }> {
+    const res = await fetch('/api/klinik/announcements', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikAnnouncement(payload: {
+    department_code?: KlinikDepartmentCode | 'all';
+    title: string;
+    message: string;
+    priority?: 'normal' | 'important';
+  }): Promise<{ success: boolean; announcement: KlinikDepartmentAnnouncement }> {
+    const res = await fetch('/api/klinik/announcements', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikDepartments(): Promise<{
+    departments: Array<KlinikDepartment & { staff_count: number; active_staff_count: number }>;
+    modules_catalog: Array<{ code: KlinikModuleCode; label: string; department_scope: KlinikDepartmentCode | 'shared'; description: string }>;
+    permission_actions: KlinikPermissionAction[];
+    handover_routes: Array<{ route_code: KlinikHandoverRouteCode; source: KlinikDepartmentCode; target: KlinikDepartmentCode; label: string }>;
+  }> {
+    const res = await fetch('/api/klinik/departments', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikDepartment(
+    code: KlinikDepartmentCode,
+    payload: { head_staff_id?: string | null; mandate?: string; status?: 'active' | 'inactive' }
+  ): Promise<{ success: boolean; department: KlinikDepartment }> {
+    const res = await fetch(`/api/klinik/departments/${encodeURIComponent(code)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikRoleTemplates(): Promise<{
+    role_templates: KlinikDepartmentRoleTemplate[];
+    modules_catalog: Array<{ code: KlinikModuleCode; label: string; department_scope: KlinikDepartmentCode | 'shared'; description: string }>;
+    permission_actions: KlinikPermissionAction[];
+  }> {
+    const res = await fetch('/api/klinik/role-templates', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikRoleTemplate(
+    id: string,
+    payload: { role_title?: string; description?: string; permissions?: KlinikModulePermissionEntry[] }
+  ): Promise<{ success: boolean; role_template: KlinikDepartmentRoleTemplate }> {
+    const res = await fetch(`/api/klinik/role-templates/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikStaff(params?: {
+    department_code?: KlinikDepartmentCode;
+    status?: string;
+  }): Promise<{ staff: KlinikInternalStaffProfile[] }> {
+    const qs = new URLSearchParams();
+    if (params?.department_code) qs.set('department_code', params.department_code);
+    if (params?.status) qs.set('status', params.status);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`/api/klinik/staff${suffix}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikStaff(payload: {
+    full_name: string;
+    official_email: string;
+    phone: string;
+    employee_id: string;
+    department_code: KlinikDepartmentCode;
+    job_title: string;
+    permission_level: KlinikPermissionLevel;
+    reporting_manager_id?: string;
+    profile_photo_url?: string;
+    mfa_enabled?: boolean;
+    custom_permissions?: KlinikModulePermissionEntry[];
+    initial_status?: 'invited' | 'active';
+  }): Promise<{ success: boolean; staff: KlinikInternalStaffProfile; invitation_token: string }> {
+    const res = await fetch('/api/klinik/staff', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikStaff(
+    id: string,
+    payload: {
+      full_name?: string;
+      official_email?: string;
+      phone?: string;
+      employee_id?: string;
+      job_title?: string;
+      permission_level?: KlinikPermissionLevel;
+      reporting_manager_id?: string | null;
+      profile_photo_url?: string | null;
+      mfa_enabled?: boolean;
+      custom_permissions?: KlinikModulePermissionEntry[];
+    }
+  ): Promise<{ success: boolean; staff: KlinikInternalStaffProfile }> {
+    const res = await fetch(`/api/klinik/staff/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikStaffStatus(
+    id: string,
+    status: 'active' | 'suspended' | 'deactivated',
+    reason?: string
+  ): Promise<{ success: boolean; staff: KlinikInternalStaffProfile }> {
+    const res = await fetch(`/api/klinik/staff/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status, reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async transferKlinikStaff(
+    id: string,
+    payload: {
+      target_department_code: KlinikDepartmentCode;
+      new_permission_level?: KlinikPermissionLevel;
+      new_job_title?: string;
+      new_reporting_manager_id?: string;
+      reason?: string;
+    }
+  ): Promise<{ success: boolean; message: string; staff: KlinikInternalStaffProfile }> {
+    const res = await fetch(`/api/klinik/staff/${encodeURIComponent(id)}/transfer`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async initiateKlinikPasswordRecovery(id: string): Promise<{
+    success: boolean;
+    message: string;
+    recovery_token: string;
+    expires_at: string;
+  }> {
+    const res = await fetch(`/api/klinik/staff/${encodeURIComponent(id)}/reset-password`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async grantKlinikTemporaryResponsibility(
+    staffId: string,
+    payload: { title: string; module: KlinikModuleCode; actions: KlinikPermissionAction[]; duration_hours: number; reason: string }
+  ): Promise<{ success: boolean; staff: KlinikInternalStaffProfile }> {
+    const res = await fetch(`/api/klinik/staff/${encodeURIComponent(staffId)}/temporary-responsibilities`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async revokeKlinikTemporaryResponsibility(staffId: string, tempId: string): Promise<{ success: boolean; staff: KlinikInternalStaffProfile }> {
+    const res = await fetch(
+      `/api/klinik/staff/${encodeURIComponent(staffId)}/temporary-responsibilities/${encodeURIComponent(tempId)}`,
+      { method: 'DELETE', headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // Department Operational Workflows
+  async getKlinikBdLeads(): Promise<{
+    leads: KlinikCommercialLead[];
+    corporate_clients_count: number;
+    facilities_count: number;
+  }> {
+    const res = await fetch('/api/klinik/bd/leads', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikBdLead(payload: {
+    lead_type?: KlinikCommercialLead['lead_type'];
+    organization_name: string;
+    contact_person: string;
+    contact_email?: string;
+    contact_phone: string;
+    county?: string;
+    estimated_monthly_value_kes?: number;
+    notes?: string;
+  }): Promise<{ success: boolean; lead: KlinikCommercialLead }> {
+    const res = await fetch('/api/klinik/bd/leads', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikBdLead(
+    id: string,
+    payload: { stage?: KlinikCommercialLead['stage']; notes?: string; estimated_monthly_value_kes?: number }
+  ): Promise<{ success: boolean; lead: KlinikCommercialLead }> {
+    const res = await fetch(`/api/klinik/bd/leads/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikCsOverview(): Promise<{ facilities: any[]; onboarding_tasks: any[]; feedback: any[] }> {
+    const res = await fetch('/api/klinik/cs/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikPoOverview(): Promise<{ pharmacies: any[]; order_summaries: any[] }> {
+    const res = await fetch('/api/klinik/po/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikLoOverview(): Promise<{ deliveries: any[]; fleet_partners: any[]; exceptions: any[]; proofs_count: number }> {
+    const res = await fetch('/api/klinik/lo/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikCgOverview(): Promise<{ professionals: any[]; centres: any[] }> {
+    const res = await fetch('/api/klinik/cg/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async decideKlinikCgCredential(
+    professionalId: string,
+    decision: 'verified' | 'rejected',
+    notes?: string
+  ): Promise<{ success: boolean; professional: any }> {
+    const res = await fetch(`/api/klinik/cg/credentials/${encodeURIComponent(professionalId)}/decision`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ decision, notes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikCgClinicalInspection(reason: string, incidentId?: string): Promise<{
+    governance_notice: string;
+    reason: string;
+    records: any[];
+  }> {
+    const qs = new URLSearchParams({ reason });
+    if (incidentId) qs.set('incident_id', incidentId);
+    const res = await fetch(`/api/klinik/cg/clinical-inspection?${qs.toString()}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikFinOverview(): Promise<{
+    financial_requests: KlinikFinancialApprovalRequest[];
+    wallets_count: number;
+    total_wallet_balance_kes: number;
+    outstanding_debt_kes: number;
+    reconciliation_queue_count: number;
+  }> {
+    const res = await fetch('/api/klinik/fin/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikFinRequest(payload: {
+    request_type: KlinikFinancialApprovalRequest['request_type'];
+    facility_id?: string;
+    facility_name?: string;
+    amount_kes: number;
+    reference_code: string;
+    justification: string;
+  }): Promise<{ success: boolean; request: KlinikFinancialApprovalRequest }> {
+    const res = await fetch('/api/klinik/fin/requests', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reviewKlinikFinRequest(
+    id: string,
+    decision: 'approved' | 'rejected',
+    review_notes?: string
+  ): Promise<{ success: boolean; request: KlinikFinancialApprovalRequest }> {
+    const res = await fetch(`/api/klinik/fin/requests/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ decision, review_notes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // Handovers, Tasks & Escalations
+  async getKlinikHandovers(): Promise<{ handovers: KlinikCrossDeptHandover[] }> {
+    const res = await fetch('/api/klinik/handovers', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitKlinikHandover(payload: {
+    route_code: KlinikHandoverRouteCode;
+    source_department: KlinikDepartmentCode;
+    target_department: KlinikDepartmentCode;
+    facility_id?: string;
+    facility_name?: string;
+    order_id?: string;
+    subject: string;
+    summary: string;
+    priority?: 'low' | 'medium' | 'high' | 'urgent';
+  }): Promise<{ success: boolean; handover: KlinikCrossDeptHandover }> {
+    const res = await fetch('/api/klinik/handovers', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikHandover(
+    id: string,
+    payload: { status?: KlinikCrossDeptHandover['status']; resolution_notes?: string; assigned_to_staff_id?: string }
+  ): Promise<{ success: boolean; handover: KlinikCrossDeptHandover }> {
+    const res = await fetch(`/api/klinik/handovers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikTasks(): Promise<{ tasks: KlinikDepartmentTask[] }> {
+    const res = await fetch('/api/klinik/tasks', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikTask(payload: {
+    department_code?: KlinikDepartmentCode;
+    title: string;
+    description: string;
+    priority?: 'low' | 'medium' | 'high' | 'urgent';
+    assigned_to_staff_id?: string;
+    due_date?: string;
+  }): Promise<{ success: boolean; task: KlinikDepartmentTask }> {
+    const res = await fetch('/api/klinik/tasks', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikTask(
+    id: string,
+    payload: { status?: KlinikDepartmentTask['status']; priority?: KlinikDepartmentTask['priority']; assigned_to_staff_id?: string }
+  ): Promise<{ success: boolean; task: KlinikDepartmentTask }> {
+    const res = await fetch(`/api/klinik/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikEscalations(): Promise<{ escalations: KlinikEscalationRecord[] }> {
+    const res = await fetch('/api/klinik/escalations', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikEscalation(payload: {
+    source_department?: KlinikDepartmentCode;
+    target_department: KlinikDepartmentCode;
+    title: string;
+    description: string;
+    severity?: 'medium' | 'high' | 'critical';
+    related_facility_id?: string;
+    related_facility_name?: string;
+  }): Promise<{ success: boolean; escalation: KlinikEscalationRecord }> {
+    const res = await fetch('/api/klinik/escalations', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikEscalation(
+    id: string,
+    payload: { status?: KlinikEscalationRecord['status']; corrective_action_notes?: string }
+  ): Promise<{ success: boolean; escalation: KlinikEscalationRecord }> {
+    const res = await fetch(`/api/klinik/escalations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // Reporting, Exports & Audit Logs
+  async getKlinikConsolidatedReport(params?: {
+    range?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'custom';
+    start_date?: string;
+    end_date?: string;
+  }): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params?.range) qs.set('range', params.range);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`/api/klinik/reports/consolidated${suffix}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getKlinikDepartmentReport(
+    deptCode: KlinikDepartmentCode,
+    params?: { range?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'custom'; start_date?: string; end_date?: string }
+  ): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params?.range) qs.set('range', params.range);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`/api/klinik/reports/department/${encodeURIComponent(deptCode)}${suffix}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async downloadKlinikCsv(kind: 'staff' | 'report', params?: { range?: string; department_code?: string; start_date?: string; end_date?: string }): Promise<string> {
+    const qs = new URLSearchParams();
+    if (params?.range) qs.set('range', params.range);
+    if (params?.department_code) qs.set('department_code', params.department_code);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const url = kind === 'staff' ? `/api/klinik/exports/staff.csv` : `/api/klinik/exports/report.csv${suffix}`;
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || res.statusText);
+    }
+    return res.text();
+  },
+
+  async getKlinikAuditLogs(params?: { department_code?: string; staff_id?: string }): Promise<{ logs: KlinikStaffAuditLog[] }> {
+    const qs = new URLSearchParams();
+    if (params?.department_code) qs.set('department_code', params.department_code);
+    if (params?.staff_id) qs.set('staff_id', params.staff_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`/api/klinik/audit-logs${suffix}`, { headers: getHeaders() });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;

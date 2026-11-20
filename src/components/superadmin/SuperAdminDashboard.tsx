@@ -85,6 +85,7 @@ import { FleetManagementView } from './FleetManagementView';
 import { PlatformHardeningConsole } from './PlatformHardeningConsole';
 import { LegalComplianceDashboard } from './LegalComplianceDashboard';
 import { SuperAdminFinanceHub } from '../finance/SuperAdminFinanceHub';
+import { KlinikStaffDepartmentsAdminView } from '../klinik/KlinikStaffDepartmentsAdminView';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -403,6 +404,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth text-xs py-0.5">
           {[
             { id: 'tenants', label: 'Facilities & Tenants', icon: Building2 },
+            { id: 'klinik_staff', label: 'Klinik Staff & Departments', icon: Users },
             { id: 'professionals_review', label: 'Practitioner Verification', icon: Stethoscope },
             { id: 'facility_governance', label: 'Categories & Services', icon: Layers },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: Briefcase },
@@ -445,7 +447,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       </div>
 
       {/* Main View Router based on effectiveTab */}
-      {effectiveTab === 'finance' || effectiveTab.startsWith('finance:') ? (
+      {effectiveTab === 'klinik_staff' ? (
+        <KlinikStaffDepartmentsAdminView />
+      ) : effectiveTab === 'finance' || effectiveTab.startsWith('finance:') ? (
         <SuperAdminFinanceHub
           activeSubTab={effectiveTab === 'finance' ? 'finance:dashboard' : effectiveTab}
           onSubTabChange={(sub) => handleTabClick(sub)}

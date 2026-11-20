@@ -58,6 +58,7 @@ import {
   PermissionAction,
   ResolvedCentreRbacContext,
   FacilityCategoryType,
+  ResolvedKlinikInternalContext,
 } from '../../types';
 import {
   isCentreStaffRole,
@@ -133,6 +134,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [helpOpen, setHelpOpen] = useState(false);
   const [showPackageModal, setShowPackageModal] = useState(false);
   const [centreRbacCtx, setCentreRbacCtx] = useState<ResolvedCentreRbacContext | null>(null);
+  const [klinikInternalCtx, setKlinikInternalCtx] = useState<ResolvedKlinikInternalContext | null>(null);
   const [myFacilities, setMyFacilities] = useState<
     Array<{
       facility_id: string;
@@ -206,7 +208,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre');
 
   useEffect(() => {
-    if (currentRole === 'superadmin' || currentRole === 'patient' || currentRole === 'courier') {
+    if (currentRole === 'superadmin' || currentRole === 'patient' || currentRole === 'courier' || currentRole === 'klinik_internal_staff') {
       setMyFacilities([]);
       return;
     }
@@ -215,6 +217,17 @@ export const AppShell: React.FC<AppShellProps> = ({
       .then((res) => setMyFacilities(res.facilities || []))
       .catch(() => {});
   }, [currentUser.id, currentRole, activePharmacy?.id]);
+
+  useEffect(() => {
+    if (currentRole !== 'klinik_internal_staff') {
+      setKlinikInternalCtx(null);
+      return;
+    }
+    api
+      .getKlinikMyContext()
+      .then((res) => setKlinikInternalCtx(res.context || null))
+      .catch(() => setKlinikInternalCtx(null));
+  }, [currentRole, currentUser.id]);
 
   useEffect(() => {
     const facId = activePharmacy?.id || currentUser.pharmacy_id;
@@ -240,7 +253,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   React.useEffect(() => {
-    if (isCentreWorkspace) return;
+    if (isCentreWorkspace || currentRole === 'klinik_internal_staff') return;
     const fetchUnread = async () => {
       try {
         const phId = currentRole === 'superadmin' ? undefined : activePharmacy?.id || currentUser.pharmacy_id;
@@ -563,6 +576,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'PLATFORM',
           items: [
             { id: 'tenants', label: 'Facilities & Tenants', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'klinik_staff', label: 'Klinik Staff & Departments', icon: <Users className="w-4 h-4" /> },
             { id: 'professionals_review', label: 'Practitioner Verification', icon: <Stethoscope className="w-4 h-4" /> },
             { id: 'facility_governance', label: 'Categories & Services', icon: <Layers className="w-4 h-4" /> },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: <CreditCard className="w-4 h-4" /> },
@@ -693,6 +707,43 @@ export const AppShell: React.FC<AppShellProps> = ({
       ];
     }
 
+    if (currentRole === 'klinik_internal_staff') {
+      const canMod = (mod: string) =>
+        !klinikInternalCtx ||
+        klinikInternalCtx.effective_permissions.some((p) => p.module === mod);
+      const isDeptHead = klinikInternalCtx?.staff.permission_level === 'department_head';
+      return [
+        {
+          title: klinikInternalCtx?.department.name.toUpperCase() || 'KLINIK INTERNAL PORTAL',
+          items: [
+            { id: 'klinik:home', label: 'Home & KPIs', icon: <LayoutDashboard className="w-4 h-4" /> },
+            { id: 'klinik:workspace', label: 'Department Workspace', icon: <Building2 className="w-4 h-4" /> },
+            ...(canMod('dept_handovers')
+              ? [{ id: 'klinik:handovers', label: 'Cross-Dept Handovers', icon: <Share2 className="w-4 h-4" /> }]
+              : []),
+            ...(canMod('dept_tasks')
+              ? [{ id: 'klinik:tasks', label: 'Department Tasks', icon: <CheckSquare className="w-4 h-4" /> }]
+              : []),
+            ...(canMod('dept_escalations')
+              ? [{ id: 'klinik:escalations', label: 'Escalations', icon: <AlertTriangle className="w-4 h-4" /> }]
+              : []),
+          ],
+        },
+        {
+          title: 'GOVERNANCE & REPORTING',
+          items: [
+            ...(isDeptHead
+              ? [{ id: 'klinik:team', label: 'My Team & Roster', icon: <Users className="w-4 h-4" /> }]
+              : []),
+            ...(canMod('dept_reports')
+              ? [{ id: 'klinik:reports', label: 'Department Reports', icon: <BarChart3 className="w-4 h-4" /> }]
+              : []),
+            { id: 'klinik:activity', label: 'Activity Log', icon: <FileText className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
     // Patient
     return [
       {
@@ -756,6 +807,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'professionals_review' && currentTab === 'professionals_review') return true;
     if (itemId === 'facility_governance' && currentTab === 'facility_governance') return true;
     if (itemId === 'centre_rbac' && currentTab === 'centre_rbac') return true;
+    if (itemId === 'klinik_staff' && currentTab === 'klinik_staff') return true;
+    if (itemId.startsWith('klinik:') && currentTab === itemId) return true;
     if (itemId === 'corporate_consultations' && currentTab === 'corporate_consultations') return true;
     if (itemId.startsWith('corporate:') && currentTab === itemId) return true;
     if (itemId.startsWith('centre:') && currentTab === itemId) return true;
@@ -829,6 +882,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                       ? 'finance:dashboard'
                       : currentRole === 'corporate_admin'
                       ? 'corporate_portal'
+                      : currentRole === 'klinik_internal_staff'
+                      ? 'klinik:home'
                       : 'dashboard'
                   )
                 }

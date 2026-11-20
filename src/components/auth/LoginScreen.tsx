@@ -109,6 +109,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
   const [resetDevToken, setResetDevToken] = useState<string | null>(null);
 
+  // Klinik Internal Staff Invitation Activation & MFA State
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteToken, setInviteToken] = useState('');
+  const [inviteDetails, setInviteDetails] = useState<any>(null);
+  const [invitePassword, setInvitePassword] = useState('');
+  const [inviteConfirmPassword, setInviteConfirmPassword] = useState('');
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    mfa_challenge_id: string;
+    mfa_delivery_channel?: string;
+    dev_otp?: string;
+    staff_summary?: { full_name: string; employee_id: string; department_name: string; job_title: string };
+  } | null>(null);
+  const [mfaOtpInput, setMfaOtpInput] = useState('');
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [mfaSubmitting, setMfaSubmitting] = useState(false);
+
   const openPasswordResetModal = (portal: 'facility' | 'courier') => {
     setResetModalPortal(portal);
     setResetEmail(portal === 'facility' ? emailInput : courierInput);
@@ -187,6 +207,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         rememberMe: rememberCourier,
       });
 
+      if (!response.user) {
+        clearSession();
+        setCourierError('Authentication challenge required or user session unavailable.');
+        return;
+      }
+
       // Strict role check: Non-courier accounts cannot enter Courier Portal
       if (response.user.role !== 'courier') {
         clearSession();
@@ -263,6 +289,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         rememberMe: rememberFacility,
       });
 
+      if (response.mfa_required && response.mfa_challenge_id) {
+        setMfaChallenge({
+          mfa_challenge_id: response.mfa_challenge_id,
+          mfa_delivery_channel: response.mfa_delivery_channel,
+          dev_otp: response.dev_otp,
+          staff_summary: response.staff_summary,
+        });
+        setMfaOtpInput('');
+        setMfaError(null);
+        return;
+      }
+
       if (typeof window !== 'undefined') {
         if (rememberFacility) {
           localStorage.setItem('afyaconnect_remember_facility_email', emailInput.trim());
@@ -271,7 +309,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         }
       }
 
-      onLogin(response.user);
+      if (response.user) {
+        onLogin(response.user);
+      }
     } catch (err: any) {
       if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
         setDetectedPatientAccount({
@@ -601,14 +641,28 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
               {/* Bottom Actions */}
               <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-                <div className="flex items-center gap-1.5">
-                  <span>New pharmacy?</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <span>New pharmacy?</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsSelfSignUpOpen(true)}
+                      className="text-red-600 hover:text-red-700 font-semibold hover:underline cursor-pointer"
+                    >
+                      Register facility →
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setIsSelfSignUpOpen(true)}
-                    className="text-red-600 hover:text-red-700 font-semibold hover:underline cursor-pointer"
+                    onClick={() => {
+                      setShowInviteModal(true);
+                      setInviteDetails(null);
+                      setInviteError(null);
+                      setInviteSuccess(null);
+                    }}
+                    className="text-slate-700 hover:text-slate-900 font-semibold hover:underline cursor-pointer"
                   >
-                    Register facility →
+                    Activate Klinik Staff Invite
                   </button>
                 </div>
                 <button
@@ -1315,6 +1369,200 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       {/* Privacy Policy & Terms of Service Modals */}
       <PrivacyPolicyModal isOpen={showPrivacyModal} onClose={() => setShowPrivacyModal(false)} />
       <TermsOfServiceModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />
+
+      {/* Klinik Internal Staff Invitation / Recovery Activation Modal */}
+      {showInviteModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white text-slate-900 rounded-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Activate Klinik Staff Account</h3>
+                <p className="text-xs text-slate-500">Enter your invitation or recovery token to establish a strong password.</p>
+              </div>
+              <button type="button" onClick={() => setShowInviteModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {inviteError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">{inviteError}</div>
+            )}
+            {inviteSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">{inviteSuccess}</div>
+            )}
+
+            {!inviteDetails ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setInviteLoading(true);
+                  setInviteError(null);
+                  try {
+                    const res = await api.verifyKlinikInvitation(inviteToken.trim());
+                    setInviteDetails(res);
+                  } catch (err: any) {
+                    setInviteError(err.message);
+                  } finally {
+                    setInviteLoading(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Invitation / Recovery Token *</label>
+                  <input
+                    type="text"
+                    required
+                    value={inviteToken}
+                    onChange={(e) => setInviteToken(e.target.value)}
+                    placeholder="KINV-... or KREC-..."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={inviteLoading}
+                  className="w-full py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
+                >
+                  {inviteLoading ? 'Verifying Token...' : 'Verify Invitation Token'}
+                </button>
+              </form>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (invitePassword !== inviteConfirmPassword) {
+                    setInviteError('Passwords do not match.');
+                    return;
+                  }
+                  setInviteLoading(true);
+                  setInviteError(null);
+                  try {
+                    const res = await api.acceptKlinikInvitation({
+                      invitation_token: inviteToken.trim(),
+                      official_email: inviteDetails.official_email,
+                      new_password: invitePassword,
+                    });
+                    setInviteSuccess(res.message);
+                    setEmailInput(inviteDetails.official_email);
+                    setTimeout(() => {
+                      setShowInviteModal(false);
+                    }, 1200);
+                  } catch (err: any) {
+                    setInviteError(err.message);
+                  } finally {
+                    setInviteLoading(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
+                  <div className="font-semibold text-slate-900">{inviteDetails.full_name} ({inviteDetails.employee_id})</div>
+                  <div className="text-slate-600">{inviteDetails.department_name} · {inviteDetails.job_title}</div>
+                  <div className="font-mono text-[11px] text-slate-500">{inviteDetails.official_email}</div>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Strong Password (min 8 chars, upper, lower, digit, symbol) *</label>
+                  <input
+                    type="password"
+                    required
+                    value={invitePassword}
+                    onChange={(e) => setInvitePassword(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Confirm Strong Password *</label>
+                  <input
+                    type="password"
+                    required
+                    value={inviteConfirmPassword}
+                    onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={inviteLoading}
+                  className="w-full py-2.5 bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer"
+                >
+                  {inviteLoading ? 'Activating Account...' : 'Activate & Set Password'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Klinik Internal Staff 2FA / MFA Challenge Modal */}
+      {mfaChallenge && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white text-slate-900 rounded-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Klinik Internal MFA Verification</h3>
+                <p className="text-xs text-slate-500">{mfaChallenge.mfa_delivery_channel}</p>
+              </div>
+              <button type="button" onClick={() => setMfaChallenge(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {mfaChallenge.staff_summary && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+                <div className="font-semibold text-slate-900">{mfaChallenge.staff_summary.full_name} ({mfaChallenge.staff_summary.employee_id})</div>
+                <div className="text-slate-600">{mfaChallenge.staff_summary.department_name} · {mfaChallenge.staff_summary.job_title}</div>
+              </div>
+            )}
+            {mfaChallenge.dev_otp && (
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
+                Verification OTP: <strong className="font-mono">{mfaChallenge.dev_otp}</strong>
+              </div>
+            )}
+            {mfaError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">{mfaError}</div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setMfaSubmitting(true);
+                setMfaError(null);
+                try {
+                  const verified = await api.verifyKlinikMfa({
+                    mfa_challenge_id: mfaChallenge.mfa_challenge_id,
+                    otp_code: mfaOtpInput,
+                    rememberMe: rememberFacility,
+                  });
+                  setMfaChallenge(null);
+                  onLogin(verified.user);
+                } catch (err: any) {
+                  setMfaError(err.message);
+                } finally {
+                  setMfaSubmitting(false);
+                }
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">6-Digit Authenticator OTP *</label>
+                <input
+                  type="text"
+                  required
+                  value={mfaOtpInput}
+                  onChange={(e) => setMfaOtpInput(e.target.value)}
+                  placeholder="Enter 6-digit OTP"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tracking-widest text-center text-base"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={mfaSubmitting}
+                className="w-full py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
+              >
+                {mfaSubmitting ? 'Verifying...' : 'Verify & Sign In'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
