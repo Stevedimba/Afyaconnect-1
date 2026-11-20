@@ -635,6 +635,7 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/klinik/invitations/verify',
   '/api/klinik/invitations/accept',
   '/api/auth/klinik-mfa/verify',
+  '/api/public/practitioner-activate',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -644,6 +645,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const isPublic =
     PUBLIC_SERVER_API_EXACT.has(req.path) ||
     req.path.startsWith('/api/webhooks/') ||
+    req.path.startsWith('/api/documents/signed/') ||
     req.path.startsWith('/api/public/professionals/') ||
     /^\/api\/customer\/pharmacies\/[^/]+\/inventory$/.test(req.path) ||
     (req.path === '/api/delivery-pricing' && req.method === 'GET') ||
@@ -3351,6 +3353,143 @@ app.post('/api/payments/sasapay/callback', (req: Request, res: Response) => {
     );
 
     if (!matchedTxn) {
+      // Check Consultation Payment Submissions for automated SasaPay/M-Pesa callback confirmation
+      const liveDb = storageManager.getState();
+      const consultSubs = liveDb.consultationPaymentSubmissions || [];
+      const normCode = (val: string) => String(val || '').trim().toUpperCase();
+      const matchedConsultSub = consultSubs.find((s) => {
+        const refMatch =
+          (sasapayCode && normCode(s.transaction_reference) === normCode(sasapayCode)) ||
+          (paymentRef && normCode(s.transaction_reference) === normCode(paymentRef)) ||
+          (accountNumber && normCode(s.booking_reference) === normCode(accountNumber)) ||
+          (paymentRef && normCode(s.booking_reference) === normCode(paymentRef));
+        return refMatch;
+      });
+
+      if (matchedConsultSub) {
+        const resultCode = Number(body.ResultCode);
+        const isSuccess = resultCode === 0;
+        const cbNow = new Date().toISOString();
+
+        if (matchedConsultSub.status === 'VERIFIED') {
+          return res.status(200).json({
+            status: true,
+            message: 'Duplicate callback acknowledged safely. Consultation payment already verified.',
+          });
+        }
+
+        const matchedAppt = (liveDb.consultationAppointments || []).find(
+          (a) => a.id === matchedConsultSub.appointment_id
+        );
+
+        if (isSuccess) {
+          const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+          matchedConsultSub.status = 'VERIFIED';
+          matchedConsultSub.verification_mode = 'automated_callback';
+          matchedConsultSub.receipt_number = receiptNumber;
+          matchedConsultSub.reviewed_by_id = 'system-sasapay-callback';
+          matchedConsultSub.reviewed_by_name = 'SasaPay Automated Callback';
+          matchedConsultSub.reviewed_at = cbNow;
+          matchedConsultSub.updated_at = cbNow;
+          matchedConsultSub.audit_trail.push({
+            action: 'PAYMENT_AUTO_VERIFIED_CALLBACK',
+            actor_id: 'system-sasapay-callback',
+            actor_name: 'SasaPay / M-Pesa Gateway',
+            actor_role: 'system',
+            details: `Automated M-Pesa/SasaPay callback confirmed KES ${amountVal} (Gateway Ref: ${sasapayCode || paymentRef}). Receipt ${receiptNumber}.`,
+            timestamp: cbNow,
+          });
+
+          if (matchedAppt) {
+            matchedAppt.payment_status = matchedAppt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
+            matchedAppt.status = 'confirmed';
+            matchedAppt.payment_receipt_number = receiptNumber;
+            matchedAppt.reservation_expires_at = undefined;
+            matchedAppt.updated_at = cbNow;
+
+            (liveDb.customerNotifications || []).unshift({
+              id: `notif-cb-payok-${Date.now()}`,
+              customer_id: matchedAppt.customer_id,
+              category: 'payment',
+              title: `Payment Auto-Confirmed (${matchedAppt.appointment_number})`,
+              message: `Your payment (${matchedConsultSub.transaction_reference}) was automatically confirmed via M-Pesa/SasaPay. Receipt: ${receiptNumber}. Consultation with ${matchedAppt.professional_name} is CONFIRMED.`,
+              timestamp: cbNow,
+              read: false,
+              reference_id: matchedAppt.id,
+            });
+
+            (liveDb.inAppNotifications || []).unshift({
+              id: `notif-cb-prac-${Date.now()}`,
+              recipient_role: 'professional',
+              pharmacy_id: matchedAppt.facility_id,
+              category: 'info',
+              title: `Confirmed Consultation: ${matchedAppt.appointment_number}`,
+              message: `Automated payment confirmed for ${matchedAppt.customer_name} on ${matchedAppt.scheduled_date} at ${matchedAppt.scheduled_time}.`,
+              reference_id: matchedAppt.id,
+              timestamp: cbNow,
+              read: false,
+            });
+
+            try {
+              const fac = liveDb.pharmacies.find((f) => f.id === matchedAppt.facility_id);
+              const feeDecision = isNonPharmacyFacility(fac)
+                ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
+                    facility_id: matchedAppt.facility_id,
+                    appointment_id: matchedAppt.id,
+                    booking_source: 'afyaconnect_marketplace',
+                    gross_amount_kes: matchedConsultSub.amount_kes,
+                  })
+                : undefined;
+              allocateVerifiedPaymentToWallet({
+                source_payment_id: matchedConsultSub.id,
+                source_type: 'consultation_appointment',
+                source_id: matchedAppt.id,
+                facility_id: matchedAppt.facility_id,
+                gross_amount_kes: matchedConsultSub.amount_kes,
+                external_reference: sasapayCode || matchedConsultSub.transaction_reference,
+                narration: `Auto-verified consultation ${matchedAppt.appointment_number} (${receiptNumber})`,
+                commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
+              });
+            } catch (allocErr) {
+              console.error('[SasaPay Consultation Auto-Allocation Warning]', allocErr);
+            }
+          }
+
+          callbackProcessingRecords.push({
+            id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            provider_name: 'SASAPAY',
+            provider_event_identifier: sasapayCode,
+            related_payment_id: matchedConsultSub.id,
+            merchant_transaction_reference: matchedConsultSub.transaction_reference,
+            processing_status: 'PROCESSED',
+            received_at: receivedAt,
+            processed_at: cbNow,
+            http_status_returned: 200,
+          });
+          storageManager.saveImmediate();
+          return res.status(200).json({
+            status: true,
+            response_code: '0',
+            message: 'Consultation payment automatically verified and appointment confirmed.',
+          });
+        } else {
+          const reason = body.ResultDesc || 'Payment failed or cancelled by gateway.';
+          matchedConsultSub.status = 'REJECTED';
+          matchedConsultSub.verification_mode = 'automated_callback';
+          matchedConsultSub.rejection_reason = reason;
+          matchedConsultSub.reviewed_at = cbNow;
+          matchedConsultSub.updated_at = cbNow;
+          if (matchedAppt) {
+            matchedAppt.payment_status = 'rejected';
+            matchedAppt.status = 'payment_rejected';
+            matchedAppt.reservation_expires_at = undefined;
+            matchedAppt.updated_at = cbNow;
+          }
+          storageManager.saveImmediate();
+          return res.status(200).json({ status: true, message: 'Consultation payment callback recorded as failed.' });
+        }
+      }
+
       // Unmatched transaction exception queue
       const exc: ReconciliationException = {
         id: `exc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
@@ -10667,7 +10806,7 @@ app.get('/api/sponsors/:id/clinical-data', (req: AuthenticatedRequest, res: Resp
 
 app.get('/api/audit-logs', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  if (['patient', 'assistant', 'courier'].includes(user.role)) {
+  if (['patient', 'assistant', 'courier', 'professional'].includes(user.role)) {
     return res.status(403).json({ error: 'Access forbidden: Audit logs require administrator clearance' });
   }
 
@@ -10696,6 +10835,22 @@ app.all('/api/audit-logs*', (_req: AuthenticatedRequest, res: Response) => {
   return res.status(403).json({
     error: 'Immutable Audit Trail Policy: Audit logs are append-only and cannot be manually created, modified, or deleted.',
     code: 'IMMUTABLE_AUDIT_LOG',
+  });
+});
+
+// SuperAdmin-only RBAC Matrix Inspection Routes (Module 10)
+app.get(['/api/rbac/matrix', '/api/superadmin/rbac-matrix'], (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({
+      error: 'Access denied: Global RBAC Matrix & System Architecture Governance is restricted strictly to Klinik SuperAdmin.',
+      code: 'SUPERADMIN_ONLY',
+    });
+  }
+  return res.json({
+    success: true,
+    centre_roles: centreRbacEngine.getRoleDefinitions(),
+    internal_departments: storageManager.getState().klinikDepartments || [],
   });
 });
 

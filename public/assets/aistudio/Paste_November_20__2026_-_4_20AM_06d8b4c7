@@ -1,0 +1,823 @@
+# GOOGLE AI STUDIO IMPLEMENTATION PROMPT
+## AfyaConnect – Professional Centre, Practitioner Management, Clinical Workflow, Payments & RBAC Enhancement
+
+### IMPLEMENTATION DIRECTIVE
+
+Act as a Senior Full-Stack Healthcare Software Architect, UI/UX Engineer, Database Architect and Cybersecurity Specialist.
+
+Enhance the existing AfyaConnect application by implementing the requirements below.
+
+**IMPORTANT:**
+1. Modify the existing application. Do not create a separate application or duplicate existing modules.
+2. Preserve the current architecture, database relationships, authentication, subscription arrangements and existing functionality.
+3. Do not introduce mock, demo or hardcoded production data.
+4. All changes must persist in the production database and remain consistent after refreshing, logging out or logging back in.
+5. Apply strict Role-Based Access Control (RBAC) at both frontend and backend/database levels.
+6. Maintain tenant isolation: practitioners and administrators must only access records belonging to their respective Professional Centre / Organisation, subject to authorised cross-tenant SuperAdmin access.
+7. Implement changes incrementally, verify existing functionality and resolve regressions before completion.
+
+---
+
+# MODULE 1: M-PESA PAYMENT REFERENCE & SUPER ADMIN APPROVAL
+
+### 1.1 Replace client self-confirmation of payment
+
+On the Book Consultation screen, remove the existing checkbox:
+
+"Confirm payment immediately (uncheck to reserve as Pending Payment)."
+
+Clients must not be able to independently confirm that a payment has been received.
+
+When a client selects M-Pesa Paybill, display the following mandatory fields:
+
+- M-Pesa Transaction Code (mandatory).
+- Payment Phone Number (mandatory, prepopulate from client profile where available).
+- Payment Amount (automatically populated from consultation fee; read-only).
+- Transaction Date (mandatory).
+- Transaction Time (mandatory).
+
+Display the Paybill and account/payment instructions configured by SuperAdmin or the facility.
+
+When a client submits the booking:
+
+- Save the booking as PENDING PAYMENT VERIFICATION.
+- Save the submitted transaction reference against the booking.
+- Generate a unique booking reference.
+- Reserve the selected consultation slot temporarily, subject to a configurable reservation expiry period.
+- Display a confirmation message explaining that payment verification is pending.
+- Do not display the booking as confirmed.
+- Do not activate the consultation appointment.
+
+### 1.2 Bank payment option
+
+When DTB Bank or another configured bank payment method is selected, display:
+
+- Bank transaction reference.
+- Account holder name.
+- Payment phone/contact.
+- Payment amount.
+- Transaction date and time.
+- Optional proof-of-payment attachment (PDF/image).
+
+Use the same payment verification workflow as M-Pesa.
+
+### 1.3 Super Admin payment verification dashboard
+
+Create or extend the Super Admin Finance / Payment Verification module.
+
+Add a dedicated tab:
+
+**Pending Consultation Payments**
+
+Display:
+
+| Field | Description |
+|---|---|
+| Booking Reference | Unique booking ID |
+| Client | Client name |
+| Practitioner | Doctor/counsellor/nutritionist |
+| Professional Centre | Facility name |
+| Service | Selected consultation |
+| Channel | Physical/Phone/Video/Chat |
+| Payment Method | M-Pesa/Bank |
+| Transaction Code | Submitted reference |
+| Payment Phone | Sender's number |
+| Amount | Expected payment |
+| Submission Date | Date/time submitted |
+| Status | Pending Verification |
+
+Provide the following actions:
+
+- View Payment Details.
+- View/Download Payment Attachment.
+- Approve Payment.
+- Reject Payment.
+- Add Internal Verification Notes.
+- View Payment History.
+
+### 1.4 Approval and rejection logic
+
+When SuperAdmin approves payment:
+
+1. Change payment status to VERIFIED.
+2. Change booking status to CONFIRMED.
+3. Activate the consultation appointment.
+4. Confirm the reserved appointment slot.
+5. Notify the client through in-app notification and configured SMS/WhatsApp channels.
+6. Notify the practitioner through the practitioner dashboard.
+7. Generate a payment receipt.
+8. Record the approving administrator and timestamp.
+
+When SuperAdmin rejects payment:
+
+1. Change payment status to REJECTED.
+2. Require a rejection reason.
+3. Notify the client.
+4. Allow the client to submit a corrected transaction reference or initiate another payment.
+5. Release the reserved slot where appropriate.
+
+### 1.5 Duplicate transaction protection
+
+Implement database-level uniqueness controls for payment references.
+
+- A transaction code cannot be used for multiple bookings.
+- Detect duplicate references before submission.
+- Prevent concurrent submissions from bypassing validation.
+- Flag suspicious duplicate attempts for SuperAdmin review.
+- Maintain an immutable payment verification audit trail.
+
+Where payment gateway integration is available, support automatic M-Pesa confirmation through the payment provider. Manual reference submission must remain subject to SuperAdmin verification.
+
+---
+
+# MODULE 2: VIDEO CONSULTATION LINK MANAGEMENT
+
+When a client selects Video as the consultation channel, introduce a video meeting management workflow.
+
+### 2.1 Practitioner interface
+
+Once a video consultation booking is confirmed, the practitioner should see:
+
+**Video Consultation Details**
+
+Provide fields for:
+
+- Meeting Platform: Microsoft Teams / Google Meet / Zoom / Other.
+- Meeting Link (mandatory).
+- Optional meeting instructions.
+
+The practitioner can submit or update the meeting link before the scheduled consultation.
+
+Do not allow the practitioner to send a meeting link for an unconfirmed booking.
+
+### 2.2 Client notification
+
+Once the practitioner submits the meeting link:
+
+- Save the link against the appointment.
+- Send an in-app notification to the client.
+- Display a notification popup when the client is logged in.
+- Send the link through configured SMS/WhatsApp channels where supported.
+- Display the meeting link under My Appointments.
+
+Example notification:
+
+"Your video consultation with Dr. [Practitioner Name] has been scheduled. Your meeting link is ready. Please join at your scheduled appointment time."
+
+Include a JOIN CONSULTATION button.
+
+### 2.3 Security controls
+
+- Only the assigned practitioner and authorised facility administrators can manage the meeting link.
+- Only the assigned client can access their meeting link.
+- Do not expose video meeting links in public profiles or unrelated dashboards.
+- Record link creation and modification history.
+- Do not automatically mark a consultation completed merely because the meeting link was opened.
+
+---
+
+# MODULE 3: DIGITAL PRESCRIPTIONS & CLINICAL DOCUMENTATION
+
+Enable eligible healthcare practitioners to issue prescriptions before completing a consultation.
+
+### 3.1 Prescription eligibility
+
+Enable prescription functionality according to professional scope:
+
+- Doctors: Prescriptions where legally authorised.
+- Clinical Officers: Prescriptions within their authorised scope.
+- Clinical Pharmacists: Medication-related documentation within their authorised scope.
+- Nutritionists: Nutrition plans and relevant recommendations, not unauthorised medicine prescriptions.
+- Counsellors/Psychologists: Counselling notes, therapy plans and referrals, not medicine prescriptions unless separately qualified and authorised.
+
+Enforce professional scope and applicable Kenyan regulatory requirements.
+
+### 3.2 Prescription creation
+
+Add a WRITE PRESCRIPTION action within the active consultation workspace.
+
+Prescription fields:
+
+- Patient details (automatically populated).
+- Practitioner details and registration number.
+- Consultation reference.
+- Prescription date.
+- Diagnosis/clinical indication.
+- Medicine name.
+- Strength.
+- Dosage.
+- Route of administration.
+- Frequency.
+- Duration.
+- Quantity.
+- Refill instructions where applicable.
+- Additional instructions.
+- Practitioner signature/authorisation.
+
+Allow multiple medication entries.
+
+Include validation to prevent incomplete prescriptions.
+
+### 3.3 PDF generation
+
+Generate a professionally formatted prescription PDF containing:
+
+- AfyaConnect branding.
+- Professional Centre name and contact details.
+- Patient identification.
+- Practitioner name, qualifications and registration number.
+- Prescription details.
+- Date and prescription reference.
+- Appropriate electronic signature/authorisation.
+- Verification mechanism or unique document identifier.
+
+Store the PDF securely against the client's clinical record and consultation.
+
+### 3.4 Client prescription access
+
+Under the client profile, introduce:
+
+**My Prescriptions**
+
+Clients should be able to:
+
+- View prescriptions.
+- Download prescription PDFs.
+- View prescription history.
+- Share a selected prescription with a selected pharmacy.
+- Track prescription fulfilment status.
+
+### 3.5 Pharmacy fulfilment
+
+Introduce a SHARE WITH PHARMACY action.
+
+When selected:
+
+1. Display available pharmacies registered on AfyaConnect.
+2. Allow the client to search and select a pharmacy.
+3. Request confirmation before sharing.
+4. Share only the selected prescription and the minimum information necessary for fulfilment.
+5. Create a prescription fulfilment request.
+6. Notify the selected pharmacy.
+7. Display fulfilment progress in the client profile.
+
+Prescription sharing must be based on explicit client authorisation.
+
+Pharmacy users must not access unrelated consultation notes, mental health records or other clinical information through prescription fulfilment.
+
+### 3.6 Consultation closure
+
+Do not allow a practitioner to conclude a consultation while mandatory clinical documentation is incomplete.
+
+Provide:
+
+- Save Draft.
+- Issue Prescription.
+- Add Clinical Notes.
+- Complete Consultation.
+
+Prescription issuance must be optional where no prescription is clinically indicated.
+
+---
+
+# MODULE 4: FIX RBAC DENIED – PRACTITIONER MANAGEMENT
+
+Current error:
+
+"RBAC Denied: Role Healthcare Professional lacks UPDATE permission on practitioner management."
+
+Investigate and resolve the underlying permission mismatch.
+
+### Required permission architecture
+
+Do not solve this by granting unrestricted UPDATE permissions to all Healthcare Professionals.
+
+Instead, separate permissions into granular actions:
+
+| Action | SuperAdmin | Company Admin | Practitioner |
+|---|---|---|---|
+| View practitioner profiles | All | Own organisation | Own profile |
+| Create practitioner | Yes | Yes | No |
+| Edit practitioner profile | Yes | Yes | No |
+| Edit practitioner fees | Yes | Yes | No |
+| Upload own credentials | Yes | Yes | Yes |
+| Review credentials | Yes | Yes | No |
+| Approve first practitioner | Yes | No | No |
+| Approve subsequent practitioners | Oversight | Yes | No |
+| Manage own availability | Yes | Yes | Yes |
+| Manage company calendar rules | Yes | Yes | No |
+| Edit another practitioner's calendar | Yes | Yes | No |
+
+### Technical requirements
+
+- Audit all permission checks on practitioner management.
+- Ensure the frontend actions correspond to actual backend permissions.
+- Remove practitioner management UPDATE calls from screens where practitioners only need to update their own credentials or calendar.
+- Introduce granular permissions such as PRACTITIONER_VIEW, PRACTITIONER_CREATE, PRACTITIONER_UPDATE, CREDENTIAL_UPLOAD, CREDENTIAL_REVIEW and AVAILABILITY_UPDATE.
+- Enforce organisation ownership and practitioner identity in backend policies.
+- Ensure existing valid administrator actions continue working.
+
+The error should disappear because the correct permission model is implemented, not because access controls have been weakened.
+
+---
+
+# MODULE 5: PRACTITIONER ONBOARDING & CREDENTIAL VERIFICATION
+
+Reconfigure the Independently Licensed Practitioners module.
+
+The existing screen displays practitioner cards, credential uploads, discipline filters and verification states. Preserve and enhance this interface.
+
+### 5.1 First practitioner / company administrator
+
+The first practitioner registered under a Professional Centre or Organisation must undergo SuperAdmin approval.
+
+SuperAdmin must be able to:
+
+- View the practitioner's full profile.
+- View uploaded credentials.
+- Preview PDF and image attachments.
+- Download individual attachments.
+- Review professional registration details.
+- Verify registration number and qualification.
+- Approve or reject the practitioner.
+- Add verification notes.
+- Request additional documentation.
+
+The Professional Centre must not activate its first practitioner until SuperAdmin approval is completed.
+
+### 5.2 Subsequent practitioners
+
+After the first practitioner has been approved:
+
+The Company Admin can onboard additional practitioners.
+
+Workflow:
+
+1. Company Admin creates a practitioner profile.
+2. System creates the practitioner's account and associates it with the correct organisation.
+3. System sends a secure account activation/invitation link.
+4. Practitioner completes their profile and uploads mandatory professional credentials.
+5. Practitioner status remains PENDING REVIEW.
+6. Company Admin receives an in-app notification.
+7. Company Admin can preview and download submitted credentials.
+8. Company Admin reviews the documents and verifies the practitioner's eligibility.
+9. Company Admin approves or rejects the practitioner.
+10. Practitioner receives an in-app notification of the decision.
+
+If additional SuperAdmin regulatory verification is required, retain the practitioner in a restricted verification state until it is completed.
+
+### 5.3 Account security
+
+Do not send permanent passwords in plain-text emails or SMS.
+
+Use secure one-time activation links or temporary credentials requiring password creation on first login.
+
+### 5.4 Practitioner verification statuses
+
+Implement consistent statuses:
+
+- INVITED.
+- PROFILE INCOMPLETE.
+- PENDING CREDENTIALS.
+- PENDING REVIEW.
+- APPROVED.
+- REJECTED.
+- ADDITIONAL INFORMATION REQUIRED.
+- SUSPENDED.
+- EXPIRED CREDENTIALS.
+
+Only APPROVED practitioners can receive and conduct bookings.
+
+### 5.5 Credential management
+
+Support multiple credentials per practitioner:
+
+- Annual Practice Licence.
+- Professional Registration Certificate.
+- Academic Qualifications.
+- Specialist Qualifications.
+- Professional Indemnity Insurance where applicable.
+- Other discipline-specific credentials.
+
+Each document must include:
+
+- Credential type.
+- Document title.
+- Registration/licence number where applicable.
+- Issuing authority.
+- Issue date.
+- Expiry date.
+- Attachment.
+- Verification status.
+
+Generate expiry alerts and prevent expired mandatory credentials from being treated as valid.
+
+---
+
+# MODULE 6: RESTRICT PRACTITIONER PROFILE & FEE EDITING
+
+Only SuperAdmin and Company Admin should be able to edit practitioner profiles and consultation fees.
+
+### SuperAdmin permissions
+
+- Edit any practitioner profile.
+- Edit consultation fees.
+- Change service availability.
+- Change practitioner status.
+- Review and approve credentials.
+
+### Company Admin permissions
+
+- Edit practitioners belonging to their organisation.
+- Edit consultation fees for their organisation.
+- Update practitioner service configurations.
+- Manage practitioner records.
+- Review credentials for subsequent practitioners.
+
+### Practitioner permissions
+
+Practitioners may:
+
+- View their profile.
+- Upload their own credentials.
+- View credential verification status.
+- Manage their own availability within company calendar rules.
+- View their assigned appointments.
+- Manage authorised clinical documentation.
+
+Remove or disable Edit Profile & Fee actions for practitioner accounts.
+
+Apply the restrictions at both UI and backend levels.
+
+---
+
+# MODULE 7: PRACTITIONER APPROVAL BUTTON & STATUS CORRECTION
+
+Current issue:
+
+The Approve Practitioner button remains green even after approval has been granted.
+
+Fix the approval interface.
+
+### Expected behaviour
+
+Before approval:
+
+- Display button: APPROVE PRACTITIONER.
+- Status: PENDING REVIEW.
+
+After successful approval:
+
+- Replace the approval action with an APPROVED status indicator.
+- Use a neutral/green approved status badge.
+- Disable further approval clicks.
+- Display approval date and approving administrator.
+- Remove pending approval actions.
+
+After rejection:
+
+- Display REJECTED.
+- Show rejection reason.
+- Allow resubmission where appropriate.
+
+Ensure the UI updates immediately after a successful backend transaction.
+
+Persist the updated status in the database so that it remains correct after page refresh, logout and login.
+
+Prevent duplicate approval submissions.
+
+---
+
+# MODULE 8: APPOINTMENTS & QUEUE – VIEW CLIENT HISTORY
+
+Enhance the practitioner Appointments & Queue module.
+
+Add a new action:
+
+**VIEW CLIENT HISTORY**
+
+This should be accessible before the practitioner starts the consultation.
+
+### Client history interface
+
+Display a structured read-only summary of information previously submitted by the client, including:
+
+- Basic patient information.
+- Previous consultation dates.
+- Previous consultation types.
+- Presenting complaints.
+- Relevant medical history.
+- Existing conditions.
+- Recorded allergies.
+- Current medication information where available.
+- Relevant vitals.
+- Previous diagnoses.
+- Previous treatment plans.
+- Referrals.
+- Previous prescriptions.
+- Relevant follow-up instructions.
+
+Show the practitioner who recorded each historical entry and the date it was recorded.
+
+### CTA workflow
+
+The practitioner should be able to:
+
+1. Open the appointment.
+2. Select VIEW CLIENT HISTORY.
+3. Review relevant patient information.
+4. Return to the appointment.
+5. Select START CONSULTATION.
+
+Do not expose information outside the practitioner's authorised professional scope.
+
+For sensitive counselling and mental health records, apply additional access controls and confidentiality restrictions.
+
+---
+
+# MODULE 9: VIEW SUMMARY – IMMUTABLE HISTORICAL CLINICAL NOTES
+
+Reconfigure View Summary to support continuity of care while protecting the integrity of clinical records.
+
+### Historical notes
+
+All previously completed consultation notes must be read-only.
+
+This applies to notes written by:
+
+- The same practitioner.
+- Different practitioners.
+- Other authorised healthcare professionals.
+
+Practitioners must not be able to overwrite or delete historical clinical notes.
+
+### New consultation documentation
+
+Practitioners may add new information to the client's clinical record through a new consultation entry.
+
+Every entry must include:
+
+- Author/practitioner identity.
+- Professional registration details where applicable.
+- Organisation.
+- Consultation reference.
+- Date and time.
+- Clinical note.
+- Diagnosis where applicable.
+- Treatment plan.
+- Follow-up recommendations.
+- Associated prescription or referral.
+
+### Amendment framework
+
+Where a previous clinical note requires correction:
+
+- Do not overwrite the original.
+- Create a dated addendum.
+- Record the author.
+- Record the reason for the correction.
+- Preserve the original entry.
+- Maintain an audit trail.
+
+The clinical record must be append-only for completed consultation notes.
+
+Implement appropriate database constraints and audit logging.
+
+---
+
+# MODULE 10: SUPERADMIN-ONLY PROFILE MENU ITEMS
+
+Restrict the following items in the profile dropdown to SuperAdmin accounts only:
+
+1. Access Control (RBAC Matrix).
+2. Security & Audit Logs.
+3. GitHub Connector.
+
+### Visibility and access
+
+For SuperAdmin:
+- Display all three menu items.
+- Allow access according to existing SuperAdmin permissions.
+
+For Company Admin:
+- Hide all three menu items.
+
+For Practitioners:
+- Hide all three menu items.
+
+For other staff:
+- Hide all three menu items unless explicitly authorised through a separate SuperAdmin-controlled policy.
+
+IMPORTANT:
+
+Hiding menu items is not sufficient.
+
+Enforce backend authorisation so that users cannot access these modules by manually entering URLs, modifying requests or calling backend endpoints directly.
+
+Preserve existing profile dropdown functionality for all other users.
+
+---
+
+# MODULE 11: COMPANY-WIDE PRACTITIONER CALENDAR & AVAILABILITY
+
+Reconfigure Practitioner Slot Schedule Rules.
+
+Introduce a two-level calendar management system.
+
+### 11.1 Company Admin – Organisation-wide calendar
+
+Only Company Admin and SuperAdmin can configure company-wide scheduling rules.
+
+Company Admin should be able to define:
+
+- Standard operating days.
+- Opening and closing times.
+- Working days.
+- Public holiday rules.
+- Organisation-wide appointment duration rules.
+- Break periods.
+- Maximum appointments per day.
+- Minimum booking notice.
+- Maximum advance booking period.
+- Slot intervals.
+- Cancellation rules.
+- Rescheduling rules.
+- Temporary organisation-wide closures.
+
+These rules form the scheduling boundaries for all practitioners under the organisation.
+
+### 11.2 Practitioner – Individual availability
+
+Each practitioner can manage their own availability within the organisation's scheduling rules.
+
+Allow practitioners to:
+
+- Set their working days.
+- Set personal working hours.
+- Add breaks.
+- Block unavailable periods.
+- Set leave dates.
+- Define individual appointment availability.
+- Configure availability for Physical, Phone, Video and Chat consultations where applicable.
+
+Practitioners cannot override company-wide restrictions.
+
+### 11.3 Calendar conflict management
+
+Implement:
+
+- Automatic prevention of double bookings.
+- Prevention of appointments outside authorised working hours.
+- Prevention of bookings during blocked periods.
+- Automatic adjustment when company-wide rules change.
+- Protection of already confirmed appointments.
+- Proper handling of cancellations and rescheduling.
+
+### 11.4 SuperAdmin oversight
+
+SuperAdmin must be able to view all organisation calendars for monitoring and authorised intervention.
+
+Company Admin must only manage calendars belonging to their organisation.
+
+Practitioners must only manage their individual calendars.
+
+---
+
+# MODULE 12: NOTIFICATIONS & WORKFLOW STATUS CONSISTENCY
+
+Implement a unified notification system for the workflows above.
+
+Notify the relevant users when:
+
+- A consultation booking is submitted.
+- Payment verification is pending.
+- Payment is approved or rejected.
+- A practitioner is invited.
+- Practitioner credentials are submitted.
+- Practitioner credentials require additional information.
+- A practitioner is approved or rejected.
+- A video meeting link is created or updated.
+- A prescription is issued.
+- A prescription is shared with a pharmacy.
+- A consultation is completed.
+- A practitioner's licence is approaching expiry.
+
+Notifications should be role-specific and organisation-specific.
+
+Maintain notification delivery status where supported.
+
+Do not expose sensitive clinical information in SMS or lock-screen notifications. Use secure in-app links for accessing protected records.
+
+---
+
+# MODULE 13: DATABASE, SECURITY & AUDIT REQUIREMENTS
+
+Before implementing changes, inspect the existing database schema, relationships, authentication and RLS policies.
+
+Extend existing tables where possible instead of creating duplicate entities.
+
+Ensure the following records are properly related:
+
+- Organisations.
+- Practitioners.
+- Practitioner credentials.
+- Practitioner verification history.
+- Clients.
+- Appointments.
+- Payment transactions.
+- Payment verification records.
+- Video meeting links.
+- Clinical consultation notes.
+- Prescriptions.
+- Prescription fulfilment requests.
+- Notifications.
+- Organisation calendar rules.
+- Practitioner availability.
+- Audit logs.
+
+### Security requirements
+
+- Enforce tenant isolation.
+- Apply least-privilege access.
+- Enforce server-side permission checks.
+- Protect clinical attachments and prescription PDFs using private storage.
+- Use signed, time-limited document access links.
+- Validate uploaded document types and sizes.
+- Protect payment references against duplication.
+- Record sensitive administrative actions.
+- Prevent unauthorised modification of completed clinical notes.
+- Ensure all sensitive operations are auditable.
+
+Comply with applicable Kenyan Data Protection Act requirements and relevant professional confidentiality and healthcare record-keeping obligations.
+
+---
+
+# MODULE 14: ACCEPTANCE TESTING
+
+Do not mark the implementation complete until the following tests pass.
+
+| No. | Test | Expected Result |
+|---|---|---|
+| 1 | Client submits M-Pesa reference | Booking becomes Pending Payment Verification |
+| 2 | Client tries to skip transaction reference | Submission blocked |
+| 3 | Client submits duplicate transaction code | System rejects duplicate |
+| 4 | SuperAdmin approves payment | Booking becomes Confirmed |
+| 5 | SuperAdmin rejects payment | Client receives rejection notification |
+| 6 | Client books video consultation | Practitioner can submit meeting link |
+| 7 | Practitioner submits meeting link | Client receives secure notification |
+| 8 | Practitioner issues prescription | PDF is generated and stored |
+| 9 | Client downloads prescription | Correct PDF is accessible |
+| 10 | Client shares prescription | Selected pharmacy receives authorised prescription |
+| 11 | Practitioner accesses practitioner management | No unauthorised profile/fee editing |
+| 12 | SuperAdmin reviews credentials | PDF/image preview and download work |
+| 13 | Admin invites subsequent practitioner | Secure invitation is generated |
+| 14 | Practitioner uploads credentials | Status changes to Pending Review |
+| 15 | Company Admin approves practitioner | Status becomes Approved |
+| 16 | Practitioner attempts to edit own fee | Access denied |
+| 17 | SuperAdmin approves practitioner | Approval button changes to Approved |
+| 18 | Practitioner opens View Client History | Previous records are read-only |
+| 19 | Practitioner adds new clinical notes | New entry is appended |
+| 20 | Practitioner attempts to edit old notes | Modification blocked |
+| 21 | Company Admin opens profile dropdown | Restricted SuperAdmin items hidden |
+| 22 | Practitioner opens profile dropdown | Restricted SuperAdmin items hidden |
+| 23 | Practitioner attempts direct RBAC URL access | Access denied |
+| 24 | Company Admin changes calendar rules | Rules apply to organisation practitioners |
+| 25 | Practitioner changes own availability | Only personal availability changes |
+| 26 | Practitioner attempts double booking | System prevents conflicting booking |
+| 27 | User refreshes application | All approved statuses and records persist |
+
+### FINAL IMPLEMENTATION INSTRUCTIONS
+
+Work in the following order:
+
+1. Inspect the existing application and identify affected components, tables, permissions and workflows.
+2. Identify existing defects and their root causes.
+3. Implement database changes and security policies.
+4. Implement payment verification and booking lifecycle.
+5. Implement practitioner onboarding and credential verification.
+6. Implement RBAC corrections and role restrictions.
+7. Implement video consultation management.
+8. Implement clinical documentation and digital prescriptions.
+9. Implement patient history and append-only notes.
+10. Implement calendar management.
+11. Implement notifications.
+12. Execute acceptance tests.
+
+Do not replace working modules unnecessarily.
+
+Do not grant broader permissions simply to suppress errors.
+
+Do not mark transactions, practitioners or bookings as approved without a successful authorised backend operation.
+
+**DELIVERABLE:** A fully integrated, production-ready enhancement of the existing AfyaConnect platform, with clear role separation, secure clinical workflows, auditable payment verification, reliable practitioner onboarding and organisation-level scheduling.
+
+After implementation, provide a concise report showing:
+- Files/components modified.
+- Database changes and migrations.
+- RBAC changes.
+- Security policies implemented.
+- Tests passed and failed.
+- Outstanding integration dependencies.
+- Any issues requiring manual configuration.
+
+Do not claim production readiness if any critical acceptance test remains unsuccessful.

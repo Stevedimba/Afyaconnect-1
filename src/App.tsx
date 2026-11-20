@@ -579,12 +579,14 @@ export default function App() {
       onExitImpersonation={() => setImpersonatedTenant(null)}
       activeTab={activeTab}
       onTabChange={setActiveTab}
-      onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+      onOpenSecurityModal={() => {
+        if (currentRole === 'superadmin') setIsSecurityModalOpen(true);
+      }}
       onOpenLogoModal={() => setShowLogoModal(true)}
       onOpenUserProfileModal={() => setIsUserProfileModalOpen(true)}
       onOpenFirstLoginModal={() => setIsFirstLoginModalOpen(true)}
-      onOpenRbacModal={() => setIsRbacModalOpen(true)}
-      onOpenGitHubModal={() => setIsGitHubModalOpen(true)}
+      onOpenRbacModal={currentRole === 'superadmin' ? () => setIsRbacModalOpen(true) : undefined}
+      onOpenGitHubModal={currentRole === 'superadmin' ? () => setIsGitHubModalOpen(true) : undefined}
       onLogout={handleLogout}
       onGlobalSearch={(query) => {
         if (query.trim()) {
@@ -841,17 +843,21 @@ export default function App() {
         </ErrorBoundary>
       )}
 
-      {/* IDOR & Security Verification Suite Modal */}
-      <IdorSecurityTester
-        isOpen={isSecurityModalOpen}
-        onClose={() => setIsSecurityModalOpen(false)}
-      />
+      {/* IDOR & Security Verification Suite Modal — SuperAdmin Only */}
+      {currentRole === 'superadmin' && (
+        <IdorSecurityTester
+          isOpen={isSecurityModalOpen}
+          onClose={() => setIsSecurityModalOpen(false)}
+        />
+      )}
 
-      {/* GitHub Repository Connector Modal */}
-      <GitHubConnectorModal
-        isOpen={isGitHubModalOpen}
-        onClose={() => setIsGitHubModalOpen(false)}
-      />
+      {/* GitHub Repository Connector Modal — SuperAdmin Only */}
+      {currentRole === 'superadmin' && (
+        <GitHubConnectorModal
+          isOpen={isGitHubModalOpen}
+          onClose={() => setIsGitHubModalOpen(false)}
+        />
+      )}
 
       {/* Global Pharmacy Logo Upload Modal */}
       <PharmacyLogoUploadModal
@@ -861,12 +867,14 @@ export default function App() {
         onLogoUpdated={handlePharmacyUpdated}
       />
 
-      {/* Role-Based Access Control (RBAC) Permissions Matrix Modal */}
-      <RoleAccessMatrixModal
-        isOpen={isRbacModalOpen}
-        onClose={() => setIsRbacModalOpen(false)}
-        currentRole={currentRole}
-      />
+      {/* Role-Based Access Control (RBAC) Permissions Matrix Modal — SuperAdmin Only */}
+      {currentRole === 'superadmin' && (
+        <RoleAccessMatrixModal
+          isOpen={isRbacModalOpen}
+          onClose={() => setIsRbacModalOpen(false)}
+          currentRole={currentRole}
+        />
+      )}
 
       {/* User Profile & Password Change Modal */}
       <UserProfileModal
@@ -874,7 +882,7 @@ export default function App() {
         onClose={() => setIsUserProfileModalOpen(false)}
         currentUser={currentUser}
         currentPharmacy={activePharmacy || undefined}
-        onOpenRbacMatrix={() => setIsRbacModalOpen(true)}
+        onOpenRbacMatrix={currentRole === 'superadmin' ? () => setIsRbacModalOpen(true) : undefined}
         onPharmacyUpdated={(updatedPh) => {
           setActivePharmacy(updatedPh);
           setPharmacies((prev) => prev.map((p) => (p.id === updatedPh.id ? updatedPh : p)));

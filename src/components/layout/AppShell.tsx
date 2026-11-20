@@ -1275,7 +1275,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                         </button>
                       )}
 
-                      {onOpenRbacModal && (
+                      {currentRole === 'superadmin' && onOpenRbacModal && (
                         <button
                           onClick={() => {
                             onOpenRbacModal();
@@ -1288,16 +1288,18 @@ export const AppShell: React.FC<AppShellProps> = ({
                         </button>
                       )}
 
-                      <button
-                        onClick={() => {
-                          onOpenSecurityModal();
-                          setUserDropdownOpen(false);
-                        }}
-                        className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Security &amp; Audit Logs</span>
-                      </button>
+                      {currentRole === 'superadmin' && (
+                        <button
+                          onClick={() => {
+                            onOpenSecurityModal();
+                            setUserDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 rounded-md transition-colors cursor-pointer flex items-center gap-2"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Security &amp; Audit Logs</span>
+                        </button>
+                      )}
 
                       {currentRole === 'admin' && (
                         <button
@@ -1312,7 +1314,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                         </button>
                       )}
 
-                      {onOpenGitHubModal && (
+                      {currentRole === 'superadmin' && onOpenGitHubModal && (
                         <button
                           onClick={() => {
                             onOpenGitHubModal();

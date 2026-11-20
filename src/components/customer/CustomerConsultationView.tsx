@@ -97,11 +97,17 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const [bookingTime, setBookingTime] = useState<string>('');
   const [reasonNotes, setReasonNotes] = useState('');
 
-  // Booking Payment State
+  // Booking Payment State (No self-confirmation bypass)
   const [billingOption, setBillingOption] = useState<'personal' | 'corporate'>('personal');
   const [personalChannel, setPersonalChannel] = useState<'personal_mpesa' | 'personal_dtb'>('personal_mpesa');
-  const [payNow, setPayNow] = useState<boolean>(true);
-  const [paymentRefInput, setPaymentRefInput] = useState<string>(customer?.phone || currentUser.phone || '');
+  const [paymentRefInput, setPaymentRefInput] = useState<string>('');
+  const [paymentPhoneInput, setPaymentPhoneInput] = useState<string>(customer?.phone || currentUser.phone || '');
+  const [accountHolderName, setAccountHolderName] = useState<string>(customer?.full_name || currentUser.name || '');
+  const [transactionDate, setTransactionDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [transactionTime, setTransactionTime] = useState<string>(() => new Date().toTimeString().slice(0, 5));
+  const [proofFileData, setProofFileData] = useState<string>('');
+  const [proofFileName, setProofFileName] = useState<string>('');
+  const [proofFileMime, setProofFileMime] = useState<string>('');
   const [corpPhone, setCorpPhone] = useState<string>(customer?.phone || currentUser.phone || '');
   const [corpEmail, setCorpEmail] = useState<string>(customer?.email || currentUser.email || '');
   const [corpChecking, setCorpChecking] = useState(false);
@@ -121,6 +127,9 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const [phoneCallResult, setPhoneCallResult] = useState<string | null>(null);
   const [pendingPayTarget, setPendingPayTarget] = useState<ConsultationAppointment | null>(null);
   const [pendingPayRef, setPendingPayRef] = useState<string>('');
+  const [pendingPayPhone, setPendingPayPhone] = useState<string>(customer?.phone || currentUser.phone || '');
+  const [pendingPayMethod, setPendingPayMethod] = useState<'personal_mpesa' | 'personal_dtb'>('personal_mpesa');
+  const [pendingPayError, setPendingPayError] = useState<string | null>(null);
   const [payingPending, setPayingPending] = useState(false);
 
   useEffect(() => {
@@ -176,7 +185,12 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     setCorpEligibility(null);
     setCopayRefInput('');
     setReasonNotes('');
-    setPaymentRefInput(customer?.phone || currentUser.phone || '');
+    setPaymentRefInput('');
+    setPaymentPhoneInput(customer?.phone || currentUser.phone || '');
+    setAccountHolderName(customer?.full_name || currentUser.name || '');
+    setProofFileData('');
+    setProofFileName('');
+    setProofFileMime('');
     setBookingTime('');
     loadSlotsForProf(prof.id, bookingDate, initialMode);
   };
@@ -234,6 +248,22 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     }
   };
 
+  const handleProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setBookingError('Proof of payment attachment must be 10MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setProofFileData(String(reader.result || ''));
+      setProofFileName(file.name);
+      setProofFileMime(file.type || 'application/octet-stream');
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBookingProf) return;
@@ -250,15 +280,35 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         );
         return;
       }
-      if (corpEligibility.customer_copay_kes > 0 && payNow && !copayRefInput.trim()) {
+      if (corpEligibility.customer_copay_kes > 0) {
+        if (!copayRefInput.trim() || copayRefInput.trim().length < 6) {
+          setBookingError(
+            `Corporate covers KES ${corpEligibility.corporate_share_kes.toLocaleString()}. Enter a valid M-Pesa / Bank transaction reference (min 6 characters) for your KES ${corpEligibility.customer_copay_kes.toLocaleString()} co-pay.`
+          );
+          return;
+        }
+        if (!paymentPhoneInput.trim()) {
+          setBookingError('Payment phone number is required for co-pay verification.');
+          return;
+        }
+      }
+    } else {
+      if (!paymentRefInput.trim() || paymentRefInput.trim().length < 6) {
         setBookingError(
-          `Corporate covers KES ${corpEligibility.corporate_share_kes.toLocaleString()}. Enter a payment reference for your KES ${corpEligibility.customer_copay_kes.toLocaleString()} co-pay.`
+          personalChannel === 'personal_mpesa'
+            ? 'Valid M-Pesa Transaction Code (e.g. UCD78KLM90, min 6 characters) is required.'
+            : 'Valid DTB Bank Transfer Reference (min 6 characters) is required.'
         );
         return;
       }
-    } else if (payNow && !paymentRefInput.trim()) {
-      setBookingError('Enter an M-Pesa phone/receipt or DTB Bank reference, or choose Pay Later.');
-      return;
+      if (!paymentPhoneInput.trim()) {
+        setBookingError('Payment phone number is required for payment verification.');
+        return;
+      }
+      if (personalChannel === 'personal_dtb' && !accountHolderName.trim()) {
+        setBookingError('Account holder / depositor name is required for DTB Bank transfers.');
+        return;
+      }
     }
 
     setIsBooking(true);
@@ -276,6 +326,9 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         customer_name: customer?.full_name || currentUser.name,
         customer_phone: customer?.phone || currentUser.phone || '+254 700 000 000',
         customer_email: customer?.email || currentUser.email,
+        payment_phone: paymentPhoneInput.trim(),
+        transaction_date: transactionDate,
+        transaction_time: transactionTime,
       };
 
       if (billingOption === 'corporate' && corpEligibility?.eligible) {
@@ -283,25 +336,33 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         payload.corporate_phone = corpPhone.trim() || undefined;
         payload.corporate_email = corpEmail.trim() || undefined;
         payload.corporate_client_id = corpEligibility.corporate_client_id;
-        payload.pay_now = corpEligibility.customer_copay_kes === 0 ? true : payNow;
         payload.payment_reference =
-          corpEligibility.customer_copay_kes > 0 ? copayRefInput.trim() || undefined : undefined;
+          corpEligibility.customer_copay_kes > 0 ? copayRefInput.trim().toUpperCase() : undefined;
       } else {
         payload.payment_method = personalChannel;
-        payload.pay_now = payNow;
-        payload.payment_reference = payNow
-          ? personalChannel === 'personal_dtb'
-            ? `DTB-${paymentRefInput.trim()}`
-            : `MPESA-${paymentRefInput.trim()}`
-          : undefined;
+        payload.payment_reference = paymentRefInput.trim().toUpperCase();
+        if (personalChannel === 'personal_dtb') {
+          payload.account_holder_name = accountHolderName.trim();
+        }
+        if (proofFileData) {
+          payload.proof_file_data = proofFileData;
+          payload.proof_file_name = proofFileName;
+          payload.proof_file_mime = proofFileMime;
+        }
       }
 
       const res = await api.bookConsultationAppointment(payload, currentUser.id);
       setAppointments((prev) => [res.appointment, ...prev]);
       setActiveBookingProf(null);
-      setBookingNotice(
-        `Appointment ${res.appointment.appointment_number} (${res.appointment.status.replace('_', ' ').toUpperCase()}) scheduled with ${res.appointment.professional_name} on ${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}.`
-      );
+      if (res.appointment.status === 'pending_payment_verification') {
+        setBookingNotice(
+          `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending SuperAdmin / M-Pesa confirmation of Ref ${res.appointment.payment_reference}.`
+        );
+      } else {
+        setBookingNotice(
+          `Appointment ${res.appointment.appointment_number} (${res.appointment.status.replace(/_/g, ' ').toUpperCase()}) confirmed with ${res.appointment.professional_name} on ${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}.`
+        );
+      }
       setViewMode('sessions');
     } catch (err: any) {
       setBookingError(err.message || 'Unable to book consultation slot.');
@@ -354,20 +415,31 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
   const handlePayPendingAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pendingPayTarget || !pendingPayRef.trim()) return;
+    if (!pendingPayTarget) return;
+    if (!pendingPayRef.trim() || pendingPayRef.trim().length < 6) {
+      setPendingPayError('Please enter a valid transaction reference code (minimum 6 characters).');
+      return;
+    }
     setPayingPending(true);
+    setPendingPayError(null);
     try {
       const res = await api.payConsultationAppointment(
         pendingPayTarget.id,
-        { payment_reference: pendingPayRef.trim(), payment_method: 'personal_mpesa' },
+        {
+          payment_reference: pendingPayRef.trim().toUpperCase(),
+          payment_method: pendingPayMethod,
+          payment_phone: pendingPayPhone.trim() || customer?.phone || currentUser.phone,
+        },
         currentUser.id
       );
       setAppointments((prev) => prev.map((a) => (a.id === res.appointment.id ? res.appointment : a)));
       setPendingPayTarget(null);
       setPendingPayRef('');
-      setBookingNotice(`Payment confirmed for ${res.appointment.appointment_number}. Status is now CONFIRMED.`);
+      setBookingNotice(
+        `Payment reference submitted for ${res.appointment.appointment_number}. Status is PENDING PAYMENT VERIFICATION until confirmed by AfyaConnect Billing.`
+      );
     } catch (err: any) {
-      alert(err.message || 'Payment confirmation failed.');
+      setPendingPayError(err.message || 'Payment submission failed.');
     } finally {
       setPayingPending(false);
     }
@@ -690,14 +762,14 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         className={`font-semibold uppercase text-[11px] ${
                           appt.status === 'completed'
                             ? 'text-emerald-700'
-                            : appt.status === 'pending_payment'
+                            : appt.status === 'pending_payment' || appt.status === 'pending_payment_verification'
                             ? 'text-amber-700'
-                            : appt.status === 'cancelled'
+                            : appt.status === 'cancelled' || appt.status === 'payment_rejected'
                             ? 'text-rose-700'
                             : 'text-blue-700'
                         }`}
                       >
-                        {appt.status.replace('_', ' ')}
+                        {appt.status.replace(/_/g, ' ')}
                       </span>
                     </div>
 
@@ -729,8 +801,28 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span>Payment: {appt.payment_status.replace('_', ' ')}</span>
+                      <span>Payment: {appt.payment_status.replace(/_/g, ' ')}</span>
+                      {appt.payment_receipt_number && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono text-emerald-700 font-semibold">
+                            Receipt: {appt.payment_receipt_number}
+                          </span>
+                        </>
+                      )}
                     </div>
+
+                    {appt.status === 'pending_payment_verification' && (
+                      <div className="mt-1 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900">
+                        Payment Reference <strong className="font-mono">{appt.payment_reference}</strong> is awaiting AfyaConnect Billing verification. Your slot is reserved until confirmation.
+                      </div>
+                    )}
+
+                    {appt.status === 'payment_rejected' && (
+                      <div className="mt-1 p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-900">
+                        Payment verification was rejected. Please resubmit a valid M-Pesa or DTB Bank transaction reference.
+                      </div>
+                    )}
 
                     {appt.customer_summary && (
                       <div className="mt-2 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-950 space-y-1">
@@ -746,21 +838,42 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {appt.status === 'pending_payment' && (
+                    {(appt.status === 'pending_payment' || appt.status === 'payment_rejected') && (
                       <button
                         type="button"
                         onClick={() => {
                           setPendingPayTarget(appt);
-                          setPendingPayRef(`MPESA-${Date.now().toString().slice(-6)}`);
+                          setPendingPayRef('');
+                          setPendingPayPhone(customer?.phone || currentUser.phone || '');
+                          setPendingPayError(null);
                         }}
                         className="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
                       >
                         <CreditCard className="w-3.5 h-3.5" />
-                        <span>Pay KES {(appt.customer_copay_kes || appt.fee_kes).toLocaleString()}</span>
+                        <span>
+                          {appt.status === 'payment_rejected'
+                            ? 'Resubmit Payment Ref'
+                            : `Submit Payment (KES ${(appt.customer_copay_kes || appt.fee_kes).toLocaleString()})`}
+                        </span>
                       </button>
                     )}
 
-                    {!['cancelled', 'no_show'].includes(appt.status) && (
+                    {appt.consultation_mode === 'video' &&
+                      ['confirmed', 'awaiting_consultation', 'in_progress'].includes(appt.status) &&
+                      appt.video_room_url && (
+                        <a
+                          href={appt.video_room_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          <span>Join Consultation ({appt.video_platform || 'Video'})</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+
+                    {!['cancelled', 'no_show', 'payment_rejected'].includes(appt.status) && (
                       <button
                         type="button"
                         onClick={() => openConsultationRoom(appt)}
@@ -785,7 +898,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       );
                     })()}
 
-                    {['pending_payment', 'confirmed', 'awaiting_consultation'].includes(appt.status) && (
+                    {['pending_payment', 'pending_payment_verification', 'payment_rejected', 'confirmed', 'awaiting_consultation'].includes(appt.status) && (
                       <button
                         type="button"
                         onClick={() => handleCancelAppointment(appt)}
@@ -956,7 +1069,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 </div>
 
                 {billingOption === 'personal' ? (
-                  <div className="space-y-2.5 text-xs">
+                  <div className="space-y-3 text-xs">
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -982,29 +1095,107 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       </button>
                     </div>
 
-                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={payNow}
-                        onChange={(e) => setPayNow(e.target.checked)}
-                      />
-                      <span>Confirm payment immediately (uncheck to reserve as Pending Payment)</span>
-                    </label>
+                    <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
+                      {personalChannel === 'personal_mpesa' ? (
+                        <div>
+                          Pay <strong>KES {currentFeeKes.toLocaleString()}</strong> to <strong>Paybill 756756</strong> (Account: <strong>500467</strong>), then enter your M-Pesa confirmation code below. Your booking will be verified by AfyaConnect Billing or automated M-Pesa callback.
+                        </div>
+                      ) : (
+                        <div>
+                          Transfer <strong>KES {currentFeeKes.toLocaleString()}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
+                        </div>
+                      )}
+                    </div>
 
-                    {payNow && (
-                      <input
-                        type="text"
-                        value={paymentRefInput}
-                        onChange={(e) => setPaymentRefInput(e.target.value)}
-                        placeholder={
-                          personalChannel === 'personal_mpesa'
-                            ? 'M-Pesa Phone or Receipt Code'
-                            : 'DTB Bank Transfer Reference'
-                        }
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
-                        required
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          {personalChannel === 'personal_mpesa' ? 'M-Pesa Transaction Code *' : 'Bank Transfer Reference *'}
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentRefInput}
+                          onChange={(e) => setPaymentRefInput(e.target.value.toUpperCase())}
+                          placeholder={personalChannel === 'personal_mpesa' ? 'e.g. UCD78KLM90' : 'e.g. DTB99281022'}
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Payment Phone Number *
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentPhoneInput}
+                          onChange={(e) => setPaymentPhoneInput(e.target.value)}
+                          placeholder="+2547..."
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    {personalChannel === 'personal_dtb' && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Account Holder / Depositor Name *
+                        </label>
+                        <input
+                          type="text"
+                          value={accountHolderName}
+                          onChange={(e) => setAccountHolderName(e.target.value)}
+                          placeholder="Full name on sending bank account"
+                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                          required
+                        />
+                      </div>
                     )}
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Amount (KES)</label>
+                        <input
+                          type="text"
+                          value={currentFeeKes.toLocaleString()}
+                          readOnly
+                          className="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold tabular-nums text-slate-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Tx Date</label>
+                        <input
+                          type="date"
+                          value={transactionDate}
+                          onChange={(e) => setTransactionDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Tx Time</label>
+                        <input
+                          type="time"
+                          value={transactionTime}
+                          onChange={(e) => setTransactionTime(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Proof of Payment Attachment (Optional · PDF/PNG/JPG ≤ 10MB)
+                      </label>
+                      <input
+                        type="file"
+                        accept=".pdf,image/png,image/jpeg,image/webp"
+                        onChange={handleProofFileChange}
+                        className="w-full text-[11px] text-slate-600 file:mr-3 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:bg-slate-200 file:text-slate-800 file:font-semibold"
+                      />
+                      {proofFileName && (
+                        <div className="text-[11px] text-emerald-700 mt-1">Attached: {proofFileName}</div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2.5 text-xs">
@@ -1064,13 +1255,24 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                               <strong>KES {corpEligibility.customer_copay_kes.toLocaleString()}</strong>
                             </div>
                             {corpEligibility.customer_copay_kes > 0 && (
-                              <input
-                                type="text"
-                                value={copayRefInput}
-                                onChange={(e) => setCopayRefInput(e.target.value)}
-                                placeholder="Personal Co-Pay M-Pesa / DTB Reference"
-                                className="w-full mt-1.5 px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs"
-                              />
+                              <div className="space-y-2 mt-1.5">
+                                <input
+                                  type="text"
+                                  value={copayRefInput}
+                                  onChange={(e) => setCopayRefInput(e.target.value.toUpperCase())}
+                                  placeholder="Personal Co-Pay M-Pesa / DTB Reference *"
+                                  className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono"
+                                  required
+                                />
+                                <input
+                                  type="text"
+                                  value={paymentPhoneInput}
+                                  onChange={(e) => setPaymentPhoneInput(e.target.value)}
+                                  placeholder="Co-Pay Phone Number *"
+                                  className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs"
+                                  required
+                                />
+                              </div>
                             )}
                           </>
                         ) : (
@@ -1116,39 +1318,75 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         </div>
       )}
 
-      {/* PENDING PAYMENT MODAL */}
+      {/* PENDING / REJECTED PAYMENT SUBMISSION MODAL */}
       {pendingPayTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
           <div className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="text-sm font-bold text-slate-900">Complete Pending Payment</h3>
-              <button onClick={() => setPendingPayTarget(null)} className="text-slate-400 hover:text-slate-600">
+              <h3 className="text-sm font-bold text-slate-900">
+                {pendingPayTarget.status === 'payment_rejected'
+                  ? 'Resubmit Payment Verification Details'
+                  : 'Submit Payment Reference for Verification'}
+              </h3>
+              <button onClick={() => setPendingPayTarget(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handlePayPendingAppointment} className="space-y-3 text-xs">
               <p className="text-slate-600">
-                Settle appointment <strong>{pendingPayTarget.appointment_number}</strong> with{' '}
-                {pendingPayTarget.professional_name}.
+                Booking <strong>{pendingPayTarget.appointment_number}</strong> with{' '}
+                {pendingPayTarget.professional_name}. Paybill <strong>756756</strong> (A/C 500467) or DTB{' '}
+                <strong>0982834001</strong>.
               </p>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex justify-between font-bold tabular-nums">
                 <span>Amount Due:</span>
                 <span>KES {(pendingPayTarget.customer_copay_kes || pendingPayTarget.fee_kes).toLocaleString()}</span>
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingPayMethod('personal_mpesa')}
+                  className={`py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                    pendingPayMethod === 'personal_mpesa' ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'border-slate-200'
+                  }`}
+                >
+                  M-Pesa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingPayMethod('personal_dtb')}
+                  className={`py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                    pendingPayMethod === 'personal_dtb' ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'border-slate-200'
+                  }`}
+                >
+                  DTB Bank
+                </button>
+              </div>
               <input
                 type="text"
                 value={pendingPayRef}
-                onChange={(e) => setPendingPayRef(e.target.value)}
-                placeholder="M-Pesa Receipt / Reference"
+                onChange={(e) => setPendingPayRef(e.target.value.toUpperCase())}
+                placeholder="Transaction Reference Code (min 6 chars)"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                required
+              />
+              <input
+                type="text"
+                value={pendingPayPhone}
+                onChange={(e) => setPendingPayPhone(e.target.value)}
+                placeholder="Payment Phone Number (+2547...)"
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 required
               />
+              {pendingPayError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{pendingPayError}</div>
+              )}
               <button
                 type="submit"
                 disabled={payingPending}
-                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer"
+                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer"
               >
-                {payingPending ? 'Confirming...' : 'Confirm Payment & Lock Slot'}
+                {payingPending ? 'Submitting...' : 'Submit for Billing Verification'}
               </button>
             </form>
           </div>
@@ -1181,28 +1419,47 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               <div className="py-12 text-center text-xs text-slate-500">Loading secure consultation session...</div>
             ) : (
               <div className="flex-1 overflow-y-auto space-y-4 pr-1">
-                {/* Channel Specific Panel */}
+                {/* Channel Specific Panel — Video URL only shown once confirmed & supplied by practitioner */}
                 {activeAppt.consultation_mode === 'video' && (
-                  <div className="p-4 bg-slate-900 text-white rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-bold flex items-center gap-1.5">
-                        <Video className="w-4 h-4 text-emerald-400" />
-                        <span>Encrypted Telehealth Video Room</span>
+                  ['confirmed', 'awaiting_consultation', 'in_progress', 'completed'].includes(activeAppt.status) &&
+                  (activeSession?.video_room_url || activeAppt.video_room_url) ? (
+                    <div className="p-4 bg-slate-900 text-white rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-xs font-bold flex items-center gap-1.5">
+                          <Video className="w-4 h-4 text-emerald-400" />
+                          <span>
+                            {activeAppt.video_platform || 'Telehealth Video Consultation'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-300 font-mono truncate">
+                          {activeSession?.video_room_url || activeAppt.video_room_url}
+                        </div>
+                        {activeAppt.video_instructions && (
+                          <div className="text-[11px] text-emerald-200">{activeAppt.video_instructions}</div>
+                        )}
                       </div>
-                      <div className="text-[11px] text-slate-300 font-mono mt-1">
-                        {activeSession?.video_room_url || activeAppt.video_room_url}
-                      </div>
+                      {activeAppt.status !== 'completed' && (
+                        <a
+                          href={activeSession?.video_room_url || activeAppt.video_room_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <span>JOIN CONSULTATION</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                     </div>
-                    <a
-                      href={activeSession?.video_room_url || activeAppt.video_room_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <span>Join Video Room</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
+                  ) : (
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 flex items-center gap-2">
+                      <Video className="w-4 h-4 text-slate-400 shrink-0" />
+                      <span>
+                        {activeAppt.status === 'pending_payment_verification'
+                          ? 'Your video consultation link will be shared by the practitioner after payment verification is complete.'
+                          : 'Your practitioner has not posted the external meeting link yet. You will receive a notification as soon as it is ready.'}
+                      </span>
+                    </div>
+                  )
                 )}
 
                 {activeAppt.consultation_mode === 'phone' && (
@@ -1291,6 +1548,20 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       <div className="pt-1 border-t border-emerald-200 font-semibold">
                         Scheduled Follow-Up: {activeAppt.follow_up_date}{' '}
                         {activeAppt.follow_up_notes ? `— ${activeAppt.follow_up_notes}` : ''}
+                      </div>
+                    )}
+                    {Array.isArray(activeSession?.addenda) && activeSession.addenda.length > 0 && (
+                      <div className="pt-2 border-t border-emerald-200 space-y-1.5">
+                        <div className="font-bold">Dated Clinical Addenda (Append-Only):</div>
+                        {activeSession.addenda.map((add) => (
+                          <div key={add.id} className="p-2 bg-white border border-emerald-200 rounded-lg space-y-0.5">
+                            <div className="text-[11px] font-semibold text-slate-900">
+                              {add.author_name} {add.author_reg_number ? `(${add.author_reg_number})` : ''} · {new Date(add.created_at).toLocaleString()}
+                            </div>
+                            <div className="text-[11px] text-slate-500">Reason: {add.reason_for_correction}</div>
+                            <p className="text-xs text-slate-800">{add.addendum_text}</p>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>

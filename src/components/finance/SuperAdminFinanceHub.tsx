@@ -38,6 +38,8 @@ import {
   SettlementTransaction,
   WithdrawalBatch,
   WithdrawalRequest,
+  ConsultationPaymentSubmission,
+  SuspiciousPaymentFlag,
 } from '../../types';
 import { CorporateClientPortalView } from './CorporateClientPortalView';
 
@@ -65,6 +67,7 @@ const FINANCE_TABS = [
   { id: 'finance:batches', label: 'Payment Batches' },
   { id: 'finance:refunds', label: 'Refund Management' },
   { id: 'finance:invoices', label: 'Facility Invoices & Proof' },
+  { id: 'finance:consultation_payments', label: 'Pending Consultation Payments' },
   { id: 'finance:reconciliation', label: 'Reconciliation (12 Rules)' },
   { id: 'finance:reports', label: 'Financial Reports' },
   { id: 'finance:audit', label: 'Audit Logs' },
@@ -138,6 +141,25 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   const [batchSelectedIds, setBatchSelectedIds] = useState<string[]>([]);
   const [lastBatchCsv, setLastBatchCsv] = useState<{ batch_number: string; csv: string } | null>(null);
 
+  // Module 1.3 Pending Consultation Payments Console State
+  const [consultPaymentsData, setConsultPaymentsData] = useState<{
+    submissions: ConsultationPaymentSubmission[];
+    suspicious_flags: SuspiciousPaymentFlag[];
+    summary: { pending_count: number; verified_count: number; rejected_count: number; flagged_count?: number; flagged_duplicates_count?: number };
+  }>({
+    submissions: [],
+    suspicious_flags: [],
+    summary: { pending_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
+  });
+  const [consultPayStatusFilter, setConsultPayStatusFilter] = useState<'ALL' | 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED'>('ALL');
+  const [consultPayDetailTarget, setConsultPayDetailTarget] = useState<ConsultationPaymentSubmission | null>(null);
+  const [consultPayRejectTarget, setConsultPayRejectTarget] = useState<ConsultationPaymentSubmission | null>(null);
+  const [consultPayRejectReason, setConsultPayRejectReason] = useState('');
+  const [consultPayApproveNotes, setConsultPayApproveNotes] = useState<Record<string, string>>({});
+  const [consultPayInternalNote, setConsultPayInternalNote] = useState('');
+  const [consultPayPreviewDoc, setConsultPayPreviewDoc] = useState<{ title: string; url: string; downloadUrl: string; mime?: string } | null>(null);
+  const [consultPaySubmitting, setConsultPaySubmitting] = useState(false);
+
   useEffect(() => {
     if (activeSubTab && activeSubTab.startsWith('finance')) {
       setSubTab(activeSubTab);
@@ -177,6 +199,17 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       setSettingsDraft({ ...setRes.current, change_reason: '' });
       setReportsData(repRes);
 
+      try {
+        const cpRes = await api.getSuperAdminConsultationPayments();
+        setConsultPaymentsData({
+          submissions: cpRes.submissions || [],
+          suspicious_flags: cpRes.suspicious_flags || [],
+          summary: cpRes.summary || { pending_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
+        });
+      } catch {
+        // fallback cleanly
+      }
+
       const firstFac = (walRes.wallets || []).find((w) => w.owner_type === 'facility');
       const targetFacId = selectedFacilityId || firstFac?.owner_id || pharmacies[0]?.id || '';
       if (targetFacId && !selectedFacilityId) {
@@ -189,6 +222,78 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       setErrorMsg(err.message || 'Failed to load Global Finance Console.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const refreshConsultationPayments = async () => {
+    try {
+      const cpRes = await api.getSuperAdminConsultationPayments();
+      setConsultPaymentsData({
+        submissions: cpRes.submissions || [],
+        suspicious_flags: cpRes.suspicious_flags || [],
+        summary: cpRes.summary || { pending_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
+      });
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to load consultation payment submissions.');
+    }
+  };
+
+  const handleApproveConsultationPayment = async (sub: ConsultationPaymentSubmission) => {
+    setConsultPaySubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.approveConsultationPayment(sub.id, consultPayApproveNotes[sub.id] || 'Verified by SuperAdmin');
+      notify(`Consultation payment ${sub.transaction_reference} approved. Receipt ${res.receipt_number} issued and booking confirmed.`);
+      await refreshConsultationPayments();
+      if (consultPayDetailTarget?.id === sub.id) {
+        setConsultPayDetailTarget(res.submission);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to approve consultation payment.');
+    } finally {
+      setConsultPaySubmitting(false);
+    }
+  };
+
+  const handleRejectConsultationPaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!consultPayRejectTarget) return;
+    if (consultPayRejectReason.trim().length < 5) {
+      setErrorMsg('Rejection reason must be at least 5 characters.');
+      return;
+    }
+    setConsultPaySubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.rejectConsultationPayment(consultPayRejectTarget.id, consultPayRejectReason.trim());
+      notify(`Consultation payment ${consultPayRejectTarget.transaction_reference} rejected. Reserved slot released.`);
+      setConsultPayRejectTarget(null);
+      setConsultPayRejectReason('');
+      await refreshConsultationPayments();
+      if (consultPayDetailTarget?.id === res.submission.id) {
+        setConsultPayDetailTarget(res.submission);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to reject consultation payment.');
+    } finally {
+      setConsultPaySubmitting(false);
+    }
+  };
+
+  const handleAddConsultPaymentNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!consultPayDetailTarget || !consultPayInternalNote.trim()) return;
+    setConsultPaySubmitting(true);
+    try {
+      const res = await api.addConsultationPaymentNote(consultPayDetailTarget.id, consultPayInternalNote.trim());
+      setConsultPayDetailTarget(res.submission);
+      setConsultPayInternalNote('');
+      await refreshConsultationPayments();
+      notify('Internal verification note logged.');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to add internal note.');
+    } finally {
+      setConsultPaySubmitting(false);
     }
   };
 
@@ -517,6 +622,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               <span className="text-slate-500">Invoice Proofs Awaiting Verification</span>
               <p className="text-lg font-bold font-mono tabular-nums text-amber-700 mt-1">
                 {overview.counters?.pending_payment_verifications_count || 0}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchTab('finance:consultation_payments')}
+              className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-4 text-left cursor-pointer"
+            >
+              <span className="text-slate-500">Pending Consultation Payments</span>
+              <p className="text-lg font-bold font-mono tabular-nums text-amber-700 mt-1">
+                {consultPaymentsData.summary?.pending_count || 0}
               </p>
             </button>
             <button
@@ -1583,6 +1698,224 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       {/* 14. CORPORATE CLIENT PORTAL EMBED */}
       {subTab === 'finance:corporate_portal' && <CorporateClientPortalView />}
 
+      {/* 15. PENDING CONSULTATION PAYMENTS VERIFICATION CONSOLE */}
+      {subTab === 'finance:consultation_payments' && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Pending Consultation Payments Verification Console
+              </h2>
+              <p className="text-slate-500 mt-0.5">
+                Verify client M-Pesa / Airtel Money / DTB Bank references against AfyaConnect Paybill collections, or review automated SasaPay callback confirmations.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                {(['ALL', 'PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setConsultPayStatusFilter(st)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                      consultPayStatusFilter === st ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {st === 'ALL' ? 'All' : st.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={refreshConsultationPayments}
+                className="px-3 py-1.5 border border-slate-300 hover:bg-slate-50 rounded-lg font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <span className="text-slate-500">Pending Verification</span>
+              <p className="text-lg font-bold font-mono tabular-nums text-amber-700 mt-1">
+                {consultPaymentsData.summary?.pending_count || 0}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <span className="text-slate-500">Verified &amp; Confirmed</span>
+              <p className="text-lg font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                {consultPaymentsData.summary?.verified_count || 0}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <span className="text-slate-500">Rejected Submissions</span>
+              <p className="text-lg font-bold font-mono tabular-nums text-rose-700 mt-1">
+                {consultPaymentsData.summary?.rejected_count || 0}
+              </p>
+            </div>
+            <div className="bg-white border border-slate-200 rounded-xl p-4">
+              <span className="text-slate-500">Duplicate Ref Flags</span>
+              <p className="text-lg font-bold font-mono tabular-nums text-rose-700 mt-1">
+                {consultPaymentsData.suspicious_flags.filter((f) => f.status === 'open').length}
+              </p>
+            </div>
+          </div>
+
+          {consultPaymentsData.suspicious_flags.filter((f) => f.status === 'open').length > 0 && (
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 space-y-2">
+              <div className="flex items-center gap-2 font-bold text-rose-900">
+                <ShieldAlert className="w-4 h-4 text-rose-700 shrink-0" />
+                <span>Duplicate / Suspicious Transaction Reference Alerts</span>
+              </div>
+              <div className="divide-y divide-rose-200">
+                {consultPaymentsData.suspicious_flags
+                  .filter((f) => f.status === 'open')
+                  .map((flag) => (
+                    <div key={flag.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-rose-900">
+                      <span>
+                        Ref <strong className="font-mono">{flag.transaction_reference}</strong> · Attempted by{' '}
+                        {flag.attempted_by_name}
+                        {flag.existing_booking_reference ? ` (Orig: ${flag.existing_booking_reference})` : ''} · {flag.reason}
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-rose-700">
+                        {flag.created_at.slice(0, 16).replace('T', ' ')}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-3">Booking Ref</th>
+                  <th className="py-3 px-3">Client</th>
+                  <th className="py-3 px-3">Practitioner</th>
+                  <th className="py-3 px-3">Professional Centre</th>
+                  <th className="py-3 px-3">Service</th>
+                  <th className="py-3 px-3">Channel</th>
+                  <th className="py-3 px-3">Method</th>
+                  <th className="py-3 px-3">Transaction Code</th>
+                  <th className="py-3 px-3">Payment Phone</th>
+                  <th className="py-3 px-3">Amount</th>
+                  <th className="py-3 px-3">Submitted At</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {consultPaymentsData.submissions.filter(
+                  (s) => consultPayStatusFilter === 'ALL' || s.status === consultPayStatusFilter
+                ).length === 0 ? (
+                  <tr>
+                    <td colSpan={13} className="py-10 text-center text-slate-500">
+                      No consultation payment submissions match the selected status filter.
+                    </td>
+                  </tr>
+                ) : (
+                  consultPaymentsData.submissions
+                    .filter((s) => consultPayStatusFilter === 'ALL' || s.status === consultPayStatusFilter)
+                    .map((sub) => (
+                      <tr key={sub.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          {sub.booking_reference}
+                        </td>
+                        <td className="py-3 px-3 text-slate-800">{sub.customer_name}</td>
+                        <td className="py-3 px-3 text-slate-700">{sub.professional_name}</td>
+                        <td className="py-3 px-3 text-slate-700">{sub.facility_name}</td>
+                        <td className="py-3 px-3 text-slate-700">{sub.service_name}</td>
+                        <td className="py-3 px-3 uppercase text-[11px] font-semibold text-slate-600">
+                          {sub.consultation_mode}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{sub.payment_method}</td>
+                        <td className="py-3 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                          {sub.transaction_reference}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-700 whitespace-nowrap">
+                          {sub.payment_phone || '—'}
+                        </td>
+                        <td className="py-3 px-3 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                          {fmtKes(sub.amount_kes)}
+                        </td>
+                        <td className="py-3 px-3 font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
+                          {sub.submitted_at.slice(0, 16).replace('T', ' ')}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span
+                            className={`font-bold uppercase text-[11px] ${
+                              sub.status === 'VERIFIED'
+                                ? 'text-emerald-700'
+                                : sub.status === 'REJECTED'
+                                ? 'text-rose-700'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {sub.status === 'PENDING_VERIFICATION' ? 'Pending Verification' : sub.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => setConsultPayDetailTarget(sub)}
+                              className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              Details
+                            </button>
+                            {sub.signed_attachment_preview_url && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConsultPayPreviewDoc({
+                                    title: `${sub.booking_reference} · ${sub.payment_method} Proof`,
+                                    url: sub.signed_attachment_preview_url!,
+                                    downloadUrl: sub.signed_attachment_download_url || sub.signed_attachment_preview_url!,
+                                    mime: sub.attachment_mime,
+                                  })
+                                }
+                                className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Proof
+                              </button>
+                            )}
+                            {sub.status === 'PENDING_VERIFICATION' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={consultPaySubmitting}
+                                  onClick={() => handleApproveConsultationPayment(sub)}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                >
+                                  Approve Payment
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={consultPaySubmitting}
+                                  onClick={() => {
+                                    setConsultPayRejectTarget(sub);
+                                    setConsultPayRejectReason('');
+                                  }}
+                                  className="px-2.5 py-1 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: VERIFY & ALLOCATE FACILITY INVOICE PAYMENT */}
       {verifyModalSub && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
@@ -1643,6 +1976,270 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONSULTATION PAYMENT DETAILS & AUDIT TRAIL */}
+      {consultPayDetailTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Consultation Payment Record · {consultPayDetailTarget.booking_reference}
+                </h3>
+                <p className="text-slate-500">
+                  {consultPayDetailTarget.customer_name} · {consultPayDetailTarget.facility_name} ·{' '}
+                  {fmtKes(consultPayDetailTarget.amount_kes)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConsultPayDetailTarget(null)}
+                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <span className="text-slate-500">Transaction Reference</span>
+                <p className="font-mono font-bold text-slate-900 mt-0.5">{consultPayDetailTarget.transaction_reference}</p>
+              </div>
+              <div>
+                <span className="text-slate-500">Payment Method</span>
+                <p className="font-semibold text-slate-900 mt-0.5">{consultPayDetailTarget.payment_method}</p>
+              </div>
+              <div>
+                <span className="text-slate-500">Payment Phone / Account</span>
+                <p className="font-mono text-slate-900 mt-0.5">{consultPayDetailTarget.payment_phone || consultPayDetailTarget.account_holder_name || '—'}</p>
+              </div>
+              <div>
+                <span className="text-slate-500">Transaction Date &amp; Time</span>
+                <p className="font-mono tabular-nums text-slate-900 mt-0.5">
+                  {consultPayDetailTarget.transaction_date} {consultPayDetailTarget.transaction_time || ''}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-500">Verification Status</span>
+                <p className="font-bold text-slate-900 mt-0.5">{consultPayDetailTarget.status}</p>
+              </div>
+              {consultPayDetailTarget.receipt_number && (
+                <div>
+                  <span className="text-slate-500">Issued Receipt</span>
+                  <p className="font-mono font-bold text-emerald-700 mt-0.5">{consultPayDetailTarget.receipt_number}</p>
+                </div>
+              )}
+            </div>
+
+            {consultPayDetailTarget.rejection_reason && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-900">
+                <strong>Rejection Reason:</strong> {consultPayDetailTarget.rejection_reason}
+              </div>
+            )}
+
+            {consultPayDetailTarget.signed_attachment_preview_url && (
+              <div className="flex items-center justify-between border border-slate-200 rounded-lg p-3">
+                <span className="font-semibold text-slate-800">
+                  Attachment: {consultPayDetailTarget.attachment_name || 'Payment Proof'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConsultPayPreviewDoc({
+                        title: `${consultPayDetailTarget.booking_reference} · Attachment`,
+                        url: consultPayDetailTarget.signed_attachment_preview_url!,
+                        downloadUrl:
+                          consultPayDetailTarget.signed_attachment_download_url ||
+                          consultPayDetailTarget.signed_attachment_preview_url!,
+                        mime: consultPayDetailTarget.attachment_mime,
+                      })
+                    }
+                    className="px-3 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
+                  >
+                    Preview Proof
+                  </button>
+                  <a
+                    href={consultPayDetailTarget.signed_attachment_download_url || consultPayDetailTarget.signed_attachment_preview_url}
+                    download={consultPayDetailTarget.attachment_name || 'payment-proof'}
+                    className="px-3 py-1 border border-slate-300 text-slate-700 rounded font-semibold"
+                  >
+                    Download
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {consultPayDetailTarget.status === 'PENDING_VERIFICATION' && (
+              <div className="border-t border-slate-200 pt-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                <input
+                  type="text"
+                  value={consultPayApproveNotes[consultPayDetailTarget.id] || ''}
+                  onChange={(e) =>
+                    setConsultPayApproveNotes((p) => ({ ...p, [consultPayDetailTarget.id]: e.target.value }))
+                  }
+                  placeholder="Optional approval verification note..."
+                  className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+                />
+                <button
+                  type="button"
+                  disabled={consultPaySubmitting}
+                  onClick={() => handleApproveConsultationPayment(consultPayDetailTarget)}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Approve Payment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConsultPayRejectTarget(consultPayDetailTarget);
+                    setConsultPayRejectReason('');
+                  }}
+                  className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Reject Payment
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <h4 className="font-bold text-slate-900">Internal Verification Notes</h4>
+              {(consultPayDetailTarget.internal_notes || []).length === 0 ? (
+                <p className="text-slate-500">No internal notes added yet.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                  {(consultPayDetailTarget.internal_notes || []).map((n) => (
+                    <div key={n.id} className="p-2.5 flex items-center justify-between gap-2">
+                      <span className="text-slate-800">{n.note}</span>
+                      <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                        {n.author_name} · {n.created_at.slice(0, 16).replace('T', ' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form onSubmit={handleAddConsultPaymentNote} className="flex gap-2">
+                <input
+                  value={consultPayInternalNote}
+                  onChange={(e) => setConsultPayInternalNote(e.target.value)}
+                  placeholder="Add an internal SuperAdmin audit note..."
+                  className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+                />
+                <button
+                  type="submit"
+                  disabled={consultPaySubmitting || !consultPayInternalNote.trim()}
+                  className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Save Note
+                </button>
+              </form>
+            </div>
+
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <h4 className="font-bold text-slate-900">Verification Audit Trail</h4>
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg max-h-40 overflow-y-auto">
+                {(consultPayDetailTarget.audit_trail || []).map((a, idx) => (
+                  <div key={idx} className="p-2.5 flex items-center justify-between gap-2">
+                    <span className="text-slate-800">
+                      <strong className="font-mono">{a.action}</strong> — {a.details}
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                      {a.actor_name} · {a.timestamp.slice(0, 16).replace('T', ' ')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REJECT CONSULTATION PAYMENT */}
+      {consultPayRejectTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Reject Payment · {consultPayRejectTarget.transaction_reference}
+              </h3>
+              <button type="button" onClick={() => setConsultPayRejectTarget(null)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <p className="text-slate-600">
+              Rejecting this submission immediately releases the temporarily reserved consultation slot and notifies {consultPayRejectTarget.customer_name}.
+            </p>
+            <form onSubmit={handleRejectConsultationPaymentSubmit} className="space-y-3">
+              <div>
+                <label className="block font-semibold mb-1">Mandatory Rejection Reason (min 5 chars) *</label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  value={consultPayRejectReason}
+                  onChange={(e) => setConsultPayRejectReason(e.target.value)}
+                  placeholder="e.g. Transaction reference not found on AfyaConnect M-Pesa statement..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConsultPayRejectTarget(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={consultPaySubmitting}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold cursor-pointer"
+                >
+                  Confirm Rejection
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SIGNED ATTACHMENT PREVIEW */}
+      {consultPayPreviewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">{consultPayPreviewDoc.title}</h3>
+              <div className="flex items-center gap-2">
+                <a
+                  href={consultPayPreviewDoc.downloadUrl}
+                  download
+                  className="px-3 py-1 bg-slate-900 text-white rounded font-semibold"
+                >
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setConsultPayPreviewDoc(null)}
+                  className="px-3 py-1 border border-slate-300 rounded font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            {consultPayPreviewDoc.mime && consultPayPreviewDoc.mime.startsWith('image/') ? (
+              <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
+                <img src={consultPayPreviewDoc.url} alt={consultPayPreviewDoc.title} className="max-h-[65vh] object-contain" />
+              </div>
+            ) : (
+              <iframe
+                title={consultPayPreviewDoc.title}
+                src={consultPayPreviewDoc.url}
+                className="w-full h-[70vh] border border-slate-200 rounded-lg"
+              />
+            )}
           </div>
         </div>
       )}

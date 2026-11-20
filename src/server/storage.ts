@@ -98,6 +98,10 @@ import {
   ConsultationAppointment,
   ConsultationSessionRecord,
   ConsultationMessageRecord,
+  ConsultationPaymentSubmission,
+  SuspiciousPaymentFlag,
+  ConsultationPrescriptionPdfRecord,
+  PrescriptionFulfilmentRequest,
   CorporateClient,
   CorporateMember,
   CorporateServiceEntitlement,
@@ -330,6 +334,10 @@ export interface DatabaseState {
   consultationAppointments?: ConsultationAppointment[];
   consultationSessions?: ConsultationSessionRecord[];
   consultationMessages?: ConsultationMessageRecord[];
+  consultationPaymentSubmissions?: ConsultationPaymentSubmission[];
+  suspiciousPaymentFlags?: SuspiciousPaymentFlag[];
+  consultationPrescriptions?: ConsultationPrescriptionPdfRecord[];
+  prescriptionFulfilmentRequests?: PrescriptionFulfilmentRequest[];
   corporateClients?: CorporateClient[];
   corporateMembers?: CorporateMember[];
   corporateEntitlements?: CorporateServiceEntitlement[];
@@ -572,6 +580,10 @@ class StorageManager {
       consultationAppointments: [],
       consultationSessions: [],
       consultationMessages: [],
+      consultationPaymentSubmissions: [],
+      suspiciousPaymentFlags: [],
+      consultationPrescriptions: [],
+      prescriptionFulfilmentRequests: [],
       corporateClients: [],
       corporateMembers: [],
       corporateEntitlements: [],
@@ -725,6 +737,10 @@ class StorageManager {
       consultationAppointments: [],
       consultationSessions: [],
       consultationMessages: [],
+      consultationPaymentSubmissions: [],
+      suspiciousPaymentFlags: [],
+      consultationPrescriptions: [],
+      prescriptionFulfilmentRequests: [],
       corporateClients: [],
       corporateMembers: [],
       corporateEntitlements: [],
@@ -882,6 +898,10 @@ class StorageManager {
         if (!this.state.consultationAppointments) this.state.consultationAppointments = [];
         if (!this.state.consultationSessions) this.state.consultationSessions = [];
         if (!this.state.consultationMessages) this.state.consultationMessages = [];
+        if (!this.state.consultationPaymentSubmissions) this.state.consultationPaymentSubmissions = [];
+        if (!this.state.suspiciousPaymentFlags) this.state.suspiciousPaymentFlags = [];
+        if (!this.state.consultationPrescriptions) this.state.consultationPrescriptions = [];
+        if (!this.state.prescriptionFulfilmentRequests) this.state.prescriptionFulfilmentRequests = [];
         if (!this.state.corporateClients) this.state.corporateClients = [];
         if (!this.state.corporateMembers) this.state.corporateMembers = [];
         if (!this.state.corporateEntitlements) this.state.corporateEntitlements = [];

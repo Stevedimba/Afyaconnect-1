@@ -1,9 +1,14 @@
+import crypto from 'crypto';
 import express, { Request, Response } from 'express';
 import {
   CentrePermissionCategory,
+  ClinicalNoteAddendum,
   ConsultationAppointment,
   ConsultationMessageRecord,
   ConsultationMode,
+  ConsultationPaymentSubmission,
+  ConsultationPrescriptionItem,
+  ConsultationPrescriptionPdfRecord,
   ConsultationRoom,
   ConsultationSessionRecord,
   FacilityConsultationConfig,
@@ -16,12 +21,16 @@ import {
   PharmacyTenant,
   PlatformServiceCategory,
   PracticeMode,
+  PractitionerLifecycleStatus,
+  PrescriptionFulfilmentRequest,
+  PrescriptionTicket,
   ProfessionalAvailabilitySlotRule,
   ProfessionalCategory,
   ProfessionalCredential,
   ProfessionalProfile,
   ProfessionalService,
   Role,
+  SuspiciousPaymentFlag,
   UserSession,
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
@@ -46,6 +55,13 @@ import {
   isProfessionalCentreFacility,
   PHARMACY_ONLY_ROLES,
 } from './rbac/CentreRbacEngine.ts';
+import {
+  createSignedDocToken,
+  generatePrescriptionPdfBuffer,
+  normalizePaymentReference,
+  validateAttachmentPayload,
+  verifySignedDocToken,
+} from './utils/documentSecurity.ts';
 
 export const facilityRouter = express.Router();
 
@@ -80,6 +96,11 @@ type FacilityDbState = DatabaseState &
       | 'consultationAppointments'
       | 'consultationSessions'
       | 'consultationMessages'
+      | 'consultationPaymentSubmissions'
+      | 'suspiciousPaymentFlags'
+      | 'consultationPrescriptions'
+      | 'prescriptionFulfilmentRequests'
+      | 'prescriptionTickets'
     >
   >;
 
@@ -91,6 +112,9 @@ function ensureFacilityCollections(): FacilityDbState {
   if (!db.inAppNotifications) db.inAppNotifications = [];
   if (!db.invoices) db.invoices = [];
   if (!db.paymentSubmissions) db.paymentSubmissions = [];
+  if (!db.paymentTransactions) db.paymentTransactions = [];
+  if (!db.nonPharmacySubscriptionPayments) db.nonPharmacySubscriptionPayments = [];
+  if (!db.facilityInvoicePaymentSubmissions) db.facilityInvoicePaymentSubmissions = [];
   if (!db.customerNotifications) db.customerNotifications = [];
   if (!db.customerProfiles) db.customerProfiles = [];
   if (!db.callRecords) db.callRecords = [];
@@ -112,6 +136,12 @@ function ensureFacilityCollections(): FacilityDbState {
   if (!db.consultationAppointments) db.consultationAppointments = [];
   if (!db.consultationSessions) db.consultationSessions = [];
   if (!db.consultationMessages) db.consultationMessages = [];
+  if (!db.consultationPaymentSubmissions) db.consultationPaymentSubmissions = [];
+  if (!db.suspiciousPaymentFlags) db.suspiciousPaymentFlags = [];
+  if (!db.consultationPrescriptions) db.consultationPrescriptions = [];
+  if (!db.prescriptionFulfilmentRequests) db.prescriptionFulfilmentRequests = [];
+  if (!db.prescriptionTickets) db.prescriptionTickets = [];
+  if (!db.centreClinicalRecords) db.centreClinicalRecords = [];
   return db as FacilityDbState;
 }
 
@@ -223,14 +253,108 @@ function defaultConsultationConfig(): FacilityConsultationConfig {
     start_time: '08:00',
     end_time: '18:00',
     default_slot_duration_minutes: 30,
+    slot_interval_minutes: 30,
     reschedule_window_hours: 6,
     cancellation_window_hours: 12,
     reschedule_policy: 'Patients may reschedule at least 6 hours prior to appointment time.',
     cancellation_policy: 'Cancellations permitted up to 12 hours before consultation start.',
-    video_provider: 'AfyaConnect Secure WebRTC Room',
+    break_periods: [],
+    public_holidays: [],
+    temporary_closures: [],
+    max_appointments_per_day: 24,
+    min_booking_notice_hours: 0,
+    max_advance_booking_days: 90,
+    payment_reservation_ttl_minutes: 120,
+    video_provider: 'Practitioner Managed (Teams / Meet / Zoom)',
     phone_telephony_mode: 'rp_digital',
     updated_at: new Date().toISOString(),
   };
+}
+
+function expireStalePaymentReservations(): void {
+  const db = ensureFacilityCollections();
+  const nowMs = Date.now();
+  let changed = false;
+  for (const appt of db.consultationAppointments) {
+    if (
+      (appt.status === 'pending_payment' || appt.status === 'pending_payment_verification') &&
+      appt.reservation_expires_at &&
+      new Date(appt.reservation_expires_at).getTime() < nowMs
+    ) {
+      const sub = appt.payment_submission_id
+        ? db.consultationPaymentSubmissions.find((s) => s.id === appt.payment_submission_id)
+        : undefined;
+      if (!sub || sub.status !== 'VERIFIED') {
+        appt.status = 'cancelled';
+        appt.cancellation_reason = 'Slot reservation expired before payment verification completed.';
+        appt.updated_at = new Date().toISOString();
+        changed = true;
+      }
+    }
+  }
+  if (changed) storageManager.scheduleSave();
+}
+
+function isDuplicatePaymentReference(
+  normalizedRef: string,
+  excludeSubmissionId?: string
+): { duplicate: boolean; existingBookingRef?: string; existingSubmissionId?: string } {
+  if (!normalizedRef) return { duplicate: false };
+  const db = ensureFacilityCollections();
+  const matchSub = db.consultationPaymentSubmissions.find(
+    (s) =>
+      s.id !== excludeSubmissionId &&
+      s.status !== 'REJECTED' &&
+      normalizePaymentReference(s.transaction_reference) === normalizedRef
+  );
+  if (matchSub) {
+    return { duplicate: true, existingBookingRef: matchSub.booking_reference, existingSubmissionId: matchSub.id };
+  }
+  const matchAppt = db.consultationAppointments.find(
+    (a) =>
+      a.status !== 'payment_rejected' &&
+      a.status !== 'cancelled' &&
+      a.payment_reference &&
+      normalizePaymentReference(a.payment_reference) === normalizedRef
+  );
+  if (matchAppt) {
+    return { duplicate: true, existingBookingRef: matchAppt.appointment_number };
+  }
+  const matchLegacySub = (db.paymentSubmissions || []).find(
+    (s) => s.status !== 'REJECTED' && normalizePaymentReference(s.transaction_reference) === normalizedRef
+  );
+  if (matchLegacySub) return { duplicate: true, existingBookingRef: matchLegacySub.invoice_number };
+  const matchNonPharm = (db.nonPharmacySubscriptionPayments || []).find(
+    (s) => s.status !== 'rejected' && normalizePaymentReference(s.transaction_reference) === normalizedRef
+  );
+  if (matchNonPharm) return { duplicate: true, existingBookingRef: matchNonPharm.invoice_id };
+  const matchFacInv = (db.facilityInvoicePaymentSubmissions || []).find(
+    (s) => s.status !== 'rejected' && normalizePaymentReference(s.external_payment_ref) === normalizedRef
+  );
+  if (matchFacInv) return { duplicate: true, existingBookingRef: matchFacInv.invoice_number };
+  const matchTx = (db.paymentTransactions || []).find(
+    (t) =>
+      t.provider_transaction_code &&
+      normalizePaymentReference(t.provider_transaction_code) === normalizedRef
+  );
+  if (matchTx) return { duplicate: true, existingBookingRef: matchTx.merchant_transaction_reference };
+  return { duplicate: false };
+}
+
+function deriveLifecycleStatus(prof: ProfessionalProfile, creds: ProfessionalCredential[]): PractitionerLifecycleStatus {
+  const anyExpiredMandatory = creds.some(
+    (c) =>
+      c.credential_type === 'practice_license' &&
+      c.expiry_date &&
+      new Date(c.expiry_date).getTime() < Date.now()
+  );
+  if (prof.status === 'suspended' || prof.verification_state === 'SUSPENDED') return 'SUSPENDED';
+  if (anyExpiredMandatory && prof.verification_status === 'verified') return 'EXPIRED_CREDENTIALS';
+  if (prof.verification_state) return prof.verification_state;
+  if (prof.verification_status === 'verified') return 'APPROVED';
+  if (prof.verification_status === 'rejected') return 'REJECTED';
+  if (creds.length === 0) return 'PENDING_CREDENTIALS';
+  return 'PENDING_REVIEW';
 }
 
 function timeToMinutes(hhmm: string): number {
@@ -246,21 +370,78 @@ function minutesToTime(mins: number): string {
   return `${h}:${m}`;
 }
 
+function isTimeInPeriods(
+  startMin: number,
+  endMin: number,
+  periods?: Array<{ start_time?: string; end_time?: string }>
+): boolean {
+  if (!periods || periods.length === 0) return false;
+  return periods.some((p) => {
+    if (!p.start_time || !p.end_time) return false;
+    const pStart = timeToMinutes(p.start_time);
+    const pEnd = timeToMinutes(p.end_time);
+    return startMin < pEnd && endMin > pStart;
+  });
+}
+
+function checkDateBlockedByCompanyRules(
+  facConfig: FacilityConsultationConfig,
+  dateStr: string
+): { blocked: boolean; reason?: string } {
+  const parsedDate = new Date(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(parsedDate.getTime())) return { blocked: true, reason: 'Invalid date format.' };
+  const dow = parsedDate.getUTCDay();
+
+  if (!facConfig.operating_days.includes(dow)) {
+    return { blocked: true, reason: 'Selected day is outside the organisation operating days.' };
+  }
+  const holiday = (facConfig.public_holidays || []).find((h) => h.date === dateStr);
+  if (holiday) {
+    return { blocked: true, reason: `Public holiday (${holiday.name}) configured by organisation.` };
+  }
+  const closure = (facConfig.temporary_closures || []).find(
+    (c) => dateStr >= c.start_date && dateStr <= c.end_date
+  );
+  if (closure) {
+    return { blocked: true, reason: `Organisation temporary closure: ${closure.reason}.` };
+  }
+  if (facConfig.max_advance_booking_days && facConfig.max_advance_booking_days > 0) {
+    const todayStart = new Date();
+    todayStart.setUTCHours(0, 0, 0, 0);
+    const diffDays = Math.ceil((parsedDate.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays > facConfig.max_advance_booking_days) {
+      return {
+        blocked: true,
+        reason: `Booking exceeds maximum advance period of ${facConfig.max_advance_booking_days} days.`,
+      };
+    }
+  }
+  return { blocked: false };
+}
+
 function generateAvailableSlotsForProfessional(
   prof: ProfessionalProfile,
   facility: PharmacyTenant,
   dateStr: string,
   mode?: ConsultationMode
 ) {
+  expireStalePaymentReservations();
   const db = ensureFacilityCollections();
   const parsedDate = new Date(`${dateStr}T00:00:00Z`);
   if (Number.isNaN(parsedDate.getTime())) return [];
   const dow = parsedDate.getUTCDay();
 
-  const facConfig = facility.consultation_config || defaultConsultationConfig();
+  const facConfig = { ...defaultConsultationConfig(), ...(facility.consultation_config || {}) };
+  const dateGate = checkDateBlockedByCompanyRules(facConfig, dateStr);
+  if (dateGate.blocked) return [];
+
   const rules = db.professionalAvailability.filter(
     (r) => r.professional_id === prof.id && r.is_active && r.day_of_week === dow
   );
+  const allProfRules = db.professionalAvailability.filter((r) => r.professional_id === prof.id && r.is_active);
+  if (allProfRules.some((r) => (r.leave_dates || []).includes(dateStr))) {
+    return [];
+  }
 
   // Use explicit availability rules if defined; otherwise fall back to facility schedule on operating days
   const effectiveWindows =
@@ -279,20 +460,25 @@ function generateAvailableSlotsForProfessional(
                 return prof.chat_enabled && facConfig.chat_enabled;
               }),
               consultation_room: facility.consultation_rooms?.[0]?.name || 'Consultation Room 1',
+              break_periods: [] as Array<{ start_time: string; end_time: string }>,
+              blocked_periods: [] as Array<{ date: string; start_time?: string; end_time?: string }>,
             },
           ]
         : [];
 
-  const bookedTimes = new Set(
-    db.consultationAppointments
-      .filter(
-        (a) =>
-          a.professional_id === prof.id &&
-          a.scheduled_date === dateStr &&
-          !['cancelled', 'rescheduled', 'no_show'].includes(a.status)
-      )
-      .map((a) => a.scheduled_time)
+  const activeDayBookings = db.consultationAppointments.filter(
+    (a) =>
+      a.professional_id === prof.id &&
+      a.scheduled_date === dateStr &&
+      !['cancelled', 'rescheduled', 'no_show', 'payment_rejected'].includes(a.status)
   );
+  if (facConfig.max_appointments_per_day && activeDayBookings.length >= facConfig.max_appointments_per_day) {
+    return [];
+  }
+
+  const bookedTimes = new Set(activeDayBookings.map((a) => a.scheduled_time));
+  const facStartMin = timeToMinutes(facConfig.start_time);
+  const facEndMin = timeToMinutes(facConfig.end_time);
 
   const slots: Array<{
     time: string;
@@ -304,11 +490,20 @@ function generateAvailableSlotsForProfessional(
 
   effectiveWindows.forEach((win) => {
     if (mode && !win.allowed_modes.includes(mode)) return;
-    const startMins = timeToMinutes(win.start_time);
-    const endMins = timeToMinutes(win.end_time);
-    const step = Math.max(10, win.slot_duration_minutes || 30);
+    const winStart = Math.max(facStartMin, timeToMinutes(win.start_time));
+    const winEnd = Math.min(facEndMin, timeToMinutes(win.end_time));
+    const step = Math.max(10, win.slot_duration_minutes || facConfig.default_slot_duration_minutes || 30);
+    const interval = Math.max(step, facConfig.slot_interval_minutes || step);
 
-    for (let t = startMins; t + step <= endMins; t += step) {
+    const dayBlocks = (win.blocked_periods || []).filter((b) => b.date === dateStr);
+    const isFullDayBlocked = dayBlocks.some((b) => !b.start_time || !b.end_time);
+    if (isFullDayBlocked) return;
+
+    for (let t = winStart; t + step <= winEnd; t += interval) {
+      if (isTimeInPeriods(t, t + step, facConfig.break_periods)) continue;
+      if (isTimeInPeriods(t, t + step, win.break_periods)) continue;
+      if (isTimeInPeriods(t, t + step, dayBlocks)) continue;
+
       const label = minutesToTime(t);
       if (!slots.some((s) => s.time === label)) {
         slots.push({
@@ -324,6 +519,84 @@ function generateAvailableSlotsForProfessional(
 
   return slots.sort((a, b) => a.time.localeCompare(b.time));
 }
+
+// ==========================================
+// 0. SIGNED PRIVATE DOCUMENT DELIVERY ENDPOINT
+// ==========================================
+
+facilityRouter.get('/api/documents/signed/:token', (req: Request, res: Response) => {
+  const verified = verifySignedDocToken(req.params.token);
+  if (!verified.valid) {
+    return res.status(403).json({ error: verified.reason, code: 'INVALID_DOCUMENT_TOKEN' });
+  }
+  const db = ensureFacilityCollections();
+  const { docType, docId } = verified.claims;
+  const download = req.query.download === '1';
+
+  if (docType === 'credential') {
+    const cred = db.professionalCredentials.find((c) => c.id === docId);
+    if (!cred) return res.status(404).json({ error: 'Credential document not found.' });
+    if (cred.data_url && cred.data_url.startsWith('data:')) {
+      const match = cred.data_url.match(/^data:([^;]+);base64,(.+)$/);
+      if (match) {
+        const mime = match[1];
+        const buf = Buffer.from(match[2], 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader(
+          'Content-Disposition',
+          `${download ? 'attachment' : 'inline'}; filename="${cred.file_name.replace(/"/g, '')}"`
+        );
+        return res.send(buf);
+      }
+    }
+    return res.json({
+      id: cred.id,
+      document_name: cred.document_name,
+      file_name: cred.file_name,
+      mime_type: cred.mime_type || 'application/pdf',
+      license_number: cred.license_number,
+      issuing_body: cred.issuing_body,
+      expiry_date: cred.expiry_date,
+      review_status: cred.review_status,
+      data_url: cred.data_url || cred.document_url || null,
+    });
+  }
+
+  if (docType === 'payment_attachment') {
+    const sub = db.consultationPaymentSubmissions.find((s) => s.id === docId);
+    if (!sub || !sub.attachment_data_url) {
+      return res.status(404).json({ error: 'Payment proof attachment not found.' });
+    }
+    if (sub.attachment_data_url.startsWith('data:')) {
+      const match = sub.attachment_data_url.match(/^data:([^;]+);base64,(.+)$/);
+      if (match) {
+        const mime = match[1];
+        const buf = Buffer.from(match[2], 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader(
+          'Content-Disposition',
+          `${download ? 'attachment' : 'inline'}; filename="${(sub.attachment_name || 'payment-proof').replace(/"/g, '')}"`
+        );
+        return res.send(buf);
+      }
+    }
+    return res.json({ file_name: sub.attachment_name, data_url: sub.attachment_data_url });
+  }
+
+  if (docType === 'prescription_pdf') {
+    const rx = db.consultationPrescriptions.find((r) => r.id === docId);
+    if (!rx) return res.status(404).json({ error: 'Digital prescription not found.' });
+    const pdfBuf = rx.pdf_base64 ? Buffer.from(rx.pdf_base64, 'base64') : generatePrescriptionPdfBuffer(rx);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${download ? 'attachment' : 'inline'}; filename="${rx.pdf_file_name.replace(/"/g, '')}"`
+    );
+    return res.send(pdfBuf);
+  }
+
+  return res.status(400).json({ error: 'Unsupported document type.' });
+});
 
 // ==========================================
 // 1. PUBLIC DISCOVERY & FACILITY REGISTRATION
@@ -1136,7 +1409,7 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
   const auth = authorizeCentreRoute(req, res, facilityId, 'dashboard', 'READ');
   if (!auth) return;
 
-  const { context, facility } = auth;
+  const { context, facility, user } = auth;
   const db = ensureFacilityCollections();
 
   const professionals = db.professionals.filter((p) => p.facility_id === facilityId);
@@ -1228,6 +1501,15 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
   const cdAccount = allFacilityUsers.find((s) => s.role === 'clinical_director');
   const cdProf = professionals.find((p) => p.is_clinical_director);
 
+  const canReadAllCredentials =
+    canReadStaff ||
+    context.role_code === 'clinical_director' ||
+    context.role_code === 'superadmin';
+  const myProfRecord = professionals.find((p) => p.user_id === user.id);
+  const visibleCredentials = canReadAllCredentials
+    ? credentials
+    : credentials.filter((c) => myProfRecord && c.professional_id === myProfRecord.id);
+
   res.json({
     facility,
     rbac_context: {
@@ -1259,10 +1541,28 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
       staff_accounts_count: allFacilityUsers.length,
     },
     staff_accounts: staffAccounts,
-    consultation_config: facility.consultation_config || defaultConsultationConfig(),
+    consultation_config: { ...defaultConsultationConfig(), ...(facility.consultation_config || {}) },
     consultation_rooms: facility.consultation_rooms || [],
-    professionals,
-    credentials: canReadStaff || context.role_code === 'clinical_director' ? credentials : [],
+    professionals: professionals.map((p) => ({
+      ...p,
+      verification_state: deriveLifecycleStatus(
+        p,
+        credentials.filter((c) => c.professional_id === p.id)
+      ),
+    })),
+    credentials: visibleCredentials.map((c) => ({
+      ...c,
+      signed_preview_url: `/api/documents/signed/${createSignedDocToken({
+        docType: 'credential',
+        docId: c.id,
+        userId: user.id,
+      })}`,
+      signed_download_url: `/api/documents/signed/${createSignedDocToken({
+        docType: 'credential',
+        docId: c.id,
+        userId: user.id,
+      })}?download=1`,
+    })),
     services,
     availability,
     appointments,
@@ -1541,8 +1841,12 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
 
   const now = new Date().toISOString();
   const profId = `prof-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const existingFacPros = db.professionals.filter((p) => p.facility_id === facilityId);
+  const isFirstPractitioner = existingFacPros.length === 0;
 
   let linkedUserId: string | undefined;
+  let activationToken: string | undefined;
+  let activationExpiresAt: string | undefined;
   if (create_login_account && email) {
     const cleanEmail = String(email).trim().toLowerCase();
     const existing = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
@@ -1550,6 +1854,10 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
       return res.status(409).json({ error: `Login account email "${cleanEmail}" is already in use.` });
     }
     linkedUserId = `user-prof-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    if (!login_password) {
+      activationToken = crypto.randomBytes(24).toString('hex');
+      activationExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    }
     db.users.push({
       id: linkedUserId,
       pharmacy_id: facilityId,
@@ -1559,9 +1867,17 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
       role: 'professional',
       status: 'active',
       mfa_enabled: false,
-      temp_password: login_password || 'Afya#2026',
+      temp_password: login_password || crypto.randomBytes(12).toString('hex'),
       must_change_password: !login_password,
       created_at: now,
+    });
+    centreRbacEngine.upsertAssignment({
+      user_id: linkedUserId,
+      facility_id: facilityId,
+      role_code: 'professional',
+      practitioner_subtype: category.name as any,
+      branch_ids: branch_id ? [branch_id] : [],
+      actor: user,
     });
   }
 
@@ -1607,8 +1923,26 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
     phone_enabled: Boolean(phone_enabled),
     video_enabled: Boolean(video_enabled),
     chat_enabled: Boolean(chat_enabled),
-    // CRITICAL GATE: Facilities CANNOT self-verify practitioners. Always pending_review until SuperAdmin approves.
     verification_status: 'pending_review',
+    verification_state: activationToken ? 'INVITED' : 'PENDING_CREDENTIALS',
+    regulatory_verification_status: 'pending',
+    is_first_practitioner: isFirstPractitioner,
+    activation_token: activationToken,
+    activation_expires_at: activationExpiresAt,
+    invite_sent_at: activationToken ? now : undefined,
+    verification_history: [
+      {
+        action: activationToken ? 'PRACTITIONER_INVITED' : 'PRACTITIONER_CREATED',
+        new_state: activationToken ? 'INVITED' : 'PENDING_CREDENTIALS',
+        actor_id: user.id,
+        actor_name: user.name,
+        actor_role: user.role,
+        notes: isFirstPractitioner
+          ? 'First practitioner in organisation — requires SuperAdmin verification.'
+          : 'Subsequent practitioner — awaits credential upload and verification.',
+        timestamp: now,
+      },
+    ],
     status: 'active',
     email: email?.trim().toLowerCase(),
     phone: phone?.trim(),
@@ -1619,10 +1953,11 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   db.professionals.unshift(newProf);
   db.inAppNotifications.unshift({
     id: `notif-prof-${Date.now()}`,
-    recipient_role: 'superadmin',
+    recipient_role: isFirstPractitioner ? 'superadmin' : 'admin',
+    pharmacy_id: isFirstPractitioner ? undefined : facilityId,
     category: 'action_required',
-    title: `Practitioner Verification Required: ${newProf.full_name}`,
-    message: `${facility.name} added ${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}). Credentials await SuperAdmin verification.`,
+    title: `${isFirstPractitioner ? 'First Practitioner Verification Required' : 'New Practitioner Invited'}: ${newProf.full_name}`,
+    message: `${facility.name} onboarded ${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}). ${isFirstPractitioner ? 'Requires SuperAdmin verification before activation.' : 'Secure invitation issued.'}`,
     target_tab: 'professionals',
     reference_id: newProf.id,
     timestamp: now,
@@ -1634,11 +1969,66 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
     user,
     'STAFF_CREATED',
     'medium',
-    `Added healthcare professional ${newProf.full_name} (${newProf.category_name}) pending SuperAdmin verification.`
+    `Onboarded healthcare professional ${newProf.full_name} (${newProf.category_name}, first_practitioner=${isFirstPractitioner}).`
   );
   storageManager.saveImmediate();
 
-  res.status(201).json({ success: true, professional: newProf });
+  res.status(201).json({
+    success: true,
+    professional: {
+      ...newProf,
+      activation_token: undefined,
+    },
+    activation_invite: activationToken
+      ? {
+          activation_token: activationToken,
+          activation_url: `/activate-practitioner?token=${activationToken}`,
+          expires_at: activationExpiresAt,
+          security_notice: 'One-time secure activation link generated. Permanent passwords are never transmitted in plaintext.',
+        }
+      : undefined,
+  });
+});
+
+facilityRouter.post('/api/public/practitioner-activate', (req: Request, res: Response) => {
+  const body = req.body || {};
+  const token = body.token || body.activation_token;
+  const new_password = body.new_password || body.password;
+  if (!token || !new_password || String(new_password).length < 6) {
+    return res.status(400).json({ error: 'Valid activation token and new_password (min 6 chars) are required.' });
+  }
+  const db = ensureFacilityCollections();
+  const prof = db.professionals.find((p) => p.activation_token === token);
+  if (!prof) {
+    return res.status(404).json({ error: 'Activation link is invalid or has already been used.' });
+  }
+  if (prof.activation_expires_at && new Date(prof.activation_expires_at).getTime() < Date.now()) {
+    return res.status(410).json({ error: 'Activation link has expired. Request a new invitation from your Company Admin.' });
+  }
+  const linkedUser = prof.user_id ? db.users.find((u) => u.id === prof.user_id) : undefined;
+  const now = new Date().toISOString();
+  if (linkedUser) {
+    linkedUser.temp_password = String(new_password);
+    linkedUser.must_change_password = false;
+    linkedUser.status = 'active';
+  }
+  const hasCreds = db.professionalCredentials.some((c) => c.professional_id === prof.id);
+  prof.activation_token = undefined;
+  prof.activated_at = now;
+  prof.verification_state = hasCreds ? 'PENDING_REVIEW' : 'PENDING_CREDENTIALS';
+  prof.updated_at = now;
+  prof.verification_history = prof.verification_history || [];
+  prof.verification_history.push({
+    action: 'ACCOUNT_ACTIVATED',
+    previous_state: 'INVITED',
+    new_state: prof.verification_state,
+    actor_id: linkedUser?.id || prof.id,
+    actor_name: prof.full_name,
+    actor_role: 'professional',
+    timestamp: now,
+  });
+  storageManager.saveImmediate();
+  res.json({ success: true, professional: prof, message: 'Account activated. Upload your licensing credentials for review.' });
 });
 
 facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: AuthedReq, res: Response) => {
@@ -1675,10 +2065,9 @@ facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: 
     'phone',
   ] as const;
 
-  // Prevent facility admins from bypassing credential review
   if (req.body.verification_status && user.role !== 'superadmin') {
     return res.status(403).json({
-      error: 'Credential verification gate: Only SuperAdmin can verify or approve practitioner credentials.',
+      error: 'Credential verification gate: Use the operational review workflow or SuperAdmin verification.',
     });
   }
 
@@ -1713,14 +2102,23 @@ facilityRouter.patch('/api/facilities/:facilityId/professionals/:profId', (req: 
   });
   prof.updated_at = new Date().toISOString();
 
+  addFacilityAudit(
+    facilityId,
+    user,
+    'STAFF_UPDATED',
+    'info',
+    `Updated practitioner profile/fees for ${prof.full_name}.`
+  );
   storageManager.saveImmediate();
   res.json({ success: true, professional: prof });
 });
 
 facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentials', (req: AuthedReq, res: Response) => {
   const { facilityId, profId } = req.params;
-  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+  // GRANULAR RBAC FIX (Module 4): Use 'credential_upload' scoped to own practitioner profile!
+  const auth = authorizeCentreRoute(req, res, facilityId, 'credential_upload', 'CREATE', {
     professional_id: profId,
+    resource_id: profId,
   });
   if (!auth) return;
 
@@ -1733,6 +2131,7 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentia
     document_name,
     license_number,
     issuing_body,
+    issue_date,
     expiry_date,
     file_name,
     mime_type = 'application/pdf',
@@ -1743,7 +2142,13 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentia
     return res.status(400).json({ error: 'document_name and file_name are required.' });
   }
 
+  const fileCheck = validateAttachmentPayload({ mime_type, file_name, data_url });
+  if (!fileCheck.valid) {
+    return res.status(400).json({ error: fileCheck.error, code: 'INVALID_CREDENTIAL_FILE' });
+  }
+
   const now = new Date().toISOString();
+  const isExpired = Boolean(expiry_date && new Date(expiry_date).getTime() < Date.now());
   const cred: ProfessionalCredential = {
     id: `cred-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     professional_id: prof.id,
@@ -1752,22 +2157,210 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentia
     document_name: document_name.trim(),
     license_number: license_number?.trim() || prof.registration_number,
     issuing_body: issuing_body?.trim() || prof.licensing_body,
+    issue_date: issue_date || undefined,
     expiry_date: expiry_date || undefined,
+    is_expired: isExpired,
     file_name: file_name.trim(),
     mime_type,
+    file_size_bytes: fileCheck.sizeBytes,
     data_url,
     review_status: 'pending_review',
     uploaded_at: now,
   };
 
   db.professionalCredentials.unshift(cred);
-  if (prof.verification_status === 'unverified' || prof.verification_status === 'rejected') {
+  const prevState = prof.verification_state || prof.verification_status;
+  if (prof.verification_status !== 'verified' || prof.verification_state !== 'APPROVED') {
     prof.verification_status = 'pending_review';
+    prof.verification_state = isExpired ? 'EXPIRED_CREDENTIALS' : 'PENDING_REVIEW';
     prof.updated_at = now;
+  }
+  prof.verification_history = prof.verification_history || [];
+  prof.verification_history.push({
+    action: 'CREDENTIAL_UPLOADED',
+    previous_state: prevState,
+    new_state: prof.verification_state || 'PENDING_REVIEW',
+    actor_id: auth.user.id,
+    actor_name: auth.user.name,
+    actor_role: auth.user.role,
+    notes: `Uploaded ${cred.credential_type}: ${cred.document_name}`,
+    timestamp: now,
+  });
+
+  // Notify Company Admin & SuperAdmin
+  db.inAppNotifications.unshift({
+    id: `notif-cred-${Date.now()}`,
+    recipient_role: 'admin',
+    pharmacy_id: facilityId,
+    category: 'action_required',
+    title: `Practitioner Credentials Submitted: ${prof.full_name}`,
+    message: `${prof.full_name} uploaded ${cred.document_name} (${cred.credential_type}). Pending review.`,
+    reference_id: prof.id,
+    timestamp: now,
+    read: false,
+  });
+
+  if (prof.is_first_practitioner) {
+    db.inAppNotifications.unshift({
+      id: `notif-cred-sa-${Date.now()}`,
+      recipient_role: 'superadmin',
+      category: 'action_required',
+      title: `First Practitioner Credentials Ready: ${prof.full_name}`,
+      message: `${prof.facility_name} first practitioner ${prof.full_name} submitted ${cred.document_name} for SuperAdmin review.`,
+      target_tab: 'professionals',
+      reference_id: prof.id,
+      timestamp: now,
+      read: false,
+    });
   }
 
   storageManager.saveImmediate();
-  res.status(201).json({ success: true, credential: cred, professional: prof });
+  const previewTok = createSignedDocToken({ docType: 'credential', docId: cred.id, userId: auth.user.id });
+  res.status(201).json({
+    success: true,
+    credential: {
+      ...cred,
+      signed_preview_url: `/api/documents/signed/${previewTok}`,
+      signed_download_url: `/api/documents/signed/${previewTok}?download=1`,
+    },
+    professional: prof,
+  });
+});
+
+// Two-Tier Operational Review by Company Admin / Clinical Director (Module 5.2)
+facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/operational-review', (req: AuthedReq, res: Response) => {
+  const { facilityId, profId } = req.params;
+  const auth = authorizeCentreRoute(req, res, facilityId, 'credential_review', 'APPROVE', {
+    professional_id: profId,
+    resource_id: profId,
+  });
+  if (!auth) return;
+  const { user } = auth;
+
+  const { action, notes = '' } = req.body || {};
+  if (!['approve', 'reject', 'request_info'].includes(action)) {
+    return res.status(400).json({ error: 'action must be "approve", "reject", or "request_info".' });
+  }
+
+  const db = ensureFacilityCollections();
+  const prof = db.professionals.find((p) => p.id === profId && p.facility_id === facilityId);
+  if (!prof) return res.status(404).json({ error: 'Professional profile not found.' });
+
+  const otherVerifiedPros = db.professionals.filter(
+    (p) => p.facility_id === facilityId && p.id !== prof.id && p.verification_status === 'verified'
+  );
+  if ((prof.is_first_practitioner || otherVerifiedPros.length === 0) && user.role !== 'superadmin') {
+    return res.status(403).json({
+      error:
+        'First Practitioner Verification Gate: The first practitioner for an organisation must be verified and approved by Platform SuperAdmin before Company Admin can approve subsequent practitioners.',
+      code: 'FIRST_PRACTITIONER_REQUIRES_SUPERADMIN',
+    });
+  }
+
+  if (action === 'approve' && prof.verification_status === 'verified' && prof.verification_state === 'APPROVED') {
+    return res.status(409).json({
+      error: 'Practitioner is already approved.',
+      code: 'ALREADY_APPROVED',
+    });
+  }
+
+  if ((action === 'reject' || action === 'request_info') && !String(notes).trim()) {
+    return res.status(400).json({ error: 'Review notes / reason are required when rejecting or requesting information.' });
+  }
+
+  const creds = db.professionalCredentials.filter((c) => c.professional_id === prof.id);
+  const expiredMandatory = creds.find(
+    (c) =>
+      c.credential_type === 'practice_license' &&
+      c.expiry_date &&
+      new Date(c.expiry_date).getTime() < Date.now()
+  );
+  if (action === 'approve' && expiredMandatory) {
+    prof.verification_state = 'EXPIRED_CREDENTIALS';
+    storageManager.saveImmediate();
+    return res.status(400).json({
+      error: `Cannot approve practitioner: Practice Licence "${expiredMandatory.document_name}" expired on ${expiredMandatory.expiry_date}.`,
+      code: 'EXPIRED_CREDENTIAL',
+    });
+  }
+
+  const now = new Date().toISOString();
+  const prevState = prof.verification_state || prof.verification_status;
+  if (action === 'approve') {
+    prof.verification_status = 'verified';
+    prof.verification_state = 'APPROVED';
+    prof.operational_approved_by_id = user.id;
+    prof.operational_approved_by_name = user.name;
+    prof.operational_approved_at = now;
+    prof.verified_at = now;
+    prof.verified_by = user.name;
+    prof.verified_by_role = user.role;
+    prof.rejection_reason = undefined;
+    prof.additional_info_request = undefined;
+  } else if (action === 'reject') {
+    prof.verification_status = 'rejected';
+    prof.verification_state = 'REJECTED';
+    prof.rejection_reason = String(notes).trim();
+  } else {
+    prof.verification_status = 'pending_review';
+    prof.verification_state = 'ADDITIONAL_INFO_REQUIRED';
+    prof.additional_info_request = String(notes).trim();
+  }
+  prof.updated_at = now;
+
+  creds.forEach((c) => {
+    c.review_status =
+      action === 'approve'
+        ? 'verified'
+        : action === 'reject'
+          ? 'rejected'
+          : 'additional_info_required';
+    c.reviewed_by = user.name;
+    c.reviewed_at = now;
+    c.review_notes = String(notes || '').trim();
+  });
+
+  prof.verification_history = prof.verification_history || [];
+  prof.verification_history.push({
+    action: `COMPANY_ADMIN_${action.toUpperCase()}`,
+    previous_state: prevState,
+    new_state: prof.verification_state!,
+    actor_id: user.id,
+    actor_name: user.name,
+    actor_role: user.role,
+    notes: String(notes || '').trim(),
+    timestamp: now,
+  });
+
+  db.inAppNotifications.unshift({
+    id: `notif-oprev-${Date.now()}`,
+    recipient_role: 'professional',
+    pharmacy_id: facilityId,
+    category: action === 'approve' ? 'info' : 'urgent',
+    title:
+      action === 'approve'
+        ? `Credentials Approved: ${prof.full_name}`
+        : action === 'reject'
+          ? `Credentials Rejected: ${prof.full_name}`
+          : `Additional Info Requested: ${prof.full_name}`,
+    message:
+      action === 'approve'
+        ? `Company Admin (${user.name}) approved your credentials. You may now accept bookings.`
+        : `${user.name}: ${notes}`,
+    reference_id: prof.id,
+    timestamp: now,
+    read: false,
+  });
+
+  addFacilityAudit(
+    facilityId,
+    user,
+    'SETTINGS_UPDATED',
+    'high',
+    `Company Admin ${user.name} executed operational ${action} on practitioner ${prof.full_name}.`
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, professional: prof });
 });
 
 // Services CRUD
@@ -1865,11 +2458,12 @@ facilityRouter.delete('/api/facilities/:facilityId/services/:serviceId', (req: A
   res.json({ success: true });
 });
 
-// Availability Rules
+// Availability Rules (Two-Level Bounded Availability: Module 4 & Module 11)
 facilityRouter.put('/api/facilities/:facilityId/professionals/:profId/availability', (req: AuthedReq, res: Response) => {
   const { facilityId, profId } = req.params;
-  const auth = authorizeCentreRoute(req, res, facilityId, 'practitioner_management', 'UPDATE', {
+  const auth = authorizeCentreRoute(req, res, facilityId, 'availability_update', 'UPDATE', {
     professional_id: profId,
+    resource_id: profId,
   });
   if (!auth) return;
 
@@ -1885,11 +2479,37 @@ facilityRouter.put('/api/facilities/:facilityId/professionals/:profId/availabili
   }
 
   const db = ensureFacilityCollections();
+  const facility = db.pharmacies.find((f) => f.id === facilityId);
   const prof = db.professionals.find((p) => p.id === profId && p.facility_id === facilityId);
-  if (!prof) return res.status(404).json({ error: 'Professional not found in facility.' });
+  if (!prof || !facility) return res.status(404).json({ error: 'Professional or facility not found.' });
 
   const { rules } = req.body || {};
   if (!Array.isArray(rules)) return res.status(400).json({ error: 'rules array is required.' });
+
+  // Validate practitioner windows against Level 1 company calendar rules
+  const facConfig = { ...defaultConsultationConfig(), ...(facility.consultation_config || {}) };
+  const facStart = timeToMinutes(facConfig.start_time);
+  const facEnd = timeToMinutes(facConfig.end_time);
+
+  for (const r of rules) {
+    if (r.is_active !== false) {
+      const dow = Number(r.day_of_week);
+      if (!facConfig.operating_days.includes(dow)) {
+        return res.status(400).json({
+          error: `Outside Company Calendar: Day ${dow} is not in ${facility.name}'s permitted operating days.`,
+          code: 'OUTSIDE_COMPANY_HOURS',
+        });
+      }
+      const rStart = timeToMinutes(r.start_time || facConfig.start_time);
+      const rEnd = timeToMinutes(r.end_time || facConfig.end_time);
+      if (rStart < facStart || rEnd > facEnd || rEnd <= rStart) {
+        return res.status(400).json({
+          error: `Outside Company Hours: Practitioner hours (${r.start_time}–${r.end_time}) must stay within company hours (${facConfig.start_time}–${facConfig.end_time}).`,
+          code: 'OUTSIDE_COMPANY_HOURS',
+        });
+      }
+    }
+  }
 
   const now = new Date().toISOString();
   db.professionalAvailability = db.professionalAvailability.filter(
@@ -1904,10 +2524,13 @@ facilityRouter.put('/api/facilities/:facilityId/professionals/:profId/availabili
       branch_id: r.branch_id || prof.branch_id,
       consultation_room: r.consultation_room || 'Consultation Room 1',
       day_of_week: Number(r.day_of_week),
-      start_time: r.start_time || '08:00',
-      end_time: r.end_time || '17:00',
-      slot_duration_minutes: Math.max(10, Number(r.slot_duration_minutes) || 30),
+      start_time: r.start_time || facConfig.start_time,
+      end_time: r.end_time || facConfig.end_time,
+      slot_duration_minutes: Math.max(10, Number(r.slot_duration_minutes) || facConfig.default_slot_duration_minutes || 30),
       allowed_modes: Array.isArray(r.allowed_modes) ? r.allowed_modes : ['physical', 'phone', 'video', 'chat'],
+      break_periods: Array.isArray(r.break_periods) ? r.break_periods : [],
+      blocked_periods: Array.isArray(r.blocked_periods) ? r.blocked_periods : [],
+      leave_dates: Array.isArray(r.leave_dates) ? r.leave_dates : [],
       is_active: r.is_active !== false,
       created_at: now,
       updated_at: now,
@@ -1968,6 +2591,7 @@ facilityRouter.get('/api/consultations/appointments', (req: AuthedReq, res: Resp
  * 5) Status starts as 'pending_payment' or 'confirmed' — NEVER auto-completed!
  */
 facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Response) => {
+  expireStalePaymentReservations();
   const user = resolveRequestUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required to book a consultation.' });
 
@@ -1981,7 +2605,13 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     reason_notes = '',
     payment_method = 'personal_mpesa',
     payment_reference,
-    pay_now = true,
+    account_holder_name,
+    payment_phone,
+    transaction_date,
+    transaction_time,
+    attachment_name,
+    attachment_mime,
+    attachment_data_url,
     corporate_phone,
     corporate_email,
     corporate_client_id,
@@ -2002,9 +2632,9 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   }
 
   // CRITICAL CREDENTIAL VERIFICATION GATE
-  if (prof.verification_status !== 'verified' || prof.status !== 'active') {
+  if (prof.verification_status !== 'verified' || prof.status !== 'active' || prof.verification_state === 'SUSPENDED') {
     return res.status(403).json({
-      error: `Booking blocked: Practitioner ${prof.full_name} is currently "${prof.verification_status}" and cannot accept bookings until verified by AfyaConnect SuperAdmin.`,
+      error: `Booking blocked: Practitioner ${prof.full_name} is currently "${prof.verification_state || prof.verification_status}" and cannot accept bookings until approved.`,
     });
   }
 
@@ -2027,7 +2657,7 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     }
   }
 
-  const facConfig = facility.consultation_config || defaultConsultationConfig();
+  const facConfig = { ...defaultConsultationConfig(), ...(facility.consultation_config || {}) };
   const mode = consultation_mode as ConsultationMode;
 
   if (
@@ -2041,17 +2671,51 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     });
   }
 
-  // Prevent double booking for the same professional, date & time slot
+  // Enforce Two-Level Calendar Rules (Module 11)
+  const dateGate = checkDateBlockedByCompanyRules(facConfig, scheduled_date);
+  if (dateGate.blocked) {
+    return res.status(400).json({ error: dateGate.reason, code: 'OUTSIDE_COMPANY_CALENDAR' });
+  }
+  const slotMin = timeToMinutes(scheduled_time);
+  if (slotMin < timeToMinutes(facConfig.start_time) || slotMin >= timeToMinutes(facConfig.end_time)) {
+    return res.status(400).json({
+      error: `Selected time ${scheduled_time} is outside company operating hours (${facConfig.start_time}–${facConfig.end_time}).`,
+      code: 'OUTSIDE_COMPANY_HOURS',
+    });
+  }
+  const allProfRules = db.professionalAvailability.filter((r) => r.professional_id === prof.id && r.is_active);
+  if (allProfRules.some((r) => (r.leave_dates || []).includes(scheduled_date))) {
+    return res.status(400).json({ error: `Practitioner is on scheduled leave on ${scheduled_date}.` });
+  }
+  const dow = new Date(`${scheduled_date}T00:00:00Z`).getUTCDay();
+  const dayRule = allProfRules.find((r) => r.day_of_week === dow);
+  if (dayRule) {
+    if (slotMin < timeToMinutes(dayRule.start_time) || slotMin >= timeToMinutes(dayRule.end_time)) {
+      return res.status(400).json({
+        error: `Selected time ${scheduled_time} is outside practitioner's availability window (${dayRule.start_time}–${dayRule.end_time}).`,
+      });
+    }
+    const slotDur = dayRule.slot_duration_minutes || facConfig.default_slot_duration_minutes || 30;
+    if (
+      isTimeInPeriods(slotMin, slotMin + slotDur, dayRule.break_periods) ||
+      isTimeInPeriods(slotMin, slotMin + slotDur, (dayRule.blocked_periods || []).filter((b) => b.date === scheduled_date))
+    ) {
+      return res.status(400).json({ error: `Selected time ${scheduled_time} falls in a practitioner break or blocked period.` });
+    }
+  }
+
+  // Prevent double booking for the same professional, date & time slot (including active payment verification reservations)
   const conflictingAppt = db.consultationAppointments.find(
     (a) =>
       a.professional_id === prof.id &&
       a.scheduled_date === scheduled_date &&
       a.scheduled_time === scheduled_time &&
-      !['cancelled', 'rescheduled', 'no_show'].includes(a.status)
+      !['cancelled', 'rescheduled', 'no_show', 'payment_rejected'].includes(a.status)
   );
   if (conflictingAppt) {
     return res.status(409).json({
-      error: `Time slot ${scheduled_date} at ${scheduled_time} is already booked for ${prof.full_name}.`,
+      error: `Time slot ${scheduled_date} at ${scheduled_time} is already reserved or booked for ${prof.full_name}.`,
+      code: 'DOUBLE_BOOKING_PREVENTED',
     });
   }
 
@@ -2079,11 +2743,16 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   let corporateCoveredKes = 0;
   let customerCopayKes = grossFee;
   let finalFee = grossFee;
-  let paymentStatus: ConsultationAppointment['payment_status'] = 'pending';
-  let apptStatus: ConsultationAppointment['status'] = 'pending_payment';
-  let resolvedPayRef = payment_reference;
+  let paymentStatus: ConsultationAppointment['payment_status'] = 'pending_verification';
+  let apptStatus: ConsultationAppointment['status'] = 'pending_payment_verification';
+  let resolvedPayRef = payment_reference ? String(payment_reference).trim().toUpperCase() : '';
+  let reservationExpiresAt: string | undefined;
+  let createdSubmission: ConsultationPaymentSubmission | undefined;
 
-  if (payment_method === 'corporate' || payment_method === 'corporate_full' || payment_method === 'corporate_split') {
+  const isCorporateAttempt =
+    payment_method === 'corporate' || payment_method === 'corporate_full' || payment_method === 'corporate_split';
+
+  if (isCorporateAttempt) {
     const corpRes = executeAtomicCorporateCharge({
       facility_id: facility.id,
       phone: corporate_phone || (!corporate_email ? resolvedCustomerPhone : undefined),
@@ -2118,21 +2787,140 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       resolvedPayRef = corpRes.transaction.id;
     } else {
       effectivePaymentMethod = 'corporate_split';
-      if (pay_now && payment_reference) {
-        paymentStatus = 'partial_paid';
-        apptStatus = 'confirmed';
-        resolvedPayRef = `${corpRes.transaction.id} + ${payment_reference}`;
-      } else {
-        paymentStatus = 'pending';
-        apptStatus = 'pending_payment';
+      if (!resolvedPayRef) {
+        return res.status(400).json({
+          error: `Co-pay transaction reference is required for the customer share of KES ${customerCopayKes.toLocaleString()}.`,
+          code: 'PAYMENT_REFERENCE_REQUIRED',
+        });
       }
+      paymentStatus = 'pending_verification';
+      apptStatus = 'pending_payment_verification';
     }
-  } else if (pay_now && payment_reference) {
-    paymentStatus = 'paid';
-    apptStatus = 'confirmed'; // NEVER auto-completed!
+  } else {
+    // Module 1.1 / 1.2: Mandatory transaction submission for personal M-Pesa & DTB Bank
+    if (!resolvedPayRef || resolvedPayRef.length < 4) {
+      return res.status(400).json({
+        error: 'Transaction Code / Bank Reference is mandatory to submit your consultation booking for verification.',
+        code: 'PAYMENT_REFERENCE_REQUIRED',
+      });
+    }
+    const senderPhone = String(payment_phone || resolvedCustomerPhone || '').trim();
+    if (!senderPhone || senderPhone.length < 7) {
+      return res.status(400).json({
+        error: 'Payment phone number / contact is mandatory.',
+        code: 'PAYMENT_PHONE_REQUIRED',
+      });
+    }
+    if (effectivePaymentMethod === 'personal_dtb' && !String(account_holder_name || '').trim()) {
+      return res.status(400).json({
+        error: 'Account holder name is mandatory for DTB Bank transfers.',
+        code: 'ACCOUNT_HOLDER_REQUIRED',
+      });
+    }
   }
 
-  const videoRoomUrl = mode === 'video' ? `https://meet.afyaconnect.co.ke/room/${apptNumber}` : undefined;
+  // Validate attachment if uploaded & check duplicate transaction reference (Module 1.5)
+  let attSize = 0;
+  if (attachment_data_url || attachment_name) {
+    const attCheck = validateAttachmentPayload({
+      mime_type: attachment_mime,
+      file_name: attachment_name,
+      data_url: attachment_data_url,
+    });
+    if (!attCheck.valid) {
+      return res.status(400).json({ error: attCheck.error, code: 'INVALID_ATTACHMENT' });
+    }
+    attSize = attCheck.sizeBytes;
+  }
+
+  if (apptStatus === 'pending_payment_verification' && resolvedPayRef) {
+    const normRef = normalizePaymentReference(resolvedPayRef);
+    const dup = isDuplicatePaymentReference(normRef);
+    if (dup.duplicate) {
+      const flag: SuspiciousPaymentFlag = {
+        id: `spflag-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        transaction_reference: resolvedPayRef,
+        normalized_reference: normRef,
+        attempted_by_user_id: user.id,
+        attempted_by_name: resolvedCustomerName,
+        attempted_appointment_id: apptId,
+        existing_submission_id: dup.existingSubmissionId,
+        existing_booking_reference: dup.existingBookingRef,
+        reason: `Duplicate transaction reference "${resolvedPayRef}" attempted against existing booking/invoice ${dup.existingBookingRef || 'record'}.`,
+        status: 'open',
+        created_at: now,
+      };
+      db.suspiciousPaymentFlags.unshift(flag);
+      db.inAppNotifications.unshift({
+        id: `notif-dup-${Date.now()}`,
+        recipient_role: 'superadmin',
+        category: 'urgent',
+        title: `Duplicate Payment Reference Flagged: ${resolvedPayRef}`,
+        message: `${resolvedCustomerName} attempted to reuse transaction reference "${resolvedPayRef}" (matches ${dup.existingBookingRef || 'existing record'}).`,
+        target_tab: 'consultation_payments',
+        reference_id: flag.id,
+        timestamp: now,
+        read: false,
+      });
+      storageManager.saveImmediate();
+      return res.status(409).json({
+        error: `Duplicate Transaction Code Blocked: Reference "${resolvedPayRef}" has already been submitted. Duplicate attempts are logged for compliance review.`,
+        code: 'DUPLICATE_TRANSACTION_REFERENCE',
+        flag_id: flag.id,
+      });
+    }
+
+    const ttlMinutes = Math.max(15, facConfig.payment_reservation_ttl_minutes || 120);
+    reservationExpiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString();
+    const expectedAmount = effectivePaymentMethod === 'corporate_split' ? customerCopayKes : finalFee;
+
+    createdSubmission = {
+      id: `cpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      booking_reference: apptNumber,
+      appointment_id: apptId,
+      facility_id: facility.id,
+      facility_name: facility.name,
+      professional_id: prof.id,
+      professional_name: prof.full_name,
+      service_name: svc?.name || `${prof.category_name} Consultation`,
+      consultation_mode: mode,
+      scheduled_date,
+      scheduled_time,
+      customer_id: resolvedCustomerId,
+      customer_name: resolvedCustomerName,
+      payment_method: effectivePaymentMethod === 'personal_dtb' ? 'personal_dtb' : 'personal_mpesa',
+      transaction_reference: resolvedPayRef,
+      normalized_reference: normRef,
+      account_holder_name: String(account_holder_name || resolvedCustomerName).trim(),
+      payment_phone: String(payment_phone || resolvedCustomerPhone).trim(),
+      amount_kes: expectedAmount,
+      transaction_date: transaction_date || now.slice(0, 10),
+      transaction_time: transaction_time || now.slice(11, 16),
+      attachment_name: attachment_name || undefined,
+      attachment_mime: attachment_mime || undefined,
+      attachment_size_bytes: attSize || undefined,
+      attachment_data_url: attachment_data_url || undefined,
+      status: 'PENDING_VERIFICATION',
+      verification_mode: 'manual',
+      internal_notes: [],
+      audit_trail: [
+        {
+          action: 'PAYMENT_REFERENCE_SUBMITTED',
+          actor_id: user.id,
+          actor_name: resolvedCustomerName,
+          actor_role: user.role,
+          details: `Submitted ${effectivePaymentMethod} ref ${resolvedPayRef} for KES ${expectedAmount.toLocaleString()}. Slot reserved until ${reservationExpiresAt}.`,
+          timestamp: now,
+        },
+      ],
+      submitted_at: now,
+      updated_at: now,
+    };
+    db.consultationPaymentSubmissions.unshift(createdSubmission);
+  }
+
+  // Module 2: Video meeting link MUST NOT be pre-generated at booking creation.
+  // Only assigned practitioner/facility admin submits meeting link AFTER booking is confirmed.
   const roomName =
     mode === 'physical' ? facility.consultation_rooms?.find((r) => r.is_active)?.name || 'Consultation Room 1' : undefined;
 
@@ -2170,9 +2958,12 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     customer_copay_kes: customerCopayKes,
     payment_status: paymentStatus,
     payment_reference: resolvedPayRef,
+    payment_submission_id: createdSubmission?.id,
+    reservation_expires_at: reservationExpiresAt,
     status: apptStatus,
     reason_notes: reason_notes.trim(),
-    video_room_url: videoRoomUrl,
+    video_room_url: undefined,
+    video_link_history: [],
     created_at: now,
     updated_at: now,
   };
@@ -2182,13 +2973,16 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     appointment_id: apptId,
     facility_id: facility.id,
     professional_id: prof.id,
+    professional_name: prof.full_name,
+    professional_reg_number: prof.registration_number,
     customer_id: resolvedCustomerId,
     channel: mode,
-    video_room_url: videoRoomUrl,
-    video_access_token: mode === 'video' ? `tok_${apptId}_${Math.random().toString(36).slice(2, 10)}` : undefined,
+    chief_complaint: reason_notes.trim() || undefined,
     recommendations: [],
     prescribed_medications: [],
     session_status: 'scheduled',
+    is_locked: false,
+    addenda: [],
     created_at: now,
     updated_at: now,
   };
@@ -2203,7 +2997,7 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     message_text:
       apptStatus === 'confirmed'
         ? `Appointment ${apptNumber} confirmed with ${prof.full_name} (${mode.toUpperCase()}) for ${scheduled_date} at ${scheduled_time}.`
-        : `Appointment ${apptNumber} created and awaiting payment confirmation.`,
+        : `Booking ${apptNumber} received. Payment reference ${resolvedPayRef} is pending SuperAdmin verification; your slot is temporarily reserved.`,
     sent_at: now,
   };
 
@@ -2215,46 +3009,34 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     id: `notif-appt-${Date.now()}`,
     customer_id: resolvedCustomerId,
     category: 'appointment',
-    title: `Appointment ${apptStatus === 'confirmed' ? 'Confirmed' : 'Pending Payment'}: ${prof.full_name}`,
-    message: `${mode.toUpperCase()} consultation on ${scheduled_date} at ${scheduled_time} (${facility.name}).`,
+    title:
+      apptStatus === 'confirmed'
+        ? `Appointment Confirmed: ${prof.full_name}`
+        : `Payment Verification Pending: ${apptNumber}`,
+    message:
+      apptStatus === 'confirmed'
+        ? `${mode.toUpperCase()} consultation on ${scheduled_date} at ${scheduled_time} (${facility.name}).`
+        : `Your booking (${apptNumber}) with ${prof.full_name} on ${scheduled_date} at ${scheduled_time} is awaiting SuperAdmin verification of payment ref ${resolvedPayRef}.`,
     timestamp: now,
     read: false,
     reference_id: apptId,
   });
 
-  storageManager.saveImmediate();
-
-  try {
-    const customerPaidPortion =
-      newAppointment.corporate_covered_kes > 0
-        ? newAppointment.customer_copay_kes
-        : newAppointment.fee_kes;
-    if (
-      (newAppointment.payment_status === 'paid' || newAppointment.payment_status === 'partial_paid') &&
-      customerPaidPortion > 0
-    ) {
-      const feeDecision = isNonPharmacyFacility(facility)
-        ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
-            facility_id: facility.id,
-            appointment_id: newAppointment.id,
-            booking_source: req.body?.booking_source === 'independent_direct' ? 'independent_direct' : 'afyaconnect_marketplace',
-            gross_amount_kes: customerPaidPortion,
-          })
-        : undefined;
-      allocateVerifiedPaymentToWallet({
-        source_payment_id: newAppointment.payment_reference || newAppointment.id,
-        source_type: 'consultation_appointment',
-        source_id: newAppointment.id,
-        facility_id: newAppointment.facility_id,
-        gross_amount_kes: customerPaidPortion,
-        external_reference: newAppointment.payment_reference,
-        narration: `Consultation ${newAppointment.appointment_number} (${newAppointment.consultation_mode}) fee`,
-        commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
-      });
-    }
-  } catch (finErr) {
-    console.error('[Finance Consultation Booking Allocation Warning]', finErr);
+  if (createdSubmission) {
+    db.inAppNotifications.unshift({
+      id: `notif-pay-sa-${Date.now()}`,
+      recipient_role: 'superadmin',
+      category: 'action_required',
+      title: `Consultation Payment Verification Needed (${apptNumber})`,
+      message: `${resolvedCustomerName} submitted ${createdSubmission.payment_method} ref ${resolvedPayRef} (KES ${createdSubmission.amount_kes.toLocaleString()}) for ${prof.full_name}.`,
+      target_tab: 'consultation_payments',
+      reference_id: createdSubmission.id,
+      timestamp: now,
+      read: false,
+    });
   }
+
+  storageManager.saveImmediate();
 
   recordGrowthLifecycleEvent({
     event_key: `hcp-appt-${apptId}`,
@@ -2269,10 +3051,17 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   res.status(201).json({
     success: true,
     appointment: newAppointment,
+    payment_submission: createdSubmission,
     session: newSession,
+    verification_pending: apptStatus === 'pending_payment_verification',
+    message:
+      apptStatus === 'confirmed'
+        ? 'Consultation booking confirmed via corporate coverage.'
+        : 'Booking saved as Pending Payment Verification. SuperAdmin verification will confirm and activate your slot.',
   });
 });
 
+// Client payment resubmission / initial reference submission for pending/rejected bookings (Module 1.4)
 facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, res: Response) => {
   const user = resolveRequestUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
@@ -2288,55 +3077,856 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
     return res.status(403).json({ error: 'Cross-facility access denied.' });
   }
 
-  const { payment_reference, payment_method = 'personal_mpesa' } = req.body || {};
-  if (!payment_reference) {
-    return res.status(400).json({ error: 'payment_reference is required to confirm payment.' });
+  const {
+    payment_reference,
+    payment_method = 'personal_mpesa',
+    account_holder_name,
+    payment_phone,
+    transaction_date,
+    transaction_time,
+    attachment_name,
+    attachment_mime,
+    attachment_data_url,
+  } = req.body || {};
+
+  const cleanRef = String(payment_reference || '').trim().toUpperCase();
+  if (!cleanRef || cleanRef.length < 4) {
+    return res.status(400).json({
+      error: 'A valid M-Pesa Transaction Code or Bank Reference is required.',
+      code: 'PAYMENT_REFERENCE_REQUIRED',
+    });
+  }
+
+  const normRef = normalizePaymentReference(cleanRef);
+  const dup = isDuplicatePaymentReference(normRef);
+  const now = new Date().toISOString();
+  if (dup.duplicate) {
+    db.suspiciousPaymentFlags.unshift({
+      id: `spflag-${Date.now()}`,
+      transaction_reference: cleanRef,
+      normalized_reference: normRef,
+      attempted_by_user_id: user.id,
+      attempted_by_name: user.name,
+      attempted_appointment_id: appt.id,
+      existing_submission_id: dup.existingSubmissionId,
+      existing_booking_reference: dup.existingBookingRef,
+      reason: `Duplicate transaction reference "${cleanRef}" attempted via appointment payment submission.`,
+      status: 'open',
+      created_at: now,
+    });
+    storageManager.saveImmediate();
+    return res.status(409).json({
+      error: `Duplicate Transaction Code Blocked: Reference "${cleanRef}" has already been used.`,
+      code: 'DUPLICATE_TRANSACTION_REFERENCE',
+    });
+  }
+
+  if (attachment_data_url || attachment_name) {
+    const attCheck = validateAttachmentPayload({
+      mime_type: attachment_mime,
+      file_name: attachment_name,
+      data_url: attachment_data_url,
+    });
+    if (!attCheck.valid) {
+      return res.status(400).json({ error: attCheck.error });
+    }
+  }
+
+  const expectedAmount = appt.corporate_covered_kes > 0 ? appt.customer_copay_kes : appt.fee_kes;
+  const sub: ConsultationPaymentSubmission = {
+    id: `cpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    booking_reference: appt.appointment_number,
+    appointment_id: appt.id,
+    facility_id: appt.facility_id,
+    facility_name: appt.facility_name,
+    professional_id: appt.professional_id,
+    professional_name: appt.professional_name,
+    service_name: appt.service_name,
+    consultation_mode: appt.consultation_mode,
+    scheduled_date: appt.scheduled_date,
+    scheduled_time: appt.scheduled_time,
+    customer_id: appt.customer_id,
+    customer_name: appt.customer_name,
+    payment_method: payment_method === 'personal_dtb' ? 'personal_dtb' : 'personal_mpesa',
+    transaction_reference: cleanRef,
+    normalized_reference: normRef,
+    account_holder_name: String(account_holder_name || appt.customer_name).trim(),
+    payment_phone: String(payment_phone || appt.customer_phone).trim(),
+    amount_kes: expectedAmount,
+    transaction_date: transaction_date || now.slice(0, 10),
+    transaction_time: transaction_time || now.slice(11, 16),
+    attachment_name,
+    attachment_mime,
+    attachment_data_url,
+    status: 'PENDING_VERIFICATION',
+    verification_mode: 'manual',
+    internal_notes: [],
+    audit_trail: [
+      {
+        action: 'PAYMENT_REFERENCE_RESUBMITTED',
+        actor_id: user.id,
+        actor_name: user.name,
+        actor_role: user.role,
+        details: `Submitted ${payment_method} ref ${cleanRef} for KES ${expectedAmount.toLocaleString()}. Awaiting SuperAdmin verification.`,
+        timestamp: now,
+      },
+    ],
+    submitted_at: now,
+    updated_at: now,
+  };
+
+  db.consultationPaymentSubmissions.unshift(sub);
+  appt.payment_status = 'pending_verification';
+  appt.payment_reference = cleanRef;
+  appt.payment_submission_id = sub.id;
+  appt.status = 'pending_payment_verification';
+  appt.reservation_expires_at = new Date(Date.now() + 120 * 60 * 1000).toISOString();
+  appt.updated_at = now;
+
+  db.inAppNotifications.unshift({
+    id: `notif-resub-sa-${Date.now()}`,
+    recipient_role: 'superadmin',
+    category: 'action_required',
+    title: `Payment Reference Submitted for Verification (${appt.appointment_number})`,
+    message: `${appt.customer_name} submitted ${sub.payment_method} ref ${cleanRef} (KES ${expectedAmount.toLocaleString()}).`,
+    target_tab: 'consultation_payments',
+    reference_id: sub.id,
+    timestamp: now,
+    read: false,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    appointment: appt,
+    payment_submission: sub,
+    message: 'Payment reference submitted for SuperAdmin verification.',
+  });
+});
+
+// SuperAdmin Pending Consultation Payments Dashboard & Approval/Rejection (Module 1.3 & 1.4)
+facilityRouter.get('/api/superadmin/consultation-payments', (req: AuthedReq, res: Response) => {
+  const actor = requireSuperAdmin(req, res);
+  if (!actor) return;
+
+  const db = ensureFacilityCollections();
+  const statusFilter = req.query.status as string | undefined;
+  let submissions = [...db.consultationPaymentSubmissions];
+  if (statusFilter && statusFilter !== 'ALL') {
+    submissions = submissions.filter((s) => s.status === statusFilter);
+  }
+
+  const enriched = submissions.map((s) => ({
+    ...s,
+    signed_attachment_preview_url: s.attachment_data_url
+      ? `/api/documents/signed/${createSignedDocToken({
+          docType: 'payment_attachment',
+          docId: s.id,
+          userId: actor.id,
+        })}`
+      : undefined,
+    signed_attachment_download_url: s.attachment_data_url
+      ? `/api/documents/signed/${createSignedDocToken({
+          docType: 'payment_attachment',
+          docId: s.id,
+          userId: actor.id,
+        })}?download=1`
+      : undefined,
+  }));
+
+  res.json({
+    submissions: enriched,
+    suspicious_flags: db.suspiciousPaymentFlags,
+    platform_payment_config: db.platformPaymentConfig,
+    summary: {
+      pending_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'PENDING_VERIFICATION').length,
+      verified_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'VERIFIED').length,
+      rejected_count: db.consultationPaymentSubmissions.filter((s) => s.status === 'REJECTED').length,
+      flagged_duplicates_count: db.suspiciousPaymentFlags.filter((f) => f.status === 'open').length,
+    },
+  });
+});
+
+facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', (req: AuthedReq, res: Response) => {
+  const actor = requireSuperAdmin(req, res);
+  if (!actor) return;
+
+  const db = ensureFacilityCollections();
+  const sub = db.consultationPaymentSubmissions.find((s) => s.id === req.params.id);
+  if (!sub) return res.status(404).json({ error: 'Payment submission not found.' });
+  if (sub.status === 'VERIFIED') {
+    return res.status(409).json({ error: 'This payment submission is already verified.', code: 'ALREADY_VERIFIED' });
+  }
+
+  const appt = db.consultationAppointments.find((a) => a.id === sub.appointment_id);
+  if (!appt) return res.status(404).json({ error: 'Linked appointment not found.' });
+
+  const now = new Date().toISOString();
+  const receiptNumber = `RCT-AC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  sub.status = 'VERIFIED';
+  sub.receipt_number = receiptNumber;
+  sub.reviewed_by_id = actor.id;
+  sub.reviewed_by_name = actor.name;
+  sub.reviewed_at = now;
+  sub.updated_at = now;
+  sub.audit_trail.push({
+    action: 'PAYMENT_VERIFIED',
+    actor_id: actor.id,
+    actor_name: actor.name,
+    actor_role: actor.role,
+    details: `Verified payment ref ${sub.transaction_reference}. Receipt ${receiptNumber} issued.${req.body?.notes ? ` Note: ${req.body.notes}` : ''}`,
+    timestamp: now,
+  });
+
+  appt.payment_status = appt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
+  appt.status = 'confirmed';
+  appt.payment_receipt_number = receiptNumber;
+  appt.reservation_expires_at = undefined;
+  appt.updated_at = now;
+
+  const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
+  if (session) session.updated_at = now;
+
+  db.consultationMessages.push({
+    id: `cmsg-ver-${Date.now()}`,
+    appointment_id: appt.id,
+    facility_id: appt.facility_id,
+    sender_type: 'system',
+    sender_id: actor.id,
+    sender_name: 'AfyaConnect Billing Verification',
+    message_text: `Payment reference ${sub.transaction_reference} verified (Receipt: ${receiptNumber}). Consultation ${appt.appointment_number} is now CONFIRMED.`,
+    sent_at: now,
+  });
+
+  // Notify client & practitioner (Module 1.4 & Module 12)
+  db.customerNotifications.unshift({
+    id: `notif-payok-${Date.now()}`,
+    customer_id: appt.customer_id,
+    category: 'payment',
+    title: `Payment Verified & Booking Confirmed (${appt.appointment_number})`,
+    message: `Your payment (${sub.transaction_reference}) of KES ${sub.amount_kes.toLocaleString()} was verified. Receipt: ${receiptNumber}. Consultation with ${appt.professional_name} on ${appt.scheduled_date} at ${appt.scheduled_time} is CONFIRMED.`,
+    timestamp: now,
+    read: false,
+    reference_id: appt.id,
+  });
+
+  db.inAppNotifications.unshift({
+    id: `notif-prac-conf-${Date.now()}`,
+    recipient_role: 'professional',
+    pharmacy_id: appt.facility_id,
+    category: 'info',
+    title: `Confirmed Consultation Assigned: ${appt.appointment_number}`,
+    message: `Payment verified for ${appt.customer_name}'s ${appt.consultation_mode.toUpperCase()} consultation on ${appt.scheduled_date} at ${appt.scheduled_time}.`,
+    reference_id: appt.id,
+    timestamp: now,
+    read: false,
+  });
+
+  addFacilityAudit(
+    appt.facility_id,
+    actor,
+    'PAYMENT_VERIFIED',
+    'medium',
+    `SuperAdmin ${actor.name} verified consultation payment ${sub.transaction_reference} for ${appt.appointment_number} (${receiptNumber}).`
+  );
+
+  try {
+    const facility = db.pharmacies.find((f) => f.id === appt.facility_id);
+    const feeDecision = isNonPharmacyFacility(facility)
+      ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
+          facility_id: appt.facility_id,
+          appointment_id: appt.id,
+          booking_source: 'afyaconnect_marketplace',
+          gross_amount_kes: sub.amount_kes,
+        })
+      : undefined;
+    allocateVerifiedPaymentToWallet({
+      source_payment_id: sub.id,
+      source_type: 'consultation_appointment',
+      source_id: appt.id,
+      facility_id: appt.facility_id,
+      gross_amount_kes: sub.amount_kes,
+      external_reference: sub.transaction_reference,
+      narration: `Verified consultation ${appt.appointment_number} fee (${receiptNumber})`,
+      commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
+    });
+  } catch (finErr) {
+    console.error('[Finance Verified Consultation Payment Allocation Warning]', finErr);
+  }
+
+  storageManager.saveImmediate();
+  res.json({ success: true, submission: sub, appointment: appt, receipt_number: receiptNumber });
+});
+
+facilityRouter.post('/api/superadmin/consultation-payments/:id/reject', (req: AuthedReq, res: Response) => {
+  const actor = requireSuperAdmin(req, res);
+  if (!actor) return;
+
+  const body = req.body || {};
+  const rejection_reason = body.rejection_reason || body.reason;
+  if (!rejection_reason || String(rejection_reason).trim().length < 5) {
+    return res.status(400).json({ error: 'rejection_reason (minimum 5 characters) is mandatory.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const sub = db.consultationPaymentSubmissions.find((s) => s.id === req.params.id);
+  if (!sub) return res.status(404).json({ error: 'Payment submission not found.' });
+  if (sub.status === 'VERIFIED') {
+    return res.status(400).json({ error: 'Already verified payments cannot be rejected directly.' });
+  }
+
+  const appt = db.consultationAppointments.find((a) => a.id === sub.appointment_id);
+  const now = new Date().toISOString();
+
+  sub.status = 'REJECTED';
+  sub.rejection_reason = String(rejection_reason).trim();
+  sub.reviewed_by_id = actor.id;
+  sub.reviewed_by_name = actor.name;
+  sub.reviewed_at = now;
+  sub.updated_at = now;
+  sub.audit_trail.push({
+    action: 'PAYMENT_REJECTED',
+    actor_id: actor.id,
+    actor_name: actor.name,
+    actor_role: actor.role,
+    details: `Rejected ref ${sub.transaction_reference}. Reason: ${sub.rejection_reason}`,
+    timestamp: now,
+  });
+
+  if (appt) {
+    appt.payment_status = 'rejected';
+    appt.status = 'payment_rejected';
+    appt.reservation_expires_at = undefined; // release slot immediately!
+    appt.updated_at = now;
+
+    db.customerNotifications.unshift({
+      id: `notif-payrej-${Date.now()}`,
+      customer_id: appt.customer_id,
+      category: 'payment',
+      title: `Payment Verification Failed (${appt.appointment_number})`,
+      message: `Your submitted payment reference (${sub.transaction_reference}) could not be verified: ${sub.rejection_reason}. Please submit a corrected transaction reference under My Appointments.`,
+      timestamp: now,
+      read: false,
+      reference_id: appt.id,
+    });
+  }
+
+  addFacilityAudit(
+    sub.facility_id,
+    actor,
+    'PAYMENT_REJECTED',
+    'high',
+    `SuperAdmin ${actor.name} rejected consultation payment ${sub.transaction_reference}: ${sub.rejection_reason}`
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, submission: sub, appointment: appt });
+});
+
+facilityRouter.post('/api/superadmin/consultation-payments/:id/notes', (req: AuthedReq, res: Response) => {
+  const actor = requireSuperAdmin(req, res);
+  if (!actor) return;
+
+  const { note } = req.body || {};
+  if (!note || !String(note).trim()) {
+    return res.status(400).json({ error: 'note text is required.' });
+  }
+  const db = ensureFacilityCollections();
+  const sub = db.consultationPaymentSubmissions.find((s) => s.id === req.params.id);
+  if (!sub) return res.status(404).json({ error: 'Payment submission not found.' });
+
+  const now = new Date().toISOString();
+  sub.internal_notes = sub.internal_notes || [];
+  sub.internal_notes.push({
+    id: `pnote-${Date.now()}`,
+    author_id: actor.id,
+    author_name: actor.name,
+    note: String(note).trim(),
+    created_at: now,
+  });
+  sub.audit_trail.push({
+    action: 'INTERNAL_NOTE_ADDED',
+    actor_id: actor.id,
+    actor_name: actor.name,
+    actor_role: actor.role,
+    details: String(note).trim(),
+    timestamp: now,
+  });
+  sub.updated_at = now;
+  storageManager.saveImmediate();
+  res.json({ success: true, submission: sub });
+});
+
+// Video Consultation Link Management (Module 2)
+facilityRouter.put('/api/consultations/appointments/:id/video-link', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  if (user.role === 'patient') {
+    return res.status(403).json({ error: 'Clients cannot set or modify practitioner video meeting links.' });
+  }
+  if (user.role === 'superadmin') {
+    return res.status(403).json({ error: 'SuperAdmin cannot manage clinical video consultation rooms.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const appt = db.consultationAppointments.find((a) => a.id === req.params.id);
+  if (!appt) return res.status(404).json({ error: 'Appointment not found.' });
+
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId: appt.facility_id,
+    category: 'appointments',
+    action: 'UPDATE',
+    target: { appointment_id: appt.id, professional_id: appt.professional_id },
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  }
+
+  if (appt.consultation_mode !== 'video') {
+    return res.status(400).json({ error: 'Meeting links apply only to Video consultations.' });
+  }
+  if (!['confirmed', 'awaiting_consultation', 'in_progress'].includes(appt.status)) {
+    return res.status(403).json({
+      error: `Video meeting links cannot be sent for unconfirmed bookings (current status: ${appt.status}).`,
+      code: 'BOOKING_NOT_CONFIRMED',
+    });
+  }
+
+  const { video_platform = 'Google Meet', video_room_url, video_instructions = '' } = req.body || {};
+  const cleanUrl = String(video_room_url || '').trim();
+  if (!/^https?:\/\/.+/i.test(cleanUrl)) {
+    return res.status(400).json({ error: 'A valid meeting link URL starting with https:// or http:// is required.' });
+  }
+  const allowedPlatforms = ['Microsoft Teams', 'Google Meet', 'Zoom', 'Other'];
+  const platform = (allowedPlatforms.includes(video_platform) ? video_platform : 'Other') as ConsultationAppointment['video_platform'];
+
+  const now = new Date().toISOString();
+  const isUpdate = Boolean(appt.video_room_url);
+  appt.video_platform = platform;
+  appt.video_room_url = cleanUrl;
+  appt.video_instructions = String(video_instructions || '').trim() || undefined;
+  appt.video_link_updated_at = now;
+  appt.video_link_updated_by = user.name;
+  appt.video_link_history = appt.video_link_history || [];
+  appt.video_link_history.push({
+    platform: platform!,
+    url: cleanUrl,
+    instructions: appt.video_instructions,
+    updated_by_id: user.id,
+    updated_by_name: user.name,
+    updated_at: now,
+  });
+  appt.updated_at = now;
+
+  const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
+  if (session) {
+    session.video_platform = platform;
+    session.video_room_url = cleanUrl;
+    session.video_instructions = appt.video_instructions;
+    session.updated_at = now;
+  }
+
+  db.customerNotifications.unshift({
+    id: `notif-vlink-${Date.now()}`,
+    customer_id: appt.customer_id,
+    category: 'appointment',
+    title: isUpdate
+      ? `Video Meeting Link Updated (${appt.professional_name})`
+      : `Video Consultation Link Ready (${appt.professional_name})`,
+    message: `Your video consultation with ${appt.professional_name} has been scheduled on ${platform}. Your meeting link is ready. Please join at your scheduled appointment time (${appt.scheduled_date} ${appt.scheduled_time}).`,
+    timestamp: now,
+    read: false,
+    reference_id: appt.id,
+  });
+
+  db.consultationMessages.push({
+    id: `cmsg-vlink-${Date.now()}`,
+    appointment_id: appt.id,
+    facility_id: appt.facility_id,
+    sender_type: 'system',
+    sender_id: user.id,
+    sender_name: user.name,
+    message_text: `${platform} meeting link ${isUpdate ? 'updated' : 'shared'} for ${appt.scheduled_date} at ${appt.scheduled_time}.`,
+    sent_at: now,
+  });
+
+  addFacilityAudit(
+    appt.facility_id,
+    user,
+    'SETTINGS_UPDATED',
+    'info',
+    `${user.name} ${isUpdate ? 'updated' : 'published'} ${platform} video meeting link for ${appt.appointment_number}.`
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, appointment: appt, session });
+});
+
+// Digital Prescriptions & PDF Generation inside Consultation (Module 3.1 – 3.3)
+facilityRouter.post('/api/consultations/appointments/:id/prescriptions', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  if (user.role === 'patient' || user.role === 'superadmin') {
+    return res.status(403).json({ error: 'Only authorised prescribing practitioners may issue prescriptions.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const appt = db.consultationAppointments.find((a) => a.id === req.params.id);
+  if (!appt) return res.status(404).json({ error: 'Consultation appointment not found.' });
+
+  if (appt.status === 'completed' || appt.is_clinical_record_locked) {
+    return res.status(403).json({
+      error: 'Immutable Clinical Record: Consultation is already completed. Prescriptions must be issued prior to closure.',
+      code: 'IMMUTABLE_CLINICAL_RECORD',
+    });
+  }
+
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId: appt.facility_id,
+    category: 'prescriptions',
+    action: 'CREATE',
+    target: { appointment_id: appt.id, patient_id: appt.customer_id, professional_id: appt.professional_id },
+    auditOnAllow: true,
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  }
+
+  const prof = db.professionals.find((p) => p.id === appt.professional_id);
+  const discipline = prof?.category_name || auth.context.practitioner_subtype || appt.professional_category;
+  if (['Counsellor', 'Psychologist', 'Nutritionist & Dietitian'].includes(discipline)) {
+    return res.status(403).json({
+      error: `Prescribing Scope Enforced: Practitioners under "${discipline}" are not authorised to issue medication prescriptions.`,
+      code: 'PRESCRIBING_SCOPE_DENIED',
+    });
+  }
+
+  const { diagnosis_indication, general_instructions, medications, practitioner_signature } = req.body || {};
+  if (!Array.isArray(medications) || medications.length === 0) {
+    return res.status(400).json({ error: 'At least one complete medication entry is required.' });
+  }
+
+  const cleanedMeds: ConsultationPrescriptionItem[] = [];
+  for (const m of medications) {
+    if (!m.medicine_name || !m.strength || !m.dosage || !m.frequency || !m.duration || !m.quantity) {
+      return res.status(400).json({
+        error: 'Each medication entry must include medicine_name, strength, dosage, frequency, duration, and quantity.',
+      });
+    }
+    cleanedMeds.push({
+      medicine_name: String(m.medicine_name).trim(),
+      strength: String(m.strength).trim(),
+      dosage: String(m.dosage).trim(),
+      route: String(m.route || 'Oral').trim(),
+      frequency: String(m.frequency).trim(),
+      duration: String(m.duration).trim(),
+      quantity: String(m.quantity).trim(),
+      refill_instructions: m.refill_instructions ? String(m.refill_instructions).trim() : undefined,
+      additional_instructions: m.additional_instructions ? String(m.additional_instructions).trim() : undefined,
+    });
+  }
+
+  const facility = db.pharmacies.find((f) => f.id === appt.facility_id);
+  const cust = db.customerProfiles?.find((c) => c.id === appt.customer_id);
+  const now = new Date().toISOString();
+  const rxId = `rxpdf-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const rxRef = `RX-${new Date().getFullYear()}-${String(db.consultationPrescriptions.length + 101).padStart(4, '0')}`;
+  const verifyCode = `AFYA-RX-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  const rxRecord: ConsultationPrescriptionPdfRecord = {
+    id: rxId,
+    prescription_reference: rxRef,
+    verification_code: verifyCode,
+    appointment_id: appt.id,
+    appointment_number: appt.appointment_number,
+    facility_id: appt.facility_id,
+    facility_name: appt.facility_name,
+    facility_phone: facility?.phone,
+    facility_address: facility?.address,
+    patient_id: appt.customer_id,
+    patient_name: appt.customer_name,
+    patient_phone: appt.customer_phone,
+    patient_dob: cust?.dob,
+    practitioner_id: prof?.id || appt.professional_id,
+    practitioner_name: prof?.full_name || appt.professional_name,
+    practitioner_qualifications: prof?.qualifications?.join(', ') || discipline,
+    practitioner_category: discipline,
+    practitioner_reg_number: prof?.registration_number || appt.professional_reg_number,
+    diagnosis_indication: String(diagnosis_indication || 'Clinical consultation evaluation').trim(),
+    general_instructions: general_instructions ? String(general_instructions).trim() : undefined,
+    medications: cleanedMeds,
+    practitioner_signature: String(practitioner_signature || `${prof?.full_name || user.name} (Reg: ${prof?.registration_number || appt.professional_reg_number})`),
+    issued_at: now,
+    pdf_base64: '',
+    pdf_file_name: `${rxRef}_${appt.customer_name.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`,
+    status: 'issued',
+    shared_pharmacy_ids: [],
+    fulfilment_request_ids: [],
+    created_at: now,
+    updated_at: now,
+  };
+
+  rxRecord.pdf_base64 = generatePrescriptionPdfBuffer(rxRecord).toString('base64');
+  db.consultationPrescriptions.unshift(rxRecord);
+
+  appt.prescription_ids = appt.prescription_ids || [];
+  appt.prescription_ids.push(rxRecord.id);
+  appt.prescribed_medications = cleanedMeds.map((m) => ({
+    name: `${m.medicine_name} ${m.strength}`,
+    dosage: m.dosage,
+    frequency: m.frequency,
+    duration: m.duration,
+  }));
+  appt.updated_at = now;
+
+  const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
+  if (session) {
+    session.prescribed_medications = appt.prescribed_medications;
+    session.updated_at = now;
+  }
+
+  db.customerNotifications.unshift({
+    id: `notif-rx-${Date.now()}`,
+    customer_id: appt.customer_id,
+    category: 'prescription',
+    title: `Digital Prescription Issued (${rxRef})`,
+    message: `${rxRecord.practitioner_name} issued prescription ${rxRef} (Verification Code: ${verifyCode}). View, download PDF, or share with a pharmacy under My Prescriptions.`,
+    timestamp: now,
+    read: false,
+    reference_id: rxRecord.id,
+  });
+
+  storageManager.saveImmediate();
+  const signedTok = createSignedDocToken({ docType: 'prescription_pdf', docId: rxRecord.id, userId: user.id });
+  res.status(201).json({
+    success: true,
+    prescription: {
+      ...rxRecord,
+      pdf_base64: undefined,
+      signed_pdf_url: `/api/documents/signed/${signedTok}`,
+      signed_download_url: `/api/documents/signed/${signedTok}?download=1`,
+    },
+    pdf_download_url: `/api/consultations/prescriptions/${rxRecord.id}/pdf`,
+  });
+});
+
+facilityRouter.get('/api/customer/prescriptions', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  const db = ensureFacilityCollections();
+  const targetCustomerId =
+    user.role === 'patient' ? user.id : (req.query.customer_id as string) || '';
+  if (user.role !== 'patient' && !targetCustomerId) {
+    return res.status(403).json({ error: 'Customer session required.' });
+  }
+
+  const list = db.consultationPrescriptions
+    .filter((rx) => rx.patient_id === targetCustomerId)
+    .map((rx) => {
+      const tok = createSignedDocToken({ docType: 'prescription_pdf', docId: rx.id, userId: user.id });
+      const requests = db.prescriptionFulfilmentRequests.filter((fr) => fr.prescription_id === rx.id);
+      const syncedRequests = requests.map((fr) => {
+        const ticket = fr.ticket_id ? db.prescriptionTickets.find((t) => t.id === fr.ticket_id) : undefined;
+        let mappedStatus = fr.status;
+        if (ticket) {
+          if (ticket.status.includes('QUOTED') || ticket.status.includes('PRICE')) mappedStatus = 'Quoted';
+          else if (ticket.status.includes('DISPENSING') || ticket.status.includes('PAID')) mappedStatus = 'Packed';
+          else if (ticket.status.includes('DISPATCHED') || ticket.status.includes('READY')) mappedStatus = 'Ready / Out for Delivery';
+          else if (ticket.status.includes('DELIVERED') || ticket.status.includes('COMPLETED')) mappedStatus = 'Completed';
+        }
+        return { ...fr, status: mappedStatus };
+      });
+      return {
+        ...rx,
+        pdf_base64: undefined,
+        signed_pdf_url: `/api/documents/signed/${tok}`,
+        signed_download_url: `/api/documents/signed/${tok}?download=1`,
+        fulfilment_requests: syncedRequests,
+      };
+    });
+
+  const allCustomerRequests = list.flatMap((rx) => rx.fulfilment_requests || []);
+  res.json({ prescriptions: list, fulfilment_requests: allCustomerRequests });
+});
+
+facilityRouter.get('/api/consultations/prescriptions/:rxId/pdf', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  const db = ensureFacilityCollections();
+  const rx = db.consultationPrescriptions.find((r) => r.id === req.params.rxId);
+  if (!rx) return res.status(404).json({ error: 'Digital prescription not found.' });
+
+  const isOwningCustomer = user.role === 'patient' && rx.patient_id === user.id;
+  const isSharedPharmacy =
+    user.role !== 'patient' &&
+    user.role !== 'superadmin' &&
+    rx.shared_pharmacy_ids.includes(user.pharmacy_id);
+  const isIssuingCentre =
+    user.role !== 'patient' &&
+    user.role !== 'superadmin' &&
+    user.pharmacy_id === rx.facility_id &&
+    isFacilityAuthorized(user, rx.facility_id);
+
+  if (!isOwningCustomer && !isSharedPharmacy && !isIssuingCentre) {
+    return res.status(403).json({
+      error: 'Prescription Access Denied: Only the client, issuing clinician, or an explicitly authorised pharmacy may download this prescription.',
+    });
+  }
+
+  const pdfBuf = rx.pdf_base64 ? Buffer.from(rx.pdf_base64, 'base64') : generatePrescriptionPdfBuffer(rx);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${rx.pdf_file_name.replace(/"/g, '')}"`);
+  res.send(pdfBuf);
+});
+
+// Explicit Patient Consent Pharmacy Sharing (Module 3.5 — Minimum Necessary Rx Data ONLY)
+facilityRouter.post('/api/customer/prescriptions/:rxId/share-with-pharmacy', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  const db = ensureFacilityCollections();
+  const rx = db.consultationPrescriptions.find((r) => r.id === req.params.rxId);
+  if (!rx) return res.status(404).json({ error: 'Digital prescription not found.' });
+
+  if (user.role === 'patient' && rx.patient_id !== user.id) {
+    return res.status(403).json({ error: 'You can only share your own prescriptions.' });
+  }
+
+  const body = req.body || {};
+  const pharmacy_id = body.pharmacy_id;
+  const consent_confirmed = body.consent_confirmed ?? body.consent_granted;
+  const delivery_type = body.delivery_type ?? body.fulfilment_mode ?? 'delivery';
+  const delivery_address = body.delivery_address;
+  const patient_notes = body.patient_notes ?? body.notes ?? '';
+  if (!consent_confirmed) {
+    return res.status(400).json({ error: 'Explicit client consent confirmation is required before sharing your prescription.' });
+  }
+  if (!pharmacy_id) {
+    return res.status(400).json({ error: 'Target pharmacy_id is required.' });
+  }
+
+  const pharmacy = db.pharmacies.find(
+    (p) => p.id === pharmacy_id && (p.facility_type || 'pharmacy') === 'pharmacy' && p.status === 'active'
+  );
+  if (!pharmacy) {
+    return res.status(404).json({ error: 'Selected active pharmacy premise not found.' });
   }
 
   const now = new Date().toISOString();
-  appt.payment_status = appt.corporate_covered_kes > 0 ? 'partial_paid' : 'paid';
-  appt.payment_reference = appt.payment_reference
-    ? `${appt.payment_reference} + ${payment_reference}`
-    : payment_reference;
-  if (payment_method === 'personal_dtb') {
-    appt.payment_method = appt.corporate_covered_kes > 0 ? 'corporate_split' : 'personal_dtb';
-  }
-  if (appt.status === 'pending_payment') {
-    appt.status = 'confirmed'; // Explicitly NOT 'completed'!
-  }
-  appt.updated_at = now;
+  const reqId = `rxshare-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  const ticketId = `TKT-DRX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  // Create Pharmacy Ticket containing ONLY the digital prescription PDF & medication summary (NEVER consultation notes or mental health records)
+  const pdfDataUrl = `data:application/pdf;base64,${rx.pdf_base64}`;
+  const medsSummaryText = rx.medications
+    .map((m, idx) => `${idx + 1}. ${m.medicine_name} ${m.strength} (${m.dosage}, ${m.frequency} x ${m.duration}, Qty ${m.quantity})`)
+    .join('; ');
+
+  const newTicket: PrescriptionTicket = {
+    id: ticketId,
+    ticket_number: ticketId,
+    customer_id: rx.patient_id,
+    customer_name: rx.patient_name,
+    customer_phone: rx.patient_phone || '+254 700 000 000',
+    customer_email: user.email || 'patient@afyaconnect.co.ke',
+    pharmacy_id: pharmacy.id,
+    pharmacy_name: pharmacy.name,
+    file_url: pdfDataUrl,
+    file_name: rx.pdf_file_name,
+    file_type: 'pdf',
+    submission_date: now,
+    delivery_type: delivery_type === 'collection' ? 'collection' : 'delivery',
+    delivery_address: delivery_type === 'delivery' ? delivery_address : undefined,
+    status: 'NEW – AWAITING PHARMACY RESPONSE',
+    opened_by_pharmacy: false,
+    customer_notes: `Verified Digital Rx ${rx.prescription_reference} (Code: ${rx.verification_code}) from ${rx.practitioner_name} (${rx.practitioner_reg_number}). Items: ${medsSummaryText}${patient_notes ? ` | Client Note: ${patient_notes}` : ''}`,
+    allow_generic: true,
+    pickup_verification_code: delivery_type === 'collection' ? String(Math.floor(100000 + Math.random() * 900000)) : undefined,
+    pickup_verification_status: delivery_type === 'collection' ? 'unverified' : undefined,
+    clarification_thread: [],
+    audit_trail: [
+      {
+        timestamp: now,
+        user_id: user.id,
+        user_name: rx.patient_name,
+        user_role: 'customer',
+        previous_status: 'NONE',
+        new_status: 'NEW – AWAITING PHARMACY RESPONSE',
+        comments: `Client explicitly shared Digital Prescription ${rx.prescription_reference} with ${pharmacy.name} (clinical consultation notes excluded).`,
+      },
+    ],
+    created_at: now,
+    updated_at: now,
+  };
+  db.prescriptionTickets.unshift(newTicket);
+
+  const fulfilmentReq: PrescriptionFulfilmentRequest = {
+    id: reqId,
+    request_reference: ticketId,
+    prescription_id: rx.id,
+    prescription_reference: rx.prescription_reference,
+    verification_code: rx.verification_code,
+    ticket_id: ticketId,
+    customer_id: rx.patient_id,
+    customer_name: rx.patient_name,
+    customer_phone: rx.patient_phone || '+254 700 000 000',
+    target_pharmacy_id: pharmacy.id,
+    target_pharmacy_name: pharmacy.name,
+    prescriber_name: rx.practitioner_name,
+    prescriber_reg_number: rx.practitioner_reg_number,
+    issuing_facility_name: rx.facility_name,
+    medications: rx.medications,
+    patient_notes: patient_notes ? String(patient_notes).trim() : undefined,
+    consent_confirmed: true,
+    consent_timestamp: now,
+    status: 'Submitted',
+    created_at: now,
+    updated_at: now,
+  };
+
+  db.prescriptionFulfilmentRequests.unshift(fulfilmentReq);
+  if (!rx.shared_pharmacy_ids.includes(pharmacy.id)) rx.shared_pharmacy_ids.push(pharmacy.id);
+  rx.fulfilment_request_ids.push(reqId);
+  rx.status = 'shared_with_pharmacy';
+  rx.updated_at = now;
+
+  db.inAppNotifications.unshift({
+    id: `notif-rxph-${Date.now()}`,
+    recipient_role: 'pharmacist',
+    pharmacy_id: pharmacy.id,
+    category: 'action_required',
+    title: `Verified Digital Prescription Received (${rx.prescription_reference})`,
+    message: `${rx.patient_name} shared Digital Rx ${rx.prescription_reference} (Code: ${rx.verification_code}) from ${rx.practitioner_name} for fulfilment.`,
+    target_tab: 'tickets',
+    reference_id: ticketId,
+    timestamp: now,
+    read: false,
+  });
+
+  db.customerNotifications.unshift({
+    id: `notif-rxcust-${Date.now()}`,
+    customer_id: rx.patient_id,
+    category: 'prescription',
+    title: `Prescription Shared with ${pharmacy.name}`,
+    message: `Digital Rx ${rx.prescription_reference} has been securely shared with ${pharmacy.name} (Ticket: ${ticketId}). Unrelated consultation notes remain private.`,
+    timestamp: now,
+    read: false,
+    reference_id: rx.id,
+  });
 
   storageManager.saveImmediate();
-
-  try {
-    const customerPaidPortion =
-      appt.corporate_covered_kes > 0 ? appt.customer_copay_kes : appt.fee_kes;
-    if (customerPaidPortion > 0) {
-      const fac = db.pharmacies.find((p) => p.id === appt.facility_id);
-      const feeDecision = isNonPharmacyFacility(fac)
-        ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
-            facility_id: appt.facility_id,
-            appointment_id: appt.id,
-            booking_source: req.body?.booking_source === 'independent_direct' ? 'independent_direct' : 'afyaconnect_marketplace',
-            gross_amount_kes: customerPaidPortion,
-          })
-        : undefined;
-      allocateVerifiedPaymentToWallet({
-        source_payment_id: appt.payment_reference || appt.id,
-        source_type: 'consultation_appointment',
-        source_id: appt.id,
-        facility_id: appt.facility_id,
-        gross_amount_kes: customerPaidPortion,
-        external_reference: appt.payment_reference,
-        narration: `Consultation ${appt.appointment_number} payment (${payment_method})`,
-        commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
-      });
-    }
-  } catch (finErr) {
-    console.error('[Finance Consultation Payment Allocation Warning]', finErr);
-  }
-
-  res.json({ success: true, appointment: appt });
+  res.status(201).json({
+    success: true,
+    fulfilment_request: fulfilmentReq,
+    ticket_id: ticketId,
+    ticket_number: ticketId,
+    prescription_status: rx.status,
+    message: `Digital Prescription ${rx.prescription_reference} securely shared with ${pharmacy.name} (Ticket: ${ticketId}).`,
+  });
 });
 
 facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedReq, res: Response) => {
@@ -2356,6 +3946,8 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
     consultation_room,
     confidential_clinical_notes,
     customer_summary,
+    diagnosis_summary,
+    treatment_plan,
     recommendations,
     prescribed_medications,
     follow_up_date,
@@ -2363,6 +3955,24 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   } = req.body || {};
 
   if (!status) return res.status(400).json({ error: 'status is required.' });
+
+  // Module 9 Database-Layer Immutability Enforcement: completed consultations cannot be altered/overwritten!
+  if (appt.status === 'completed' || appt.is_clinical_record_locked) {
+    if (user) {
+      addFacilityAudit(
+        appt.facility_id,
+        user,
+        'ACCESS_BLOCKED',
+        'high',
+        `Blocked attempt to modify completed consultation ${appt.appointment_number} (${appt.id}).`
+      );
+    }
+    return res.status(403).json({
+      error:
+        'Immutable Clinical Record Enforced: Completed consultations and historical clinical notes cannot be modified. Append a dated addendum instead.',
+      code: 'IMMUTABLE_CLINICAL_RECORD',
+    });
+  }
 
   // Customers can only cancel or reschedule their own pending/confirmed appointments
   if (isOwningCustomer && !['cancelled', 'rescheduled'].includes(status)) {
@@ -2399,9 +4009,35 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   const now = new Date().toISOString();
   const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
 
+  // Module 3.6 Mandatory Clinical Documentation Gate before Consultation Closure
+  if (status === 'completed') {
+    const finalNotes =
+      confidential_clinical_notes !== undefined
+        ? String(confidential_clinical_notes).trim()
+        : String(session?.confidential_clinical_notes || '').trim();
+    const finalSummary =
+      customer_summary !== undefined
+        ? String(customer_summary).trim()
+        : String(appt.customer_summary || session?.customer_summary || '').trim();
+    if (!finalNotes || finalNotes.length < 5 || !finalSummary || finalSummary.length < 5) {
+      return res.status(400).json({
+        error:
+          'Clinical Documentation Incomplete: Both confidential clinical notes and a client summary are mandatory before completing this consultation.',
+        code: 'CLINICAL_DOCUMENTATION_REQUIRED',
+      });
+    }
+  }
+
   if (status === 'rescheduled') {
     if (!scheduled_date || !scheduled_time) {
       return res.status(400).json({ error: 'scheduled_date and scheduled_time are required to reschedule.' });
+    }
+    const facility = db.pharmacies.find((f) => f.id === appt.facility_id);
+    if (facility?.consultation_config) {
+      const gate = checkDateBlockedByCompanyRules(facility.consultation_config, scheduled_date);
+      if (gate.blocked) {
+        return res.status(400).json({ error: gate.reason });
+      }
     }
     const conflict = db.consultationAppointments.find(
       (a) =>
@@ -2409,7 +4045,7 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
         a.professional_id === appt.professional_id &&
         a.scheduled_date === scheduled_date &&
         a.scheduled_time === scheduled_time &&
-        !['cancelled', 'rescheduled', 'no_show'].includes(a.status)
+        !['cancelled', 'rescheduled', 'no_show', 'payment_rejected'].includes(a.status)
     );
     if (conflict) {
       return res.status(409).json({ error: `Slot ${scheduled_date} ${scheduled_time} is already taken.` });
@@ -2417,7 +4053,12 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
     appt.rescheduled_from = `${appt.scheduled_date} ${appt.scheduled_time}`;
     appt.scheduled_date = scheduled_date;
     appt.scheduled_time = scheduled_time;
-    appt.status = appt.payment_status === 'pending' ? 'pending_payment' : 'confirmed';
+    appt.status =
+      appt.payment_status === 'pending_verification'
+        ? 'pending_payment_verification'
+        : appt.payment_status === 'pending'
+          ? 'pending_payment'
+          : 'confirmed';
   } else {
     appt.status = status;
   }
@@ -2428,25 +4069,34 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   if (status === 'in_progress' && session) {
     session.started_at = session.started_at || now;
     session.session_status = 'active';
+    if (confidential_clinical_notes !== undefined) session.confidential_clinical_notes = confidential_clinical_notes;
+    if (customer_summary !== undefined) session.customer_summary = customer_summary;
+    if (diagnosis_summary !== undefined) session.diagnosis_summary = diagnosis_summary;
+    if (treatment_plan !== undefined) session.treatment_plan = treatment_plan;
     session.updated_at = now;
   }
 
   if (status === 'completed') {
-    appt.customer_summary =
-      customer_summary || 'Consultation completed. Follow prescribed care guidance.';
+    appt.customer_summary = String(customer_summary || session?.customer_summary || '').trim();
     appt.recommendations = Array.isArray(recommendations) ? recommendations : appt.recommendations || [];
     appt.prescribed_medications = Array.isArray(prescribed_medications)
       ? prescribed_medications
       : appt.prescribed_medications || [];
     appt.follow_up_date = follow_up_date || appt.follow_up_date;
     appt.follow_up_notes = follow_up_notes || appt.follow_up_notes;
+    appt.is_clinical_record_locked = true;
+    appt.completed_at = now;
 
     if (session) {
       session.ended_at = now;
       session.session_status = 'completed';
+      session.is_locked = true;
+      session.completed_at = now;
       if (confidential_clinical_notes !== undefined) {
-        session.confidential_clinical_notes = confidential_clinical_notes;
+        session.confidential_clinical_notes = String(confidential_clinical_notes).trim();
       }
+      if (diagnosis_summary !== undefined) session.diagnosis_summary = String(diagnosis_summary).trim();
+      if (treatment_plan !== undefined) session.treatment_plan = String(treatment_plan).trim();
       session.customer_summary = appt.customer_summary;
       session.recommendations = appt.recommendations;
       session.prescribed_medications = appt.prescribed_medications;
@@ -2455,12 +4105,40 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
       session.updated_at = now;
     }
 
+    // Mirror locked record into CentreClinicalRecord for unified continuity of care (Module 8 & 9)
+    db.centreClinicalRecords = db.centreClinicalRecords || [];
+    if (!db.centreClinicalRecords.some((r) => r.appointment_id === appt.id)) {
+      db.centreClinicalRecords.unshift({
+        id: `clin-rec-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        facility_id: appt.facility_id,
+        patient_id: appt.customer_id,
+        patient_name: appt.customer_name,
+        appointment_id: appt.id,
+        practitioner_id: appt.professional_id,
+        practitioner_name: appt.professional_name,
+        practitioner_subtype: appt.professional_category as any,
+        record_type: 'consultation',
+        chief_complaint: appt.reason_notes || 'Scheduled Consultation',
+        clinical_findings: appt.customer_summary,
+        diagnosis_summary: session?.diagnosis_summary || diagnosis_summary || 'Evaluated',
+        confidential_clinical_notes: session?.confidential_clinical_notes || String(confidential_clinical_notes || ''),
+        treatment_plan: session?.treatment_plan || treatment_plan || appt.follow_up_notes || 'See consultation summary',
+        follow_up_date: appt.follow_up_date,
+        follow_up_instructions: appt.follow_up_notes,
+        is_locked: true,
+        completed_at: now,
+        addenda: [],
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
     db.customerNotifications.unshift({
       id: `notif-complete-${Date.now()}`,
       customer_id: appt.customer_id,
       category: 'appointment',
-      title: `Consultation Summary Ready (${appt.appointment_number})`,
-      message: `${appt.professional_name} has posted your consultation summary and follow-up guidance.`,
+      title: `Consultation Completed (${appt.appointment_number})`,
+      message: `${appt.professional_name} has posted your consultation summary and care plan.`,
       timestamp: now,
       read: false,
       reference_id: appt.id,
@@ -2501,6 +4179,80 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   }
 
   res.json({ success: true, appointment: appt, session });
+});
+
+// Append-Only Dated Addendum on Completed Consultation Session (Module 9)
+facilityRouter.post('/api/consultations/appointments/:id/addenda', (req: AuthedReq, res: Response) => {
+  const user = resolveRequestUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  if (user.role === 'patient' || user.role === 'superadmin') {
+    return res.status(403).json({ error: 'Only authorised clinical staff may append addenda.' });
+  }
+
+  const db = ensureFacilityCollections();
+  const appt = db.consultationAppointments.find((a) => a.id === req.params.id);
+  if (!appt) return res.status(404).json({ error: 'Appointment not found.' });
+
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId: appt.facility_id,
+    category: 'clinical_consultations',
+    action: 'CREATE',
+    target: { appointment_id: appt.id, patient_id: appt.customer_id, professional_id: appt.professional_id },
+    auditOnAllow: true,
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  }
+
+  const { reason_for_correction, addendum_text, diagnosis_update, treatment_plan_update } = req.body || {};
+  if (!reason_for_correction || String(reason_for_correction).trim().length < 5) {
+    return res.status(400).json({ error: 'reason_for_correction (min 5 chars) is mandatory.' });
+  }
+  if (!addendum_text || String(addendum_text).trim().length < 5) {
+    return res.status(400).json({ error: 'addendum_text (min 5 chars) is mandatory.' });
+  }
+
+  const session = db.consultationSessions.find((s) => s.appointment_id === appt.id);
+  if (!session) return res.status(404).json({ error: 'Consultation session record not found.' });
+
+  const myProf = db.professionals.find((p) => p.user_id === user.id && p.facility_id === appt.facility_id);
+  const now = new Date().toISOString();
+  const addendum: ClinicalNoteAddendum = {
+    id: `cadd-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    appointment_id: appt.id,
+    facility_id: appt.facility_id,
+    author_id: myProf?.id || user.id,
+    author_name: user.name,
+    author_reg_number: myProf?.registration_number,
+    author_role: auth.context.role_display_name,
+    reason_for_correction: String(reason_for_correction).trim(),
+    addendum_text: String(addendum_text).trim(),
+    diagnosis_update: diagnosis_update ? String(diagnosis_update).trim() : undefined,
+    treatment_plan_update: treatment_plan_update ? String(treatment_plan_update).trim() : undefined,
+    created_at: now,
+  };
+
+  session.addenda = session.addenda || [];
+  session.addenda.push(addendum);
+  session.updated_at = now;
+
+  const syncedRec = (db.centreClinicalRecords || []).find((r) => r.appointment_id === appt.id);
+  if (syncedRec) {
+    syncedRec.addenda = syncedRec.addenda || [];
+    syncedRec.addenda.push({ ...addendum, record_id: syncedRec.id });
+  }
+
+  addFacilityAudit(
+    appt.facility_id,
+    user,
+    'SETTINGS_UPDATED',
+    'medium',
+    `${user.name} appended clinical addendum to ${appt.appointment_number} (${addendum.reason_for_correction}).`
+  );
+  storageManager.saveImmediate();
+  res.status(201).json({ success: true, addendum, session });
 });
 
 /**
@@ -2817,17 +4569,28 @@ facilityRouter.get('/api/superadmin/professionals', (req: AuthedReq, res: Respon
   const { verification_status, facility_id } = req.query;
   let pros = [...db.professionals];
   if (verification_status && verification_status !== 'all') {
-    pros = pros.filter((p) => p.verification_status === verification_status);
+    pros = pros.filter((p) => p.verification_status === verification_status || p.verification_state === verification_status);
   }
   if (facility_id && facility_id !== 'all') {
     pros = pros.filter((p) => p.facility_id === facility_id);
   }
 
-  const enriched = pros.map((p) => ({
-    ...p,
-    credentials: db.professionalCredentials.filter((c) => c.professional_id === p.id),
-    facility_status: db.pharmacies.find((f) => f.id === p.facility_id)?.status || 'unknown',
-  }));
+  const enriched = pros.map((p) => {
+    const creds = db.professionalCredentials.filter((c) => c.professional_id === p.id);
+    return {
+      ...p,
+      verification_state: deriveLifecycleStatus(p, creds),
+      credentials: creds.map((c) => {
+        const tok = createSignedDocToken({ docType: 'credential', docId: c.id, userId: user.id });
+        return {
+          ...c,
+          signed_preview_url: `/api/documents/signed/${tok}`,
+          signed_download_url: `/api/documents/signed/${tok}?download=1`,
+        };
+      }),
+      facility_status: db.pharmacies.find((f) => f.id === p.facility_id)?.status || 'unknown',
+    };
+  });
 
   res.json({ professionals: enriched });
 });
@@ -2837,40 +4600,137 @@ facilityRouter.post('/api/superadmin/professionals/:profId/review', (req: Authed
   if (!user) return;
 
   const { action, notes = '' } = req.body || {};
-  if (action !== 'approve' && action !== 'reject') {
-    return res.status(400).json({ error: 'action must be "approve" or "reject".' });
+  if (!['approve', 'reject', 'request_info', 'suspend', 'reactivate'].includes(action)) {
+    return res.status(400).json({
+      error: 'action must be "approve", "reject", "request_info", "suspend", or "reactivate".',
+    });
   }
 
   const db = ensureFacilityCollections();
   const prof = db.professionals.find((p) => p.id === req.params.profId);
   if (!prof) return res.status(404).json({ error: 'Professional profile not found.' });
 
+  if (action === 'approve' && prof.verification_status === 'verified' && prof.verification_state === 'APPROVED') {
+    return res.status(409).json({ error: 'Practitioner is already approved.', code: 'ALREADY_APPROVED' });
+  }
+  if ((action === 'reject' || action === 'request_info' || action === 'suspend') && !String(notes).trim()) {
+    return res.status(400).json({ error: `Notes / reason are mandatory for action "${action}".` });
+  }
+
+  const creds = db.professionalCredentials.filter((c) => c.professional_id === prof.id);
+  const expiredMandatory = creds.find(
+    (c) =>
+      c.credential_type === 'practice_license' &&
+      c.expiry_date &&
+      new Date(c.expiry_date).getTime() < Date.now()
+  );
+  if ((action === 'approve' || action === 'reactivate') && expiredMandatory) {
+    prof.verification_state = 'EXPIRED_CREDENTIALS';
+    storageManager.saveImmediate();
+    return res.status(400).json({
+      error: `Cannot approve practitioner: Mandatory Practice Licence expired on ${expiredMandatory.expiry_date}.`,
+      code: 'EXPIRED_CREDENTIAL',
+    });
+  }
+
   const now = new Date().toISOString();
-  prof.verification_status = action === 'approve' ? 'verified' : 'rejected';
-  prof.verified_at = action === 'approve' ? now : undefined;
-  prof.verified_by = action === 'approve' ? user.name : undefined;
-  prof.rejection_reason = action === 'reject' ? notes || 'Credentials did not pass verification.' : undefined;
+  const prevState = prof.verification_state || prof.verification_status;
+
+  if (action === 'approve' || action === 'reactivate') {
+    prof.verification_status = 'verified';
+    prof.verification_state = 'APPROVED';
+    prof.regulatory_verification_status = 'verified';
+    prof.status = 'active';
+    prof.verified_at = now;
+    prof.verified_by = user.name;
+    prof.verified_by_role = 'superadmin';
+    prof.rejection_reason = undefined;
+    prof.additional_info_request = undefined;
+    prof.suspension_reason = undefined;
+  } else if (action === 'reject') {
+    prof.verification_status = 'rejected';
+    prof.verification_state = 'REJECTED';
+    prof.regulatory_verification_status = 'rejected';
+    prof.verified_at = undefined;
+    prof.verified_by = undefined;
+    prof.rejection_reason = String(notes).trim();
+  } else if (action === 'request_info') {
+    prof.verification_status = 'pending_review';
+    prof.verification_state = 'ADDITIONAL_INFO_REQUIRED';
+    prof.additional_info_request = String(notes).trim();
+  } else if (action === 'suspend') {
+    prof.verification_status = 'unverified';
+    prof.verification_state = 'SUSPENDED';
+    prof.regulatory_verification_status = 'suspended';
+    prof.status = 'suspended';
+    prof.suspended_by = user.name;
+    prof.suspended_at = now;
+    prof.suspension_reason = String(notes).trim();
+  }
   prof.updated_at = now;
 
-  db.professionalCredentials
-    .filter((c) => c.professional_id === prof.id)
-    .forEach((c) => {
-      c.review_status = action === 'approve' ? 'verified' : 'rejected';
-      c.reviewed_by = user.name;
-      c.reviewed_at = now;
-      c.review_notes = notes;
-    });
+  creds.forEach((c) => {
+    c.review_status =
+      action === 'approve' || action === 'reactivate'
+        ? 'verified'
+        : action === 'reject'
+          ? 'rejected'
+          : action === 'request_info'
+            ? 'additional_info_required'
+            : c.review_status;
+    c.reviewed_by = user.name;
+    c.reviewed_at = now;
+    c.review_notes = String(notes || '').trim();
+  });
+
+  prof.verification_history = prof.verification_history || [];
+  prof.verification_history.push({
+    action: `SUPERADMIN_${action.toUpperCase()}`,
+    previous_state: prevState,
+    new_state: prof.verification_state!,
+    actor_id: user.id,
+    actor_name: user.name,
+    actor_role: 'superadmin',
+    notes: String(notes || '').trim(),
+    timestamp: now,
+  });
+
+  const actionLabel =
+    action === 'approve'
+      ? 'Approved & Verified'
+      : action === 'reject'
+        ? 'Rejected'
+        : action === 'request_info'
+          ? 'Additional Information Requested'
+          : action === 'suspend'
+            ? 'Suspended'
+            : 'Reactivated';
 
   db.inAppNotifications.unshift({
     id: `notif-verif-${Date.now()}`,
     recipient_role: 'admin',
     pharmacy_id: prof.facility_id,
-    category: action === 'approve' ? 'info' : 'urgent',
-    title: `Practitioner ${action === 'approve' ? 'Verified' : 'Rejected'}: ${prof.full_name}`,
+    category: action === 'approve' || action === 'reactivate' ? 'info' : 'urgent',
+    title: `Practitioner ${actionLabel}: ${prof.full_name}`,
     message:
-      action === 'approve'
-        ? `${prof.full_name} is now verified and visible to patients for consultations.`
-        : `${prof.full_name} credentials were rejected: ${prof.rejection_reason}`,
+      action === 'approve' || action === 'reactivate'
+        ? `${prof.full_name} is approved & verified by SuperAdmin (${user.name}) and live for patient bookings.`
+        : `${prof.full_name}: ${notes}`,
+    reference_id: prof.id,
+    timestamp: now,
+    read: false,
+  });
+
+  db.inAppNotifications.unshift({
+    id: `notif-verif-prof-${Date.now()}`,
+    recipient_role: 'professional',
+    pharmacy_id: prof.facility_id,
+    category: action === 'approve' || action === 'reactivate' ? 'info' : 'urgent',
+    title: `Credential Status Update: ${actionLabel}`,
+    message:
+      action === 'approve' || action === 'reactivate'
+        ? `Your practitioner profile (${prof.registration_number}) has been verified by SuperAdmin (${user.name}).`
+        : `${user.name}: ${notes}`,
     reference_id: prof.id,
     timestamp: now,
     read: false,
@@ -2881,11 +4741,32 @@ facilityRouter.post('/api/superadmin/professionals/:profId/review', (req: Authed
     user,
     'SETTINGS_UPDATED',
     'high',
-    `SuperAdmin ${user.name} ${action}d practitioner credentials for ${prof.full_name} (${prof.registration_number}).`
+    `SuperAdmin ${user.name} executed ${action} on practitioner ${prof.full_name} (${prof.registration_number}).`
   );
   storageManager.saveImmediate();
 
   res.json({ success: true, professional: prof });
+});
+
+facilityRouter.get('/api/superadmin/calendars-overview', (req: AuthedReq, res: Response) => {
+  const actor = requireSuperAdmin(req, res);
+  if (!actor) return;
+  const db = ensureFacilityCollections();
+  const centres = db.pharmacies
+    .filter((f) => isProfessionalCentreFacility(f))
+    .map((f) => {
+      const rules = db.professionalAvailability.filter((r) => r.facility_id === f.id);
+      const pros = db.professionals.filter((p) => p.facility_id === f.id);
+      return {
+        facility_id: f.id,
+        facility_name: f.name,
+        consultation_config: { ...defaultConsultationConfig(), ...(f.consultation_config || {}) },
+        practitioners_count: pros.length,
+        availability_rules_count: rules.length,
+        rules,
+      };
+    });
+  res.json({ calendars: centres });
 });
 
 facilityRouter.get('/api/superadmin/corporate-overview', (req: AuthedReq, res: Response) => {

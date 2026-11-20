@@ -76,8 +76,17 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   const [corporateClients, setCorporateClients] = useState<CorporateClient[]>([]);
 
   const [categories, setCategories] = useState<ProfessionalCategory[]>([]);
-  const [professionals, setProfessionals] = useState<ProfessionalProfile[]>([]);
-  const [credentials, setCredentials] = useState<ProfessionalCredential[]>([]);
+  const [professionals, setProfessionals] = useState<Array<ProfessionalProfile & { verification_state?: string }>>([]);
+  const [credentials, setCredentials] = useState<
+    Array<
+      ProfessionalCredential & {
+        signed_preview_url?: string;
+        signed_download_url?: string;
+        is_expired?: boolean;
+        days_until_expiry?: number | null;
+      }
+    >
+  >([]);
   const [services, setServices] = useState<ProfessionalService[]>([]);
   const [availability, setAvailability] = useState<ProfessionalAvailabilitySlotRule[]>([]);
   const [appointments, setAppointments] = useState<ConsultationAppointment[]>([]);
@@ -92,6 +101,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     start_time: '08:00',
     end_time: '18:00',
     default_slot_duration_minutes: 30,
+    slot_interval_minutes: 30,
+    max_appointments_per_day: 24,
+    min_booking_notice_hours: 2,
+    max_advance_booking_days: 30,
+    break_periods: [],
+    public_holidays: [],
+    temporary_closures: [],
     reschedule_window_hours: 6,
     cancellation_window_hours: 12,
     reschedule_policy: 'Patients may reschedule at least 6 hours prior.',
@@ -182,10 +198,25 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     document_name: 'Annual Practice License',
     license_number: '',
     issuing_body: '',
+    issue_date: '',
     expiry_date: '',
     file_name: '',
     data_url: '',
   });
+  const [credPreviewDoc, setCredPreviewDoc] = useState<{
+    title: string;
+    url: string;
+    downloadUrl: string;
+    mime?: string;
+  } | null>(null);
+  const [activationInviteInfo, setActivationInviteInfo] = useState<{
+    practitioner_name: string;
+    activation_token: string;
+    activation_url: string;
+    expires_at: string;
+    security_notice: string;
+  } | null>(null);
+  const [operationalReviewNotes, setOperationalReviewNotes] = useState<Record<string, string>>({});
 
   const [showServiceModal, setShowServiceModal] = useState(false);
   const [serviceForm, setServiceForm] = useState({
@@ -203,6 +234,17 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   const [availDraft, setAvailDraft] = useState<Partial<ProfessionalAvailabilitySlotRule>[]>([
     { day_of_week: 1, start_time: '08:00', end_time: '17:00', slot_duration_minutes: 30, allowed_modes: ['physical', 'phone', 'video', 'chat'], consultation_room: 'Consultation Room 1', is_active: true },
   ]);
+  const [holidayDraft, setHolidayDraft] = useState({ date: '', name: '' });
+  const [closureDraft, setClosureDraft] = useState({ start_date: '', end_date: '', reason: '' });
+
+  // Client Clinical History Modal (Module 8)
+  const [clientHistoryModal, setClientHistoryModal] = useState<{
+    patientId: string;
+    apptContext?: ConsultationAppointment;
+    loading: boolean;
+    error?: string;
+    data: any | null;
+  } | null>(null);
 
   // Encounter / Session Workspace Drawer
   const [activeEncounterAppt, setActiveEncounterAppt] = useState<ConsultationAppointment | null>(null);
@@ -216,6 +258,42 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     follow_up_date: '',
     follow_up_notes: '',
   });
+  // External Video Link form (Module 2)
+  const [videoForm, setVideoForm] = useState({
+    video_platform: 'Google Meet' as 'Microsoft Teams' | 'Google Meet' | 'Zoom' | 'Other',
+    video_room_url: '',
+    video_instructions: '',
+  });
+  const [videoSaving, setVideoSaving] = useState(false);
+  // Digital Prescription form inside Encounter (Module 3)
+  const [showRxBuilder, setShowRxBuilder] = useState(false);
+  const [rxBuilder, setRxBuilder] = useState({
+    diagnosis_indication: '',
+    general_instructions: '',
+    medications: [
+      {
+        medicine_name: '',
+        strength: '',
+        dosage: '',
+        route: 'Oral',
+        frequency: '',
+        duration: '',
+        quantity: '',
+        refill_instructions: '',
+        additional_instructions: '',
+      },
+    ],
+  });
+  const [rxIssuing, setRxIssuing] = useState(false);
+  const [issuedRxBanner, setIssuedRxBanner] = useState<{ ref: string; code: string; pdfUrl: string } | null>(null);
+  // Dated Addendum on completed consultation (Module 9)
+  const [consultAddendumForm, setConsultAddendumForm] = useState({
+    reason_for_correction: '',
+    addendum_text: '',
+    diagnosis_update: '',
+    treatment_plan_update: '',
+  });
+  const [consultAddendumSaving, setConsultAddendumSaving] = useState(false);
 
   const notifySuccess = (msg: string) => {
     setSuccessMsg(msg);
@@ -268,7 +346,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         }));
       }
       if (!availProfId && dash.professionals?.length > 0) {
-        setAvailProfId(dash.professionals[0].id);
+        const ownProf = dash.professionals.find((p) => p.user_id === currentUser.id);
+        setAvailProfId((ownProf || dash.professionals[0]).id);
       }
       if (can('corporate_clients', 'READ') || can('patient_registration', 'CREATE')) {
         api
@@ -328,8 +407,14 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         consultation_fee_kes: Number(profForm.consultation_fee_kes) || 1000,
       });
       setShowProfModal(false);
+      if (res.activation_invite) {
+        setActivationInviteInfo({
+          practitioner_name: res.professional.full_name,
+          ...res.activation_invite,
+        });
+      }
       notifySuccess(
-        `Added ${res.professional.full_name} (${res.professional.category_name}). Submitted to SuperAdmin for credential verification.`
+        `Added ${res.professional.full_name} (${res.professional.category_name}). Activation & verification workflow initialized.`
       );
       loadDashboard();
     } catch (err: any) {
@@ -346,6 +431,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   const handleUploadCredential = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!credModalProf) return;
+    if (!credForm.data_url) {
+      setErrorMsg('Please select a PDF, PNG, or JPEG file (max 10 MB).');
+      return;
+    }
     setErrorMsg(null);
     try {
       await api.uploadProfessionalCredential(facility.id, credModalProf.id, {
@@ -353,10 +442,32 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         file_name: credForm.file_name || 'practitioner_credential.pdf',
       });
       setCredModalProf(null);
-      notifySuccess(`Uploaded credential document for ${credModalProf.full_name}. Pending SuperAdmin verification.`);
+      notifySuccess(`Uploaded credential document for ${credModalProf.full_name}. Submitted for verification.`);
       loadDashboard();
     } catch (err: any) {
       setErrorMsg(err.message);
+    }
+  };
+
+  const handleOperationalReview = async (
+    prof: ProfessionalProfile,
+    action: 'approve' | 'reject' | 'request_info'
+  ) => {
+    setErrorMsg(null);
+    const notes = (operationalReviewNotes[prof.id] || '').trim();
+    if ((action === 'reject' || action === 'request_info') && notes.length < 5) {
+      setErrorMsg(`Please enter a clear reason/note (min 5 characters) before ${action.replace('_', ' ')}.`);
+      return;
+    }
+    try {
+      await api.operationalReviewProfessional(facility.id, prof.id, {
+        action,
+        notes: notes || `Operational review (${action}) by ${currentUser.name}`,
+      });
+      notifySuccess(`Updated practitioner ${prof.full_name}: ${action.replace('_', ' ').toUpperCase()}.`);
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Operational review action failed.');
     }
   };
 
@@ -495,8 +606,37 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     }
   };
 
+  const openClientHistory = async (patientId: string, apptContext?: ConsultationAppointment) => {
+    setClientHistoryModal({ patientId, apptContext, loading: true, data: null });
+    try {
+      const res = await api.getClientClinicalHistory(facility.id, patientId);
+      setClientHistoryModal({ patientId, apptContext, loading: false, data: res });
+    } catch (err: any) {
+      setClientHistoryModal({
+        patientId,
+        apptContext,
+        loading: false,
+        error: err?.message || 'Failed to retrieve client clinical history.',
+        data: null,
+      });
+    }
+  };
+
   const openEncounter = async (appt: ConsultationAppointment) => {
     setActiveEncounterAppt(appt);
+    setShowRxBuilder(false);
+    setIssuedRxBanner(null);
+    setConsultAddendumForm({
+      reason_for_correction: '',
+      addendum_text: '',
+      diagnosis_update: '',
+      treatment_plan_update: '',
+    });
+    setVideoForm({
+      video_platform: (appt.video_platform as any) || 'Google Meet',
+      video_room_url: appt.video_room_url || '',
+      video_instructions: appt.video_instructions || '',
+    });
     try {
       const res = await api.getConsultationSession(appt.id);
       setEncounterSession(res.session);
@@ -510,6 +650,81 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       });
     } catch (err: any) {
       setErrorMsg(err.message);
+    }
+  };
+
+  const handleSaveVideoLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEncounterAppt) return;
+    setVideoSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.putVideoLink(activeEncounterAppt.id, {
+        video_platform: videoForm.video_platform,
+        video_room_url: videoForm.video_room_url.trim(),
+        video_instructions: videoForm.video_instructions.trim() || undefined,
+      });
+      setActiveEncounterAppt(res.appointment);
+      notifySuccess(`Saved ${videoForm.video_platform} meeting link for ${activeEncounterAppt.customer_name}.`);
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to save video meeting link.');
+    } finally {
+      setVideoSaving(false);
+    }
+  };
+
+  const handleIssueConsultationRx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEncounterAppt) return;
+    setRxIssuing(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.issueConsultationPrescription(activeEncounterAppt.id, {
+        diagnosis_indication: rxBuilder.diagnosis_indication.trim() || 'Clinical consultation evaluation',
+        general_instructions: rxBuilder.general_instructions.trim() || undefined,
+        medications: rxBuilder.medications,
+      });
+      setIssuedRxBanner({
+        ref: res.prescription.prescription_reference,
+        code: res.prescription.verification_code,
+        pdfUrl: res.pdf_download_url || api.getPrescriptionPdfUrl(res.prescription.id),
+      });
+      setShowRxBuilder(false);
+      notifySuccess(`Digital Prescription ${res.prescription.prescription_reference} issued & PDF generated.`);
+      openEncounter(activeEncounterAppt);
+      loadDashboard();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to issue digital prescription.');
+    } finally {
+      setRxIssuing(false);
+    }
+  };
+
+  const handleAppendConsultAddendum = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEncounterAppt) return;
+    setConsultAddendumSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.appendConsultationAddendum(activeEncounterAppt.id, {
+        reason_for_correction: consultAddendumForm.reason_for_correction.trim(),
+        addendum_text: consultAddendumForm.addendum_text.trim(),
+        diagnosis_update: consultAddendumForm.diagnosis_update.trim() || undefined,
+        treatment_plan_update: consultAddendumForm.treatment_plan_update.trim() || undefined,
+      });
+      if (res.session) setEncounterSession(res.session);
+      setConsultAddendumForm({
+        reason_for_correction: '',
+        addendum_text: '',
+        diagnosis_update: '',
+        treatment_plan_update: '',
+      });
+      notifySuccess('Timestamped clinical addendum permanently appended.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to append addendum.');
+    } finally {
+      setConsultAddendumSaving(false);
     }
   };
 
@@ -538,11 +753,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
   const handleCompleteConsultation = async () => {
     if (!activeEncounterAppt) return;
+    if (completionNotes.confidential_clinical_notes.trim().length < 5) {
+      setErrorMsg('Confidential clinical notes (min 5 characters) are mandatory before completing consultation.');
+      return;
+    }
+    if (completionNotes.customer_summary.trim().length < 5) {
+      setErrorMsg('Patient-facing consultation summary (min 5 characters) is mandatory before completing consultation.');
+      return;
+    }
     try {
       await api.updateConsultationStatus(activeEncounterAppt.id, {
         status: 'completed',
-        confidential_clinical_notes: completionNotes.confidential_clinical_notes,
-        customer_summary: completionNotes.customer_summary,
+        confidential_clinical_notes: completionNotes.confidential_clinical_notes.trim(),
+        customer_summary: completionNotes.customer_summary.trim(),
         recommendations: completionNotes.recommendations
           .split(',')
           .map((s) => s.trim())
@@ -550,7 +773,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         follow_up_date: completionNotes.follow_up_date || undefined,
         follow_up_notes: completionNotes.follow_up_notes || undefined,
       });
-      notifySuccess(`Consultation ${activeEncounterAppt.appointment_number} completed & summary shared with customer.`);
+      notifySuccess(`Consultation ${activeEncounterAppt.appointment_number} completed, locked, and summary published.`);
       setActiveEncounterAppt(null);
       loadDashboard();
     } catch (err: any) {
@@ -1060,6 +1283,22 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     (s) => s.is_active && (!s.professional_id || s.professional_id === p.id)
                   ).length;
                   const profApptsCount = appointments.filter((a) => a.professional_id === p.id).length;
+                  const lifecycleState =
+                    p.verification_state ||
+                    (p.verification_status === 'verified'
+                      ? 'APPROVED'
+                      : p.verification_status === 'rejected'
+                      ? 'REJECTED'
+                      : 'PENDING_REVIEW');
+                  const isApproved = lifecycleState === 'APPROVED' || p.verification_status === 'verified';
+                  const otherVerifiedCount = professionals.filter(
+                    (op) => op.id !== p.id && (op.verification_status === 'verified' || op.verification_state === 'APPROVED')
+                  ).length;
+                  const requiresSuperAdminFirst = Boolean(p.is_first_practitioner) || otherVerifiedCount === 0;
+                  const canManagePractitioners = can('practitioner_management', 'UPDATE');
+                  const isOwnProfile = p.user_id === currentUser.id;
+                  const canUploadCredHere = isOwnProfile || can('credential_review', 'APPROVE') || canManagePractitioners;
+
                   return (
                     <div key={p.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
                       <div className="flex items-start justify-between gap-3">
@@ -1069,26 +1308,27 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                               {p.category_name} · {p.licensing_body} {p.registration_number}
                             </p>
                             {p.is_clinical_director && (
-                              <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded text-[10px] font-bold uppercase">
-                                Clinical Director
-                              </span>
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[11px] font-bold uppercase text-emerald-700">Clinical Director</span>
+                              </>
                             )}
                           </div>
                           <h4 className="text-sm font-bold text-slate-900 mt-0.5">{p.full_name}</h4>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-slate-500 font-mono tabular-nums">
                             {p.years_experience} yrs exp · Fee KES {p.consultation_fee_kes.toLocaleString()} · {profServicesCount} service(s) · {profApptsCount} booking(s)
                           </p>
                         </div>
                         <span
                           className={`text-[11px] font-bold uppercase shrink-0 ${
-                            p.verification_status === 'verified'
+                            isApproved
                               ? 'text-emerald-700'
-                              : p.verification_status === 'rejected'
+                              : lifecycleState === 'REJECTED' || lifecycleState === 'SUSPENDED' || lifecycleState === 'EXPIRED_CREDENTIALS'
                                 ? 'text-rose-700'
                                 : 'text-amber-700'
                           }`}
                         >
-                          {p.verification_status.replace('_', ' ')}
+                          {lifecycleState.replace(/_/g, ' ')}
                         </span>
                       </div>
 
@@ -1100,27 +1340,44 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         </p>
                       )}
 
-                      <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
-                        {([
-                          ['physical_enabled', 'Physical'],
-                          ['phone_enabled', 'Phone'],
-                          ['video_enabled', 'Video'],
-                          ['chat_enabled', 'Chat'],
-                        ] as const).map(([key, label]) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => handleToggleProfMode(p, key)}
-                            className={`py-1.5 px-2 border rounded text-[11px] font-semibold cursor-pointer ${
-                              p[key]
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                                : 'bg-slate-50 border-slate-200 text-slate-400'
-                            }`}
-                          >
-                            {label}: {p[key] ? 'ON' : 'OFF'}
-                          </button>
-                        ))}
-                      </div>
+                      {canManagePractitioners ? (
+                        <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
+                          {([
+                            ['physical_enabled', 'Physical'],
+                            ['phone_enabled', 'Phone'],
+                            ['video_enabled', 'Video'],
+                            ['chat_enabled', 'Chat'],
+                          ] as const).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => handleToggleProfMode(p, key)}
+                              className={`py-1.5 px-2 border rounded text-[11px] font-semibold cursor-pointer ${
+                                p[key]
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                  : 'bg-slate-50 border-slate-200 text-slate-400'
+                              }`}
+                            >
+                              {label}: {p[key] ? 'ON' : 'OFF'}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+                          Enabled Channels:{' '}
+                          {(
+                            [
+                              ['physical_enabled', 'Physical'],
+                              ['phone_enabled', 'Phone'],
+                              ['video_enabled', 'Video'],
+                              ['chat_enabled', 'Chat'],
+                            ] as Array<[keyof Pick<ProfessionalProfile, 'physical_enabled' | 'phone_enabled' | 'video_enabled' | 'chat_enabled'>, string]>
+                          )
+                            .filter(([k]) => Boolean(p[k]))
+                            .map(([, l]) => l)
+                            .join(' · ') || 'None'}
+                        </div>
+                      )}
 
                       {/* Individual Credentials Status List */}
                       <div className="pt-2 border-t border-slate-100 space-y-1.5">
@@ -1128,104 +1385,199 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                           <span className="text-[11px] font-semibold text-slate-700">
                             Individual Credentials ({profCreds.length})
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCredModalProf(p);
-                              setCredForm({
-                                credential_type: 'practice_license',
-                                document_name: 'Annual Practice License',
-                                license_number: p.registration_number,
-                                issuing_body: p.licensing_body,
-                                expiry_date: '',
-                                file_name: '',
-                                data_url: '',
-                              });
-                            }}
-                            className="text-[11px] font-semibold text-[#00A3FF] hover:underline cursor-pointer"
-                          >
-                            + Upload Credential
-                          </button>
+                          {canUploadCredHere && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCredModalProf(p);
+                                setCredForm({
+                                  credential_type: 'practice_license',
+                                  document_name: 'Annual Practice License',
+                                  license_number: p.registration_number,
+                                  issuing_body: p.licensing_body,
+                                  issue_date: '',
+                                  expiry_date: '',
+                                  file_name: '',
+                                  data_url: '',
+                                });
+                              }}
+                              className="text-[11px] font-semibold text-[#00A3FF] hover:underline cursor-pointer"
+                            >
+                              + Upload Credential
+                            </button>
+                          )}
                         </div>
                         {profCreds.length === 0 ? (
                           <p className="text-[11px] text-amber-700">
                             No license or qualification file uploaded yet.
                           </p>
                         ) : (
-                          <div className="space-y-1">
+                          <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                             {profCreds.map((c) => (
                               <div
                                 key={c.id}
-                                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded flex items-center justify-between gap-2 text-[11px]"
+                                className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
                               >
                                 <div className="min-w-0">
                                   <span className="font-semibold text-slate-800">{c.document_name}</span>
                                   <span className="text-slate-500"> · {c.file_name}</span>
                                   {c.expiry_date && (
-                                    <span className="text-slate-400"> · Exp {c.expiry_date}</span>
+                                    <span
+                                      className={`ml-1.5 font-mono tabular-nums ${
+                                        c.is_expired ? 'text-rose-700 font-bold' : 'text-slate-500'
+                                      }`}
+                                    >
+                                      {c.is_expired
+                                        ? `EXPIRED (${c.expiry_date})`
+                                        : `Exp ${c.expiry_date}${typeof c.days_until_expiry === 'number' && c.days_until_expiry <= 30 ? ` (${c.days_until_expiry}d left)` : ''}`}
+                                    </span>
                                   )}
                                 </div>
-                                <span
-                                  className={`font-bold uppercase text-[10px] shrink-0 ${
-                                    c.review_status === 'verified'
-                                      ? 'text-emerald-700'
-                                      : c.review_status === 'rejected'
-                                        ? 'text-rose-700'
-                                        : 'text-amber-700'
-                                  }`}
-                                >
-                                  {c.review_status.replace('_', ' ')}
-                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span
+                                    className={`font-bold uppercase text-[10px] ${
+                                      c.review_status === 'verified'
+                                        ? 'text-emerald-700'
+                                        : c.review_status === 'rejected'
+                                          ? 'text-rose-700'
+                                          : 'text-amber-700'
+                                    }`}
+                                  >
+                                    {c.review_status.replace('_', ' ')}
+                                  </span>
+                                  {c.signed_preview_url && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCredPreviewDoc({
+                                          title: `${p.full_name} · ${c.document_name}`,
+                                          url: c.signed_preview_url!,
+                                          downloadUrl: c.signed_download_url || c.signed_preview_url!,
+                                          mime: c.mime_type,
+                                        })
+                                      }
+                                      className="font-semibold text-slate-700 hover:text-slate-900 underline cursor-pointer"
+                                    >
+                                      Preview
+                                    </button>
+                                  )}
+                                  {c.signed_download_url && (
+                                    <a
+                                      href={c.signed_download_url}
+                                      download={c.file_name}
+                                      className="font-semibold text-slate-700 hover:text-slate-900 underline"
+                                    >
+                                      Download
+                                    </a>
+                                  )}
+                                </div>
                               </div>
                             ))}
                           </div>
                         )}
                       </div>
 
-                      {/* Practitioner Operations */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingProf(p);
-                              setEditProfForm({
-                                full_name: p.full_name,
-                                registration_number: p.registration_number,
-                                licensing_body: p.licensing_body,
-                                consultation_fee_kes: String(p.consultation_fee_kes || 1500),
-                                years_experience: String(p.years_experience || 0),
-                                qualifications: (p.qualifications || []).join(', '),
-                                specializations: (p.specializations || []).join(', '),
-                                bio: p.bio || '',
-                                status: p.status,
-                              });
-                            }}
-                            className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                          >
-                            Edit Profile &amp; Fee
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAvailProfId(p.id);
-                              onTabChange('centre:availability');
-                            }}
-                            className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                          >
-                            Schedule
-                          </button>
+                      {/* Two-Tier Operational Review (Company Admin / Clinical Director for subsequent practitioners) */}
+                      {can('credential_review', 'APPROVE') && (
+                        <div className="pt-2 border-t border-slate-100 space-y-2">
+                          {isApproved ? (
+                            <div className="text-[11px] font-bold text-emerald-700 font-mono tabular-nums">
+                              ✓ APPROVED · {p.verified_by || 'Verifier'}{' '}
+                              {p.verified_at ? `(${p.verified_at.slice(0, 10)})` : ''}
+                            </div>
+                          ) : requiresSuperAdminFirst ? (
+                            <p className="text-[11px] text-amber-800">
+                              First organisation practitioner requires SuperAdmin approval before activation.
+                            </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <input
+                                type="text"
+                                value={operationalReviewNotes[p.id] || ''}
+                                onChange={(e) =>
+                                  setOperationalReviewNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
+                                }
+                                placeholder="Operational review / info request / rejection note..."
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-[11px]"
+                              />
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOperationalReview(p, 'approve')}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Approve Practitioner
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOperationalReview(p, 'request_info')}
+                                  className="px-2.5 py-1 border border-amber-300 text-amber-800 hover:bg-amber-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Request Info
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOperationalReview(p, 'reject')}
+                                  className="px-2.5 py-1 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                        {!p.is_clinical_director && can('facility_management', 'UPDATE') && (
-                          <button
-                            type="button"
-                            onClick={() => handleAppointClinicalDirector(p)}
-                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded text-[11px] font-semibold text-slate-800 cursor-pointer"
-                          >
-                            Appoint Clinical Director
-                          </button>
-                        )}
-                      </div>
+                      )}
+
+                      {/* Practitioner Operations (Strictly Role-Guarded) */}
+                      {(canManagePractitioners || isOwnProfile || can('facility_management', 'UPDATE')) && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {canManagePractitioners && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingProf(p);
+                                  setEditProfForm({
+                                    full_name: p.full_name,
+                                    registration_number: p.registration_number,
+                                    licensing_body: p.licensing_body,
+                                    consultation_fee_kes: String(p.consultation_fee_kes || 1500),
+                                    years_experience: String(p.years_experience || 0),
+                                    qualifications: (p.qualifications || []).join(', '),
+                                    specializations: (p.specializations || []).join(', '),
+                                    bio: p.bio || '',
+                                    status: p.status,
+                                  });
+                                }}
+                                className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Edit Profile &amp; Fee
+                              </button>
+                            )}
+                            {(isOwnProfile || canManagePractitioners) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAvailProfId(p.id);
+                                  onTabChange('centre:availability');
+                                }}
+                                className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Schedule
+                              </button>
+                            )}
+                          </div>
+                          {!p.is_clinical_director && can('facility_management', 'UPDATE') && (
+                            <button
+                              type="button"
+                              onClick={() => handleAppointClinicalDirector(p)}
+                              className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded text-[11px] font-semibold text-slate-800 cursor-pointer"
+                            >
+                              Appoint Clinical Director
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1382,245 +1734,494 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         </div>
       )}
 
-      {/* AVAILABILITY, ROOMS & VIRTUAL CHANNELS */}
-      {activeTab === 'centre:availability' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Facility Channels & Rooms */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900">Facility Consultation Modes, Rooms &amp; Policies</h3>
-            <div className="grid grid-cols-2 gap-2">
-              {([
-                ['physical_enabled', 'Physical In-Clinic Visits'],
-                ['phone_enabled', 'Virtual Phone Consultations'],
-                ['video_enabled', 'Virtual Video Consultations'],
-                ['chat_enabled', 'Virtual Chat Consultations'],
-              ] as const).map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 p-2.5 border border-slate-200 rounded-lg cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(consultationConfig[key])}
-                    onChange={(e) => setConsultationConfig({ ...consultationConfig, [key]: e.target.checked })}
-                  />
-                  <span className="font-semibold text-slate-800">{label}</span>
-                </label>
-              ))}
-            </div>
+      {/* AVAILABILITY, TWO-LEVEL CALENDARS, ROOMS & VIRTUAL CHANNELS */}
+      {activeTab === 'centre:availability' && (() => {
+        const canEditOrgCalendar = can('settings', 'UPDATE');
+        const canEditAllPractitioners = can('practitioner_management', 'UPDATE');
+        const selectablePractitioners = canEditAllPractitioners
+          ? professionals
+          : professionals.filter((p) => p.user_id === currentUser.id);
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* LEVEL 1: ORGANISATION CALENDAR RULES */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Level 1 · Organisation Calendar &amp; Rules</h3>
+                  <p className="text-[11px] text-slate-500">
+                    {canEditOrgCalendar
+                      ? 'Configure clinic-wide operating hours, slot intervals, public holidays & temporary closures.'
+                      : 'Read-only clinic schedule bounds. Practitioner slots must stay within these hours.'}
+                  </p>
+                </div>
+              </div>
 
-            <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block font-semibold mb-1">Opening Time</label>
-                <input
-                  type="time"
-                  value={consultationConfig.start_time}
-                  onChange={(e) => setConsultationConfig({ ...consultationConfig, start_time: e.target.value })}
-                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg"
-                />
+                <label className="block font-semibold text-slate-800 mb-1.5">Operating Days</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEK_DAYS.map((dayName, di) => {
+                    const active = (consultationConfig.operating_days || []).includes(di);
+                    return (
+                      <label
+                        key={dayName}
+                        className={`px-2.5 py-1 border rounded cursor-pointer flex items-center gap-1 ${
+                          active ? 'border-slate-900 bg-slate-900 text-white font-semibold' : 'border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!canEditOrgCalendar}
+                          checked={active}
+                          onChange={(e) => {
+                            const curr = consultationConfig.operating_days || [];
+                            const next = e.target.checked ? Array.from(new Set([...curr, di])).sort() : curr.filter((x) => x !== di);
+                            setConsultationConfig({ ...consultationConfig, operating_days: next });
+                          }}
+                          className="sr-only"
+                        />
+                        <span>{dayName.slice(0, 3)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Closing Time</label>
-                <input
-                  type="time"
-                  value={consultationConfig.end_time}
-                  onChange={(e) => setConsultationConfig({ ...consultationConfig, end_time: e.target.value })}
-                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Slot Minutes</label>
-                <input
-                  type="number"
-                  min="10"
-                  value={consultationConfig.default_slot_duration_minutes}
-                  onChange={(e) =>
-                    setConsultationConfig({
-                      ...consultationConfig,
-                      default_slot_duration_minutes: Number(e.target.value) || 30,
-                    })
-                  }
-                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono"
-                />
-              </div>
-            </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="font-semibold text-slate-800">Physical Consultation Rooms</label>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRooms([
-                      ...rooms,
-                      { id: `room-${Date.now()}`, name: `Consultation Room ${rooms.length + 1}`, is_active: true },
-                    ])
-                  }
-                  className="text-[#00A3FF] font-semibold cursor-pointer"
-                >
-                  + Add Room
-                </button>
-              </div>
-              <div className="space-y-1.5">
-                {rooms.map((r, i) => (
-                  <input
-                    key={r.id}
-                    value={r.name}
-                    onChange={(e) => {
-                      const copy = [...rooms];
-                      copy[i] = { ...copy[i], name: e.target.value };
-                      setRooms(copy);
-                    }}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg"
-                  />
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['physical_enabled', 'Physical In-Clinic Visits'],
+                  ['phone_enabled', 'Virtual Phone Consultations'],
+                  ['video_enabled', 'Virtual Video Consultations'],
+                  ['chat_enabled', 'Virtual Chat Consultations'],
+                ] as const).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 p-2.5 border border-slate-200 rounded-lg">
+                    <input
+                      type="checkbox"
+                      disabled={!canEditOrgCalendar}
+                      checked={Boolean(consultationConfig[key])}
+                      onChange={(e) => setConsultationConfig({ ...consultationConfig, [key]: e.target.checked })}
+                    />
+                    <span className="font-semibold text-slate-800">{label}</span>
+                  </label>
                 ))}
               </div>
-            </div>
 
-            <button
-              type="button"
-              onClick={handleSaveFacilityConfig}
-              className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-            >
-              Save Consultation Settings
-            </button>
-          </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Opening Time</label>
+                  <input
+                    type="time"
+                    disabled={!canEditOrgCalendar}
+                    value={consultationConfig.start_time}
+                    onChange={(e) => setConsultationConfig({ ...consultationConfig, start_time: e.target.value })}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Closing Time</label>
+                  <input
+                    type="time"
+                    disabled={!canEditOrgCalendar}
+                    value={consultationConfig.end_time}
+                    onChange={(e) => setConsultationConfig({ ...consultationConfig, end_time: e.target.value })}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Slot Interval</label>
+                  <select
+                    disabled={!canEditOrgCalendar}
+                    value={consultationConfig.slot_interval_minutes || consultationConfig.default_slot_duration_minutes || 30}
+                    onChange={(e) => {
+                      const v = Number(e.target.value) || 30;
+                      setConsultationConfig({
+                        ...consultationConfig,
+                        slot_interval_minutes: v,
+                        default_slot_duration_minutes: v,
+                      });
+                    }}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-50 font-mono"
+                  >
+                    {[15, 20, 30, 45, 60].map((m) => (
+                      <option key={m} value={m}>
+                        {m} min
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Max Appts / Day</label>
+                  <input
+                    type="number"
+                    min="1"
+                    disabled={!canEditOrgCalendar}
+                    value={consultationConfig.max_appointments_per_day ?? 24}
+                    onChange={(e) =>
+                      setConsultationConfig({ ...consultationConfig, max_appointments_per_day: Number(e.target.value) || 24 })
+                    }
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Min Notice (hrs)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={!canEditOrgCalendar}
+                    value={consultationConfig.min_booking_notice_hours ?? 2}
+                    onChange={(e) =>
+                      setConsultationConfig({ ...consultationConfig, min_booking_notice_hours: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono disabled:bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Advance (days)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    disabled={!canEditOrgCalendar}
+                    value={consultationConfig.max_advance_booking_days ?? 30}
+                    onChange={(e) =>
+                      setConsultationConfig({ ...consultationConfig, max_advance_booking_days: Number(e.target.value) || 30 })
+                    }
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono disabled:bg-slate-50"
+                  />
+                </div>
+              </div>
 
-          {/* Per-Practitioner Weekly Availability */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900">Practitioner Slot Schedule Rules</h3>
-            <select
-              value={availProfId}
-              onChange={(e) => setAvailProfId(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
-            >
-              <option value="">-- Select Practitioner --</option>
-              {professionals.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.full_name} ({p.category_name})
-                </option>
-              ))}
-            </select>
-
-            <div className="space-y-2 max-h-72 overflow-y-auto">
-              {availDraft.map((rule, idx) => (
-                <div key={idx} className="p-3 border border-slate-200 rounded-lg space-y-2">
-                  <div className="grid grid-cols-4 gap-2">
-                    <select
-                      value={rule.day_of_week ?? 1}
-                      onChange={(e) => {
-                        const copy = [...availDraft];
-                        copy[idx] = { ...copy[idx], day_of_week: Number(e.target.value) };
-                        setAvailDraft(copy);
-                      }}
-                      className="px-2 py-1.5 border border-slate-300 rounded bg-white"
-                    >
-                      {WEEK_DAYS.map((d, di) => (
-                        <option key={d} value={di}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="time"
-                      value={rule.start_time || '08:00'}
-                      onChange={(e) => {
-                        const copy = [...availDraft];
-                        copy[idx] = { ...copy[idx], start_time: e.target.value };
-                        setAvailDraft(copy);
-                      }}
-                      className="px-2 py-1.5 border border-slate-300 rounded"
-                    />
-                    <input
-                      type="time"
-                      value={rule.end_time || '17:00'}
-                      onChange={(e) => {
-                        const copy = [...availDraft];
-                        copy[idx] = { ...copy[idx], end_time: e.target.value };
-                        setAvailDraft(copy);
-                      }}
-                      className="px-2 py-1.5 border border-slate-300 rounded"
-                    />
-                    <input
-                      type="number"
-                      min="10"
-                      value={rule.slot_duration_minutes || 30}
-                      onChange={(e) => {
-                        const copy = [...availDraft];
-                        copy[idx] = { ...copy[idx], slot_duration_minutes: Number(e.target.value) || 30 };
-                        setAvailDraft(copy);
-                      }}
-                      className="px-2 py-1.5 border border-slate-300 rounded font-mono"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(['physical', 'phone', 'video', 'chat'] as ConsultationMode[]).map((m) => {
-                        const activeModes = rule.allowed_modes || ['physical', 'phone', 'video', 'chat'];
-                        const checked = activeModes.includes(m);
-                        return (
-                          <label key={m} className="inline-flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) => {
-                                const copy = [...availDraft];
-                                const nextModes = e.target.checked
-                                  ? Array.from(new Set([...activeModes, m]))
-                                  : activeModes.filter((x) => x !== m);
-                                copy[idx] = { ...copy[idx], allowed_modes: nextModes };
-                                setAvailDraft(copy);
-                              }}
-                            />
-                            <span className="capitalize">{m}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                    {availDraft.length > 1 && (
+              {/* Public Holidays */}
+              <div className="border-t border-slate-100 pt-3 space-y-2">
+                <label className="font-semibold text-slate-800 block">Public Holidays &amp; Clinic Closures</label>
+                {(consultationConfig.public_holidays || []).map((h, hi) => (
+                  <div key={hi} className="flex items-center justify-between px-2.5 py-1.5 border border-slate-200 rounded">
+                    <span className="font-mono">
+                      {h.date} — {h.name}
+                    </span>
+                    {canEditOrgCalendar && (
                       <button
                         type="button"
-                        onClick={() => setAvailDraft(availDraft.filter((_, i) => i !== idx))}
-                        className="text-rose-600 hover:underline font-semibold cursor-pointer"
+                        onClick={() =>
+                          setConsultationConfig({
+                            ...consultationConfig,
+                            public_holidays: (consultationConfig.public_holidays || []).filter((_, i) => i !== hi),
+                          })
+                        }
+                        className="text-rose-600 font-semibold cursor-pointer"
                       >
                         Remove
                       </button>
                     )}
                   </div>
+                ))}
+                {canEditOrgCalendar && (
+                  <div className="flex gap-2">
+                    <input
+                      type="date"
+                      value={holidayDraft.date}
+                      onChange={(e) => setHolidayDraft({ ...holidayDraft, date: e.target.value })}
+                      className="px-2 py-1 border border-slate-300 rounded"
+                    />
+                    <input
+                      value={holidayDraft.name}
+                      onChange={(e) => setHolidayDraft({ ...holidayDraft, name: e.target.value })}
+                      placeholder="Holiday name..."
+                      className="flex-1 px-2 py-1 border border-slate-300 rounded"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!holidayDraft.date || !holidayDraft.name.trim()) return;
+                        setConsultationConfig({
+                          ...consultationConfig,
+                          public_holidays: [...(consultationConfig.public_holidays || []), { ...holidayDraft }],
+                        });
+                        setHolidayDraft({ date: '', name: '' });
+                      }}
+                      className="px-2.5 py-1 border border-slate-300 rounded font-semibold cursor-pointer"
+                    >
+                      + Holiday
+                    </button>
+                  </div>
+                )}
+
+                {(consultationConfig.temporary_closures || []).map((cl, ci) => (
+                  <div key={ci} className="flex items-center justify-between px-2.5 py-1.5 border border-amber-200 bg-amber-50 rounded">
+                    <span className="font-mono text-amber-900">
+                      Closure {cl.start_date} to {cl.end_date}: {cl.reason}
+                    </span>
+                    {canEditOrgCalendar && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConsultationConfig({
+                            ...consultationConfig,
+                            temporary_closures: (consultationConfig.temporary_closures || []).filter((_, i) => i !== ci),
+                          })
+                        }
+                        className="text-rose-600 font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {canEditOrgCalendar && (
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="date"
+                      value={closureDraft.start_date}
+                      onChange={(e) => setClosureDraft({ ...closureDraft, start_date: e.target.value })}
+                      className="px-2 py-1 border border-slate-300 rounded"
+                    />
+                    <input
+                      type="date"
+                      value={closureDraft.end_date}
+                      onChange={(e) => setClosureDraft({ ...closureDraft, end_date: e.target.value })}
+                      className="px-2 py-1 border border-slate-300 rounded"
+                    />
+                    <input
+                      value={closureDraft.reason}
+                      onChange={(e) => setClosureDraft({ ...closureDraft, reason: e.target.value })}
+                      placeholder="Temporary closure reason..."
+                      className="flex-1 px-2 py-1 border border-slate-300 rounded"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!closureDraft.start_date || !closureDraft.end_date || !closureDraft.reason.trim()) return;
+                        setConsultationConfig({
+                          ...consultationConfig,
+                          temporary_closures: [...(consultationConfig.temporary_closures || []), { ...closureDraft }],
+                        });
+                        setClosureDraft({ start_date: '', end_date: '', reason: '' });
+                      }}
+                      className="px-2.5 py-1 border border-slate-300 rounded font-semibold cursor-pointer"
+                    >
+                      + Closure
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-slate-800">Physical Consultation Rooms</label>
+                  {canEditOrgCalendar && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRooms([
+                          ...rooms,
+                          { id: `room-${Date.now()}`, name: `Consultation Room ${rooms.length + 1}`, is_active: true },
+                        ])
+                      }
+                      className="text-[#00A3FF] font-semibold cursor-pointer"
+                    >
+                      + Add Room
+                    </button>
+                  )}
                 </div>
-              ))}
+                <div className="space-y-1.5">
+                  {rooms.map((r, i) => (
+                    <input
+                      key={r.id}
+                      disabled={!canEditOrgCalendar}
+                      value={r.name}
+                      onChange={(e) => {
+                        const copy = [...rooms];
+                        copy[i] = { ...copy[i], name: e.target.value };
+                        setRooms(copy);
+                      }}
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg disabled:bg-slate-50"
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {canEditOrgCalendar && (
+                <button
+                  type="button"
+                  onClick={handleSaveFacilityConfig}
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
+                >
+                  Save Organisation Calendar Rules
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() =>
-                  setAvailDraft([
-                    ...availDraft,
-                    {
-                      day_of_week: ((availDraft[availDraft.length - 1]?.day_of_week ?? 1) + 1) % 7,
-                      start_time: '08:00',
-                      end_time: '17:00',
-                      slot_duration_minutes: 30,
-                      allowed_modes: ['physical', 'phone', 'video', 'chat'],
-                      consultation_room: rooms[0]?.name || 'Consultation Room 1',
-                      is_active: true,
-                    },
-                  ])
-                }
-                className="text-xs font-semibold text-slate-700 hover:underline cursor-pointer"
+            {/* LEVEL 2: PER-PRACTITIONER WEEKLY AVAILABILITY */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Level 2 · Practitioner Availability Slots</h3>
+                <p className="text-[11px] text-slate-500">
+                  Must fall within Organisation hours ({consultationConfig.start_time} – {consultationConfig.end_time}).
+                </p>
+              </div>
+              <select
+                value={availProfId}
+                onChange={(e) => setAvailProfId(e.target.value)}
+                disabled={!canEditAllPractitioners && selectablePractitioners.length <= 1}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold disabled:bg-slate-50"
               >
-                + Add Day Window
-              </button>
-              <button
-                type="button"
-                disabled={!availProfId}
-                onClick={handleSaveProfAvailability}
-                className="px-4 py-2 bg-slate-900 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Save Practitioner Slots
-              </button>
+                <option value="">-- Select Practitioner --</option>
+                {selectablePractitioners.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.full_name} ({p.category_name})
+                  </option>
+                ))}
+              </select>
+
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {availDraft.map((rule, idx) => (
+                  <div key={idx} className="p-3 border border-slate-200 rounded-lg space-y-2">
+                    <div className="grid grid-cols-4 gap-2">
+                      <select
+                        value={rule.day_of_week ?? 1}
+                        onChange={(e) => {
+                          const copy = [...availDraft];
+                          copy[idx] = { ...copy[idx], day_of_week: Number(e.target.value) };
+                          setAvailDraft(copy);
+                        }}
+                        className="px-2 py-1.5 border border-slate-300 rounded bg-white"
+                      >
+                        {WEEK_DAYS.map((d, di) => (
+                          <option key={d} value={di}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="time"
+                        value={rule.start_time || '08:00'}
+                        onChange={(e) => {
+                          const copy = [...availDraft];
+                          copy[idx] = { ...copy[idx], start_time: e.target.value };
+                          setAvailDraft(copy);
+                        }}
+                        className="px-2 py-1.5 border border-slate-300 rounded"
+                      />
+                      <input
+                        type="time"
+                        value={rule.end_time || '17:00'}
+                        onChange={(e) => {
+                          const copy = [...availDraft];
+                          copy[idx] = { ...copy[idx], end_time: e.target.value };
+                          setAvailDraft(copy);
+                        }}
+                        className="px-2 py-1.5 border border-slate-300 rounded"
+                      />
+                      <input
+                        type="number"
+                        min="10"
+                        value={rule.slot_duration_minutes || 30}
+                        onChange={(e) => {
+                          const copy = [...availDraft];
+                          copy[idx] = { ...copy[idx], slot_duration_minutes: Number(e.target.value) || 30 };
+                          setAvailDraft(copy);
+                        }}
+                        className="px-2 py-1.5 border border-slate-300 rounded font-mono"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        value={(rule.leave_dates || []).join(', ')}
+                        onChange={(e) => {
+                          const copy = [...availDraft];
+                          copy[idx] = {
+                            ...copy[idx],
+                            leave_dates: e.target.value
+                              .split(',')
+                              .map((x) => x.trim())
+                              .filter(Boolean),
+                          };
+                          setAvailDraft(copy);
+                        }}
+                        placeholder="Leave dates (YYYY-MM-DD, comma separated)"
+                        className="px-2 py-1 border border-slate-300 rounded text-[11px] font-mono"
+                      />
+                      <input
+                        value={rule.consultation_room || ''}
+                        onChange={(e) => {
+                          const copy = [...availDraft];
+                          copy[idx] = { ...copy[idx], consultation_room: e.target.value };
+                          setAvailDraft(copy);
+                        }}
+                        placeholder="Consultation room..."
+                        className="px-2 py-1 border border-slate-300 rounded text-[11px]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(['physical', 'phone', 'video', 'chat'] as ConsultationMode[]).map((m) => {
+                          const activeModes = rule.allowed_modes || ['physical', 'phone', 'video', 'chat'];
+                          const checked = activeModes.includes(m);
+                          return (
+                            <label key={m} className="inline-flex items-center gap-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const copy = [...availDraft];
+                                  const nextModes = e.target.checked
+                                    ? Array.from(new Set([...activeModes, m]))
+                                    : activeModes.filter((x) => x !== m);
+                                  copy[idx] = { ...copy[idx], allowed_modes: nextModes };
+                                  setAvailDraft(copy);
+                                }}
+                              />
+                              <span className="capitalize">{m}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {availDraft.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setAvailDraft(availDraft.filter((_, i) => i !== idx))}
+                          className="text-rose-600 hover:underline font-semibold cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAvailDraft([
+                      ...availDraft,
+                      {
+                        day_of_week: ((availDraft[availDraft.length - 1]?.day_of_week ?? 1) + 1) % 7,
+                        start_time: consultationConfig.start_time || '08:00',
+                        end_time: consultationConfig.end_time || '17:00',
+                        slot_duration_minutes: consultationConfig.default_slot_duration_minutes || 30,
+                        allowed_modes: ['physical', 'phone', 'video', 'chat'],
+                        consultation_room: rooms[0]?.name || 'Consultation Room 1',
+                        is_active: true,
+                      },
+                    ])
+                  }
+                  className="text-xs font-semibold text-slate-700 hover:underline cursor-pointer"
+                >
+                  + Add Day Window
+                </button>
+                <button
+                  type="button"
+                  disabled={!availProfId}
+                  onClick={handleSaveProfAvailability}
+                  className="px-4 py-2 bg-slate-900 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
+                >
+                  Save Practitioner Slots
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* APPOINTMENTS & CLINICAL CONSULTATION WORKSPACE */}
       {activeTab === 'centre:appointments' && (
@@ -1707,7 +2308,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         </td>
                         <td className="py-3 px-4 font-semibold uppercase text-[11px] text-slate-800">{a.status}</td>
                         <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                            {canViewClinicalNotes && (
+                              <button
+                                type="button"
+                                onClick={() => openClientHistory(a.customer_id, a)}
+                                className="px-2.5 py-1 border border-slate-300 rounded text-[11px] font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                View Client History
+                              </button>
+                            )}
                             {canViewClinicalNotes && a.consultation_mode === 'phone' && a.status !== 'completed' && (
                               <button
                                 type="button"
@@ -1723,7 +2333,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 onClick={() => openEncounter(a)}
                                 className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
                               >
-                                {a.status === 'completed' ? 'View Summary' : 'Conduct & Complete'}
+                                {a.status === 'completed' ? 'View Immutable Record' : 'Conduct & Complete'}
                               </button>
                             ) : can('appointments', 'UPDATE') && a.status !== 'completed' ? (
                               <>
@@ -2095,7 +2705,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       {/* MODAL: UPLOAD CREDENTIAL */}
       {credModalProf && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Upload Credential · {credModalProf.full_name}</h3>
               <button type="button" onClick={() => setCredModalProf(null)} className="text-slate-500 cursor-pointer">
@@ -2111,10 +2721,12 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="practice_license">Annual Practice License</option>
+                  <option value="registration_cert">Registration Certificate</option>
                   <option value="degree_certificate">Degree / Qualification Certificate</option>
                   <option value="specialist_certificate">Specialist Recognition</option>
                   <option value="indemnity_cover">Professional Indemnity Cover</option>
                   <option value="national_id">National ID / Passport</option>
+                  <option value="other">Other Supporting Document</option>
                 </select>
               </div>
               <div>
@@ -2126,14 +2738,61 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">License / Certificate Number *</label>
+                  <input
+                    required
+                    value={credForm.license_number}
+                    onChange={(e) => setCredForm({ ...credForm, license_number: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Issuing Regulatory Body *</label>
+                  <input
+                    required
+                    value={credForm.issuing_body}
+                    onChange={(e) => setCredForm({ ...credForm, issuing_body: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Issue Date</label>
+                  <input
+                    type="date"
+                    value={credForm.issue_date}
+                    onChange={(e) => setCredForm({ ...credForm, issue_date: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Expiry Date</label>
+                  <input
+                    type="date"
+                    value={credForm.expiry_date}
+                    onChange={(e) => setCredForm({ ...credForm, expiry_date: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
               <div>
-                <label className="block font-semibold mb-1">Upload File (PDF / Image) *</label>
+                <label className="block font-semibold mb-1">Upload File (PDF, PNG, JPEG · Max 10 MB) *</label>
                 <input
                   type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
+                  accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    if (file.size > 10 * 1024 * 1024) {
+                      setErrorMsg('File exceeds 10 MB maximum allowed credential size.');
+                      return;
+                    }
+                    const extOk = /\.(pdf|png|jpe?g)$/i.test(file.name) || ['application/pdf', 'image/png', 'image/jpeg'].includes(file.type);
+                    if (!extOk) {
+                      setErrorMsg('Only PDF, PNG, and JPEG credential documents are accepted.');
+                      return;
+                    }
                     const reader = new FileReader();
                     reader.onload = () =>
                       setCredForm({ ...credForm, file_name: file.name, data_url: String(reader.result || '') });
@@ -2141,6 +2800,9 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   }}
                   className="w-full text-xs"
                 />
+                {credForm.file_name && (
+                  <p className="text-[11px] text-emerald-700 mt-1 font-mono">Selected: {credForm.file_name}</p>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setCredModalProf(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
@@ -2236,131 +2898,499 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       )}
 
       {/* MODAL: CONSULTATION ENCOUNTER WORKSPACE (Clinical Roles Only) */}
-      {activeEncounterAppt && canViewClinicalNotes && can('clinical_consultations', 'READ') && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto text-xs">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  {activeEncounterAppt.appointment_number} · {activeEncounterAppt.consultation_mode.toUpperCase()} CONSULTATION
-                </p>
-                <h3 className="text-base font-bold text-slate-900">
-                  {activeEncounterAppt.customer_name} with {activeEncounterAppt.professional_name}
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  {activeEncounterAppt.scheduled_date} at {activeEncounterAppt.scheduled_time}
-                  {activeEncounterAppt.consultation_room ? ` · ${activeEncounterAppt.consultation_room}` : ''}
-                </p>
-              </div>
-              <button type="button" onClick={() => setActiveEncounterAppt(null)} className="text-slate-500 cursor-pointer">
-                Close
-              </button>
-            </div>
+      {activeEncounterAppt && canViewClinicalNotes && can('clinical_consultations', 'READ') && (() => {
+        const isLockedCompleted =
+          activeEncounterAppt.status === 'completed' || Boolean(activeEncounterAppt.is_clinical_record_locked);
+        const canSendVideoLink = ['confirmed', 'awaiting_consultation', 'in_progress'].includes(activeEncounterAppt.status);
+        const disciplineName =
+          rbacContext?.practitioner_subtype || activeEncounterAppt.professional_category || '';
+        const isPrescribingDenied = ['Counsellor', 'Psychologist', 'Nutritionist & Dietitian'].includes(disciplineName);
 
-            {activeEncounterAppt.video_room_url && (
-              <div className="p-3 bg-cyan-50 border border-cyan-200 rounded-lg flex items-center justify-between">
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto text-xs">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
                 <div>
-                  <p className="font-bold text-slate-900">Authorized Video Consultation Room</p>
-                  <p className="font-mono text-[11px] text-slate-600">{activeEncounterAppt.video_room_url}</p>
-                </div>
-                <span className="text-[11px] font-semibold text-cyan-800">Encrypted Session Ready</span>
-              </div>
-            )}
-
-            {/* Messages */}
-            <div className="border border-slate-200 rounded-lg p-3 space-y-2 max-h-48 overflow-y-auto bg-slate-50">
-              {encounterMessages.map((m) => (
-                <div key={m.id} className="p-2 bg-white border border-slate-200 rounded">
-                  <p className="text-[10px] font-bold text-slate-500 uppercase">
-                    {m.sender_name} · {m.sent_at.slice(11, 16)}
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    {activeEncounterAppt.appointment_number} · {activeEncounterAppt.consultation_mode.toUpperCase()} CONSULTATION ·{' '}
+                    <span className="font-mono text-slate-800">{activeEncounterAppt.status.toUpperCase()}</span>
                   </p>
-                  <p className="text-slate-800 mt-0.5">{m.message_text}</p>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {activeEncounterAppt.customer_name} with {activeEncounterAppt.professional_name}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {activeEncounterAppt.scheduled_date} at {activeEncounterAppt.scheduled_time}
+                    {activeEncounterAppt.consultation_room ? ` · ${activeEncounterAppt.consultation_room}` : ''}
+                  </p>
                 </div>
-              ))}
-            </div>
-
-            {activeEncounterAppt.status !== 'completed' && (
-              <div className="flex gap-2">
-                <input
-                  value={chatDraft}
-                  onChange={(e) => setChatDraft(e.target.value)}
-                  placeholder="Write confidential clinical message to patient..."
-                  className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
-                />
-                <button
-                  type="button"
-                  onClick={handleSendEncounterMessage}
-                  className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Send</span>
-                </button>
-              </div>
-            )}
-
-            {/* Clinical Documentation & Completion */}
-            <div className="space-y-2.5 pt-2 border-t border-slate-200">
-              <div>
-                <label className="block font-semibold text-slate-800 mb-1">
-                  Confidential Practitioner Clinical Notes (Strictly Private — Hidden from SuperAdmin)
-                </label>
-                <textarea
-                  rows={2}
-                  value={completionNotes.confidential_clinical_notes}
-                  onChange={(e) =>
-                    setCompletionNotes({ ...completionNotes, confidential_clinical_notes: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-800 mb-1">
-                  Patient-Facing Consultation Summary &amp; Guidance *
-                </label>
-                <textarea
-                  rows={2}
-                  value={completionNotes.customer_summary}
-                  onChange={(e) => setCompletionNotes({ ...completionNotes, customer_summary: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-800 mb-1">
-                    Recommendations (comma-separated)
-                  </label>
-                  <input
-                    value={completionNotes.recommendations}
-                    onChange={(e) => setCompletionNotes({ ...completionNotes, recommendations: e.target.value })}
-                    placeholder="e.g. Daily BP log, Low-sodium diet"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-800 mb-1">Follow-Up Date</label>
-                  <input
-                    type="date"
-                    value={completionNotes.follow_up_date}
-                    onChange={(e) => setCompletionNotes({ ...completionNotes, follow_up_date: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
-              {activeEncounterAppt.status !== 'completed' && (
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={handleCompleteConsultation}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+                    onClick={() => openClientHistory(activeEncounterAppt.customer_id, activeEncounterAppt)}
+                    className="px-3 py-1.5 border border-slate-300 text-slate-800 hover:bg-slate-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
                   >
-                    Mark Consultation Completed &amp; Publish Summary
+                    View Client History
+                  </button>
+                  <button type="button" onClick={() => setActiveEncounterAppt(null)} className="text-slate-500 cursor-pointer font-semibold">
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              {isLockedCompleted && (
+                <div className="p-3 bg-slate-100 border border-slate-300 rounded-lg text-slate-900 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-slate-700 shrink-0" />
+                  <span>
+                    <strong>Immutable Completed Clinical Record:</strong> Original clinical notes, diagnosis, and patient summary are permanently locked. Any clinical correction requires an appended dated addendum below.
+                  </span>
+                </div>
+              )}
+
+              {/* External Video Link Management (Module 2) */}
+              {activeEncounterAppt.consultation_mode === 'video' && (
+                <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <Video className="w-4 h-4 text-cyan-700" />
+                      <span>External Video Consultation Link</span>
+                    </h4>
+                    {activeEncounterAppt.video_room_url && (
+                      <span className="text-[11px] font-semibold text-emerald-700">
+                        {activeEncounterAppt.video_platform || 'External'} Link Ready
+                      </span>
+                    )}
+                  </div>
+                  {!canSendVideoLink && !isLockedCompleted ? (
+                    <p className="text-[11px] text-amber-800">
+                      Video meeting links can only be added or sent once payment is verified and booking is confirmed (current status: {activeEncounterAppt.status}).
+                    </p>
+                  ) : !isLockedCompleted ? (
+                    <form onSubmit={handleSaveVideoLink} className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block font-semibold mb-1">Video Platform</label>
+                          <select
+                            value={videoForm.video_platform}
+                            onChange={(e) => setVideoForm({ ...videoForm, video_platform: e.target.value as any })}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                          >
+                            <option value="Microsoft Teams">Microsoft Teams</option>
+                            <option value="Google Meet">Google Meet</option>
+                            <option value="Zoom">Zoom</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block font-semibold mb-1">Meeting Room URL (https://) *</label>
+                          <input
+                            required
+                            type="url"
+                            value={videoForm.video_room_url}
+                            onChange={(e) => setVideoForm({ ...videoForm, video_room_url: e.target.value })}
+                            placeholder="https://meet.google.com/... or https://teams.microsoft.com/..."
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          value={videoForm.video_instructions}
+                          onChange={(e) => setVideoForm({ ...videoForm, video_instructions: e.target.value })}
+                          placeholder="Optional join instructions or passcode..."
+                          className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                        />
+                        <button
+                          type="submit"
+                          disabled={videoSaving}
+                          className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          {activeEncounterAppt.video_room_url ? 'Update Video Link' : 'Save & Notify Client'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : activeEncounterAppt.video_room_url ? (
+                    <p className="font-mono text-[11px] text-slate-700">
+                      {activeEncounterAppt.video_platform}: {activeEncounterAppt.video_room_url}
+                    </p>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Messages */}
+              <div className="border border-slate-200 rounded-lg p-3 space-y-2 max-h-40 overflow-y-auto bg-slate-50">
+                {encounterMessages.map((m) => (
+                  <div key={m.id} className="p-2 bg-white border border-slate-200 rounded">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase">
+                      {m.sender_name} · {m.sent_at.slice(11, 16)}
+                    </p>
+                    <p className="text-slate-800 mt-0.5">{m.message_text}</p>
+                  </div>
+                ))}
+              </div>
+
+              {!isLockedCompleted && (
+                <div className="flex gap-2">
+                  <input
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    placeholder="Write confidential clinical message to patient..."
+                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendEncounterMessage}
+                    className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send</span>
                   </button>
                 </div>
               )}
+
+              {/* Digital Prescription Writer inside Consultation (Module 3) */}
+              {!isLockedCompleted && (
+                <div className="border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="font-bold text-slate-900">Digital Prescription (Optional Before Closure)</h4>
+                      <p className="text-[11px] text-slate-500">
+                        Generates an immutable signed Rx PDF for client download and pharmacy sharing.
+                      </p>
+                    </div>
+                    {!isPrescribingDenied && (
+                      <button
+                        type="button"
+                        onClick={() => setShowRxBuilder((v) => !v)}
+                        className="px-3 py-1.5 border border-slate-300 text-slate-800 hover:bg-slate-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        {showRxBuilder ? 'Hide Prescription Form' : 'Write Prescription'}
+                      </button>
+                    )}
+                  </div>
+
+                  {isPrescribingDenied && (
+                    <p className="text-[11px] text-amber-800">
+                      Prescribing Scope Enforced: Practitioners under "{disciplineName}" are not authorised to issue medication prescriptions.
+                    </p>
+                  )}
+
+                  {issuedRxBanner && (
+                    <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-2 text-emerald-900">
+                      <span>
+                        Issued <strong>{issuedRxBanner.ref}</strong> (Code: <span className="font-mono">{issuedRxBanner.code}</span>)
+                      </span>
+                      <a
+                        href={issuedRxBanner.pdfUrl}
+                        download={`${issuedRxBanner.ref}.pdf`}
+                        className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold"
+                      >
+                        Download Rx PDF
+                      </a>
+                    </div>
+                  )}
+
+                  {showRxBuilder && !isPrescribingDenied && (
+                    <form onSubmit={handleIssueConsultationRx} className="space-y-3 border-t border-slate-100 pt-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block font-semibold mb-1">Diagnosis / Clinical Indication *</label>
+                          <input
+                            required
+                            value={rxBuilder.diagnosis_indication}
+                            onChange={(e) => setRxBuilder({ ...rxBuilder, diagnosis_indication: e.target.value })}
+                            placeholder="e.g. Acute bacterial pharyngitis"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold mb-1">General Patient Instructions</label>
+                          <input
+                            value={rxBuilder.general_instructions}
+                            onChange={(e) => setRxBuilder({ ...rxBuilder, general_instructions: e.target.value })}
+                            placeholder="e.g. Complete full antibiotic course"
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        {rxBuilder.medications.map((med, mi) => (
+                          <div key={mi} className="p-2.5 border border-slate-200 rounded-lg space-y-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <input
+                                required
+                                placeholder="Medicine name *"
+                                value={med.medicine_name}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], medicine_name: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                required
+                                placeholder="Strength (500mg) *"
+                                value={med.strength}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], strength: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                required
+                                placeholder="Dosage (1 tab) *"
+                                value={med.dosage}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], dosage: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                required
+                                placeholder="Frequency (BD/TDS) *"
+                                value={med.frequency}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], frequency: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                required
+                                placeholder="Duration (5 days) *"
+                                value={med.duration}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], duration: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                required
+                                placeholder="Quantity (10 tabs) *"
+                                value={med.quantity}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], quantity: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                placeholder="Route (Oral)"
+                                value={med.route}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], route: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                              <input
+                                placeholder="Extra notes / refills"
+                                value={med.additional_instructions}
+                                onChange={(e) => {
+                                  const meds = [...rxBuilder.medications];
+                                  meds[mi] = { ...meds[mi], additional_instructions: e.target.value };
+                                  setRxBuilder({ ...rxBuilder, medications: meds });
+                                }}
+                                className="px-2 py-1 border border-slate-300 rounded"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRxBuilder({
+                              ...rxBuilder,
+                              medications: [
+                                ...rxBuilder.medications,
+                                {
+                                  medicine_name: '',
+                                  strength: '',
+                                  dosage: '',
+                                  route: 'Oral',
+                                  frequency: '',
+                                  duration: '',
+                                  quantity: '',
+                                  refill_instructions: '',
+                                  additional_instructions: '',
+                                },
+                              ],
+                            })
+                          }
+                          className="font-semibold text-slate-700 hover:underline cursor-pointer"
+                        >
+                          + Add Medication Row
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={rxIssuing}
+                          className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {rxIssuing ? 'Generating Rx PDF...' : 'Issue Digital Rx PDF'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              {/* Clinical Documentation & Completion (Strictly Read-Only after Completion) */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Confidential Practitioner Clinical Notes * (Strictly Private — Hidden from SuperAdmin)
+                  </label>
+                  <textarea
+                    rows={2}
+                    readOnly={isLockedCompleted}
+                    value={completionNotes.confidential_clinical_notes}
+                    onChange={(e) =>
+                      setCompletionNotes({ ...completionNotes, confidential_clinical_notes: e.target.value })
+                    }
+                    className={`w-full px-3 py-2 border border-slate-300 rounded-lg ${isLockedCompleted ? 'bg-slate-50 text-slate-700' : ''}`}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-800 mb-1">
+                    Patient-Facing Consultation Summary &amp; Guidance *
+                  </label>
+                  <textarea
+                    rows={2}
+                    readOnly={isLockedCompleted}
+                    value={completionNotes.customer_summary}
+                    onChange={(e) => setCompletionNotes({ ...completionNotes, customer_summary: e.target.value })}
+                    className={`w-full px-3 py-2 border border-slate-300 rounded-lg ${isLockedCompleted ? 'bg-slate-50 text-slate-700' : ''}`}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      Recommendations (comma-separated)
+                    </label>
+                    <input
+                      readOnly={isLockedCompleted}
+                      value={completionNotes.recommendations}
+                      onChange={(e) => setCompletionNotes({ ...completionNotes, recommendations: e.target.value })}
+                      placeholder="e.g. Daily BP log, Low-sodium diet"
+                      className={`w-full px-3 py-2 border border-slate-300 rounded-lg ${isLockedCompleted ? 'bg-slate-50 text-slate-700' : ''}`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">Follow-Up Date</label>
+                    <input
+                      type="date"
+                      readOnly={isLockedCompleted}
+                      disabled={isLockedCompleted}
+                      value={completionNotes.follow_up_date}
+                      onChange={(e) => setCompletionNotes({ ...completionNotes, follow_up_date: e.target.value })}
+                      className={`w-full px-3 py-2 border border-slate-300 rounded-lg ${isLockedCompleted ? 'bg-slate-50 text-slate-700' : ''}`}
+                    />
+                  </div>
+                </div>
+                {!isLockedCompleted ? (
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={handleCompleteConsultation}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+                    >
+                      Mark Consultation Completed &amp; Lock Clinical Notes
+                    </button>
+                  </div>
+                ) : (
+                  <div className="border-t border-slate-200 pt-3 space-y-3">
+                    {activeEncounterAppt.prescription_ids && activeEncounterAppt.prescription_ids.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-700">Issued Prescriptions:</span>
+                        {activeEncounterAppt.prescription_ids.map((rxId, ridx) => (
+                          <a
+                            key={rxId}
+                            href={api.getPrescriptionPdfUrl(rxId)}
+                            download
+                            className="px-2.5 py-1 border border-emerald-300 text-emerald-800 rounded font-semibold"
+                          >
+                            Download Rx #{ridx + 1} PDF
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <h4 className="font-bold text-slate-900">
+                        Dated Clinical Addenda ({(encounterSession?.addenda || []).length})
+                      </h4>
+                      {(encounterSession?.addenda || []).length > 0 && (
+                        <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                          {(encounterSession?.addenda || []).map((ad) => (
+                            <div key={ad.id} className="p-2.5 space-y-1 text-[11px]">
+                              <div className="flex justify-between font-mono text-slate-500">
+                                <span>
+                                  {ad.author_name} {ad.author_reg_number ? `(${ad.author_reg_number})` : ''}
+                                </span>
+                                <span>{ad.created_at.slice(0, 16).replace('T', ' ')}</span>
+                              </div>
+                              <p className="text-slate-700">
+                                <strong>Reason:</strong> {ad.reason_for_correction}
+                              </p>
+                              <p className="text-slate-900">{ad.addendum_text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <form onSubmit={handleAppendConsultAddendum} className="space-y-2 border border-slate-200 rounded-lg p-3">
+                        <p className="font-semibold text-slate-800">Append Timestamped Addendum</p>
+                        <input
+                          required
+                          minLength={5}
+                          value={consultAddendumForm.reason_for_correction}
+                          onChange={(e) =>
+                            setConsultAddendumForm({ ...consultAddendumForm, reason_for_correction: e.target.value })
+                          }
+                          placeholder="Reason for correction / follow-up update *"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+                        />
+                        <textarea
+                          required
+                          minLength={5}
+                          rows={2}
+                          value={consultAddendumForm.addendum_text}
+                          onChange={(e) =>
+                            setConsultAddendumForm({ ...consultAddendumForm, addendum_text: e.target.value })
+                          }
+                          placeholder="Enter addendum clinical details *"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
+                        />
+                        <div className="flex justify-end">
+                          <button
+                            type="submit"
+                            disabled={consultAddendumSaving}
+                            className="px-3.5 py-1.5 bg-slate-900 text-white rounded font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Append Signed Addendum
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL: EDIT PRACTITIONER PROFILE */}
       {editingProf && (
@@ -2619,6 +3649,225 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PRACTITIONER ACTIVATION INVITE (MODULE 4 — NO PLAINTEXT PASSWORDS) */}
+      {activationInviteInfo && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Practitioner Activation Invite · {activationInviteInfo.practitioner_name}
+              </h3>
+              <button type="button" onClick={() => setActivationInviteInfo(null)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <p className="text-slate-600">{activationInviteInfo.security_notice}</p>
+            <div className="p-3 border border-slate-200 rounded-lg bg-slate-50 space-y-1 font-mono text-[11px] break-all">
+              <p>
+                <strong>Activation URL:</strong> {activationInviteInfo.activation_url}
+              </p>
+              <p>
+                <strong>One-Time Token:</strong> {activationInviteInfo.activation_token}
+              </p>
+              <p>
+                <strong>Expires At:</strong> {activationInviteInfo.expires_at.slice(0, 16).replace('T', ' ')}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(activationInviteInfo.activation_token).catch(() => {});
+                  notifySuccess('Activation token copied to clipboard.');
+                }}
+                className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+              >
+                Copy Token
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivationInviteInfo(null)}
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREDENTIAL PREVIEW (SIGNED URL) */}
+      {credPreviewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-bold text-slate-900">{credPreviewDoc.title}</h3>
+              <div className="flex items-center gap-2">
+                <a
+                  href={credPreviewDoc.downloadUrl}
+                  download
+                  className="px-3 py-1 bg-slate-900 text-white rounded font-semibold"
+                >
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setCredPreviewDoc(null)}
+                  className="px-3 py-1 border border-slate-300 rounded font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            {credPreviewDoc.mime && credPreviewDoc.mime.startsWith('image/') ? (
+              <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
+                <img src={credPreviewDoc.url} alt={credPreviewDoc.title} className="max-h-[65vh] object-contain" />
+              </div>
+            ) : (
+              <iframe
+                title={credPreviewDoc.title}
+                src={credPreviewDoc.url}
+                className="w-full h-[70vh] border border-slate-200 rounded-lg"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: READ-ONLY CLIENT CLINICAL HISTORY (MODULE 8) */}
+      {clientHistoryModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Client Clinical History (Read-Only Pre-Consultation Review)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Strictly restricted to licensed practitioners with clinical access clearance.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClientHistoryModal(null)}
+                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            {clientHistoryModal.loading ? (
+              <div className="py-10 text-center text-slate-500">Loading client clinical record...</div>
+            ) : clientHistoryModal.error ? (
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">
+                {clientHistoryModal.error}
+              </div>
+            ) : clientHistoryModal.data ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-b border-slate-200 pb-3">
+                  <div>
+                    <span className="text-slate-500">Client Name</span>
+                    <p className="font-bold text-slate-900">{clientHistoryModal.data.patient_summary?.name}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Phone</span>
+                    <p className="font-mono text-slate-900">{clientHistoryModal.data.patient_summary?.phone || '—'}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Allergies / Conditions</span>
+                    <p className="text-slate-900">{clientHistoryModal.data.patient_summary?.allergies || 'None recorded'}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Total Prior Visits</span>
+                    <p className="font-mono font-bold text-slate-900">
+                      {(clientHistoryModal.data.consultation_history || []).length}
+                    </p>
+                  </div>
+                </div>
+
+                {clientHistoryModal.data.counselling_access_notice && (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-700">
+                    {clientHistoryModal.data.counselling_access_notice}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-900">Prior Consultations ({(clientHistoryModal.data.consultation_history || []).length})</h4>
+                  {(clientHistoryModal.data.consultation_history || []).length === 0 ? (
+                    <p className="text-slate-500">No prior completed consultations recorded at this centre.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {(clientHistoryModal.data.consultation_history || []).map((c: any) => (
+                        <div key={c.id} className="p-2.5 space-y-0.5">
+                          <div className="flex justify-between font-mono text-[11px] text-slate-500">
+                            <span>
+                              {c.appointment_number} · {c.scheduled_date} · {c.professional_name}
+                            </span>
+                            <span className="uppercase">{c.status}</span>
+                          </div>
+                          {c.customer_summary && <p className="text-slate-800">{c.customer_summary}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-900">Clinical Encounter Notes ({(clientHistoryModal.data.clinical_records || []).length})</h4>
+                  {(clientHistoryModal.data.clinical_records || []).length === 0 ? (
+                    <p className="text-slate-500">No encounter notes recorded.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {(clientHistoryModal.data.clinical_records || []).map((r: any) => (
+                        <div key={r.id} className="p-2.5 space-y-0.5">
+                          <p className="font-semibold text-slate-900">
+                            {r.diagnosis_summary} · <span className="font-mono text-[11px]">{r.created_at?.slice(0, 10)}</span>
+                          </p>
+                          <p className="text-slate-700">{r.confidential_clinical_notes}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-900">Issued Prescriptions ({(clientHistoryModal.data.prescriptions || []).length})</h4>
+                  {(clientHistoryModal.data.prescriptions || []).length === 0 ? (
+                    <p className="text-slate-500">No prescriptions recorded.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {(clientHistoryModal.data.prescriptions || []).map((rx: any) => (
+                        <div key={rx.id} className="p-2.5">
+                          <p className="font-mono font-semibold text-slate-900">
+                            {rx.prescription_reference || rx.id} · {rx.diagnosis_indication || rx.clinical_indication || 'Rx'}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {clientHistoryModal.apptContext && can('clinical_consultations', 'READ') && (
+                  <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetAppt = clientHistoryModal.apptContext!;
+                        setClientHistoryModal(null);
+                        openEncounter(targetAppt);
+                      }}
+                      className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
+                    >
+                      Proceed to Start Consultation
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
       )}

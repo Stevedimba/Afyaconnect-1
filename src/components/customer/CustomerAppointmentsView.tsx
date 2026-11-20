@@ -11,8 +11,10 @@ import {
   Plus,
   Building2,
   Briefcase,
+  ExternalLink,
+  Bell,
 } from 'lucide-react';
-import { CustomerConsultation, ConsultationAppointment, UserSession } from '../../types';
+import { CustomerConsultation, ConsultationAppointment, UserSession, CustomerNotificationItem } from '../../types';
 import { api } from '../../services/api';
 
 interface CustomerAppointmentsViewProps {
@@ -26,6 +28,7 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
 }) => {
   const [appointments, setAppointments] = useState<ConsultationAppointment[]>([]);
   const [legacyConsultations, setLegacyConsultations] = useState<CustomerConsultation[]>([]);
+  const [videoAlerts, setVideoAlerts] = useState<CustomerNotificationItem[]>([]);
   const [activeFilter, setActiveFilter] = useState<'all' | 'upcoming' | 'completed' | 'cancelled'>('all');
 
   useEffect(() => {
@@ -34,12 +37,17 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
 
   const loadAppointments = async () => {
     try {
-      const [newRes, legacyData] = await Promise.all([
+      const [newRes, legacyData, notifs] = await Promise.all([
         api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
         api.getCustomerConsultations(currentUser.id).catch(() => []),
+        api.getCustomerNotifications(currentUser.id).catch(() => []),
       ]);
       setAppointments(newRes.appointments || []);
       setLegacyConsultations(legacyData || []);
+      const unreadVideo = (notifs || []).filter(
+        (n: any) => !(n.is_read ?? n.read ?? false) && (n.category === 'appointment' || /video|meeting link/i.test(n.title || ''))
+      );
+      setVideoAlerts(unreadVideo);
     } catch (err) {
       console.error('Failed to load appointments:', err);
     }
@@ -76,6 +84,10 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
       corporate_covered_kes: a.corporate_covered_kes,
       customer_copay_kes: a.customer_copay_kes,
       customer_summary: a.customer_summary,
+      video_room_url: a.video_room_url,
+      video_platform: a.video_platform,
+      video_instructions: a.video_instructions,
+      payment_reference: a.payment_reference,
     })),
     ...legacyConsultations.map((c) => ({
       id: c.id,
@@ -94,10 +106,15 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
       corporate_covered_kes: 0,
       customer_copay_kes: c.fee_amount ?? c.fee_kes ?? 0,
       customer_summary: undefined,
+      video_room_url: undefined,
+      video_platform: undefined,
+      video_instructions: undefined,
+      payment_reference: undefined,
     })),
   ];
 
-  const isUpcoming = (st: string) => ['pending_payment', 'confirmed', 'awaiting_consultation', 'in_progress', 'rescheduled', 'scheduled'].includes(st);
+  const isUpcoming = (st: string) =>
+    ['pending_payment', 'pending_payment_verification', 'payment_rejected', 'confirmed', 'awaiting_consultation', 'in_progress', 'rescheduled', 'scheduled'].includes(st);
 
   const filtered = combined.filter((c) => {
     if (activeFilter === 'all') return true;
@@ -109,6 +126,25 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
 
   return (
     <div className="space-y-6">
+      {videoAlerts.length > 0 && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-emerald-950">
+            <Bell className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">{videoAlerts[0].title}</div>
+              <div className="text-emerald-800">{videoAlerts[0].message}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('my-consultations')}
+            className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Go to Consultation
+          </button>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
@@ -182,19 +218,19 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
                     className={`font-bold uppercase text-[11px] ${
                       app.status === 'completed'
                         ? 'text-emerald-700'
-                        : app.status === 'pending_payment'
+                        : app.status === 'pending_payment' || app.status === 'pending_payment_verification'
                         ? 'text-amber-700'
-                        : app.status === 'cancelled'
+                        : app.status === 'cancelled' || app.status === 'payment_rejected'
                         ? 'text-rose-700'
                         : 'text-blue-700'
                     }`}
                   >
-                    {app.status.replace('_', ' ')}
+                    {app.status.replace(/_/g, ' ')}
                   </span>
                 </div>
 
                 <div className="text-xs text-slate-600 flex flex-wrap items-center gap-3">
-                  <span className="flex items-center gap-1 font-semibold text-slate-800">
+                  <span className="flex items-center gap-1 font-semibold text-slate-800 tabular-nums">
                     <Clock className="w-3.5 h-3.5 text-slate-400" />
                     {app.scheduled_date} at {app.scheduled_time}
                   </span>
@@ -222,14 +258,37 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
                 <p className="text-xs text-slate-500">
                   <span className="font-medium">Reason:</span> {app.chief_complaint}
                 </p>
+                {app.video_instructions && app.modality === 'video' && (
+                  <p className="text-[11px] text-emerald-700">
+                    Meeting Notes ({app.video_platform || 'Video'}): {app.video_instructions}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                {app.modality === 'video' &&
+                  ['confirmed', 'awaiting_consultation', 'in_progress'].includes(app.status) &&
+                  app.video_room_url && (
+                    <a
+                      href={app.video_room_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>JOIN CONSULTATION</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 <button
                   onClick={() => onNavigate('my-consultations')}
                   className="py-2 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  {app.status === 'completed' ? 'View Clinical Summary' : 'Open Consultation Room'}
+                  {app.status === 'completed'
+                    ? 'View Clinical Summary'
+                    : app.status === 'payment_rejected'
+                    ? 'Resubmit Payment'
+                    : 'Open Consultation Room'}
                 </button>
                 {app.isModern && isUpcoming(app.status) && (
                   <button

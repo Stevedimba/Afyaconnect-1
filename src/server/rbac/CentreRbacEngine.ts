@@ -166,6 +166,30 @@ class CentreRbacEngine {
       }
     }
 
+    // Backfill newly introduced granular practitioner categories into persisted role templates
+    // and ensure 'professional' never retains broad 'practitioner_management' UPDATE permission.
+    for (const storedRole of db.centreRoleDefinitions || []) {
+      const defaultRole = DEFAULT_CENTRE_ROLE_DEFINITIONS.find((d) => d.role_code === storedRole.role_code);
+      if (!defaultRole) continue;
+      for (const reqCat of ['credential_upload', 'credential_review', 'availability_update'] as const) {
+        const defaultPerm = defaultRole.default_permissions.find((p) => p.category === reqCat);
+        const hasPerm = storedRole.default_permissions.some((p) => p.category === reqCat);
+        if (defaultPerm && !hasPerm) {
+          storedRole.default_permissions.push({ ...defaultPerm, actions: [...defaultPerm.actions] });
+          created += 1;
+        }
+      }
+      if (storedRole.role_code === 'professional') {
+        const beforeLen = storedRole.default_permissions.length;
+        storedRole.default_permissions = storedRole.default_permissions.filter(
+          (p) => p.category !== 'practitioner_management'
+        );
+        if (storedRole.default_permissions.length !== beforeLen) {
+          created += 1;
+        }
+      }
+    }
+
     if (created > 0) {
       storageManager.saveImmediate();
     }
@@ -325,7 +349,10 @@ class CentreRbacEngine {
             { category: 'dashboard', actions: ['READ'], scope: 'entire_facility' },
             { category: 'facility_management', actions: ['READ', 'UPDATE', 'APPROVE'], scope: 'entire_facility' },
             { category: 'staff_management', actions: ['CREATE', 'READ', 'UPDATE', 'APPROVE'], scope: 'entire_facility' },
-            { category: 'practitioner_management', actions: ['READ', 'UPDATE', 'APPROVE'], scope: 'entire_facility' },
+            { category: 'practitioner_management', actions: ['CREATE', 'READ', 'UPDATE', 'APPROVE'], scope: 'entire_facility' },
+            { category: 'credential_upload', actions: ['CREATE', 'READ', 'UPDATE'], scope: 'entire_facility' },
+            { category: 'credential_review', actions: ['READ', 'APPROVE'], scope: 'entire_facility' },
+            { category: 'availability_update', actions: ['CREATE', 'READ', 'UPDATE'], scope: 'entire_facility' },
             { category: 'departments', actions: ['READ'], scope: 'entire_facility' },
             { category: 'appointments', actions: ['READ'], scope: 'entire_facility' },
             { category: 'corporate_clients', actions: ['READ'], scope: 'entire_facility' },
@@ -615,6 +642,14 @@ class CentreRbacEngine {
               r.facility_id === params.facilityId &&
               (r.id === targetPatientId || r.customer_id === targetPatientId)
           );
+          const linkedCust = db.customerProfiles?.find(
+            (c) => c.id === targetPatientId || c.user_id === targetPatientId || c.id === reg?.customer_id
+          );
+          const candidatePatientIds = new Set<string>(
+            [targetPatientId, reg?.id, reg?.customer_id, linkedCust?.id, linkedCust?.user_id].filter(
+              (v): v is string => Boolean(v)
+            )
+          );
           if (
             reg &&
             (reg.assigned_practitioner_id === user.id ||
@@ -625,7 +660,7 @@ class CentreRbacEngine {
           const hasApptWithPatient = db.consultationAppointments.some(
             (a) =>
               a.facility_id === params.facilityId &&
-              a.customer_id === targetPatientId &&
+              candidatePatientIds.has(a.customer_id) &&
               ((myProf && a.professional_id === myProf.id) || a.professional_id === user.id)
           );
           if (hasApptWithPatient) isAssigned = true;

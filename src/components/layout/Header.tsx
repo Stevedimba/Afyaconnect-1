@@ -548,18 +548,20 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* Security Suite Quick Launch */}
-            <button
-              onClick={onOpenSecurityModal}
-              title="Run IDOR & Multi-tenant boundary checks"
-              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="hidden lg:inline">Security</span>
-            </button>
+            {/* Security Suite Quick Launch — SuperAdmin Only */}
+            {currentRole === 'superadmin' && (
+              <button
+                onClick={onOpenSecurityModal}
+                title="Run IDOR & Multi-tenant boundary checks"
+                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="hidden lg:inline">Security</span>
+              </button>
+            )}
 
-            {/* RBAC Matrix Quick Launch (Admin / Security console only; hidden for patient) */}
-            {onOpenRbacModal && currentRole !== 'patient' && (
+            {/* RBAC Matrix Quick Launch — SuperAdmin Only */}
+            {currentRole === 'superadmin' && onOpenRbacModal && (
               <button
                 onClick={onOpenRbacModal}
                 title="View Role-Based Access Control (RBAC) Permissions Matrix"
@@ -605,7 +607,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <User className="w-3.5 h-3.5 text-slate-600" />
                         <span>My Profile & Change Password</span>
                       </button>
-                      {onOpenRbacModal && (
+                      {currentRole === 'superadmin' && onOpenRbacModal && (
                         <button
                           onClick={() => {
                             setRoleDropdownOpen(false);
@@ -614,7 +616,7 @@ export const Header: React.FC<HeaderProps> = ({
                           className="w-full flex items-center gap-2 px-2.5 py-2 text-xs text-slate-800 hover:bg-slate-50 rounded-md cursor-pointer"
                         >
                           <Lock className="w-3.5 h-3.5 text-slate-600" />
-                          <span>Check My Permissions in RBAC</span>
+                          <span>Inspect Full RBAC Matrix</span>
                         </button>
                       )}
                       {currentRole === 'superadmin' ? (
@@ -862,17 +864,19 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Quick Action Buttons on Mobile */}
             <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenSecurityModal();
-                }}
-                className="flex items-center justify-center gap-1.5 p-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg font-medium cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Security Suite</span>
-              </button>
-              {onOpenRbacModal && currentRole !== 'patient' && (
+              {currentRole === 'superadmin' && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenSecurityModal();
+                  }}
+                  className="flex items-center justify-center gap-1.5 p-2 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg font-medium cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Security Suite</span>
+                </button>
+              )}
+              {currentRole === 'superadmin' && onOpenRbacModal && (
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);

@@ -125,10 +125,40 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
   // Multi-Facility Governance State
   const [saProfessionals, setSaProfessionals] = useState<
-    Array<ProfessionalProfile & { credentials: ProfessionalCredential[]; facility_status: string }>
+    Array<
+      ProfessionalProfile & {
+        verification_state?: string;
+        credentials: Array<
+          ProfessionalCredential & {
+            signed_preview_url?: string;
+            signed_download_url?: string;
+            is_expired?: boolean;
+            days_until_expiry?: number | null;
+          }
+        >;
+        facility_status: string;
+      }
+    >
   >([]);
   const [profStatusFilter, setProfStatusFilter] = useState<string>('all');
   const [profRejectNotes, setProfRejectNotes] = useState<Record<string, string>>({});
+  const [saCredPreview, setSaCredPreview] = useState<{
+    title: string;
+    url: string;
+    downloadUrl: string;
+    mime?: string;
+  } | null>(null);
+  const [saReviewActionMsg, setSaReviewActionMsg] = useState<string | null>(null);
+  const [saCalendars, setSaCalendars] = useState<
+    Array<{
+      facility_id: string;
+      facility_name: string;
+      consultation_config: any;
+      practitioners_count: number;
+      availability_rules_count: number;
+      rules: any[];
+    }>
+  >([]);
   const [saCategories, setSaCategories] = useState<{
     professional_categories: ProfessionalCategory[];
     service_categories: PlatformServiceCategory[];
@@ -218,13 +248,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   }, [activeTab]);
 
   useEffect(() => {
-    if (effectiveTab === 'professionals_review') {
+    if (effectiveTab === 'professionals_review' || effectiveTab === 'calendars_overview') {
       setGovernanceLoading(true);
-      api
-        .getSuperAdminProfessionals()
-        .then((res) => setSaProfessionals(res.professionals || []))
-        .catch(() => {})
-        .finally(() => setGovernanceLoading(false));
+      Promise.all([
+        api.getSuperAdminProfessionals().then((res) => setSaProfessionals(res.professionals || [])).catch(() => {}),
+        api.getSuperAdminCalendarsOverview().then((res) => setSaCalendars(res.calendars || [])).catch(() => {}),
+      ]).finally(() => setGovernanceLoading(false));
     } else if (effectiveTab === 'facility_governance') {
       setGovernanceLoading(true);
       api
@@ -406,6 +435,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'tenants', label: 'Facilities & Tenants', icon: Building2 },
             { id: 'klinik_staff', label: 'Klinik Staff & Departments', icon: Users },
             { id: 'professionals_review', label: 'Practitioner Verification', icon: Stethoscope },
+            { id: 'consultation_payments', label: 'Pending Consultation Payments', icon: Wallet },
+            { id: 'calendars_overview', label: 'Global Calendars', icon: Calendar },
             { id: 'facility_governance', label: 'Categories & Services', icon: Layers },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: Briefcase },
             { id: 'centre_rbac', label: 'Centre RBAC & Privacy', icon: ShieldCheck },
@@ -449,6 +480,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       {/* Main View Router based on effectiveTab */}
       {effectiveTab === 'klinik_staff' ? (
         <KlinikStaffDepartmentsAdminView />
+      ) : effectiveTab === 'consultation_payments' ? (
+        <SuperAdminFinanceHub
+          activeSubTab="finance:consultation_payments"
+          onSubTabChange={(sub) => handleTabClick(sub)}
+          pharmacies={pharmacies}
+        />
       ) : effectiveTab === 'finance' || effectiveTab.startsWith('finance:') ? (
         <SuperAdminFinanceHub
           activeSubTab={effectiveTab === 'finance' ? 'finance:dashboard' : effectiveTab}
@@ -624,30 +661,47 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           </div>
         </div>
       ) : effectiveTab === 'professionals_review' ? (
-        /* PRACTITIONER CREDENTIAL VERIFICATION QUEUE */
+        /* PRACTITIONER CREDENTIAL VERIFICATION QUEUE (TWO-TIER + GLOBAL OVERSIGHT) */
         <div className="space-y-4">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">Practitioner Credential Verification Queue</h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Unverified practitioners are hidden from public directories and blocked from accepting bookings until approved here.
+                SuperAdmin regulatory verification &amp; global oversight. First practitioners require SuperAdmin sign-off; approved practitioners show permanent APPROVED status and can be suspended if a licence expires or is found invalid.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
-              {(['all', 'pending_review', 'verified', 'rejected'] as const).map((st) => (
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'PENDING_REVIEW', label: 'Pending Review' },
+                { id: 'ADDITIONAL_INFO_REQUIRED', label: 'Info Required' },
+                { id: 'APPROVED', label: 'Approved' },
+                { id: 'REJECTED', label: 'Rejected' },
+                { id: 'SUSPENDED', label: 'Suspended' },
+                { id: 'EXPIRED_CREDENTIALS', label: 'Expired Licences' },
+              ].map((st) => (
                 <button
-                  key={st}
+                  key={st.id}
                   type="button"
-                  onClick={() => setProfStatusFilter(st)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                    profStatusFilter === st ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                  onClick={() => setProfStatusFilter(st.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                    profStatusFilter === st.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
                   }`}
                 >
-                  {st === 'all' ? 'All' : st.replace('_', ' ').toUpperCase()}
+                  {st.label}
                 </button>
               ))}
             </div>
           </div>
+
+          {saReviewActionMsg && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-center justify-between">
+              <span>{saReviewActionMsg}</span>
+              <button type="button" onClick={() => setSaReviewActionMsg(null)} className="underline font-semibold cursor-pointer">
+                Dismiss
+              </button>
+            </div>
+          )}
 
           {governanceLoading ? (
             <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
@@ -656,90 +710,364 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           ) : (
             <div className="space-y-3">
               {saProfessionals
-                .filter((p) => profStatusFilter === 'all' || p.verification_status === profStatusFilter)
-                .map((prof) => (
-                  <div
-                    key={prof.id}
-                    className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-bold text-slate-900 text-sm">{prof.full_name}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-emerald-700 font-semibold">{prof.category_name}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-slate-600">{prof.facility_name}</span>
-                        <span aria-hidden="true">·</span>
-                        <span
-                          className={`font-bold uppercase text-[11px] ${
-                            prof.verification_status === 'verified'
-                              ? 'text-emerald-700'
-                              : prof.verification_status === 'rejected'
-                              ? 'text-rose-700'
-                              : 'text-amber-700'
-                          }`}
-                        >
-                          {prof.verification_status.replace('_', ' ')}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-600 font-mono">
-                        {prof.licensing_body} · License No: {prof.registration_number} · Fee: KES{' '}
-                        {(prof.consultation_fee_kes || 0).toLocaleString()}
-                      </div>
-                      {prof.credentials && prof.credentials.length > 0 && (
-                        <div className="text-xs text-slate-500 pt-1">
-                          Uploaded Credentials:{' '}
-                          {prof.credentials.map((c) => `${c.document_name} (${c.file_name})`).join(', ')}
-                        </div>
-                      )}
-                      {prof.rejection_reason && (
-                        <div className="text-xs text-rose-700">Rejection Note: {prof.rejection_reason}</div>
-                      )}
-                    </div>
+                .filter((p) => {
+                  if (profStatusFilter === 'all') return true;
+                  const state = p.verification_state || (p.verification_status === 'verified' ? 'APPROVED' : 'PENDING_REVIEW');
+                  if (profStatusFilter === 'EXPIRED_CREDENTIALS') {
+                    return state === 'EXPIRED_CREDENTIALS' || (p.credentials || []).some((c) => c.is_expired);
+                  }
+                  return state === profStatusFilter;
+                })
+                .map((prof) => {
+                  const lifecycleState =
+                    prof.verification_state ||
+                    (prof.verification_status === 'verified'
+                      ? 'APPROVED'
+                      : prof.verification_status === 'rejected'
+                      ? 'REJECTED'
+                      : 'PENDING_REVIEW');
+                  const isApproved = lifecycleState === 'APPROVED' || prof.verification_status === 'verified';
+                  const isSuspended = lifecycleState === 'SUSPENDED';
 
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-                      <input
-                        type="text"
-                        value={profRejectNotes[prof.id] || ''}
-                        onChange={(e) =>
-                          setProfRejectNotes((prev) => ({ ...prev, [prof.id]: e.target.value }))
-                        }
-                        placeholder="Verification / rejection note..."
-                        className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = await api.reviewProfessionalCredentials(prof.id, {
-                            action: 'approve',
-                            notes: profRejectNotes[prof.id] || 'Approved by SuperAdmin',
-                          });
-                          setSaProfessionals((prev) =>
-                            prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
-                          );
-                        }}
-                        className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap"
-                      >
-                        Approve Practitioner
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = await api.reviewProfessionalCredentials(prof.id, {
-                            action: 'reject',
-                            notes: profRejectNotes[prof.id] || 'Incomplete licensing evidence',
-                          });
-                          setSaProfessionals((prev) =>
-                            prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
-                          );
-                        }}
-                        className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap"
-                      >
-                        Reject
-                      </button>
+                  return (
+                    <div
+                      key={prof.id}
+                      className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4"
+                    >
+                      <div className="space-y-2 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-bold text-slate-900 text-sm">{prof.full_name}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-emerald-700 font-semibold">{prof.category_name}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-600">{prof.facility_name}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-bold uppercase text-[11px] ${
+                              isApproved
+                                ? 'text-emerald-700'
+                                : isSuspended || lifecycleState === 'REJECTED' || lifecycleState === 'EXPIRED_CREDENTIALS'
+                                ? 'text-rose-700'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {lifecycleState.replace(/_/g, ' ')}
+                          </span>
+                          {prof.is_first_practitioner && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[11px] font-semibold text-blue-700">First Organisation Practitioner</span>
+                            </>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-600 font-mono tabular-nums">
+                          {prof.licensing_body} · License No: {prof.registration_number} · Fee: KES{' '}
+                          {(prof.consultation_fee_kes || 0).toLocaleString()}
+                        </div>
+
+                        {prof.credentials && prof.credentials.length > 0 && (
+                          <div className="border-t border-slate-100 pt-2 space-y-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                              Uploaded Licensing Credentials
+                            </p>
+                            <div className="divide-y divide-slate-100">
+                              {prof.credentials.map((c) => (
+                                <div key={c.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div>
+                                    <span className="font-semibold text-slate-800">{c.document_name}</span>{' '}
+                                    <span className="text-slate-500 font-mono">({c.file_name})</span>
+                                    {c.expiry_date && (
+                                      <span
+                                        className={`ml-2 font-mono tabular-nums text-[11px] font-semibold ${
+                                          c.is_expired ? 'text-rose-700' : 'text-slate-500'
+                                        }`}
+                                      >
+                                        {c.is_expired
+                                          ? `EXPIRED (${c.expiry_date})`
+                                          : `Exp: ${c.expiry_date}${typeof c.days_until_expiry === 'number' && c.days_until_expiry <= 30 ? ` (${c.days_until_expiry}d left)` : ''}`}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    {c.signed_preview_url && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setSaCredPreview({
+                                            title: `${prof.full_name} · ${c.document_name}`,
+                                            url: c.signed_preview_url!,
+                                            downloadUrl: c.signed_download_url || c.signed_preview_url!,
+                                            mime: c.mime_type,
+                                          })
+                                        }
+                                        className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded font-semibold cursor-pointer whitespace-nowrap"
+                                      >
+                                        Preview
+                                      </button>
+                                    )}
+                                    {c.signed_download_url && (
+                                      <a
+                                        href={c.signed_download_url}
+                                        download={c.file_name}
+                                        className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded font-semibold whitespace-nowrap"
+                                      >
+                                        Download
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {prof.rejection_reason && (
+                          <div className="text-xs text-rose-700">Regulatory / Rejection Note: {prof.rejection_reason}</div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0 min-w-[260px]">
+                        {isApproved ? (
+                          <div className="space-y-2 text-right">
+                            <div className="text-xs font-bold text-emerald-700 font-mono tabular-nums">
+                              ✓ APPROVED · by {prof.verified_by || 'Verifier'}{' '}
+                              {prof.verified_at ? `on ${prof.verified_at.slice(0, 10)}` : ''}
+                            </div>
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <input
+                                type="text"
+                                value={profRejectNotes[prof.id] || ''}
+                                onChange={(e) =>
+                                  setProfRejectNotes((prev) => ({ ...prev, [prof.id]: e.target.value }))
+                                }
+                                placeholder="Reason for suspension (min 5 chars)..."
+                                className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const reason = (profRejectNotes[prof.id] || '').trim();
+                                  if (reason.length < 5) {
+                                    setSaReviewActionMsg('Enter a clear suspension reason (min 5 characters) before suspending.');
+                                    return;
+                                  }
+                                  try {
+                                    const res = await api.reviewProfessionalCredentials(prof.id, {
+                                      action: 'suspend',
+                                      notes: reason,
+                                    });
+                                    setSaProfessionals((prev) =>
+                                      prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                                    );
+                                    setSaReviewActionMsg(`Practitioner ${prof.full_name} suspended.`);
+                                  } catch (err: any) {
+                                    setSaReviewActionMsg(err?.message || 'Failed to suspend practitioner.');
+                                  }
+                                }}
+                                className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Suspend Practitioner
+                              </button>
+                            </div>
+                          </div>
+                        ) : isSuspended ? (
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <input
+                              type="text"
+                              value={profRejectNotes[prof.id] || ''}
+                              onChange={(e) =>
+                                setProfRejectNotes((prev) => ({ ...prev, [prof.id]: e.target.value }))
+                              }
+                              placeholder="Reactivation note..."
+                              className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const res = await api.reviewProfessionalCredentials(prof.id, {
+                                    action: 'reactivate',
+                                    notes: profRejectNotes[prof.id] || 'Reactivated by SuperAdmin after licence check',
+                                  });
+                                  setSaProfessionals((prev) =>
+                                    prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                                  );
+                                  setSaReviewActionMsg(`Practitioner ${prof.full_name} reactivated.`);
+                                } catch (err: any) {
+                                  setSaReviewActionMsg(err?.message || 'Failed to reactivate practitioner.');
+                                }
+                              }}
+                              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              Reactivate Practitioner
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-2 w-full">
+                            <input
+                              type="text"
+                              value={profRejectNotes[prof.id] || ''}
+                              onChange={(e) =>
+                                setProfRejectNotes((prev) => ({ ...prev, [prof.id]: e.target.value }))
+                              }
+                              placeholder="Verification / info request / rejection note..."
+                              className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                            />
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const res = await api.reviewProfessionalCredentials(prof.id, {
+                                      action: 'approve',
+                                      notes: profRejectNotes[prof.id] || 'Approved by SuperAdmin',
+                                    });
+                                    setSaProfessionals((prev) =>
+                                      prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                                    );
+                                    setSaReviewActionMsg(`Practitioner ${prof.full_name} approved.`);
+                                  } catch (err: any) {
+                                    setSaReviewActionMsg(err?.message || 'Failed to approve practitioner.');
+                                  }
+                                }}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Approve Practitioner
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const notes = (profRejectNotes[prof.id] || '').trim() || 'Additional licensing information required';
+                                  try {
+                                    const res = await api.reviewProfessionalCredentials(prof.id, {
+                                      action: 'request_info',
+                                      notes,
+                                    });
+                                    setSaProfessionals((prev) =>
+                                      prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                                    );
+                                    setSaReviewActionMsg(`Requested additional info from ${prof.full_name}.`);
+                                  } catch (err: any) {
+                                    setSaReviewActionMsg(err?.message || 'Failed to request info.');
+                                  }
+                                }}
+                                className="px-3 py-1.5 border border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Request Info
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const notes = (profRejectNotes[prof.id] || '').trim() || 'Incomplete licensing evidence';
+                                  try {
+                                    const res = await api.reviewProfessionalCredentials(prof.id, {
+                                      action: 'reject',
+                                      notes,
+                                    });
+                                    setSaProfessionals((prev) =>
+                                      prev.map((x) => (x.id === prof.id ? { ...x, ...res.professional } : x))
+                                    );
+                                    setSaReviewActionMsg(`Practitioner ${prof.full_name} rejected.`);
+                                  } catch (err: any) {
+                                    setSaReviewActionMsg(err?.message || 'Failed to reject practitioner.');
+                                  }
+                                }}
+                                className="px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
+                  );
+                })}
+            </div>
+          )}
+
+          {saCredPreview && (
+            <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4">
+              <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-5 space-y-3 text-xs">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                  <h3 className="text-sm font-bold text-slate-900">{saCredPreview.title}</h3>
+                  <div className="flex items-center gap-2">
+                    <a
+                      href={saCredPreview.downloadUrl}
+                      download
+                      className="px-3 py-1 bg-slate-900 text-white rounded font-semibold"
+                    >
+                      Download
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setSaCredPreview(null)}
+                      className="px-3 py-1 border border-slate-300 rounded font-semibold cursor-pointer"
+                    >
+                      Close
+                    </button>
                   </div>
-                ))}
+                </div>
+                {saCredPreview.mime && saCredPreview.mime.startsWith('image/') ? (
+                  <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
+                    <img src={saCredPreview.url} alt={saCredPreview.title} className="max-h-[65vh] object-contain" />
+                  </div>
+                ) : (
+                  <iframe
+                    title={saCredPreview.title}
+                    src={saCredPreview.url}
+                    className="w-full h-[70vh] border border-slate-200 rounded-lg"
+                  />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : effectiveTab === 'calendars_overview' ? (
+        /* GLOBAL PRACTITIONER & ORGANISATION CALENDARS OVERVIEW (MODULE 11) */
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Global Practitioner &amp; Organisation Calendars</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Read-only operational overview of company operating hours, slot intervals, holidays, and practitioner availability rules across all Professional Centres.
+              </p>
+            </div>
+          </div>
+          {saCalendars.length === 0 ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              No Professional Centre calendar configurations loaded yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {saCalendars.map((cal) => (
+                <div key={cal.facility_id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div>
+                      <span className="font-bold text-slate-900 text-sm">{cal.facility_name}</span>
+                      <span className="ml-2 text-slate-500 font-mono">
+                        {cal.practitioners_count} practitioners · {cal.availability_rules_count} schedule rules
+                      </span>
+                    </div>
+                    <span className="font-mono tabular-nums text-emerald-700 font-semibold">
+                      Slot: {cal.consultation_config?.slot_duration_minutes || 30} min · Notice:{' '}
+                      {cal.consultation_config?.min_booking_notice_hours ?? 2}h · Advance:{' '}
+                      {cal.consultation_config?.max_advance_booking_days ?? 30}d
+                    </span>
+                  </div>
+                  <div className="text-slate-600">
+                    Operating Hours: <strong className="text-slate-900">{cal.consultation_config?.operating_hours || '08:00 - 18:00'}</strong>
+                    {(cal.consultation_config?.operating_days || []).length > 0 && (
+                      <span> · Days: {(cal.consultation_config.operating_days || []).join(', ')}</span>
+                    )}
+                  </div>
+                  {(cal.consultation_config?.public_holidays || []).length > 0 && (
+                    <div className="text-amber-800 font-mono text-[11px]">
+                      Holidays: {(cal.consultation_config.public_holidays || []).map((h: any) => `${h.date} (${h.name})`).join(', ')}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -1166,6 +1166,9 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/records', (req: AuthedRe
     treatment_plan: String(treatment_plan).trim(),
     follow_up_date,
     follow_up_instructions,
+    is_locked: record_type === 'consultation' ? true : false,
+    completed_at: record_type === 'consultation' ? now : undefined,
+    addenda: [],
     created_at: now,
     updated_at: now,
   };
@@ -1173,6 +1176,261 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/records', (req: AuthedRe
   db.centreClinicalRecords.unshift(record);
   storageManager.saveImmediate();
   res.status(201).json({ success: true, record });
+});
+
+// Strict Database-Layer Immutability Enforcement for Historical Clinical Notes (Module 9)
+centreRbacRouter.all('/api/centre/:facilityId/clinical/records/:recordId', (req: AuthedReq, res: Response) => {
+  const { facilityId, recordId } = req.params;
+  if (req.method === 'GET') {
+    const user = resolveReqUser(req);
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId,
+      category: 'clinical_consultations',
+      action: 'READ',
+      target: { resource_id: recordId },
+      auditOnAllow: true,
+      ...getClientMeta(req),
+    });
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error, code: auth.code });
+    }
+    const db = centreRbacEngine.ensureRbacCollections();
+    const record = db.centreClinicalRecords.find((r) => r.id === recordId && r.facility_id === facilityId);
+    if (!record) return res.status(404).json({ error: 'Clinical record not found.' });
+    return res.json({ record });
+  }
+
+  const user = resolveReqUser(req);
+  if (user) {
+    centreRbacEngine.recordAudit({
+      facility_id: facilityId,
+      user,
+      action: `CLINICAL_RECORD_TAMPER_${req.method}`,
+      resource: 'clinical_consultations',
+      resource_id: recordId,
+      outcome: 'denied',
+      access_scope: 'entire_facility',
+      after_state: { reason: 'Completed clinical notes are append-only and strictly immutable.' },
+      ...getClientMeta(req),
+    });
+  }
+  return res.status(403).json({
+    error:
+      'Immutable Clinical Record Policy: Completed clinical notes cannot be modified or deleted. Create a dated addendum instead.',
+    code: 'IMMUTABLE_CLINICAL_RECORD',
+  });
+});
+
+centreRbacRouter.post('/api/centre/:facilityId/clinical/records/:recordId/addenda', (req: AuthedReq, res: Response) => {
+  const user = resolveReqUser(req);
+  const { facilityId, recordId } = req.params;
+  const { reason_for_correction, addendum_text, diagnosis_update, treatment_plan_update } = req.body || {};
+
+  if (!reason_for_correction || String(reason_for_correction).trim().length < 5) {
+    return res.status(400).json({ error: 'reason_for_correction (minimum 5 characters) is mandatory for an addendum.' });
+  }
+  if (!addendum_text || String(addendum_text).trim().length < 5) {
+    return res.status(400).json({ error: 'addendum_text (minimum 5 characters) is mandatory.' });
+  }
+
+  const db = centreRbacEngine.ensureRbacCollections();
+  const record = db.centreClinicalRecords.find((r) => r.id === recordId && r.facility_id === facilityId);
+  if (!record) return res.status(404).json({ error: 'Clinical record not found.' });
+
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId,
+    category: 'clinical_consultations',
+    action: 'CREATE',
+    target: { patient_id: record.patient_id, appointment_id: record.appointment_id, resource_id: recordId },
+    auditOnAllow: true,
+    ...getClientMeta(req),
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  }
+
+  const myProf = db.professionals.find((p) => p.user_id === user!.id && p.facility_id === facilityId);
+  const addendum = {
+    id: `add-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    record_id: record.id,
+    appointment_id: record.appointment_id,
+    facility_id: facilityId,
+    author_id: myProf?.id || user!.id,
+    author_name: user!.name,
+    author_reg_number: myProf?.registration_number,
+    author_role: auth.context.role_display_name,
+    reason_for_correction: String(reason_for_correction).trim(),
+    addendum_text: String(addendum_text).trim(),
+    diagnosis_update: diagnosis_update ? String(diagnosis_update).trim() : undefined,
+    treatment_plan_update: treatment_plan_update ? String(treatment_plan_update).trim() : undefined,
+    created_at: new Date().toISOString(),
+  };
+
+  if (!Array.isArray(record.addenda)) record.addenda = [];
+  record.addenda.push(addendum);
+  record.is_locked = true;
+
+  centreRbacEngine.recordAudit({
+    facility_id: facilityId,
+    user: user!,
+    action: 'CLINICAL_ADDENDUM_APPENDED',
+    resource: 'clinical_consultations',
+    resource_id: record.id,
+    outcome: 'allowed',
+    access_scope: 'assigned_patients',
+    after_state: { addendum_id: addendum.id, reason: addendum.reason_for_correction },
+    ...getClientMeta(req),
+  });
+
+  storageManager.saveImmediate();
+  res.status(201).json({ success: true, addendum, record });
+});
+
+// Structured Read-Only Client Clinical History Endpoint (Module 8)
+centreRbacRouter.get('/api/centre/:facilityId/clinical/patients/:patientId/history', (req: AuthedReq, res: Response) => {
+  const user = resolveReqUser(req);
+  const { facilityId, patientId } = req.params;
+
+  const auth = centreRbacEngine.authorize({
+    user,
+    facilityId,
+    category: 'patient_records',
+    action: 'READ',
+    target: { patient_id: patientId },
+    auditOnAllow: true,
+    ...getClientMeta(req),
+  });
+  if (!auth.allowed) {
+    return res.status(auth.status).json({ error: auth.error, code: auth.code });
+  }
+
+  const db = centreRbacEngine.ensureRbacCollections();
+  const reg = db.centrePatientRegistrations.find(
+    (p) => p.facility_id === facilityId && (p.id === patientId || p.customer_id === patientId)
+  );
+  const targetCustomerId = reg?.customer_id || patientId;
+  const custProfile = db.customerProfiles?.find(
+    (c) => c.id === targetCustomerId || c.user_id === targetCustomerId || c.id === patientId || c.user_id === patientId
+  );
+  const matchPatientIds = new Set<string>(
+    [patientId, targetCustomerId, reg?.id, reg?.customer_id, custProfile?.id, custProfile?.user_id].filter(
+      (v): v is string => Boolean(v)
+    )
+  );
+
+  const priorAppointments = db.consultationAppointments
+    .filter((a) => a.facility_id === facilityId && matchPatientIds.has(a.customer_id))
+    .sort((a, b) => `${b.scheduled_date} ${b.scheduled_time}`.localeCompare(`${a.scheduled_date} ${a.scheduled_time}`));
+
+  const sessionMap = new Map(
+    db.consultationSessions
+      .filter((s) => s.facility_id === facilityId)
+      .map((s) => [s.appointment_id, s])
+  );
+
+  // Counselling & mental health confidentiality boundary: only expose if mental health discipline OR Clinical Director
+  const isMentalHealthAuthorised =
+    auth.context.role_code === 'clinical_director' ||
+    ['Psychologist', 'Counsellor'].includes(String(auth.context.practitioner_subtype || ''));
+
+  const clinicalNotes = db.centreClinicalRecords
+    .filter((r) => r.facility_id === facilityId && matchPatientIds.has(r.patient_id))
+    .map((r) => ({
+      id: r.id,
+      date: r.created_at,
+      author_name: r.practitioner_name,
+      author_discipline: r.practitioner_subtype || 'Medical Practitioner',
+      record_type: r.record_type,
+      chief_complaint: r.chief_complaint,
+      clinical_findings: r.clinical_findings,
+      diagnosis_summary: r.diagnosis_summary,
+      treatment_plan: r.treatment_plan,
+      follow_up_date: r.follow_up_date,
+      follow_up_instructions: r.follow_up_instructions,
+      is_locked: true,
+      addenda: r.addenda || [],
+    }));
+
+  const consultationEntries = priorAppointments.map((a) => {
+    const sess = sessionMap.get(a.id);
+    const isCounsellingAppt = /psycholog|counsell|mental/i.test(a.professional_category || '');
+    const redactNarrative = isCounsellingAppt && !isMentalHealthAuthorised;
+    return {
+      appointment_id: a.id,
+      appointment_number: a.appointment_number,
+      scheduled_date: a.scheduled_date,
+      scheduled_time: a.scheduled_time,
+      consultation_mode: a.consultation_mode,
+      status: a.status,
+      practitioner_name: a.professional_name,
+      practitioner_category: a.professional_category,
+      practitioner_reg_number: a.professional_reg_number,
+      presenting_complaint: redactNarrative ? 'Confidential mental health consultation' : a.reason_notes || sess?.chief_complaint,
+      diagnosis_summary: redactNarrative ? undefined : sess?.diagnosis_summary,
+      treatment_plan: redactNarrative ? undefined : sess?.treatment_plan,
+      customer_summary: redactNarrative ? undefined : a.customer_summary,
+      recommendations: redactNarrative ? [] : a.recommendations || [],
+      follow_up_date: a.follow_up_date,
+      follow_up_notes: redactNarrative ? undefined : a.follow_up_notes,
+      confidentiality_restricted: redactNarrative,
+      is_locked: a.status === 'completed',
+      addenda: redactNarrative ? [] : sess?.addenda || [],
+      recorded_at: a.completed_at || a.updated_at,
+    };
+  });
+
+  const prescriptions = [
+    ...db.centrePrescriptions.filter(
+      (rx) => rx.facility_id === facilityId && matchPatientIds.has(rx.patient_id)
+    ),
+    ...(db.consultationPrescriptions || [])
+      .filter((rx) => rx.facility_id === facilityId && matchPatientIds.has(rx.patient_id))
+      .map((rx) => ({
+        id: rx.id,
+        prescription_reference: rx.prescription_reference,
+        verification_code: rx.verification_code,
+        prescriber_name: rx.practitioner_name,
+        diagnosis_indication: rx.diagnosis_indication,
+        medications: rx.medications,
+        issued_at: rx.issued_at,
+        status: rx.status,
+      })),
+  ];
+
+  const labRequests = db.centreLabRequests.filter(
+    (l) => l.facility_id === facilityId && matchPatientIds.has(l.patient_id)
+  );
+
+  const counsellingRecords = isMentalHealthAuthorised
+    ? db.centreCounsellingRecords.filter(
+        (c) => c.facility_id === facilityId && matchPatientIds.has(c.patient_id)
+      )
+    : [];
+
+  res.json({
+    read_only: true,
+    patient_summary: {
+      id: reg?.id || targetCustomerId,
+      full_name: reg?.full_name || custProfile?.full_name || priorAppointments[0]?.customer_name || 'Client',
+      phone: reg?.phone || custProfile?.phone || priorAppointments[0]?.customer_phone,
+      email: reg?.email || custProfile?.email || priorAppointments[0]?.customer_email,
+      date_of_birth: reg?.date_of_birth || custProfile?.dob,
+      gender: reg?.gender || custProfile?.gender,
+      allergies: custProfile?.allergies || [],
+      chronic_conditions: custProfile?.chronic_conditions || [],
+      vitals: reg?.intake_vitals || null,
+    },
+    consultation_history: consultationEntries,
+    clinical_records: clinicalNotes,
+    prescriptions,
+    lab_requests: labRequests,
+    counselling_records: counsellingRecords,
+    counselling_access_notice: isMentalHealthAuthorised
+      ? 'Authorised counselling/mental health access logged to immutable audit trail.'
+      : 'Sensitive counselling and mental health narratives are withheld outside authorised mental health scope.',
+  });
 });
 
 centreRbacRouter.get('/api/centre/:facilityId/clinical/prescriptions', (req: AuthedReq, res: Response) => {
@@ -1432,6 +1690,50 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/counselling', (req: Auth
   db.centreCounsellingRecords.unshift(note);
   storageManager.saveImmediate();
   res.status(201).json({ success: true, counselling_record: note });
+});
+
+// Strict Database-Layer Immutability Enforcement for Counselling Notes (Module 9)
+centreRbacRouter.all('/api/centre/:facilityId/clinical/counselling/:recordId', (req: AuthedReq, res: Response) => {
+  const { facilityId, recordId } = req.params;
+  if (req.method === 'GET') {
+    const user = resolveReqUser(req);
+    const auth = centreRbacEngine.authorize({
+      user,
+      facilityId,
+      category: 'counselling_therapy',
+      action: 'READ',
+      target: { resource_id: recordId },
+      auditOnAllow: true,
+      ...getClientMeta(req),
+    });
+    if (!auth.allowed) {
+      return res.status(auth.status).json({ error: auth.error, code: auth.code });
+    }
+    const db = centreRbacEngine.ensureRbacCollections();
+    const record = db.centreCounsellingRecords.find((c) => c.id === recordId && c.facility_id === facilityId);
+    if (!record) return res.status(404).json({ error: 'Counselling record not found.' });
+    return res.json({ counselling_record: record });
+  }
+
+  const user = resolveReqUser(req);
+  if (user) {
+    centreRbacEngine.recordAudit({
+      facility_id: facilityId,
+      user,
+      action: `COUNSELLING_RECORD_TAMPER_${req.method}`,
+      resource: 'counselling_therapy',
+      resource_id: recordId,
+      outcome: 'denied',
+      access_scope: 'entire_facility',
+      after_state: { reason: 'Completed counselling notes are strictly immutable.' },
+      ...getClientMeta(req),
+    });
+  }
+  return res.status(403).json({
+    error:
+      'Immutable Clinical Record Policy: Completed counselling notes cannot be modified or deleted.',
+    code: 'IMMUTABLE_CLINICAL_RECORD',
+  });
 });
 
 // ==========================================

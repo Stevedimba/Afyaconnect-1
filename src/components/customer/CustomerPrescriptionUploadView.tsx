@@ -45,6 +45,8 @@ import {
   CustomerOrder,
   DeliveryTask,
   UserSession,
+  ConsultationPrescriptionPdfRecord,
+  PrescriptionFulfilmentRequest,
 } from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
@@ -77,10 +79,19 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
   const [dependants, setDependants] = useState<CustomerDependant[]>([]);
-  const [activeTab, setActiveTab] = useState<'upload' | 'history'>(
+  const [digitalPrescriptions, setDigitalPrescriptions] = useState<ConsultationPrescriptionPdfRecord[]>([]);
+  const [fulfilmentRequests, setFulfilmentRequests] = useState<PrescriptionFulfilmentRequest[]>([]);
+  const [activeTab, setActiveTab] = useState<'upload' | 'history' | 'digital'>(
     targetTicketId ? 'history' : initialMode || 'upload'
   );
   const [selectedTicketForReview, setSelectedTicketForReview] = useState<PrescriptionTicket | null>(null);
+  const [shareRxTarget, setShareRxTarget] = useState<ConsultationPrescriptionPdfRecord | null>(null);
+  const [sharePharmacyId, setSharePharmacyId] = useState<string>(allPharmacies.find((p) => p.facility_type !== 'professional_centre')?.id || allPharmacies[0]?.id || '');
+  const [sharePharmacySearch, setSharePharmacySearch] = useState('');
+  const [shareMode, setShareMode] = useState<'delivery' | 'collection'>('delivery');
+  const [shareAddress, setShareAddress] = useState(customer?.physical_address || `${customer?.town || 'Westlands'}, ${customer?.county || 'Nairobi'}`);
+  const [shareConsent, setShareConsent] = useState(false);
+  const [sharingRx, setSharingRx] = useState(false);
 
   // Upload Form State
   const [patientTarget, setPatientTarget] = useState<'self' | string>('self');
@@ -163,12 +174,13 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
   const loadPrescriptionData = async () => {
     try {
-      const [rxList, tktRes, deps, ordList, taskList] = await Promise.all([
+      const [rxList, tktRes, deps, ordList, taskList, digitalRes] = await Promise.all([
         api.getCustomerPrescriptions(currentUser.id).catch(() => []),
         api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
         api.getCustomerDependants(currentUser.id).catch(() => []),
         api.getCustomerOrders(currentUser.id).catch(() => []),
         api.getDeliveryTasks().catch(() => []),
+        api.getCustomerConsultationPrescriptions(currentUser.id).catch(() => ({ prescriptions: [], fulfilment_requests: [] })),
       ]);
       setPrescriptions(rxList);
       const tktList: PrescriptionTicket[] = tktRes.tickets || [];
@@ -176,6 +188,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setDependants(deps);
       setOrders(Array.isArray(ordList) ? ordList : []);
       setDeliveryTasks(Array.isArray(taskList) ? taskList : []);
+      setDigitalPrescriptions(digitalRes.prescriptions || []);
+      setFulfilmentRequests(digitalRes.fulfilment_requests || []);
 
       if (tktList.length > 0) {
         const deepLinked = targetTicketId
@@ -189,6 +203,65 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       }
     } catch (err) {
       console.error('Failed to load prescriptions:', err);
+    }
+  };
+
+  const handleDownloadDigitalRxPdf = async (rx: ConsultationPrescriptionPdfRecord) => {
+    try {
+      const res = await fetch(api.getPrescriptionPdfUrl(rx.id), {
+        headers: {
+          'x-user-id': currentUser.id,
+          'x-user-role': currentUser.role || 'patient',
+          'x-customer-id': currentUser.id,
+        },
+      });
+      if (!res.ok) throw new Error('Failed to download prescription PDF.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = rx.pdf_file_name || `${rx.prescription_reference}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Unable to download PDF.');
+    }
+  };
+
+  const handleShareRxWithPharmacy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shareRxTarget) return;
+    if (!sharePharmacyId) {
+      setErrorMessage('Please choose a pharmacy to fulfil this prescription.');
+      return;
+    }
+    if (!shareConsent) {
+      setErrorMessage('Please confirm consent to share this prescription document with the selected pharmacy.');
+      return;
+    }
+    setSharingRx(true);
+    setErrorMessage(null);
+    try {
+      const res = await api.sharePrescriptionWithPharmacy(
+        shareRxTarget.id,
+        {
+          pharmacy_id: sharePharmacyId,
+          consent_granted: true,
+          fulfilment_mode: shareMode,
+          delivery_address: shareMode === 'delivery' ? shareAddress : undefined,
+        },
+        currentUser.id
+      );
+      setUploadNotice(res.message);
+      setShareRxTarget(null);
+      setShareConsent(false);
+      await loadPrescriptionData();
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to share prescription with pharmacy.');
+    } finally {
+      setSharingRx(false);
     }
   };
 
@@ -628,10 +701,10 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setActiveTab('upload')}
-            className={`py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'upload'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -640,8 +713,18 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
             + Upload New Prescription
           </button>
           <button
+            onClick={() => setActiveTab('digital')}
+            className={`py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'digital'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            Digital Consultation Rx ({digitalPrescriptions.length})
+          </button>
+          <button
             onClick={() => setActiveTab('history')}
-            className={`py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`py-2 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'history'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -806,6 +889,242 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
             <span>{isUploading ? 'Submitting to Dispensary...' : 'Submit Prescription for Pharmacist Review'}</span>
           </button>
         </form>
+      )}
+
+      {/* TAB 1B: DIGITAL CONSULTATION PRESCRIPTIONS (MODULE 3) */}
+      {activeTab === 'digital' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Issued Digital Consultation Prescriptions</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Download verified PDF prescriptions issued during clinical consultations or explicitly share them with a registered pharmacy of your choice. Clinical consultation notes remain private.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadPrescriptionData}
+              className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {digitalPrescriptions.length === 0 ? (
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500 space-y-2">
+              <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="font-semibold text-slate-800">No digital consultation prescriptions yet</div>
+              <p>When a licensed prescriber issues a prescription during a consultation, it will appear here for PDF download and pharmacy fulfilment.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {digitalPrescriptions.map((rx) => {
+                const shares = fulfilmentRequests.filter((f) => f.prescription_id === rx.id);
+                return (
+                  <div key={rx.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono font-bold text-slate-900">{rx.prescription_reference}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono text-emerald-700 font-semibold">Code: {rx.verification_code}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-500 tabular-nums">{new Date(rx.issued_at).toLocaleDateString()}</span>
+                        </div>
+                        <div className="text-xs text-slate-700">
+                          <strong>{rx.practitioner_name}</strong> ({rx.practitioner_category}, Reg: {rx.practitioner_reg_number}) · {rx.facility_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">Indication: {rx.diagnosis_indication}</div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadDigitalRxPdf(rx)}
+                          className="px-3.5 py-2 border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShareRxTarget(rx);
+                            setShareConsent(false);
+                            setSharePharmacySearch('');
+                          }}
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Share with Pharmacy</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                            <th className="py-1.5 pr-3">Medication</th>
+                            <th className="py-1.5 pr-3">Dosage</th>
+                            <th className="py-1.5 pr-3">Frequency</th>
+                            <th className="py-1.5 pr-3">Duration</th>
+                            <th className="py-1.5 pr-3">Qty</th>
+                            <th className="py-1.5">Instructions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {rx.medications.map((m, idx) => (
+                            <tr key={idx}>
+                              <td className="py-2 pr-3 font-semibold text-slate-900">{m.medicine_name}</td>
+                              <td className="py-2 pr-3 text-slate-700">{m.dosage}</td>
+                              <td className="py-2 pr-3 text-slate-700">{m.frequency}</td>
+                              <td className="py-2 pr-3 text-slate-700">{m.duration}</td>
+                              <td className="py-2 pr-3 tabular-nums">{m.quantity || '—'}</td>
+                              <td className="py-2 text-slate-600">{m.additional_instructions || m.refill_instructions || '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {shares.length > 0 && (
+                      <div className="pt-3 border-t border-slate-100 space-y-2">
+                        <div className="text-[11px] font-bold uppercase text-slate-500">Shared Pharmacy Fulfilment Tracking</div>
+                        {shares.map((sh) => (
+                          <div key={sh.id} className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                            <div>
+                              <span className="font-bold text-slate-900">{sh.target_pharmacy_name}</span>
+                              <span className="text-slate-500 ml-2 font-mono">({sh.request_reference})</span>
+                              {sh.ticket_id && (
+                                <span className="ml-2 font-mono text-[11px] text-emerald-700">Ticket: {sh.ticket_id}</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-emerald-700 uppercase text-[11px]">{sh.status}</span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('history')}
+                                className="px-2.5 py-1 border border-slate-300 bg-white rounded-md text-[11px] font-semibold cursor-pointer"
+                              >
+                                View Ticket
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {shareRxTarget && (
+            <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-xl border border-slate-200 max-w-lg w-full p-6 space-y-4 shadow-xl">
+                <div className="flex items-start justify-between pb-2 border-b border-slate-200">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Share Digital Prescription with Pharmacy</h3>
+                    <p className="text-xs text-slate-500">{shareRxTarget.prescription_reference} · Only prescription details are shared</p>
+                  </div>
+                  <button type="button" onClick={() => setShareRxTarget(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                    <XCircle className="w-5 h-5" />
+                  </button>
+                </div>
+                <form onSubmit={handleShareRxWithPharmacy} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Search &amp; Select Registered Pharmacy</label>
+                    <input
+                      type="text"
+                      value={sharePharmacySearch}
+                      onChange={(e) => setSharePharmacySearch(e.target.value)}
+                      placeholder="Filter pharmacy by name or county..."
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-lg mb-2"
+                    />
+                    <select
+                      value={sharePharmacyId}
+                      onChange={(e) => setSharePharmacyId(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      required
+                    >
+                      {allPharmacies
+                        .filter((p) => p.facility_type !== 'professional_centre')
+                        .filter((p) =>
+                          !sharePharmacySearch.trim() ||
+                          p.name.toLowerCase().includes(sharePharmacySearch.toLowerCase()) ||
+                          (p.county || '').toLowerCase().includes(sharePharmacySearch.toLowerCase())
+                        )
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} — {p.county || 'Nairobi'}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShareMode('delivery')}
+                      className={`py-2 rounded-lg border font-semibold cursor-pointer ${
+                        shareMode === 'delivery' ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'border-slate-200'
+                      }`}
+                    >
+                      Doorstep Delivery
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShareMode('collection')}
+                      className={`py-2 rounded-lg border font-semibold cursor-pointer ${
+                        shareMode === 'collection' ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'border-slate-200'
+                      }`}
+                    >
+                      Pharmacy Pickup
+                    </button>
+                  </div>
+
+                  {shareMode === 'delivery' && (
+                    <input
+                      type="text"
+                      value={shareAddress}
+                      onChange={(e) => setShareAddress(e.target.value)}
+                      placeholder="Delivery Address"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      required
+                    />
+                  )}
+
+                  <label className="flex items-start gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={shareConsent}
+                      onChange={(e) => setShareConsent(e.target.checked)}
+                      className="mt-0.5"
+                      required
+                    />
+                    <span className="text-[11px] text-slate-700">
+                      I explicitly consent to share this signed digital prescription PDF ({shareRxTarget.prescription_reference}) with the selected pharmacy for medication quotation and dispensing. Private clinical consultation notes will NOT be disclosed.
+                    </span>
+                  </label>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => setShareRxTarget(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={sharingRx || !shareConsent}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
+                    >
+                      {sharingRx ? 'Sharing...' : 'Confirm & Share Rx'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {/* TAB 2: PRESCRIPTION HISTORY & QUOTATION REVIEW */}

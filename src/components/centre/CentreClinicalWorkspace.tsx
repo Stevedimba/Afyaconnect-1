@@ -151,6 +151,16 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
     duration_minutes: '30',
   });
 
+  // Clinical Record Addendum modal (Module 9)
+  const [addendumRecordTarget, setAddendumRecordTarget] = useState<CentreClinicalRecord | null>(null);
+  const [addendumForm, setAddendumForm] = useState({
+    reason_for_correction: '',
+    addendum_text: '',
+    diagnosis_update: '',
+    treatment_plan_update: '',
+  });
+  const [addendumSubmitting, setAddendumSubmitting] = useState(false);
+
   const canReadPatients = can('patient_registration', 'READ') || can('patient_records', 'READ');
   const canCreatePatient = can('patient_registration', 'CREATE');
   const canUpdateTriage = can('patient_records', 'UPDATE') || can('patient_records', 'CREATE');
@@ -753,22 +763,80 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               ) : (
                 <div className="space-y-3">
                   {clinicalRecords.map((rec) => (
-                    <div key={rec.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
+                    <div key={rec.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                         <div>
-                          <p className="font-bold text-slate-900 text-sm">{rec.patient_name}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold text-slate-900 text-sm">{rec.patient_name}</p>
+                            <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                              <Lock className="w-3 h-3 text-slate-500" />
+                              Immutable Clinical Record · Locked
+                            </span>
+                          </div>
                           <p className="text-[11px] text-slate-500">
                             By {rec.practitioner_name} {rec.practitioner_subtype ? `(${rec.practitioner_subtype})` : ''} · {rec.created_at.slice(0, 16).replace('T', ' ')}
                           </p>
                         </div>
-                        <span className="font-mono text-[11px] font-semibold text-emerald-700">
-                          {rec.icd10_code || 'No ICD-10'} · {rec.record_type.replace(/_/g, ' ')}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-emerald-700">
+                            {rec.icd10_code || 'No ICD-10'} · {rec.record_type.replace(/_/g, ' ')}
+                          </span>
+                          {canCreateEncounters && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddendumRecordTarget(rec);
+                                setAddendumForm({
+                                  reason_for_correction: '',
+                                  addendum_text: '',
+                                  diagnosis_update: '',
+                                  treatment_plan_update: '',
+                                });
+                              }}
+                              className="px-2.5 py-1 border border-slate-300 hover:bg-slate-50 text-slate-800 rounded font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              + Add Dated Addendum
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <p><strong className="text-slate-800">Chief Complaint:</strong> {rec.chief_complaint}</p>
                       <p><strong className="text-slate-800">Diagnosis Summary:</strong> {rec.diagnosis_summary}</p>
                       <p><strong className="text-slate-800">Clinical Notes:</strong> {rec.confidential_clinical_notes}</p>
                       <p><strong className="text-slate-800">Treatment Plan:</strong> {rec.treatment_plan}</p>
+                      {rec.addenda && rec.addenda.length > 0 && (
+                        <div className="border-t border-slate-200 pt-2.5 space-y-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                            Signed Clinical Addenda ({rec.addenda.length})
+                          </p>
+                          <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                            {rec.addenda.map((ad) => (
+                              <div key={ad.id} className="p-2.5 space-y-1 text-[11px]">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500 font-mono tabular-nums">
+                                  <span>
+                                    {ad.author_name} {ad.author_reg_number ? `(${ad.author_reg_number})` : ''}
+                                  </span>
+                                  <span>{ad.created_at.slice(0, 16).replace('T', ' ')}</span>
+                                </div>
+                                <p className="text-slate-700">
+                                  <strong>Reason:</strong> {ad.reason_for_correction}
+                                </p>
+                                <p className="text-slate-900">{ad.addendum_text}</p>
+                                {ad.diagnosis_update && (
+                                  <p className="text-slate-700">
+                                    <strong>Diagnosis Update:</strong> {ad.diagnosis_update}
+                                  </p>
+                                )}
+                                {ad.treatment_plan_update && (
+                                  <p className="text-slate-700">
+                                    <strong>Treatment Update:</strong> {ad.treatment_plan_update}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -939,9 +1007,15 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     <div key={rec.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                         <div>
-                          <p className="font-bold text-slate-900 text-sm">
-                            {rec.patient_name} · Session #{rec.session_number}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold text-slate-900 text-sm">
+                              {rec.patient_name} · Session #{rec.session_number}
+                            </p>
+                            <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                              <Lock className="w-3 h-3 text-slate-500" />
+                              Immutable Therapy Record
+                            </span>
+                          </div>
                           <p className="text-[11px] text-slate-500">
                             {rec.clinician_name} · {rec.modality.replace(/_/g, ' ')}
                           </p>
@@ -1645,6 +1719,109 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 </button>
                 <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg font-semibold cursor-pointer">
                   Grant Audited Override
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: APPEND DATED CLINICAL ADDENDUM (MODULE 9) */}
+      {addendumRecordTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Append Dated Clinical Addendum · {addendumRecordTarget.patient_name}
+                </h3>
+                <p className="text-slate-500">
+                  Original signed record remains permanently locked. Amendments are appended chronologically.
+                </p>
+              </div>
+              <button type="button" onClick={() => setAddendumRecordTarget(null)} className="text-slate-500 cursor-pointer">
+                Close
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!addendumRecordTarget) return;
+                setAddendumSubmitting(true);
+                setErrorMsg(null);
+                try {
+                  await api.appendClinicalRecordAddendum(facilityId, addendumRecordTarget.id, {
+                    reason_for_correction: addendumForm.reason_for_correction.trim(),
+                    addendum_text: addendumForm.addendum_text.trim(),
+                    diagnosis_update: addendumForm.diagnosis_update.trim() || undefined,
+                    treatment_plan_update: addendumForm.treatment_plan_update.trim() || undefined,
+                  });
+                  setAddendumRecordTarget(null);
+                  notify('Dated clinical addendum permanently appended.');
+                  loadWorkspace();
+                } catch (err: any) {
+                  setErrorMsg(err?.message || 'Failed to append clinical addendum.');
+                } finally {
+                  setAddendumSubmitting(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block font-semibold mb-1">Reason for Correction / Amendment *</label>
+                <input
+                  required
+                  minLength={5}
+                  value={addendumForm.reason_for_correction}
+                  onChange={(e) => setAddendumForm({ ...addendumForm, reason_for_correction: e.target.value })}
+                  placeholder="e.g. Updated lab culture sensitivity received..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Addendum Note *</label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  value={addendumForm.addendum_text}
+                  onChange={(e) => setAddendumForm({ ...addendumForm, addendum_text: e.target.value })}
+                  placeholder="Enter timestamped addendum findings..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Diagnosis Clarification (Optional)</label>
+                  <input
+                    value={addendumForm.diagnosis_update}
+                    onChange={(e) => setAddendumForm({ ...addendumForm, diagnosis_update: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Treatment Plan Clarification (Optional)</label>
+                  <input
+                    value={addendumForm.treatment_plan_update}
+                    onChange={(e) => setAddendumForm({ ...addendumForm, treatment_plan_update: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAddendumRecordTarget(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addendumSubmitting}
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Append Signed Addendum
                 </button>
               </div>
             </form>

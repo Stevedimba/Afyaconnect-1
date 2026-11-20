@@ -22504,7 +22504,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-19T23:27:53.234Z"
+      "updated_at": "2026-11-20T01:43:48.835Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -22562,7 +22562,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-19T23:27:53.234Z"
+      "updated_at": "2026-11-20T01:43:48.835Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -22758,6 +22758,35 @@
           ],
           "scope": "entire_facility",
           "clinical_restricted": false
+        },
+        {
+          "category": "credential_upload",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "credential_review",
+          "actions": [
+            "READ",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "availability_update",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
         }
       ]
     },
@@ -22918,6 +22947,35 @@
           ],
           "scope": "entire_facility",
           "clinical_restricted": false
+        },
+        {
+          "category": "credential_upload",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "credential_review",
+          "actions": [
+            "READ",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "availability_update",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
         }
       ]
     },
@@ -23044,6 +23102,35 @@
           "category": "audit_logs",
           "actions": [
             "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "credential_upload",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "credential_review",
+          "actions": [
+            "READ",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "availability_update",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
           ],
           "scope": "entire_facility",
           "clinical_restricted": false
@@ -23258,6 +23345,27 @@
           ],
           "scope": "own_records",
           "clinical_restricted": false
+        },
+        {
+          "category": "credential_upload",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "own_records",
+          "clinical_restricted": false,
+          "notes": "Self-service credential uploads & status view only"
+        },
+        {
+          "category": "availability_update",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "own_records",
+          "clinical_restricted": false,
+          "notes": "Self-service availability within company rules only"
         }
       ]
     },
@@ -24155,5 +24263,2192 @@
   "centreLabRequests": [],
   "centreCounsellingRecords": [],
   "corporateWellnessPackages": [],
-  "centreRbacAuditLogs": []
+  "centreRbacAuditLogs": [],
+  "consultationPaymentSubmissions": [],
+  "suspiciousPaymentFlags": [],
+  "consultationPrescriptions": [],
+  "prescriptionFulfilmentRequests": [],
+  "klinikDepartments": [
+    {
+      "id": "dept-business-development",
+      "code": "business_development",
+      "name": "Business Development",
+      "mandate": "Acquire, onboard and grow AfyaConnect's commercial ecosystem.",
+      "responsibilities": [
+        "Identify and acquire pharmacies and professional healthcare facilities.",
+        "Identify corporate clients, employers, NGOs and institutional partners.",
+        "Manage prospective facility and corporate client pipelines.",
+        "Conduct product demonstrations and manage commercial negotiations.",
+        "Coordinate commercial agreements and onboarding handovers to Customer Success.",
+        "Manage strategic partnerships and monitor acquisition revenue growth.",
+        "Identify opportunities for new service categories and track commercial targets."
+      ],
+      "access_summary": [
+        "View and manage assigned CRM leads.",
+        "Create prospective facility records and manage commercial opportunities.",
+        "Submit new facility acquisition requests and commercial handovers.",
+        "View authorised commercial contracts, sales dashboards & BD reports."
+      ],
+      "restrictions": [
+        "Cannot independently approve facility clinical accreditation.",
+        "Cannot modify pharmacy operational records.",
+        "Cannot approve payments or issue financial refunds.",
+        "Cannot change platform-wide pricing.",
+        "Cannot access confidential clinical records."
+      ],
+      "kpi_definitions": [
+        {
+          "key": "new_facilities_acquired",
+          "label": "New Facilities Acquired",
+          "unit": "count",
+          "target_label": "Monthly target"
+        },
+        {
+          "key": "qualified_leads",
+          "label": "Qualified Leads",
+          "unit": "count",
+          "target_label": "Active pipeline"
+        },
+        {
+          "key": "conversion_rate_pct",
+          "label": "Lead-to-Facility Conversion Rate",
+          "unit": "%",
+          "target_label": ">= 25%"
+        },
+        {
+          "key": "new_corporate_accounts",
+          "label": "New Corporate Accounts",
+          "unit": "count",
+          "target_label": "Active orgs"
+        },
+        {
+          "key": "acquired_account_revenue_kes",
+          "label": "Revenue from Acquired Accounts",
+          "unit": "KES",
+          "target_label": "Monthly recurring"
+        },
+        {
+          "key": "partnerships_signed",
+          "label": "Partnership Agreements Signed",
+          "unit": "count",
+          "target_label": "Signed contracts"
+        },
+        {
+          "key": "customer_acquisition_cost_kes",
+          "label": "Customer Acquisition Cost (CAC)",
+          "unit": "KES",
+          "target_label": "Per acquired account"
+        }
+      ],
+      "status": "active",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dept-customer-success",
+      "code": "customer_success",
+      "name": "Customer Success",
+      "mandate": "Ensure facilities, corporate clients and customers successfully adopt and continuously use AfyaConnect.",
+      "responsibilities": [
+        "Manage facility onboarding after commercial handover from Business Development.",
+        "Support facility administrators and their staff.",
+        "Manage customer enquiries and complaints.",
+        "Monitor facility activation, adoption, retention and service satisfaction.",
+        "Coordinate customer training and account reviews.",
+        "Escalate unresolved operational issues to Pharmacy Operations, Logistics, or Clinical Governance.",
+        "Identify opportunities for customer upgrades and additional services."
+      ],
+      "access_summary": [
+        "View facility profiles and onboarding status.",
+        "Access, create, assign and escalate customer support tickets.",
+        "Communicate with facilities and customers and manage training schedules.",
+        "View service usage analytics, CSAT reports & issue resolution timelines."
+      ],
+      "restrictions": [
+        "Cannot approve clinical decisions.",
+        "Cannot modify prescriptions or dispensing records.",
+        "Cannot independently approve financial refunds.",
+        "Cannot alter pharmacy stock records.",
+        "Cannot change facility subscription pricing."
+      ],
+      "kpi_definitions": [
+        {
+          "key": "facility_activation_rate_pct",
+          "label": "Facility Activation Rate",
+          "unit": "%",
+          "target_label": ">= 85%"
+        },
+        {
+          "key": "csat_score_pct",
+          "label": "Customer Satisfaction (CSAT)",
+          "unit": "%",
+          "target_label": ">= 90%"
+        },
+        {
+          "key": "first_response_minutes",
+          "label": "First Response Time",
+          "unit": "mins",
+          "target_label": "<= 15 mins"
+        },
+        {
+          "key": "ticket_resolution_hours",
+          "label": "Ticket Resolution Time",
+          "unit": "hrs",
+          "target_label": "<= 24 hrs"
+        },
+        {
+          "key": "customer_retention_rate_pct",
+          "label": "Customer Retention Rate",
+          "unit": "%",
+          "target_label": ">= 92%"
+        },
+        {
+          "key": "facility_adoption_rate_pct",
+          "label": "Facility Adoption Rate",
+          "unit": "%",
+          "target_label": ">= 80%"
+        },
+        {
+          "key": "onboarded_facilities_count",
+          "label": "Successfully Onboarded Facilities",
+          "unit": "count",
+          "target_label": "Cumulative active"
+        }
+      ],
+      "status": "active",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dept-pharmacy-operations",
+      "code": "pharmacy_operations",
+      "name": "Pharmacy Operations",
+      "mandate": "Oversee the operational performance, compliance and service quality of pharmacies operating on AfyaConnect.",
+      "responsibilities": [
+        "Monitor registered pharmacy facilities and operational readiness.",
+        "Coordinate pharmacy onboarding operational requirements and training.",
+        "Monitor prescription fulfilment workflows, clarification workflows & medicine order processing.",
+        "Monitor pharmacy inventory operations and service-level agreements.",
+        "Investigate pharmacy service complaints, coordinate operational audits & escalate violations."
+      ],
+      "access_summary": [
+        "View pharmacy facility profiles, operational dashboards & stock summaries.",
+        "Monitor order and fulfilment statuses and review pharmacy performance.",
+        "Assign operational investigations, manage operational tickets & flag facilities."
+      ],
+      "restrictions": [
+        "Cannot independently alter clinical prescriptions.",
+        "Cannot override a pharmacist's professional decisions.",
+        "Cannot access unrestricted patient clinical records.",
+        "Cannot approve clinical accreditation.",
+        "Cannot initiate or approve financial disbursements."
+      ],
+      "kpi_definitions": [
+        {
+          "key": "pharmacy_activation_rate_pct",
+          "label": "Pharmacy Activation Rate",
+          "unit": "%",
+          "target_label": ">= 90%"
+        },
+        {
+          "key": "order_fulfilment_rate_pct",
+          "label": "Order Fulfilment Rate",
+          "unit": "%",
+          "target_label": ">= 95%"
+        },
+        {
+          "key": "avg_fulfilment_minutes",
+          "label": "Average Fulfilment Time",
+          "unit": "mins",
+          "target_label": "<= 35 mins"
+        },
+        {
+          "key": "rx_processing_minutes",
+          "label": "Prescription Processing Time",
+          "unit": "mins",
+          "target_label": "<= 15 mins"
+        },
+        {
+          "key": "order_cancellation_rate_pct",
+          "label": "Order Cancellation Rate",
+          "unit": "%",
+          "target_label": "<= 3%"
+        },
+        {
+          "key": "operational_compliance_pct",
+          "label": "Pharmacy Operational Compliance",
+          "unit": "%",
+          "target_label": ">= 96%"
+        },
+        {
+          "key": "pharmacy_complaints_count",
+          "label": "Pharmacy Service Complaints",
+          "unit": "count",
+          "target_label": "Open / resolved"
+        }
+      ],
+      "status": "active",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dept-logistics-operations",
+      "code": "logistics_operations",
+      "name": "Logistics Operations",
+      "mandate": "Manage and monitor medicine delivery and other approved logistics workflows across AfyaConnect.",
+      "responsibilities": [
+        "Coordinate medicine delivery operations and delivery partner onboarding/allocation.",
+        "Monitor delivery requests, assign deliveries to available partners & track progress.",
+        "Monitor failed and delayed deliveries and coordinate escalations with Customer Success.",
+        "Manage proof-of-delivery (POD) records and monitor delivery partner performance."
+      ],
+      "access_summary": [
+        "View approved delivery orders and fulfilment-scoped delivery addresses/contact info.",
+        "Assign and reassign delivery partners and update delivery statuses.",
+        "Record delivery exceptions, review POD records & generate logistics reports."
+      ],
+      "restrictions": [
+        "Cannot approve prescriptions.",
+        "Cannot modify medicine orders or prescribed quantities.",
+        "Cannot independently authorise refunds.",
+        "Cannot access unrelated patient clinical records.",
+        "Cannot modify pharmacy inventory records."
+      ],
+      "kpi_definitions": [
+        {
+          "key": "successful_delivery_rate_pct",
+          "label": "Successful Delivery Rate",
+          "unit": "%",
+          "target_label": ">= 97%"
+        },
+        {
+          "key": "avg_delivery_minutes",
+          "label": "Average Delivery Time",
+          "unit": "mins",
+          "target_label": "<= 45 mins"
+        },
+        {
+          "key": "failed_delivery_rate_pct",
+          "label": "Failed Delivery Rate",
+          "unit": "%",
+          "target_label": "<= 2%"
+        },
+        {
+          "key": "delivery_cost_per_order_kes",
+          "label": "Delivery Cost Per Order",
+          "unit": "KES",
+          "target_label": "Average fee"
+        },
+        {
+          "key": "partner_performance_pct",
+          "label": "Delivery Partner Performance",
+          "unit": "%",
+          "target_label": ">= 95%"
+        },
+        {
+          "key": "delayed_incidents_count",
+          "label": "Delayed Delivery Incidents",
+          "unit": "count",
+          "target_label": "Active exceptions"
+        },
+        {
+          "key": "pod_completion_rate_pct",
+          "label": "Proof-of-Delivery Completion Rate",
+          "unit": "%",
+          "target_label": "100%"
+        }
+      ],
+      "status": "active",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dept-clinical-governance",
+      "code": "clinical_governance",
+      "name": "Clinical Governance",
+      "mandate": "Safeguard clinical quality, patient safety, professional standards and clinical compliance across AfyaConnect.",
+      "responsibilities": [
+        "Oversee clinical governance policies, practice standards & clinical protocols.",
+        "Verify professional credentials and licensing through authorised independent processes.",
+        "Monitor clinical service quality, teleconsultation quality & patient safety incidents.",
+        "Coordinate clinical audits, compliance reviews & clinical complaint investigations.",
+        "Escalate serious clinical incidents and oversee corrective and preventive actions (CAPA)."
+      ],
+      "access_summary": [
+        "Access clinical governance dashboards, incident reports & credential verification queues.",
+        "Scoped, audited access to relevant clinical records strictly for authorised governance investigations.",
+        "Record clinical audit findings, assign investigations & flag professionals or facilities."
+      ],
+      "restrictions": [
+        "Cannot modify financial transactions.",
+        "Cannot change subscription packages.",
+        "Cannot modify pharmacy stock or logistics records.",
+        "Cannot independently alter patient records.",
+        "Cannot override a licensed professional's clinical judgement through administrative controls."
+      ],
+      "kpi_definitions": [
+        {
+          "key": "incident_resolution_hours",
+          "label": "Clinical Incident Resolution Time",
+          "unit": "hrs",
+          "target_label": "<= 12 hrs"
+        },
+        {
+          "key": "credential_verification_rate_pct",
+          "label": "Professional Credential Verification Rate",
+          "unit": "%",
+          "target_label": "100% verified"
+        },
+        {
+          "key": "audit_completion_rate_pct",
+          "label": "Clinical Audit Completion Rate",
+          "unit": "%",
+          "target_label": ">= 95%"
+        },
+        {
+          "key": "complaint_resolution_rate_pct",
+          "label": "Clinical Complaint Resolution Rate",
+          "unit": "%",
+          "target_label": ">= 95%"
+        },
+        {
+          "key": "service_quality_index_pct",
+          "label": "Clinical Service Quality Indicator",
+          "unit": "%",
+          "target_label": ">= 96%"
+        },
+        {
+          "key": "capa_closure_rate_pct",
+          "label": "Corrective Action (CAPA) Closure Rate",
+          "unit": "%",
+          "target_label": ">= 90%"
+        },
+        {
+          "key": "compliance_review_completion_pct",
+          "label": "Clinical Compliance Review Completion",
+          "unit": "%",
+          "target_label": "100%"
+        }
+      ],
+      "status": "active",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "dept-finance",
+      "code": "finance",
+      "name": "Finance",
+      "mandate": "Manage AfyaConnect's financial operations, revenue assurance, billing, collections, reconciliation and financial reporting.",
+      "responsibilities": [
+        "Monitor facility subscriptions, platform transaction fees, commissions & corporate client billing.",
+        "Manage facility billing, Klinik wallet balances, facility outstanding balances & arrears.",
+        "Manage invoices and reconcile M-Pesa and bank payment references.",
+        "Prepare financial statements, monitor refunds/chargebacks & track receivables/payables.",
+        "Enforce Maker-Checker separation between transaction preparation and approval."
+      ],
+      "access_summary": [
+        "View financial dashboards, billing records, invoices, payment histories & wallet balances.",
+        "Reconcile payments, prepare invoices/credit notes & flag overdue accounts.",
+        "Prepare refunds/adjustments (Maker) or independently approve submissions (Checker)."
+      ],
+      "restrictions": [
+        "Cannot modify clinical records or approve clinical services.",
+        "Cannot modify pharmacy stock.",
+        "Cannot independently alter platform-wide pricing.",
+        "Cannot independently approve their own financial adjustments (Maker-Checker enforced).",
+        "Cannot delete financial transaction records.",
+        "Cannot approve and execute the same high-risk financial transaction."
+      ],
+      "kpi_definitions": [
+        {
+          "key": "total_platform_revenue_kes",
+          "label": "Total Platform Revenue",
+          "unit": "KES",
+          "target_label": "Gross collected"
+        },
+        {
+          "key": "subscription_revenue_kes",
+          "label": "Subscription Revenue",
+          "unit": "KES",
+          "target_label": "Monthly recurring"
+        },
+        {
+          "key": "transaction_fee_revenue_kes",
+          "label": "Transaction Fee & Commission Revenue",
+          "unit": "KES",
+          "target_label": "Platform fees"
+        },
+        {
+          "key": "outstanding_facility_balances_kes",
+          "label": "Outstanding Facility Balances",
+          "unit": "KES",
+          "target_label": "AR exposure"
+        },
+        {
+          "key": "collection_rate_pct",
+          "label": "Collection Rate",
+          "unit": "%",
+          "target_label": ">= 94%"
+        },
+        {
+          "key": "reconciliation_rate_pct",
+          "label": "Payment Reconciliation Rate",
+          "unit": "%",
+          "target_label": ">= 99%"
+        },
+        {
+          "key": "refund_rate_pct",
+          "label": "Refund Rate",
+          "unit": "%",
+          "target_label": "<= 2%"
+        },
+        {
+          "key": "ar_ageing_30plus_kes",
+          "label": "Accounts Receivable Ageing (30+ Days)",
+          "unit": "KES",
+          "target_label": "Overdue AR"
+        },
+        {
+          "key": "revenue_growth_pct",
+          "label": "Revenue Growth",
+          "unit": "%",
+          "target_label": "Period-over-period"
+        }
+      ],
+      "status": "active",
+      "created_at": "2026-01-01T00:00:00.000Z",
+      "updated_at": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "klinikRoleTemplates": [
+    {
+      "id": "krole-business_development-head",
+      "department_code": "business_development",
+      "permission_level": "department_head",
+      "role_title": "Head of Business Development",
+      "description": "Manages Business Development team members, assigned workflows, escalations, and departmental reports.",
+      "permissions": [
+        {
+          "module": "bd_leads",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "bd_prospective_facilities",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "bd_corporate_pipeline",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "bd_contracts",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "create",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_team_management",
+          "actions": [
+            "view",
+            "assign",
+            "edit"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-business_development-officer",
+      "department_code": "business_development",
+      "permission_level": "department_officer",
+      "role_title": "Business Development Officer",
+      "description": "Performs assigned Business Development operational tasks, handovers, and ticket resolution.",
+      "permissions": [
+        {
+          "module": "bd_leads",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "bd_prospective_facilities",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "bd_corporate_pipeline",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "bd_contracts",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "export"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-business_development-viewer",
+      "department_code": "business_development",
+      "permission_level": "department_viewer",
+      "role_title": "Business Development Analyst / Viewer",
+      "description": "Read-only access to authorised Business Development dashboards and operational metrics.",
+      "permissions": [
+        {
+          "module": "bd_leads",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "bd_prospective_facilities",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "bd_corporate_pipeline",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "bd_contracts",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-customer_success-head",
+      "department_code": "customer_success",
+      "permission_level": "department_head",
+      "role_title": "Head of Customer Success",
+      "description": "Manages Customer Success team members, assigned workflows, escalations, and departmental reports.",
+      "permissions": [
+        {
+          "module": "cs_onboarding",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cs_tickets",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cs_facilities",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cs_training",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cs_engagement",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "create",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_team_management",
+          "actions": [
+            "view",
+            "assign",
+            "edit"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-customer_success-officer",
+      "department_code": "customer_success",
+      "permission_level": "department_officer",
+      "role_title": "Customer Success Officer",
+      "description": "Performs assigned Customer Success operational tasks, handovers, and ticket resolution.",
+      "permissions": [
+        {
+          "module": "cs_onboarding",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cs_tickets",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cs_facilities",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cs_training",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cs_engagement",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "export"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-customer_success-viewer",
+      "department_code": "customer_success",
+      "permission_level": "department_viewer",
+      "role_title": "Customer Success Analyst / Viewer",
+      "description": "Read-only access to authorised Customer Success dashboards and operational metrics.",
+      "permissions": [
+        {
+          "module": "cs_onboarding",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cs_tickets",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cs_facilities",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cs_training",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cs_engagement",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-pharmacy_operations-head",
+      "department_code": "pharmacy_operations",
+      "permission_level": "department_head",
+      "role_title": "Head of Pharmacy Operations",
+      "description": "Manages Pharmacy Operations team members, assigned workflows, escalations, and departmental reports.",
+      "permissions": [
+        {
+          "module": "po_facilities",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "po_fulfilment",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "po_inventory_summaries",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "po_audits",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "po_tickets",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "create",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_team_management",
+          "actions": [
+            "view",
+            "assign",
+            "edit"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-pharmacy_operations-officer",
+      "department_code": "pharmacy_operations",
+      "permission_level": "department_officer",
+      "role_title": "Pharmacy Operations Officer",
+      "description": "Performs assigned Pharmacy Operations operational tasks, handovers, and ticket resolution.",
+      "permissions": [
+        {
+          "module": "po_facilities",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "po_fulfilment",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "po_inventory_summaries",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "po_audits",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "po_tickets",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "export"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-pharmacy_operations-viewer",
+      "department_code": "pharmacy_operations",
+      "permission_level": "department_viewer",
+      "role_title": "Pharmacy Operations Analyst / Viewer",
+      "description": "Read-only access to authorised Pharmacy Operations dashboards and operational metrics.",
+      "permissions": [
+        {
+          "module": "po_facilities",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "po_fulfilment",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "po_inventory_summaries",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "po_audits",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "po_tickets",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-logistics_operations-head",
+      "department_code": "logistics_operations",
+      "permission_level": "department_head",
+      "role_title": "Head of Logistics Operations",
+      "description": "Manages Logistics Operations team members, assigned workflows, escalations, and departmental reports.",
+      "permissions": [
+        {
+          "module": "lo_deliveries",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "lo_partners",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "lo_pod",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "lo_exceptions",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "create",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_team_management",
+          "actions": [
+            "view",
+            "assign",
+            "edit"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-logistics_operations-officer",
+      "department_code": "logistics_operations",
+      "permission_level": "department_officer",
+      "role_title": "Logistics Operations Officer",
+      "description": "Performs assigned Logistics Operations operational tasks, handovers, and ticket resolution.",
+      "permissions": [
+        {
+          "module": "lo_deliveries",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "lo_partners",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "lo_pod",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "lo_exceptions",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "export"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-logistics_operations-viewer",
+      "department_code": "logistics_operations",
+      "permission_level": "department_viewer",
+      "role_title": "Logistics Operations Analyst / Viewer",
+      "description": "Read-only access to authorised Logistics Operations dashboards and operational metrics.",
+      "permissions": [
+        {
+          "module": "lo_deliveries",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "lo_partners",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "lo_pod",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "lo_exceptions",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-clinical_governance-head",
+      "department_code": "clinical_governance",
+      "permission_level": "department_head",
+      "role_title": "Head of Clinical Governance",
+      "description": "Manages Clinical Governance team members, assigned workflows, escalations, and departmental reports.",
+      "permissions": [
+        {
+          "module": "cg_credentials",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cg_incidents",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cg_audits",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cg_complaints",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cg_protocols",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cg_capa",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "cg_clinical_inspection",
+          "actions": [
+            "view",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "create",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_team_management",
+          "actions": [
+            "view",
+            "assign",
+            "edit"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-clinical_governance-officer",
+      "department_code": "clinical_governance",
+      "permission_level": "department_officer",
+      "role_title": "Clinical Governance Officer",
+      "description": "Performs assigned Clinical Governance operational tasks, handovers, and ticket resolution.",
+      "permissions": [
+        {
+          "module": "cg_credentials",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cg_incidents",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cg_audits",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cg_complaints",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cg_protocols",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cg_capa",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "cg_clinical_inspection",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "export"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-clinical_governance-viewer",
+      "department_code": "clinical_governance",
+      "permission_level": "department_viewer",
+      "role_title": "Clinical Governance Analyst / Viewer",
+      "description": "Read-only access to authorised Clinical Governance dashboards and operational metrics.",
+      "permissions": [
+        {
+          "module": "cg_credentials",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cg_incidents",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cg_audits",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cg_complaints",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cg_protocols",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "cg_capa",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-finance-head",
+      "department_code": "finance",
+      "permission_level": "department_head",
+      "role_title": "Head of Finance",
+      "description": "Manages Finance team members, assigned workflows, escalations, and departmental reports.",
+      "permissions": [
+        {
+          "module": "fin_dashboard",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "fin_subscriptions",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "fin_invoices",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "fin_reconciliation",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "fin_wallets",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "fin_refunds_adjustments",
+          "actions": [
+            "view",
+            "export"
+          ]
+        },
+        {
+          "module": "fin_approvals",
+          "actions": [
+            "view",
+            "approve",
+            "reject",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit",
+            "approve",
+            "reject",
+            "assign",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "create",
+            "export"
+          ]
+        },
+        {
+          "module": "dept_team_management",
+          "actions": [
+            "view",
+            "assign",
+            "edit"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-finance-officer",
+      "department_code": "finance",
+      "permission_level": "department_officer",
+      "role_title": "Finance Officer",
+      "description": "Performs assigned Finance operational tasks, handovers, and ticket resolution.",
+      "permissions": [
+        {
+          "module": "fin_dashboard",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "fin_subscriptions",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "fin_invoices",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "fin_reconciliation",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "fin_wallets",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "fin_refunds_adjustments",
+          "actions": [
+            "view",
+            "create",
+            "submit"
+          ]
+        },
+        {
+          "module": "fin_approvals",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view",
+            "create",
+            "edit",
+            "submit"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view",
+            "export"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    },
+    {
+      "id": "krole-finance-viewer",
+      "department_code": "finance",
+      "permission_level": "department_viewer",
+      "role_title": "Finance Analyst / Viewer",
+      "description": "Read-only access to authorised Finance dashboards and operational metrics.",
+      "permissions": [
+        {
+          "module": "fin_dashboard",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "fin_subscriptions",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "fin_invoices",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "fin_reconciliation",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "fin_wallets",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "fin_refunds_adjustments",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_tasks",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_handovers",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_escalations",
+          "actions": [
+            "view"
+          ]
+        },
+        {
+          "module": "dept_reports",
+          "actions": [
+            "view"
+          ]
+        }
+      ],
+      "updated_at": "2026-11-20T01:43:48.804Z"
+    }
+  ],
+  "klinikInternalStaff": [],
+  "klinikInternalSessions": [],
+  "klinikCrossDeptHandovers": [],
+  "klinikDepartmentTasks": [],
+  "klinikEscalations": [],
+  "klinikDepartmentAnnouncements": [],
+  "klinikInternalNotifications": [],
+  "klinikFinancialRequests": [],
+  "klinikCommercialLeads": [],
+  "klinikStaffAuditLogs": []
 }

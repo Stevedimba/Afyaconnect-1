@@ -226,7 +226,7 @@ export interface PaymentSubmissionRecord {
 
 export interface InAppNotification {
   id: string;
-  recipient_role: 'superadmin' | 'admin' | 'all';
+  recipient_role: 'superadmin' | 'admin' | 'all' | 'professional' | 'pharmacist';
   pharmacy_id?: string;
   category: 'urgent' | 'action_required' | 'info';
   title: string;
@@ -3709,8 +3709,21 @@ export type FacilityTypeCode = 'pharmacy' | 'professional_centre';
 export type PracticeMode = 'individual' | 'multi_professional';
 export type ConsultationMode = 'physical' | 'phone' | 'video' | 'chat';
 export type ProfessionalVerificationStatus = 'unverified' | 'pending_review' | 'verified' | 'rejected';
+export type PractitionerLifecycleStatus =
+  | 'INVITED'
+  | 'PROFILE_INCOMPLETE'
+  | 'PENDING_CREDENTIALS'
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ADDITIONAL_INFO_REQUIRED'
+  | 'SUSPENDED'
+  | 'EXPIRED_CREDENTIALS';
+
 export type AppointmentStatus =
   | 'pending_payment'
+  | 'pending_payment_verification'
+  | 'payment_rejected'
   | 'confirmed'
   | 'awaiting_consultation'
   | 'in_progress'
@@ -3737,13 +3750,23 @@ export interface FacilityConsultationConfig {
   start_time: string; // HH:MM
   end_time: string; // HH:MM
   default_slot_duration_minutes: number;
+  slot_interval_minutes?: number;
   reschedule_window_hours: number;
   cancellation_window_hours: number;
   reschedule_policy: string;
   cancellation_policy: string;
+  break_periods?: Array<{ start_time: string; end_time: string; label?: string }>;
+  public_holidays?: Array<{ date: string; name: string }>;
+  temporary_closures?: Array<{ start_date: string; end_date: string; reason: string }>;
+  max_appointments_per_day?: number;
+  min_booking_notice_hours?: number;
+  max_advance_booking_days?: number;
+  payment_reservation_ttl_minutes?: number;
   video_provider?: string;
   phone_telephony_mode?: 'rp_digital' | 'clinic_did' | 'facility_phone';
   updated_at?: string;
+  updated_by_id?: string;
+  updated_by_name?: string;
 }
 
 export interface ProfessionalCategory {
@@ -3798,9 +3821,35 @@ export interface ProfessionalProfile {
   video_enabled: boolean;
   chat_enabled: boolean;
   verification_status: ProfessionalVerificationStatus;
+  verification_state?: PractitionerLifecycleStatus;
+  regulatory_verification_status?: 'pending' | 'verified' | 'rejected' | 'suspended';
+  is_first_practitioner?: boolean;
   verified_at?: string;
   verified_by?: string;
+  verified_by_role?: string;
+  operational_approved_by_id?: string;
+  operational_approved_by_name?: string;
+  operational_approved_at?: string;
   rejection_reason?: string;
+  additional_info_request?: string;
+  suspended_by?: string;
+  suspended_at?: string;
+  suspension_reason?: string;
+  activation_token?: string;
+  activation_expires_at?: string;
+  activated_at?: string;
+  invite_sent_at?: string;
+  expiry_alert_sent_at?: string;
+  verification_history?: Array<{
+    action: string;
+    previous_state?: string;
+    new_state: string;
+    actor_id: string;
+    actor_name: string;
+    actor_role: string;
+    notes?: string;
+    timestamp: string;
+  }>;
   status: 'active' | 'inactive' | 'suspended';
   email?: string;
   phone?: string;
@@ -3815,16 +3864,26 @@ export interface ProfessionalCredential {
   id: string;
   professional_id: string;
   facility_id: string;
-  credential_type: 'practice_license' | 'degree_certificate' | 'national_id' | 'specialist_certificate' | 'indemnity_cover';
+  credential_type:
+    | 'practice_license'
+    | 'registration_certificate'
+    | 'degree_certificate'
+    | 'national_id'
+    | 'specialist_certificate'
+    | 'indemnity_cover'
+    | 'other';
   document_name: string;
   license_number?: string;
   issuing_body?: string;
+  issue_date?: string;
   expiry_date?: string;
+  is_expired?: boolean;
   file_name: string;
   mime_type?: string;
+  file_size_bytes?: number;
   data_url?: string;
   document_url?: string;
-  review_status: 'pending_review' | 'verified' | 'rejected';
+  review_status: 'pending_review' | 'verified' | 'rejected' | 'additional_info_required';
   reviewed_by?: string;
   reviewed_at?: string;
   review_notes?: string;
@@ -3858,9 +3917,28 @@ export interface ProfessionalAvailabilitySlotRule {
   end_time: string; // '17:00'
   slot_duration_minutes: number;
   allowed_modes: ConsultationMode[];
+  break_periods?: Array<{ start_time: string; end_time: string; label?: string }>;
+  blocked_periods?: Array<{ date: string; start_time?: string; end_time?: string; reason?: string }>;
+  leave_dates?: string[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ClinicalNoteAddendum {
+  id: string;
+  appointment_id?: string;
+  record_id?: string;
+  facility_id: string;
+  author_id: string;
+  author_name: string;
+  author_reg_number?: string;
+  author_role: string;
+  reason_for_correction: string;
+  addendum_text: string;
+  diagnosis_update?: string;
+  treatment_plan_update?: string;
+  created_at: string;
 }
 
 export interface ConsultationAppointment {
@@ -3895,19 +3973,37 @@ export interface ConsultationAppointment {
   corporate_member_id?: string;
   corporate_covered_kes: number;
   customer_copay_kes: number;
-  payment_status: 'pending' | 'paid' | 'corporate_billed' | 'partial_paid' | 'refunded';
+  payment_status: 'pending' | 'pending_verification' | 'paid' | 'rejected' | 'corporate_billed' | 'partial_paid' | 'refunded';
   payment_reference?: string;
+  payment_submission_id?: string;
+  payment_receipt_number?: string;
+  reservation_expires_at?: string;
   status: AppointmentStatus;
   reason_notes?: string;
   cancellation_reason?: string;
   rescheduled_from?: string;
+  video_platform?: 'Microsoft Teams' | 'Google Meet' | 'Zoom' | 'Other';
   video_room_url?: string;
+  video_instructions?: string;
+  video_link_updated_at?: string;
+  video_link_updated_by?: string;
+  video_link_history?: Array<{
+    platform: string;
+    url: string;
+    instructions?: string;
+    updated_by_id: string;
+    updated_by_name: string;
+    updated_at: string;
+  }>;
   telephony_call_id?: string;
   customer_summary?: string;
   recommendations?: string[];
   prescribed_medications?: Array<{ name: string; dosage: string; frequency: string; duration: string }>;
+  prescription_ids?: string[];
   follow_up_date?: string;
   follow_up_notes?: string;
+  is_clinical_record_locked?: boolean;
+  completed_at?: string;
   created_at: string;
   updated_at: string;
 }
@@ -3917,20 +4013,171 @@ export interface ConsultationSessionRecord {
   appointment_id: string;
   facility_id: string;
   professional_id: string;
+  professional_name?: string;
+  professional_reg_number?: string;
   customer_id: string;
   channel: ConsultationMode;
+  video_platform?: string;
   video_room_url?: string;
+  video_instructions?: string;
   video_access_token?: string;
   telephony_call_id?: string;
   started_at?: string;
   ended_at?: string;
+  chief_complaint?: string;
   confidential_clinical_notes?: string; // Strictly hidden from SuperAdmin & non-participants
   customer_summary?: string;
+  diagnosis_summary?: string;
+  treatment_plan?: string;
   recommendations: string[];
   prescribed_medications: Array<{ name: string; dosage: string; frequency: string; duration: string }>;
   follow_up_date?: string;
   follow_up_notes?: string;
   session_status: 'scheduled' | 'active' | 'completed' | 'terminated';
+  is_locked?: boolean;
+  completed_at?: string;
+  addenda?: ClinicalNoteAddendum[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultationPaymentSubmission {
+  id: string;
+  booking_reference: string;
+  appointment_id: string;
+  facility_id: string;
+  facility_name: string;
+  professional_id: string;
+  professional_name: string;
+  service_name?: string;
+  consultation_mode: ConsultationMode;
+  scheduled_date: string;
+  scheduled_time: string;
+  customer_id: string;
+  customer_name: string;
+  payment_method: 'personal_mpesa' | 'personal_dtb';
+  transaction_reference: string;
+  normalized_reference: string;
+  account_holder_name: string;
+  payment_phone: string;
+  amount_kes: number;
+  transaction_date: string;
+  transaction_time: string;
+  attachment_name?: string;
+  attachment_mime?: string;
+  attachment_size_bytes?: number;
+  attachment_data_url?: string;
+  signed_attachment_preview_url?: string;
+  signed_attachment_download_url?: string;
+  status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
+  verification_mode: 'manual' | 'automated_callback';
+  receipt_number?: string;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  rejection_reason?: string;
+  internal_notes?: Array<{
+    id: string;
+    author_id: string;
+    author_name: string;
+    note: string;
+    created_at: string;
+  }>;
+  audit_trail: Array<{
+    action: string;
+    actor_id: string;
+    actor_name: string;
+    actor_role: string;
+    details: string;
+    timestamp: string;
+  }>;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface SuspiciousPaymentFlag {
+  id: string;
+  transaction_reference: string;
+  normalized_reference: string;
+  attempted_by_user_id: string;
+  attempted_by_name: string;
+  attempted_appointment_id?: string;
+  existing_submission_id?: string;
+  existing_booking_reference?: string;
+  reason: string;
+  status: 'open' | 'reviewed_false_positive' | 'confirmed_fraud';
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  created_at: string;
+}
+
+export interface ConsultationPrescriptionItem {
+  medicine_name: string;
+  strength: string;
+  dosage: string;
+  route: string;
+  frequency: string;
+  duration: string;
+  quantity: string;
+  refill_instructions?: string;
+  additional_instructions?: string;
+}
+
+export interface ConsultationPrescriptionPdfRecord {
+  id: string;
+  prescription_reference: string;
+  verification_code: string;
+  appointment_id: string;
+  appointment_number: string;
+  facility_id: string;
+  facility_name: string;
+  facility_phone?: string;
+  facility_address?: string;
+  patient_id: string;
+  patient_name: string;
+  patient_phone?: string;
+  patient_dob?: string;
+  practitioner_id: string;
+  practitioner_name: string;
+  practitioner_qualifications: string;
+  practitioner_category: string;
+  practitioner_reg_number: string;
+  diagnosis_indication: string;
+  general_instructions?: string;
+  medications: ConsultationPrescriptionItem[];
+  practitioner_signature: string;
+  issued_at: string;
+  pdf_base64: string;
+  pdf_file_name: string;
+  status: 'issued' | 'shared_with_pharmacy' | 'dispensed' | 'cancelled';
+  shared_pharmacy_ids: string[];
+  fulfilment_request_ids: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrescriptionFulfilmentRequest {
+  id: string;
+  request_reference: string;
+  prescription_id: string;
+  prescription_reference: string;
+  verification_code: string;
+  ticket_id?: string;
+  customer_id: string;
+  customer_name: string;
+  customer_phone: string;
+  target_pharmacy_id: string;
+  target_pharmacy_name: string;
+  prescriber_name: string;
+  prescriber_reg_number: string;
+  issuing_facility_name: string;
+  medications: ConsultationPrescriptionItem[];
+  diagnosis_indication?: string;
+  patient_notes?: string;
+  consent_confirmed: boolean;
+  consent_timestamp: string;
+  status: 'Submitted' | 'Reviewing' | 'Quoted' | 'Approved' | 'Packed' | 'Ready / Out for Delivery' | 'Completed' | 'Cancelled';
   created_at: string;
   updated_at: string;
 }
@@ -4998,6 +5245,9 @@ export type CentrePermissionCategory =
   | 'facility_management'
   | 'staff_management'
   | 'practitioner_management'
+  | 'credential_upload'
+  | 'credential_review'
+  | 'availability_update'
   | 'departments'
   | 'appointments'
   | 'patient_registration'
@@ -5169,6 +5419,9 @@ export interface CentreClinicalRecord {
   treatment_plan: string;
   follow_up_date?: string;
   follow_up_instructions?: string;
+  is_locked?: boolean;
+  completed_at?: string;
+  addenda?: ClinicalNoteAddendum[];
   reviewed_by_director_id?: string;
   reviewed_by_director_name?: string;
   reviewed_at?: string;

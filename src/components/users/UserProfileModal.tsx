@@ -606,7 +606,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
               {/* Action Buttons Group */}
               <div className="space-y-2 pt-1">
-                {onOpenRbacMatrix && (
+                {currentUser.role === 'superadmin' && onOpenRbacMatrix && (
                   <button
                     type="button"
                     onClick={() => {

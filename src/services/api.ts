@@ -206,6 +206,13 @@ import {
   KlinikCommercialLead,
   KlinikStaffAuditLog,
   ResolvedKlinikInternalContext,
+  PractitionerLifecycleStatus,
+  ClinicalNoteAddendum,
+  ConsultationPaymentSubmission,
+  SuspiciousPaymentFlag,
+  ConsultationPrescriptionItem,
+  ConsultationPrescriptionPdfRecord,
+  PrescriptionFulfilmentRequest,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -5293,8 +5300,8 @@ export const api = {
     }>;
     consultation_config: FacilityConsultationConfig;
     consultation_rooms: ConsultationRoom[];
-    professionals: ProfessionalProfile[];
-    credentials: ProfessionalCredential[];
+    professionals: Array<ProfessionalProfile & { verification_state?: string }>;
+    credentials: Array<ProfessionalCredential & { signed_preview_url?: string; signed_download_url?: string; is_expired?: boolean; days_until_expiry?: number | null }>;
     services: ProfessionalService[];
     availability: ProfessionalAvailabilitySlotRule[];
     appointments: ConsultationAppointment[];
@@ -5302,6 +5309,7 @@ export const api = {
     subscription?: FacilitySubscription;
     subscription_entitlements?: FacilitySubscriptionEntitlement;
     stats: any;
+    rbac_context?: any;
   }> {
     const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dashboard`, { headers: getHeaders() });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
@@ -5353,7 +5361,19 @@ export const api = {
     return res.json();
   },
 
-  async createFacilityProfessional(facilityId: string, payload: any): Promise<{ success: boolean; professional: ProfessionalProfile }> {
+  async createFacilityProfessional(
+    facilityId: string,
+    payload: any
+  ): Promise<{
+    success: boolean;
+    professional: ProfessionalProfile;
+    activation_invite?: {
+      activation_token: string;
+      activation_url: string;
+      expires_at: string;
+      security_notice: string;
+    };
+  }> {
     const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/professionals`, {
       method: 'POST',
       headers: getHeaders(),
@@ -5467,9 +5487,19 @@ export const api = {
 
   async payConsultationAppointment(
     apptId: string,
-    payload: { payment_reference: string; payment_method?: string },
+    payload: {
+      payment_reference: string;
+      payment_method?: string;
+      payment_phone?: string;
+      account_holder_name?: string;
+      transaction_date?: string;
+      transaction_time?: string;
+      proof_file_data?: string;
+      proof_file_name?: string;
+      proof_file_mime?: string;
+    },
     customerId?: string
-  ): Promise<{ success: boolean; appointment: ConsultationAppointment }> {
+  ): Promise<{ success: boolean; appointment: ConsultationAppointment; submission?: ConsultationPaymentSubmission }> {
     const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/pay`, {
       method: 'POST',
       headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
@@ -5737,7 +5767,25 @@ export const api = {
     return res.json();
   },
 
-  async getSuperAdminProfessionals(params?: { verification_status?: string; facility_id?: string }): Promise<{ professionals: Array<ProfessionalProfile & { credentials: ProfessionalCredential[]; facility_status: string }> }> {
+  async getSuperAdminProfessionals(params?: {
+    verification_status?: string;
+    facility_id?: string;
+  }): Promise<{
+    professionals: Array<
+      ProfessionalProfile & {
+        verification_state?: string;
+        credentials: Array<
+          ProfessionalCredential & {
+            signed_preview_url?: string;
+            signed_download_url?: string;
+            is_expired?: boolean;
+            days_until_expiry?: number | null;
+          }
+        >;
+        facility_status: string;
+      }
+    >;
+  }> {
     const qs = new URLSearchParams();
     if (params?.verification_status) qs.set('verification_status', params.verification_status);
     if (params?.facility_id) qs.set('facility_id', params.facility_id);
@@ -5748,8 +5796,8 @@ export const api = {
 
   async reviewProfessionalCredentials(
     profId: string,
-    payload: { action: 'approve' | 'reject'; notes?: string }
-  ): Promise<{ success: boolean; professional: ProfessionalProfile }> {
+    payload: { action: 'approve' | 'reject' | 'request_info' | 'suspend' | 'reactivate'; notes?: string; reason?: string }
+  ): Promise<{ success: boolean; professional: ProfessionalProfile; lifecycle_status?: PractitionerLifecycleStatus }> {
     const res = await fetch(`/api/superadmin/professionals/${encodeURIComponent(profId)}/review`, {
       method: 'POST',
       headers: getHeaders(),
@@ -7836,6 +7884,291 @@ export const api = {
     if (params?.staff_id) qs.set('staff_id', params.staff_id);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     const res = await fetch(`/api/klinik/audit-logs${suffix}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // AFYACONNECT 14-MODULE ENHANCEMENTS APIs
+  // ==========================================
+
+  async activatePractitionerAccount(payload: {
+    activation_token: string;
+    password: string;
+  }): Promise<{ success: boolean; professional?: ProfessionalProfile; message: string }> {
+    const res = await fetch('/api/public/practitioner-activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: payload.activation_token,
+        new_password: payload.password,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async operationalReviewProfessional(
+    facilityId: string,
+    profId: string,
+    payload: { action: 'approve' | 'reject' | 'request_info'; notes?: string; reason?: string }
+  ): Promise<{ success: boolean; professional: ProfessionalProfile; lifecycle_status: PractitionerLifecycleStatus }> {
+    const res = await fetch(
+      `/api/facilities/${encodeURIComponent(facilityId)}/professionals/${encodeURIComponent(profId)}/operational-review`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async superadminReviewProfessional(
+    profId: string,
+    payload: { action: 'approve' | 'reject' | 'request_info' | 'suspend' | 'reactivate'; notes?: string; reason?: string }
+  ): Promise<{ success: boolean; professional: ProfessionalProfile }> {
+    return this.reviewProfessionalCredentials(profId, payload);
+  },
+
+  async putVideoLink(
+    apptId: string,
+    payload: { video_platform: string; video_room_url: string; video_instructions?: string }
+  ): Promise<{ success: boolean; appointment: ConsultationAppointment; message: string }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/video-link`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async issueConsultationPrescription(
+    apptId: string,
+    payload: { diagnosis_indication?: string; general_instructions?: string; medications: ConsultationPrescriptionItem[] }
+  ): Promise<{
+    success: boolean;
+    prescription: ConsultationPrescriptionPdfRecord;
+    pdf_download_url: string;
+  }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/prescriptions`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCustomerConsultationPrescriptions(customerId?: string): Promise<{
+    prescriptions: ConsultationPrescriptionPdfRecord[];
+    fulfilment_requests: PrescriptionFulfilmentRequest[];
+  }> {
+    const res = await fetch('/api/customer/prescriptions', {
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  getPrescriptionPdfUrl(rxId: string): string {
+    return `/api/consultations/prescriptions/${encodeURIComponent(rxId)}/pdf`;
+  },
+
+  async sharePrescriptionWithPharmacy(
+    rxId: string,
+    payload: {
+      pharmacy_id: string;
+      consent_granted: boolean;
+      fulfilment_mode?: 'delivery' | 'collection';
+      delivery_address?: string;
+      notes?: string;
+    },
+    customerId?: string
+  ): Promise<{
+    success: boolean;
+    fulfilment_request: PrescriptionFulfilmentRequest;
+    ticket_id?: string;
+    message: string;
+  }> {
+    const res = await fetch(`/api/customer/prescriptions/${encodeURIComponent(rxId)}/share-with-pharmacy`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getClientClinicalHistory(
+    facilityId: string,
+    patientId: string
+  ): Promise<{
+    read_only: boolean;
+    patient_summary: any;
+    consultation_history: any[];
+    clinical_records: any[];
+    prescriptions: any[];
+    lab_requests: any[];
+    counselling_records: any[];
+    counselling_access_notice: string;
+  }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/clinical/patients/${encodeURIComponent(patientId)}/history`,
+      { headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async appendConsultationAddendum(
+    apptId: string,
+    payload: {
+      reason_for_correction: string;
+      addendum_text: string;
+      diagnosis_update?: string;
+      treatment_plan_update?: string;
+    }
+  ): Promise<{ success: boolean; addendum: ClinicalNoteAddendum; session?: ConsultationSessionRecord }> {
+    const res = await fetch(`/api/consultations/appointments/${encodeURIComponent(apptId)}/addenda`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async appendClinicalRecordAddendum(
+    facilityId: string,
+    recordId: string,
+    payload: {
+      reason_for_correction: string;
+      addendum_text: string;
+      diagnosis_update?: string;
+      treatment_plan_update?: string;
+    }
+  ): Promise<{ success: boolean; addendum: ClinicalNoteAddendum; record: CentreClinicalRecord }> {
+    const res = await fetch(
+      `/api/centre/${encodeURIComponent(facilityId)}/clinical/records/${encodeURIComponent(recordId)}/addenda`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminConsultationPayments(params?: {
+    status?: string;
+    flagged_only?: boolean;
+  }): Promise<{
+    submissions: ConsultationPaymentSubmission[];
+    suspicious_flags: SuspiciousPaymentFlag[];
+    summary: { pending_count: number; verified_count: number; rejected_count: number; flagged_count?: number };
+  }> {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.flagged_only) qs.set('flagged_only', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`/api/superadmin/consultation-payments${suffix}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async approveConsultationPayment(
+    submissionId: string,
+    notes?: string
+  ): Promise<{
+    success: boolean;
+    submission: ConsultationPaymentSubmission;
+    appointment: ConsultationAppointment;
+    receipt_number: string;
+  }> {
+    const res = await fetch(
+      `/api/superadmin/consultation-payments/${encodeURIComponent(submissionId)}/approve`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ notes }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async rejectConsultationPayment(
+    submissionId: string,
+    reason: string
+  ): Promise<{ success: boolean; submission: ConsultationPaymentSubmission; appointment?: ConsultationAppointment }> {
+    const res = await fetch(
+      `/api/superadmin/consultation-payments/${encodeURIComponent(submissionId)}/reject`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ rejection_reason: reason }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async addConsultationPaymentNote(
+    submissionId: string,
+    note: string
+  ): Promise<{ success: boolean; submission: ConsultationPaymentSubmission }> {
+    const res = await fetch(
+      `/api/superadmin/consultation-payments/${encodeURIComponent(submissionId)}/notes`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ note }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminCalendarsOverview(): Promise<{
+    calendars: Array<{
+      facility_id: string;
+      facility_name: string;
+      consultation_config: FacilityConsultationConfig;
+      practitioners_count: number;
+      availability_rules_count: number;
+      rules: ProfessionalAvailabilitySlotRule[];
+    }>;
+  }> {
+    const res = await fetch('/api/superadmin/calendars-overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminRbacMatrix(): Promise<{
+    success: boolean;
+    centre_roles: CentreRoleDefinition[];
+    internal_departments: KlinikDepartment[];
+  }> {
+    const res = await fetch('/api/superadmin/rbac-matrix', { headers: getHeaders() });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
