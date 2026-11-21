@@ -119,6 +119,8 @@ import {
 import { CENTRE_ROLE_CODE_SET, isCentreStaffRole } from './src/data/defaultCentreRbac.ts';
 import { klinikInternalRouter } from './src/server/rbac/klinikInternalRouter.ts';
 import { klinikInternalEngine } from './src/server/rbac/KlinikInternalEngine.ts';
+import { groupCeoRouter } from './src/server/rbac/groupCeoRouter.ts';
+import { groupCeoEngine } from './src/server/rbac/GroupCeoEngine.ts';
 import { validateStrongPassword } from './src/data/defaultKlinikInternal.ts';
 import {
   allocateVerifiedPaymentToWallet,
@@ -404,6 +406,22 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
       req.user = undefined;
       return next();
     }
+    if (token.startsWith('klinik-ceo-')) {
+      const check = groupCeoEngine.validateCeoSessionToken(token);
+      if (!check.valid || !check.session) {
+        (req as any).klinikAuthError = check.reason || 'CEO executive session expired or revoked.';
+        req.user = undefined;
+        return next();
+      }
+      const tokenUser = users.find((u) => u.id === check.session!.user_id);
+      if (tokenUser) {
+        req.user = tokenUser;
+        return next();
+      }
+      (req as any).klinikAuthError = 'Associated CEO user account not found.';
+      req.user = undefined;
+      return next();
+    }
     const tokenUser = users.find((u) => token.includes(u.id) || (u as any).session_token === token);
     if (tokenUser) {
       req.user = tokenUser;
@@ -582,6 +600,22 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       code: 'INTERNAL_ISOLATION_DENIED',
     });
   }
+  if (req.user.role === 'klinik_group_ceo') {
+    groupCeoEngine.recordCeoAudit({
+      user_id: req.user.id,
+      user_name: req.user.name,
+      role: req.user.role,
+      action: `BLOCKED_CLINICAL_OR_PHARMACY_${req.method}`,
+      resource: req.path,
+      details: `Blocked Group CEO from restricted pharmacy/clinical endpoint ${req.method} ${req.path}.`,
+      outcome: 'denied',
+      ip_address: req.ip || '127.0.0.1',
+    });
+    return res.status(403).json({
+      error: 'CEO_CLINICAL_ISOLATION_DENIED: CEO – Klinik Group does not have access to pharmacy dispensary, POS, or patient clinical records.',
+      code: 'CEO_CLINICAL_ISOLATION_DENIED',
+    });
+  }
   if (isCentreOnlyRole || isProfessionalCentreFacility(activeFac)) {
     centreRbacEngine.recordAudit({
       facility_id: req.user.pharmacy_id || 'klinik_platform',
@@ -602,6 +636,44 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   next();
 });
 
+// Global CEO – Klinik Group Technical & Clinical Governance Firewall:
+// CEO is strictly separated from SuperAdmin technical settings/credentials, raw patient clinical consultations/tickets, and payment credentials.
+app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  if (!req.path.startsWith('/api/') || req.user?.role !== 'klinik_group_ceo') {
+    return next();
+  }
+  const blockedForCeo =
+    req.path.startsWith('/api/tickets') ||
+    req.path.startsWith('/api/consultations') ||
+    req.path.startsWith('/api/centre/') ||
+    req.path.startsWith('/api/system/backups') ||
+    req.path === '/api/system/vulnerability-register' ||
+    req.path.startsWith('/api/security/') ||
+    req.path.startsWith('/api/payments/sasapay/config') ||
+    req.path.startsWith('/api/finance/payment-destinations') ||
+    req.path === '/api/pharmacies/onboard' ||
+    /^\/api\/pharmacies\/[^/]+\/(approve|reject|status)$/.test(req.path) ||
+    (req.path.startsWith('/api/users') && req.path !== '/api/users/change-password' && req.method !== 'GET');
+
+  if (blockedForCeo) {
+    groupCeoEngine.recordCeoAudit({
+      user_id: req.user.id,
+      user_name: req.user.name,
+      role: req.user.role,
+      action: `CEO_ACCESS_RESTRICTED_${req.method}`,
+      resource: req.path,
+      details: `Blocked CEO – Klinik Group from clinical or SuperAdmin technical endpoint ${req.method} ${req.path}.`,
+      outcome: 'denied',
+      ip_address: req.ip || '127.0.0.1',
+    });
+    return res.status(403).json({
+      error: 'CEO_ACCESS_RESTRICTED: Group CEO cannot access patient clinical consultations, pharmacy tickets, payment credentials, or SuperAdmin technical provisioning.',
+      code: 'CEO_ACCESS_RESTRICTED',
+    });
+  }
+  next();
+});
+
 app.use(complianceRouter);
 app.use(growthRouter);
 app.use(corporateRouter);
@@ -610,6 +682,7 @@ app.use(financeRouter);
 app.use(nonPharmacySubscriptionRouter);
 app.use(centreRbacRouter);
 app.use(klinikInternalRouter);
+app.use(groupCeoRouter);
 
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
@@ -1007,6 +1080,37 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       });
       return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
     }
+  } else if (matchedUser.role === 'klinik_group_ceo') {
+    const ceoProfile = (db.klinikGroupCeoProfiles || []).find((c) => c.user_id === matchedUser.id);
+    if (!ceoProfile) {
+      return res.status(403).json({
+        error: 'CEO – Klinik Group profile not provisioned. Contact Klinik SuperAdmin.',
+        code: 'CEO_PROFILE_MISSING',
+      });
+    }
+    if (ceoProfile.status !== 'active') {
+      return res.status(403).json({
+        error: `Executive account ${ceoProfile.status}. Your CEO – Klinik Group access has been revoked.`,
+        code: `CEO_${ceoProfile.status.toUpperCase()}`,
+      });
+    }
+    const validCeoPw = Boolean(
+      password &&
+        (password === matchedUser.temp_password || password === (matchedUser as any).password)
+    );
+    if (!validCeoPw) {
+      groupCeoEngine.recordCeoAudit({
+        user_id: matchedUser.id,
+        user_name: matchedUser.name,
+        role: matchedUser.role,
+        action: 'CEO_LOGIN_FAILED_PASSWORD',
+        resource: 'authentication',
+        details: `Failed sign-in attempt with incorrect password for ${matchedUser.email}.`,
+        outcome: 'denied',
+        ip_address: req.ip || '127.0.0.1',
+      });
+      return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
+    }
   } else {
     // Check password validity for facility/courier/patient portal users
     const validPassword =
@@ -1172,6 +1276,33 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       environment: storageManager.getEnvironment(),
       token: sess.token,
       staff_profile: staffProfile,
+    });
+  }
+
+  // CEO – Klinik Group tracked executive session issuance
+  if (matchedUser.role === 'klinik_group_ceo') {
+    const ceoProfile = (db.klinikGroupCeoProfiles || []).find((c) => c.user_id === matchedUser.id)!;
+    const sess = groupCeoEngine.createCeoSession({
+      user: matchedUser,
+      ceo: ceoProfile,
+      ipAddress: req.ip || '127.0.0.1',
+    });
+    groupCeoEngine.recordCeoAudit({
+      user_id: matchedUser.id,
+      user_name: matchedUser.name,
+      role: matchedUser.role,
+      action: 'USER_LOGIN_SUCCESS',
+      resource: 'authentication',
+      resource_id: sess.id,
+      details: `CEO – Klinik Group signed in successfully (${matchedUser.email}).`,
+      outcome: 'allowed',
+      ip_address: req.ip || '127.0.0.1',
+    });
+    return res.json({
+      user: matchedUser,
+      environment: storageManager.getEnvironment(),
+      token: sess.token,
+      ceo_profile: ceoProfile,
     });
   }
 
@@ -4333,6 +4464,7 @@ export function evaluateAuthorizationPipeline(
     finance_officer: ['READ_OPERATIONAL'],
     corporate_admin: ['READ_OPERATIONAL'],
     klinik_internal_staff: ['READ_OPERATIONAL'],
+    klinik_group_ceo: ['READ_OPERATIONAL'],
   };
   const role_verified = rolePermissions[user.role]?.includes(action) || isSuperAdmin;
   if (!role_verified) {
@@ -12326,7 +12458,7 @@ app.post('/api/users/change-password', (req: AuthenticatedRequest, res: Response
     return res.status(400).json({ error: 'New password must be at least 6 characters in length' });
   }
 
-  if (user.role === 'klinik_internal_staff') {
+  if (user.role === 'klinik_internal_staff' || user.role === 'klinik_group_ceo') {
     const check = validateStrongPassword(new_password.trim());
     if (!check.valid) {
       return res.status(400).json({ error: `Strong password required: ${check.errors.join('; ')}` });

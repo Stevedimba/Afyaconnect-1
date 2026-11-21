@@ -72,6 +72,11 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
       return;
     }
 
+    if ((userRole === 'klinik_group_ceo' || userRole === 'klinik_internal_staff') && strength < 100) {
+      setErrorMessage('Executive & HQ internal staff passwords must be at least 8 characters with uppercase, lowercase, and numeric/symbol characters.');
+      return;
+    }
+
     if (newPassword !== confirmPassword) {
       setErrorMessage('Passwords do not match. Please verify both fields.');
       return;
@@ -114,6 +119,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
         return 'bg-amber-100 text-amber-800 border-amber-200';
       case 'klinik_internal_staff':
         return 'bg-cyan-100 text-cyan-800 border-cyan-200';
+      case 'klinik_group_ceo':
+        return 'bg-slate-900 text-white border-slate-900';
       default:
         return 'bg-slate-100 text-slate-800 border-slate-200';
     }
@@ -135,6 +142,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
         return 'Patient Health Portal · Chronic Regimens & Care Circle Access';
       case 'klinik_internal_staff':
         return 'Klinik Internal Staff · Department Operations & Governance Portal';
+      case 'klinik_group_ceo':
+        return 'CEO – Klinik Group · Apex Executive Governance & Management Portal';
       default:
         return 'Authorized Staff Profile';
     }

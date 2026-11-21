@@ -39,6 +39,7 @@ import {
   KlinikPermissionAction,
   KlinikPermissionLevel,
   KlinikStaffAuditLog,
+  KlinikGroupCeoProfile,
 } from '../../types';
 import { api } from '../../services/api';
 import {
@@ -101,6 +102,34 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
   } | null>(null);
   const [editTarget, setEditTarget] = useState<KlinikInternalStaffProfile | null>(null);
   const [transferTarget, setTransferTarget] = useState<KlinikInternalStaffProfile | null>(null);
+
+  // CEO – Klinik Group Governance & Custom Department Modals
+  const [ceoStatus, setCeoStatus] = useState<{
+    active_ceo: KlinikGroupCeoProfile | null;
+    profiles: KlinikGroupCeoProfile[];
+    departments_reporting_count: number;
+    total_departments_count: number;
+  } | null>(null);
+  const [showCeoModal, setShowCeoModal] = useState(false);
+  const [ceoForm, setCeoForm] = useState({
+    full_name: '',
+    official_email: '',
+    phone: '',
+    employee_id: '',
+    password: '',
+    must_change_password: false,
+    mfa_enabled: true,
+    delegated_approval_limit_kes: 2500000,
+  });
+  const [showDeptModal, setShowDeptModal] = useState(false);
+  const [deptForm, setDeptForm] = useState({
+    code: '',
+    name: '',
+    mandate: '',
+    responsibilities: '',
+    restrictions: '',
+    monthly_budget_kes: 500000,
+  });
 
   // Create Staff Form
   const [createForm, setCreateForm] = useState({
@@ -188,6 +217,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         annRes,
         finRes,
         audRes,
+        ceoRes,
       ] = await Promise.all([
         api.getKlinikDepartments(),
         api.getKlinikRoleTemplates(),
@@ -203,6 +233,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         api.getKlinikAnnouncements(),
         api.getKlinikFinOverview(),
         api.getKlinikAuditLogs(),
+        api.getCeoAdminStatus().catch(() => null),
       ]);
 
       setDepartments(deptRes.departments || []);
@@ -215,6 +246,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       setAnnouncements(annRes.announcements || []);
       setFinRequests(finRes.financial_requests || []);
       setAuditLogs(audRes.logs || []);
+      setCeoStatus(ceoRes);
     } catch (err: any) {
       setError(err.message || 'Failed to load Klinik staff and department governance data.');
     } finally {
@@ -582,6 +614,71 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  const handleAppointCeo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.assignGroupCeo(ceoForm);
+      setShowCeoModal(false);
+      setCeoForm({
+        full_name: '',
+        official_email: '',
+        phone: '',
+        employee_id: '',
+        password: '',
+        must_change_password: false,
+        mfa_enabled: true,
+        delegated_approval_limit_kes: 2500000,
+      });
+      await loadAll();
+      showToast('CEO – Klinik Group appointed and all Department Heads linked to CEO reporting line.');
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleToggleCeoStatus = async (ceoId: string, status: 'active' | 'suspended' | 'deactivated') => {
+    try {
+      await api.updateGroupCeoStatus({ ceo_id: ceoId, status });
+      await loadAll();
+      showToast(`CEO – Klinik Group account status updated to ${status}.`);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleResetCeoPassword = async (ceoId: string) => {
+    const newPass = window.prompt('Enter strong temporary password for CEO – Klinik Group (min 8 chars, mixed case + number + special char):');
+    if (!newPass) return;
+    try {
+      await api.resetGroupCeoPassword({ ceo_id: ceoId, new_password: newPass, must_change_password: true });
+      await loadAll();
+      showToast('CEO credentials reset and active executive sessions revoked.');
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleCreateDepartment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await api.createKlinikDepartment({
+        code: deptForm.code,
+        name: deptForm.name,
+        mandate: deptForm.mandate,
+        responsibilities: deptForm.responsibilities.split('\n').map((s) => s.trim()).filter(Boolean),
+        restrictions: deptForm.restrictions.split('\n').map((s) => s.trim()).filter(Boolean),
+        monthly_budget_kes: Number(deptForm.monthly_budget_kes || 500000),
+      });
+      setShowDeptModal(false);
+      setDeptForm({ code: '', name: '', mandate: '', responsibilities: '', restrictions: '', monthly_budget_kes: 500000 });
+      await loadAll();
+      setSelectedDeptCode(res.department.code);
+      showToast(`Department '${res.department.name}' added and linked to CEO reporting line.`);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   const activeDepartment = departments.find((d) => d.code === selectedDeptCode);
 
   return (
@@ -593,7 +690,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
             Klinik Staff &amp; Departments Governance
           </h2>
           <p className="text-xs text-slate-600 mt-1">
-            Internal HQ employee lifecycle, 6 operational departments, granular 9-action RBAC matrix, cross-department handovers, and tamper-evident activity audits. Strictly isolated from external Facility, Pharmacy, Courier, and Customer accounts.
+            Internal HQ employee lifecycle, {departments.length} operational departments, CEO – Klinik Group reporting line, granular 9-action RBAC matrix, and tamper-evident activity audits. Strictly isolated from external Facility, Pharmacy, Courier, and Customer accounts.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -718,6 +815,73 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       {/* TAB 1: CONSOLIDATED OVERVIEW */}
       {subTab === 'overview' && (
         <div className="space-y-5">
+          {/* CEO – Klinik Group Governance & Appointment Card */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-slate-900 shrink-0" />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  CEO – Klinik Group · Executive Appointment &amp; Reporting Line
+                </h3>
+                {ceoStatus?.active_ceo ? (
+                  <span className="text-[11px] font-bold uppercase text-emerald-700">
+                    {ceoStatus.active_ceo.status}
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-bold uppercase text-amber-700">Not Appointed</span>
+                )}
+              </div>
+              {ceoStatus?.active_ceo ? (
+                <p className="text-xs text-slate-600">
+                  Appointed Executive: <strong className="text-slate-900">{ceoStatus.active_ceo.full_name}</strong> ({ceoStatus.active_ceo.official_email} · {ceoStatus.active_ceo.employee_id}) · Delegated Limit:{' '}
+                  <span className="font-mono">KES {Number(ceoStatus.active_ceo.delegated_approval_limit_kes || 0).toLocaleString()}</span> ·{' '}
+                  {ceoStatus.departments_reporting_count} of {ceoStatus.total_departments_count} Department Heads reporting directly to Group CEO.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  No active CEO – Klinik Group appointed yet. Appoint the Group CEO to establish executive reporting across all {departments.length} departments.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCeoModal(true)}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
+              >
+                {ceoStatus?.active_ceo ? 'Update / Reappoint Group CEO' : 'Appoint CEO – Klinik Group'}
+              </button>
+              {ceoStatus?.active_ceo && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleResetCeoPassword(ceoStatus.active_ceo!.id)}
+                    className="px-3 py-2 text-xs font-medium text-amber-800 bg-white border border-amber-300 hover:bg-amber-50 rounded-lg cursor-pointer whitespace-nowrap"
+                  >
+                    Reset CEO Password
+                  </button>
+                  {ceoStatus.active_ceo.status === 'active' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCeoStatus(ceoStatus.active_ceo!.id, 'suspended')}
+                      className="px-3 py-2 text-xs font-medium text-rose-700 bg-white border border-rose-300 hover:bg-rose-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      Suspend CEO
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleCeoStatus(ceoStatus.active_ceo!.id, 'active')}
+                      className="px-3 py-2 text-xs font-medium text-emerald-700 bg-white border border-emerald-300 hover:bg-emerald-50 rounded-lg cursor-pointer whitespace-nowrap"
+                    >
+                      Activate CEO
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
           {/* Org KPI Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
             {[
@@ -736,7 +900,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
             ))}
           </div>
 
-          {/* 6 Departments Cards */}
+          {/* Operational Departments Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {departments.map((dept) => {
               const repDept = consolidatedReport?.departments?.find((d: any) => d.department_code === dept.code);
@@ -813,7 +977,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 onChange={(e) => setStaffDeptFilter(e.target.value)}
                 className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-700"
               >
-                <option value="all">All 6 Departments</option>
+                <option value="all">All {departments.length} Departments</option>
                 {departments.map((d) => (
                   <option key={d.code} value={d.code}>{d.name}</option>
                 ))}
@@ -992,8 +1156,18 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
           {/* Dept Selector List */}
           <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-1.5 h-fit">
-            <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Six Operational Departments
+            <div className="px-2 py-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {departments.length} Departments
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowDeptModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Dept</span>
+              </button>
             </div>
             {departments.map((d) => (
               <button
@@ -1266,7 +1440,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                   onChange={(e) => setAnnouncementForm((f) => ({ ...f, department_code: e.target.value as any }))}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="all">All 6 Klinik Departments</option>
+                  <option value="all">All {departments.length} Klinik Departments</option>
                   {departments.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
                 </select>
               </div>
@@ -2020,6 +2194,194 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                   className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
                 >
                   Confirm Transfer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* MODAL: APPOINT OR UPDATE CEO – KLINIK GROUP */}
+      {showCeoModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Appoint / Update CEO – Klinik Group
+              </h3>
+              <button type="button" onClick={() => setShowCeoModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              This role sits above all Klinik Department Heads and business units. SuperAdmin manages appointment, suspension, and password resets; executive governance and reporting belong strictly to the appointed CEO.
+            </p>
+            <form onSubmit={handleAppointCeo} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={ceoForm.full_name}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, full_name: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Official Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={ceoForm.official_email}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, official_email: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Phone *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={ceoForm.phone}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, phone: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Employee ID</label>
+                  <input
+                    type="text"
+                    placeholder="Auto-generated if empty"
+                    value={ceoForm.employee_id}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, employee_id: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Strong Password *</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Min 8 chars, mixed case, digit & symbol"
+                    value={ceoForm.password}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, password: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Delegated Limit (KES)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={ceoForm.delegated_approval_limit_kes}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, delegated_approval_limit_kes: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ceoForm.mfa_enabled}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, mfa_enabled: e.target.checked }))}
+                  />
+                  <span>MFA Required</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ceoForm.must_change_password}
+                    onChange={(e) => setCeoForm((f) => ({ ...f, must_change_password: e.target.checked }))}
+                  />
+                  <span>Force Password Reset on 1st Login</span>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowCeoModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
+                  Confirm CEO Appointment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADD NEW KLINIK DEPARTMENT */}
+      {showDeptModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Create New Klinik Operational Department
+              </h3>
+              <button type="button" onClick={() => setShowDeptModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateDepartment} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Department Code *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. legal_compliance"
+                    value={deptForm.code}
+                    onChange={(e) => setDeptForm((f) => ({ ...f, code: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Department Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Legal & Regulatory Affairs"
+                    value={deptForm.name}
+                    onChange={(e) => setDeptForm((f) => ({ ...f, name: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Mandate *</label>
+                <input
+                  type="text"
+                  required
+                  value={deptForm.mandate}
+                  onChange={(e) => setDeptForm((f) => ({ ...f, mandate: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Responsibilities (one per line)</label>
+                <textarea
+                  rows={2}
+                  value={deptForm.responsibilities}
+                  onChange={(e) => setDeptForm((f) => ({ ...f, responsibilities: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Monthly Baseline Budget (KES)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={deptForm.monthly_budget_kes}
+                  onChange={(e) => setDeptForm((f) => ({ ...f, monthly_budget_kes: Number(e.target.value) }))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowDeptModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
+                  Create Department
                 </button>
               </div>
             </form>

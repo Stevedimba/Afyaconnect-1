@@ -48,6 +48,8 @@ import {
   Wallet,
   Landmark,
   Scale,
+  Send,
+  Target,
 } from 'lucide-react';
 import {
   Role,
@@ -213,7 +215,13 @@ export const AppShell: React.FC<AppShellProps> = ({
     (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre');
 
   useEffect(() => {
-    if (currentRole === 'superadmin' || currentRole === 'patient' || currentRole === 'courier' || currentRole === 'klinik_internal_staff') {
+    if (
+      currentRole === 'superadmin' ||
+      currentRole === 'patient' ||
+      currentRole === 'courier' ||
+      currentRole === 'klinik_internal_staff' ||
+      currentRole === 'klinik_group_ceo'
+    ) {
       setMyFacilities([]);
       return;
     }
@@ -836,12 +844,40 @@ export const AppShell: React.FC<AppShellProps> = ({
           title: 'GOVERNANCE & REPORTING',
           items: [
             ...(isDeptHead
-              ? [{ id: 'klinik:team', label: 'My Team & Roster', icon: <Users className="w-4 h-4" /> }]
+              ? [
+                  { id: 'klinik:ceo_reporting', label: 'CEO Reporting & Directives', icon: <Send className="w-4 h-4" /> },
+                  { id: 'klinik:team', label: 'My Team & Roster', icon: <Users className="w-4 h-4" /> },
+                ]
               : []),
             ...(canMod('dept_reports')
               ? [{ id: 'klinik:reports', label: 'Department Reports', icon: <BarChart3 className="w-4 h-4" /> }]
               : []),
             { id: 'klinik:activity', label: 'Activity Log', icon: <FileText className="w-4 h-4" /> },
+          ],
+        },
+      ];
+    }
+
+    if (currentRole === 'klinik_group_ceo') {
+      return [
+        {
+          title: 'GROUP EXECUTIVE',
+          items: [
+            { id: 'ceo:overview', label: 'Group Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+            { id: 'ceo:business_units', label: 'Business Units', icon: <Layers className="w-4 h-4" /> },
+            { id: 'ceo:departments', label: 'Department Performance', icon: <Building2 className="w-4 h-4" /> },
+            { id: 'ceo:financials', label: 'Financial Oversight', icon: <Landmark className="w-4 h-4" /> },
+            { id: 'ceo:risk', label: 'Enterprise Risk', icon: <AlertTriangle className="w-4 h-4" /> },
+          ],
+        },
+        {
+          title: 'EXECUTIVE MANAGEMENT',
+          items: [
+            { id: 'ceo:management', label: 'Objectives & KPIs', icon: <Target className="w-4 h-4" /> },
+            { id: 'ceo:reports', label: 'Department Reports', icon: <BarChart3 className="w-4 h-4" /> },
+            { id: 'ceo:tasks', label: 'Executive Tasks & CAPA', icon: <CheckSquare className="w-4 h-4" /> },
+            { id: 'ceo:decisions', label: 'Decisions & Board', icon: <Scale className="w-4 h-4" /> },
+            { id: 'ceo:audit', label: 'Executive Audit Log', icon: <FileText className="w-4 h-4" /> },
           ],
         },
       ];
@@ -987,6 +1023,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                       ? 'corporate_portal'
                       : currentRole === 'klinik_internal_staff'
                       ? 'klinik:home'
+                      : currentRole === 'klinik_group_ceo'
+                      ? 'ceo:overview'
                       : 'dashboard'
                   )
                 }
@@ -1020,7 +1058,13 @@ export const AppShell: React.FC<AppShellProps> = ({
                       {impersonatedTenant
                         ? impersonatedTenant.name
                         : activePharmacy?.name ||
-                          (currentRole === 'superadmin' ? 'AfyaConnect Platform HQ' : 'No Facility Assigned')}
+                          (currentRole === 'superadmin'
+                            ? 'AfyaConnect Platform HQ'
+                            : currentRole === 'klinik_group_ceo'
+                            ? 'Klinik Group Executive HQ'
+                            : currentRole === 'klinik_internal_staff'
+                            ? 'Klinik Internal HQ'
+                            : 'No Facility Assigned')}
                     </span>
                     <span
                       className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${
@@ -1032,7 +1076,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       {environment === 'demonstration' ? 'DEMO' : 'PROD'}
                     </span>
                   </div>
-                  {currentRole === 'superadmin' ? (
+                  {currentRole === 'superadmin' || currentRole === 'klinik_group_ceo' ? (
                     <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
                       TLS 1.3 • <span className="text-emerald-700 font-semibold">1m Inactivity Lock Active</span>
                     </span>
@@ -1045,7 +1089,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
 
               {/* Multi-Facility Switcher for assigned staff belonging to >= 2 facilities */}
-              {currentRole !== 'superadmin' && myFacilities.length > 1 && (
+              {currentRole !== 'superadmin' && currentRole !== 'klinik_group_ceo' && myFacilities.length > 1 && (
                 <div className="relative hidden md:block">
                   <button
                     type="button"
@@ -1229,7 +1273,12 @@ export const AppShell: React.FC<AppShellProps> = ({
               )}
 
               {/* Subscription Pill (Clean & Non-Intrusive - Requirement 22) for non-superadmin */}
-              {currentRole !== 'superadmin' && currentRole !== 'patient' && activePharmacy && !isCentreWorkspace && (
+              {currentRole !== 'superadmin' &&
+                currentRole !== 'patient' &&
+                currentRole !== 'klinik_group_ceo' &&
+                currentRole !== 'klinik_internal_staff' &&
+                activePharmacy &&
+                !isCentreWorkspace && (
                 <button
                   onClick={() => setShowPackageModal(true)}
                   className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"

@@ -206,6 +206,7 @@ export const Header: React.FC<HeaderProps> = ({
     finance_officer: { title: 'Finance Officer', subtitle: 'Platform Treasury & Settlements' },
     corporate_admin: { title: 'Corporate Portal Admin', subtitle: 'Corporate Benefits & Billing' },
     klinik_internal_staff: { title: 'Klinik Internal Staff', subtitle: 'Department Operations Portal' },
+    klinik_group_ceo: { title: 'CEO – Klinik Group', subtitle: 'Group Executive Command' },
   };
 
   const handleSelectRole = (user: UserSession) => {

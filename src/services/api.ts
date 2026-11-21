@@ -213,6 +213,18 @@ import {
   ConsultationPrescriptionItem,
   ConsultationPrescriptionPdfRecord,
   PrescriptionFulfilmentRequest,
+  CeoReportType,
+  CeoEnterpriseRiskCategory,
+  KlinikGroupCeoProfile,
+  CeoBusinessUnitConfig,
+  CeoStrategicObjective,
+  CeoDepartmentKpiTarget,
+  CeoExecutiveTask,
+  CeoExecutiveDecision,
+  CeoDepartmentReport,
+  CeoDepartmentBudget,
+  CeoEnterpriseRiskItem,
+  CeoAuditLog,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -8212,6 +8224,390 @@ export const api = {
     internal_departments: KlinikDepartment[];
   }> {
     const res = await fetch('/api/superadmin/rbac-matrix', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createKlinikDepartment(payload: {
+    code: string;
+    name: string;
+    mandate: string;
+    responsibilities: string[];
+    restrictions: string[];
+    monthly_budget_kes?: number;
+  }): Promise<{ success: boolean; department: KlinikDepartment }> {
+    const res = await fetch('/api/klinik/departments', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // CEO – KLINIK GROUP EXECUTIVE MANAGEMENT API
+  // ==========================================
+
+  async getCeoAdminStatus(): Promise<{
+    active_ceo: KlinikGroupCeoProfile | null;
+    profiles: KlinikGroupCeoProfile[];
+    departments_reporting_count: number;
+    total_departments_count: number;
+  }> {
+    const res = await fetch('/api/ceo/admin/status', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async assignGroupCeo(payload: {
+    full_name: string;
+    official_email: string;
+    phone: string;
+    employee_id?: string;
+    password: string;
+    must_change_password?: boolean;
+    mfa_enabled?: boolean;
+    delegated_approval_limit_kes?: number;
+  }): Promise<{ success: boolean; ceo_profile: KlinikGroupCeoProfile }> {
+    const res = await fetch('/api/ceo/admin/assign', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateGroupCeoStatus(payload: {
+    ceo_id: string;
+    status: 'active' | 'suspended' | 'deactivated';
+    reason?: string;
+  }): Promise<{ success: boolean; ceo_profile: KlinikGroupCeoProfile }> {
+    const res = await fetch('/api/ceo/admin/status', {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async resetGroupCeoPassword(payload: {
+    ceo_id: string;
+    new_password: string;
+    must_change_password?: boolean;
+  }): Promise<{ success: boolean }> {
+    const res = await fetch('/api/ceo/admin/reset-password', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCeoDashboard(params?: {
+    range?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'custom';
+    start_date?: string;
+    end_date?: string;
+  }): Promise<any> {
+    const qs = new URLSearchParams();
+    if (params?.range) qs.set('range', params.range);
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    const query = qs.toString();
+    const res = await fetch(`/api/ceo/dashboard${query ? `?${query}` : ''}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCeoBusinessUnit(payload: {
+    code: string;
+    name: string;
+    unit_head_name: string;
+    supporting_departments: KlinikDepartmentCode[];
+    description: string;
+  }): Promise<{ success: boolean; business_unit: CeoBusinessUnitConfig }> {
+    const res = await fetch('/api/ceo/business-units', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCeoObjective(payload: {
+    title: string;
+    description: string;
+    department_code: KlinikDepartmentCode;
+    business_unit_code?: string;
+    target_metric: string;
+    target_value: number;
+    unit: string;
+    deadline: string;
+  }): Promise<{ success: boolean; objective: CeoStrategicObjective }> {
+    const res = await fetch('/api/ceo/objectives', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCeoObjective(
+    id: string,
+    payload: {
+      actual_value?: number;
+      status?: CeoStrategicObjective['status'];
+      corrective_action_plan?: string;
+    }
+  ): Promise<{ success: boolean; objective: CeoStrategicObjective }> {
+    const res = await fetch(`/api/ceo/objectives/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async upsertCeoKpi(payload: {
+    department_code: KlinikDepartmentCode;
+    kpi_key: string;
+    kpi_label: string;
+    period: string;
+    target_value: number;
+    actual_value?: number;
+    unit: string;
+  }): Promise<{ success: boolean; kpi: CeoDepartmentKpiTarget }> {
+    const res = await fetch('/api/ceo/kpis', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async upsertCeoBudget(payload: {
+    department_code: KlinikDepartmentCode;
+    period: string;
+    allocated_budget_kes: number;
+    actual_expenditure_kes: number;
+    committed_kes?: number;
+    notes?: string;
+  }): Promise<{ success: boolean; budget: CeoDepartmentBudget }> {
+    const res = await fetch('/api/ceo/budgets', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCeoTask(payload: {
+    title: string;
+    description: string;
+    department_code: KlinikDepartmentCode;
+    business_unit_code?: string;
+    task_type: CeoExecutiveTask['task_type'];
+    priority: CeoExecutiveTask['priority'];
+    deadline: string;
+  }): Promise<{ success: boolean; task: CeoExecutiveTask }> {
+    const res = await fetch('/api/ceo/tasks', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCeoTask(
+    id: string,
+    payload: {
+      status?: CeoExecutiveTask['status'];
+      progress_pct?: number;
+      department_update_notes?: string;
+      ceo_notes?: string;
+    }
+  ): Promise<{ success: boolean; task: CeoExecutiveTask }> {
+    const res = await fetch(`/api/ceo/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCeoDecision(payload: {
+    category: CeoExecutiveDecision['category'];
+    title: string;
+    summary: string;
+    rationale: string;
+    department_code?: KlinikDepartmentCode;
+    business_unit_code?: string;
+    financial_impact_kes?: number;
+    status?: CeoExecutiveDecision['status'];
+  }): Promise<{ success: boolean; decision: CeoExecutiveDecision }> {
+    const res = await fetch('/api/ceo/decisions', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCeoRisk(payload: {
+    category: CeoEnterpriseRiskCategory;
+    department_code?: KlinikDepartmentCode;
+    business_unit_code?: string;
+    title: string;
+    description: string;
+    severity: CeoEnterpriseRiskItem['severity'];
+    likelihood: CeoEnterpriseRiskItem['likelihood'];
+    mitigation_plan: string;
+    owner_name: string;
+  }): Promise<{ success: boolean; risk: CeoEnterpriseRiskItem }> {
+    const res = await fetch('/api/ceo/risks', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCeoRisk(
+    id: string,
+    payload: {
+      status: CeoEnterpriseRiskItem['status'];
+      mitigation_plan?: string;
+    }
+  ): Promise<{ success: boolean; risk: CeoEnterpriseRiskItem }> {
+    const res = await fetch(`/api/ceo/risks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCeoReports(filters?: {
+    department_code?: string;
+    report_type?: string;
+    status?: string;
+  }): Promise<{ reports: CeoDepartmentReport[] }> {
+    const qs = new URLSearchParams();
+    if (filters?.department_code) qs.set('department_code', filters.department_code);
+    if (filters?.report_type) qs.set('report_type', filters.report_type);
+    if (filters?.status) qs.set('status', filters.status);
+    const query = qs.toString();
+    const res = await fetch(`/api/ceo/reports${query ? `?${query}` : ''}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitCeoReport(payload: {
+    report_type: CeoReportType;
+    reporting_period: string;
+    title: string;
+    executive_summary: string;
+    key_achievements: string;
+    budget_allocated_kes?: number;
+    budget_utilised_kes?: number;
+    risks_and_incidents?: string;
+    interdepartmental_issues?: string;
+    requested_ceo_decisions?: string;
+  }): Promise<{ success: boolean; report: CeoDepartmentReport }> {
+    const res = await fetch('/api/ceo/reports', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reviewCeoReport(
+    reportId: string,
+    payload: {
+      status: 'approved' | 'revision_requested' | 'corrective_action_ordered' | 'escalated_to_board';
+      ceo_review_notes?: string;
+      create_capa_task?: boolean;
+      capa_deadline?: string;
+    }
+  ): Promise<{ success: boolean; report: CeoDepartmentReport; capa_task?: CeoExecutiveTask }> {
+    const res = await fetch(`/api/ceo/reports/${encodeURIComponent(reportId)}/review`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCeoMyDepartmentDirectives(): Promise<{
+    active_ceo: KlinikGroupCeoProfile | null;
+    objectives: CeoStrategicObjective[];
+    kpis: CeoDepartmentKpiTarget[];
+    executive_tasks: CeoExecutiveTask[];
+    reports: CeoDepartmentReport[];
+    decisions: CeoExecutiveDecision[];
+  }> {
+    const res = await fetch('/api/ceo/my-department-directives', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCeoDepartmentTask(
+    taskId: string,
+    payload: {
+      status?: CeoExecutiveTask['status'];
+      progress_pct?: number;
+      department_update_notes?: string;
+    }
+  ): Promise<{ success: boolean; task: CeoExecutiveTask }> {
+    const res = await fetch(`/api/ceo/my-department-tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCeoAuditLogs(): Promise<{ logs: CeoAuditLog[] }> {
+    const res = await fetch('/api/ceo/audit-logs', { headers: getHeaders() });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;

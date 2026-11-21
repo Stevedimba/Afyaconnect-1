@@ -34,6 +34,12 @@ import {
   KlinikPermissionAction,
   KlinikStaffAuditLog,
   ResolvedKlinikInternalContext,
+  CeoDepartmentReport,
+  CeoReportType,
+  CeoStrategicObjective,
+  CeoDepartmentKpiTarget,
+  CeoExecutiveTask,
+  KlinikGroupCeoProfile,
 } from '../../types';
 import { api } from '../../services/api';
 import { KLINIK_HANDOVER_ROUTES } from '../../data/defaultKlinikInternal';
@@ -127,6 +133,25 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
     priority: 'normal' as 'normal' | 'important',
   });
 
+  // Department Head -> CEO – Klinik Group Mandatory Reporting & Directives
+  const [activeCeo, setActiveCeo] = useState<KlinikGroupCeoProfile | null>(null);
+  const [ceoObjectives, setCeoObjectives] = useState<CeoStrategicObjective[]>([]);
+  const [ceoKpis, setCeoKpis] = useState<CeoDepartmentKpiTarget[]>([]);
+  const [ceoExecTasks, setCeoExecTasks] = useState<CeoExecutiveTask[]>([]);
+  const [ceoReports, setCeoReports] = useState<CeoDepartmentReport[]>([]);
+  const [ceoReportForm, setCeoReportForm] = useState({
+    report_type: 'weekly_progress' as CeoReportType,
+    reporting_period: new Date().toISOString().slice(0, 10),
+    title: '',
+    executive_summary: '',
+    key_achievements: '',
+    budget_allocated_kes: '',
+    budget_utilised_kes: '',
+    risks_and_incidents: '',
+    interdepartmental_issues: '',
+    requested_ceo_decisions: '',
+  });
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 4000);
@@ -203,6 +228,17 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       if (hasPerm('fin_dashboard')) {
         api.getKlinikFinOverview().then(setFinOverview).catch(() => {});
       }
+
+      api
+        .getCeoMyDepartmentDirectives()
+        .then((dirRes) => {
+          setActiveCeo(dirRes.active_ceo || null);
+          setCeoObjectives(dirRes.objectives || []);
+          setCeoKpis(dirRes.kpis || []);
+          setCeoExecTasks(dirRes.executive_tasks || []);
+          setCeoReports(dirRes.reports || []);
+        })
+        .catch(() => {});
     } catch (err: any) {
       setError(err.message || 'Failed to load Klinik internal portal.');
     } finally {
@@ -466,7 +502,11 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
             </div>
             <div className="text-xs text-slate-600 mt-0.5">
               <span className="font-semibold text-slate-800">{department.name}</span> · {staff.job_title} ({staff.permission_level.replace('_', ' ')})
-              {reporting_manager ? ` · Reports to ${reporting_manager.full_name}` : ' · Reports to Klinik SuperAdmin'}
+              {isHead
+                ? ` · Reports directly to CEO – Klinik Group (${activeCeo?.full_name || 'Office of the Group CEO'})`
+                : reporting_manager
+                ? ` · Reports to ${reporting_manager.full_name}`
+                : ' · Reports to Klinik Group Executive'}
             </div>
             <p className="text-[11px] text-slate-500 mt-1 max-w-3xl">{department.mandate}</p>
           </div>
@@ -1528,6 +1568,273 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 9: DEPARTMENT HEAD MANDATORY REPORTING & DIRECTIVES TO CEO – KLINIK GROUP */}
+      {activeTab === 'klinik:ceo_reporting' && (
+        <div className="space-y-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                CEO – Klinik Group Reporting &amp; Directives ({department.name})
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Direct Reporting Manager: <strong className="text-slate-900">{activeCeo?.full_name || 'CEO – Klinik Group'}</strong>{' '}
+                {activeCeo?.official_email ? `(${activeCeo.official_email})` : ''} · Submit mandatory progress, KPI, budget, and risk reports directly to the Group CEO.
+              </p>
+            </div>
+            <span className="font-mono text-xs text-slate-700 whitespace-nowrap">
+              {ceoReports.length} submitted reports · {ceoExecTasks.length} CEO directives
+            </span>
+          </div>
+
+          {/* Submit Mandatory Report Form */}
+          {isHead ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  await api.submitCeoReport({
+                    report_type: ceoReportForm.report_type,
+                    reporting_period: ceoReportForm.reporting_period,
+                    title: ceoReportForm.title,
+                    executive_summary: ceoReportForm.executive_summary,
+                    key_achievements: ceoReportForm.key_achievements,
+                    budget_allocated_kes: ceoReportForm.budget_allocated_kes ? Number(ceoReportForm.budget_allocated_kes) : undefined,
+                    budget_utilised_kes: ceoReportForm.budget_utilised_kes ? Number(ceoReportForm.budget_utilised_kes) : undefined,
+                    risks_and_incidents: ceoReportForm.risks_and_incidents || undefined,
+                    interdepartmental_issues: ceoReportForm.interdepartmental_issues || undefined,
+                    requested_ceo_decisions: ceoReportForm.requested_ceo_decisions || undefined,
+                  });
+                  setCeoReportForm((f) => ({
+                    ...f,
+                    title: '',
+                    executive_summary: '',
+                    key_achievements: '',
+                    risks_and_incidents: '',
+                    interdepartmental_issues: '',
+                    requested_ceo_decisions: '',
+                  }));
+                  await loadWorkspace();
+                  showToast('Mandatory report submitted directly to CEO – Klinik Group.');
+                } catch (err: any) {
+                  setError(err.message);
+                }
+              }}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+            >
+              <h4 className="text-sm font-semibold text-slate-900">Submit Mandatory Report to CEO – Klinik Group</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Report Type *</label>
+                  <select
+                    value={ceoReportForm.report_type}
+                    onChange={(e) => setCeoReportForm((f) => ({ ...f, report_type: e.target.value as CeoReportType }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="weekly_progress">Weekly Progress Report</option>
+                    <option value="monthly_kpi">Monthly KPI Performance Report</option>
+                    <option value="monthly_budget">Monthly Budget &amp; Expenditure Report</option>
+                    <option value="quarterly_strategy">Quarterly Strategy &amp; Operations Report</option>
+                    <option value="incident_risk_escalation">Incident &amp; Risk Escalation Report</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Reporting Period *</label>
+                  <input
+                    type="text"
+                    required
+                    value={ceoReportForm.reporting_period}
+                    onChange={(e) => setCeoReportForm((f) => ({ ...f, reporting_period: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Report Title *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Week 47 Operational & SLA Summary"
+                    value={ceoReportForm.title}
+                    onChange={(e) => setCeoReportForm((f) => ({ ...f, title: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <textarea
+                  rows={2}
+                  required
+                  placeholder="Executive Summary *"
+                  value={ceoReportForm.executive_summary}
+                  onChange={(e) => setCeoReportForm((f) => ({ ...f, executive_summary: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  placeholder="Key Achievements & Milestones *"
+                  value={ceoReportForm.key_achievements}
+                  onChange={(e) => setCeoReportForm((f) => ({ ...f, key_achievements: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Budget Allocated (KES)"
+                  value={ceoReportForm.budget_allocated_kes}
+                  onChange={(e) => setCeoReportForm((f) => ({ ...f, budget_allocated_kes: e.target.value }))}
+                  className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Budget Utilised (KES)"
+                  value={ceoReportForm.budget_utilised_kes}
+                  onChange={(e) => setCeoReportForm((f) => ({ ...f, budget_utilised_kes: e.target.value }))}
+                  className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+                <input
+                  type="text"
+                  placeholder="Risks / Incidents (if any)"
+                  value={ceoReportForm.risks_and_incidents}
+                  onChange={(e) => setCeoReportForm((f) => ({ ...f, risks_and_incidents: e.target.value }))}
+                  className="px-3 py-2 border border-slate-300 rounded-lg"
+                />
+                <input
+                  type="text"
+                  placeholder="Decisions Requested from CEO"
+                  value={ceoReportForm.requested_ceo_decisions}
+                  onChange={(e) => setCeoReportForm((f) => ({ ...f, requested_ceo_decisions: e.target.value }))}
+                  className="px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Cross-Departmental Issues / Blockers requiring CEO escalation"
+                value={ceoReportForm.interdepartmental_issues}
+                onChange={(e) => setCeoReportForm((f) => ({ ...f, interdepartmental_issues: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              />
+              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
+                Submit Report to Group CEO
+              </button>
+            </form>
+          ) : (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-xs">
+              Only the appointed Department Head may submit mandatory executive reports to CEO – Klinik Group.
+            </div>
+          )}
+
+          {/* CEO Directives, Objectives & CAPA Tasks for this Department */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
+                CEO Executive Tasks &amp; CAPAs ({ceoExecTasks.length})
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {ceoExecTasks.length === 0 ? (
+                  <div className="p-5 text-slate-500">No executive directives assigned to your department yet.</div>
+                ) : (
+                  ceoExecTasks.map((t) => (
+                    <div key={t.id} className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-semibold text-slate-900">
+                          {t.task_type === 'corrective_action_plan' ? '[CAPA] ' : ''}
+                          {t.title}
+                        </div>
+                        <div className="text-[11px] text-slate-600">{t.description}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Priority: <strong className="uppercase">{t.priority}</strong> · Deadline: {t.deadline} · Progress: {t.progress_pct}%
+                        </div>
+                      </div>
+                      {isHead && t.status !== 'completed' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.updateCeoDepartmentTask(t.id, {
+                              status: 'completed',
+                              progress_pct: 100,
+                              department_update_notes: 'Completed by Department Head',
+                            });
+                            await loadWorkspace();
+                            showToast('Executive task marked completed.');
+                          }}
+                          className="px-2.5 py-1.5 font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer whitespace-nowrap"
+                        >
+                          Mark Done
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
+                CEO Strategic Objectives &amp; KPI Targets ({ceoObjectives.length + ceoKpis.length})
+              </div>
+              <div className="divide-y divide-slate-100 text-xs">
+                {ceoObjectives.map((o) => (
+                  <div key={o.id} className="p-4">
+                    <div className="font-semibold text-slate-900">{o.title}</div>
+                    <div className="text-[11px] text-slate-600">{o.description}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Status: <strong className="uppercase">{o.status.replace(/_/g, ' ')}</strong> · Target: {o.target_value} {o.unit} · Deadline: {o.deadline}
+                    </div>
+                  </div>
+                ))}
+                {ceoKpis.map((k) => (
+                  <div key={k.id} className="p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-slate-900">{k.kpi_label}</div>
+                      <div className="text-[11px] text-slate-500">{k.period}</div>
+                    </div>
+                    <div className="font-mono tabular-nums font-semibold text-slate-900">
+                      {k.actual_value}/{k.target_value} {k.unit} ({k.achievement_pct}%)
+                    </div>
+                  </div>
+                ))}
+                {ceoObjectives.length === 0 && ceoKpis.length === 0 && (
+                  <div className="p-5 text-slate-500">No CEO strategic objectives or KPI targets assigned yet.</div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Submitted Reports & CEO Feedback */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
+              Submitted Reports &amp; CEO Review Feedback ({ceoReports.length})
+            </div>
+            <div className="divide-y divide-slate-100 text-xs">
+              {ceoReports.length === 0 ? (
+                <div className="p-5 text-slate-500">No reports submitted to CEO – Klinik Group yet.</div>
+              ) : (
+                ceoReports.map((r) => (
+                  <div key={r.id} className="p-4 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">{r.title}</span>
+                      <span className="uppercase font-bold text-[11px] text-slate-800">{r.status.replace(/_/g, ' ')}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {r.report_type.replace(/_/g, ' ')} · Period: {r.reporting_period} · Submitted {new Date(r.submitted_at).toLocaleString()}
+                    </div>
+                    <p className="text-slate-700">{r.executive_summary}</p>
+                    {r.ceo_review_notes && (
+                      <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 mt-1">
+                        <strong>CEO Review Feedback:</strong> {r.ceo_review_notes}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -165,6 +165,17 @@ import {
   KlinikFinancialApprovalRequest,
   KlinikCommercialLead,
   KlinikStaffAuditLog,
+  KlinikGroupCeoProfile,
+  KlinikCeoSession,
+  CeoBusinessUnitConfig,
+  CeoStrategicObjective,
+  CeoDepartmentKpiTarget,
+  CeoExecutiveTask,
+  CeoExecutiveDecision,
+  CeoDepartmentReport,
+  CeoDepartmentBudget,
+  CeoEnterpriseRiskItem,
+  CeoAuditLog,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -191,6 +202,7 @@ import { DEFAULT_CENTRE_ROLE_DEFINITIONS } from '../data/defaultCentreRbac';
 import {
   DEFAULT_KLINIK_DEPARTMENTS,
   DEFAULT_KLINIK_ROLE_TEMPLATES,
+  buildRoleTemplatesForDepartment,
 } from '../data/defaultKlinikInternal';
 import {
   INITIAL_PHARMACIES,
@@ -401,6 +413,17 @@ export interface DatabaseState {
   klinikFinancialRequests?: KlinikFinancialApprovalRequest[];
   klinikCommercialLeads?: KlinikCommercialLead[];
   klinikStaffAuditLogs?: KlinikStaffAuditLog[];
+  klinikGroupCeoProfiles?: KlinikGroupCeoProfile[];
+  klinikCeoSessions?: KlinikCeoSession[];
+  ceoBusinessUnits?: CeoBusinessUnitConfig[];
+  ceoObjectives?: CeoStrategicObjective[];
+  ceoDepartmentKpis?: CeoDepartmentKpiTarget[];
+  ceoExecutiveTasks?: CeoExecutiveTask[];
+  ceoDecisions?: CeoExecutiveDecision[];
+  ceoDepartmentReports?: CeoDepartmentReport[];
+  ceoDepartmentBudgets?: CeoDepartmentBudget[];
+  ceoEnterpriseRisks?: CeoEnterpriseRiskItem[];
+  ceoAuditLogs?: CeoAuditLog[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -647,6 +670,17 @@ class StorageManager {
       klinikFinancialRequests: [],
       klinikCommercialLeads: [],
       klinikStaffAuditLogs: [],
+      klinikGroupCeoProfiles: [],
+      klinikCeoSessions: [],
+      ceoBusinessUnits: [],
+      ceoObjectives: [],
+      ceoDepartmentKpis: [],
+      ceoExecutiveTasks: [],
+      ceoDecisions: [],
+      ceoDepartmentReports: [],
+      ceoDepartmentBudgets: [],
+      ceoEnterpriseRisks: [],
+      ceoAuditLogs: [],
     };
   }
 
@@ -804,6 +838,17 @@ class StorageManager {
       klinikFinancialRequests: [],
       klinikCommercialLeads: [],
       klinikStaffAuditLogs: [],
+      klinikGroupCeoProfiles: [],
+      klinikCeoSessions: [],
+      ceoBusinessUnits: [],
+      ceoObjectives: [],
+      ceoDepartmentKpis: [],
+      ceoExecutiveTasks: [],
+      ceoDecisions: [],
+      ceoDepartmentReports: [],
+      ceoDepartmentBudgets: [],
+      ceoEnterpriseRisks: [],
+      ceoAuditLogs: [],
     };
   }
 
@@ -979,6 +1024,35 @@ class StorageManager {
         if (!this.state.klinikFinancialRequests) this.state.klinikFinancialRequests = [];
         if (!this.state.klinikCommercialLeads) this.state.klinikCommercialLeads = [];
         if (!this.state.klinikStaffAuditLogs) this.state.klinikStaffAuditLogs = [];
+        if (!this.state.klinikGroupCeoProfiles) this.state.klinikGroupCeoProfiles = [];
+        if (!this.state.klinikCeoSessions) this.state.klinikCeoSessions = [];
+        if (!this.state.ceoBusinessUnits) this.state.ceoBusinessUnits = [];
+        if (!this.state.ceoObjectives) this.state.ceoObjectives = [];
+        if (!this.state.ceoDepartmentKpis) this.state.ceoDepartmentKpis = [];
+        if (!this.state.ceoExecutiveTasks) this.state.ceoExecutiveTasks = [];
+        if (!this.state.ceoDecisions) this.state.ceoDecisions = [];
+        if (!this.state.ceoDepartmentReports) this.state.ceoDepartmentReports = [];
+        if (!this.state.ceoDepartmentBudgets) this.state.ceoDepartmentBudgets = [];
+        if (!this.state.ceoEnterpriseRisks) this.state.ceoEnterpriseRisks = [];
+        if (!this.state.ceoAuditLogs) this.state.ceoAuditLogs = [];
+
+        // Idempotent migration: preserve existing departments and add missing defaults (Technology & Product, HR & Admin)
+        const depts = (this.state.klinikDepartments ??= []);
+        const templates = (this.state.klinikRoleTemplates ??= []);
+        for (const defDept of DEFAULT_KLINIK_DEPARTMENTS) {
+          if (!depts.some((d) => d.code === defDept.code)) {
+            depts.push(JSON.parse(JSON.stringify(defDept)));
+          }
+        }
+        for (const dept of depts) {
+          if (dept.reports_to_ceo === undefined) {
+            dept.reports_to_ceo = true;
+          }
+          const hasTemplates = templates.some((t) => t.department_code === dept.code);
+          if (!hasTemplates) {
+            templates.push(...buildRoleTemplatesForDepartment(dept));
+          }
+        }
 
         // Seed default fleet partner if none exists
         if (this.state.fleetPartners.length === 0) {

@@ -287,11 +287,12 @@ klinikInternalRouter.post('/api/klinik/announcements', (req: AuthedReq, res: Res
 klinikInternalRouter.get('/api/klinik/departments', (req: AuthedReq, res: Response) => {
   const user = resolveReqUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
-  if (user.role !== 'superadmin' && user.role !== 'klinik_internal_staff') {
+  if (user.role !== 'superadmin' && user.role !== 'klinik_internal_staff' && user.role !== 'klinik_group_ceo') {
     return res.status(403).json({ error: 'FORBIDDEN: Internal access only.' });
   }
 
   const db = klinikInternalEngine.ensureCollections();
+  const activeCeo = klinikInternalEngine.getActiveGroupCeo();
   const departments = db.klinikDepartments!.map((dept) => {
     const members = db.klinikInternalStaff!.filter((s) => s.department_code === dept.code);
     const head = dept.head_staff_id
@@ -299,6 +300,9 @@ klinikInternalRouter.get('/api/klinik/departments', (req: AuthedReq, res: Respon
       : members.find((m) => m.permission_level === 'department_head');
     return {
       ...dept,
+      reports_to_ceo: dept.reports_to_ceo !== false,
+      executive_manager_user_id: activeCeo?.user_id || dept.executive_manager_user_id,
+      executive_manager_name: activeCeo?.full_name || dept.executive_manager_name || 'CEO – Klinik Group',
       head_staff_id: head?.id || dept.head_staff_id,
       head_staff_name: head?.full_name || dept.head_staff_name,
       staff_count: members.length,
@@ -314,6 +318,21 @@ klinikInternalRouter.get('/api/klinik/departments', (req: AuthedReq, res: Respon
   });
 });
 
+klinikInternalRouter.post('/api/klinik/departments', (req: AuthedReq, res: Response) => {
+  const admin = requireSuperAdmin(req, res);
+  if (!admin) return;
+  try {
+    const dept = klinikInternalEngine.createDepartment({
+      actor: admin,
+      ...(req.body || {}),
+      ip_address: req.ip || '127.0.0.1',
+    });
+    res.status(201).json({ success: true, department: dept });
+  } catch (err: any) {
+    res.status(err.status || 400).json({ error: err.message || 'Failed to create department.' });
+  }
+});
+
 klinikInternalRouter.patch('/api/klinik/departments/:code', (req: AuthedReq, res: Response) => {
   const admin = requireSuperAdmin(req, res);
   if (!admin) return;
@@ -321,8 +340,9 @@ klinikInternalRouter.patch('/api/klinik/departments/:code', (req: AuthedReq, res
   const dept = db.klinikDepartments!.find((d) => d.code === req.params.code);
   if (!dept) return res.status(404).json({ error: 'Department not found.' });
 
-  const { head_staff_id, mandate, status } = req.body || {};
+  const { head_staff_id, mandate, status, monthly_budget_kes } = req.body || {};
   const prev = { head_staff_id: dept.head_staff_id, mandate: dept.mandate, status: dept.status };
+  const activeCeo = klinikInternalEngine.getActiveGroupCeo();
 
   if (head_staff_id !== undefined) {
     if (!head_staff_id) {
@@ -336,12 +356,23 @@ klinikInternalRouter.patch('/api/klinik/departments/:code', (req: AuthedReq, res
       }
       dept.head_staff_id = staff.id;
       dept.head_staff_name = staff.full_name;
+      dept.reports_to_ceo = true;
+      if (activeCeo) {
+        dept.executive_manager_user_id = activeCeo.user_id;
+        dept.executive_manager_name = activeCeo.full_name;
+      }
       staff.permission_level = 'department_head';
+      staff.reporting_manager_id = activeCeo?.user_id;
+      staff.reporting_manager_name = activeCeo?.full_name || 'CEO – Klinik Group';
+      staff.reporting_manager_role = 'klinik_group_ceo';
       staff.updated_at = new Date().toISOString();
     }
   }
   if (typeof mandate === 'string' && mandate.trim()) {
     dept.mandate = mandate.trim();
+  }
+  if (typeof monthly_budget_kes === 'number' && monthly_budget_kes >= 0) {
+    dept.monthly_budget_kes = monthly_budget_kes;
   }
   if (status === 'active' || status === 'inactive') {
     dept.status = status;
@@ -358,7 +389,7 @@ klinikInternalRouter.patch('/api/klinik/departments/:code', (req: AuthedReq, res
     module_accessed: 'klinik_departments',
     record_affected: dept.code,
     previous_value: prev,
-    new_value: { head_staff_id: dept.head_staff_id, mandate: dept.mandate, status: dept.status },
+    new_value: { head_staff_id: dept.head_staff_id, mandate: dept.mandate, status: dept.status, reports_to_ceo: true },
     outcome: 'allowed',
     ...getClientMeta(req),
   });
@@ -440,6 +471,13 @@ klinikInternalRouter.get('/api/klinik/staff', (req: AuthedReq, res: Response) =>
 
   if (user.role === 'superadmin') {
     let list = [...db.klinikInternalStaff!];
+    if (deptFilter) list = list.filter((s) => s.department_code === deptFilter);
+    if (statusFilter) list = list.filter((s) => s.account_status === statusFilter);
+    return res.json({ staff: list });
+  }
+
+  if (user.role === 'klinik_group_ceo') {
+    let list = db.klinikInternalStaff!.map((s) => ({ ...s, invitation_token: undefined }));
     if (deptFilter) list = list.filter((s) => s.department_code === deptFilter);
     if (statusFilter) list = list.filter((s) => s.account_status === statusFilter);
     return res.json({ staff: list });
@@ -1274,6 +1312,10 @@ klinikInternalRouter.delete('/api/klinik/fin/requests/:id', (req: AuthedReq, res
 
 klinikInternalRouter.get('/api/klinik/handovers', (req: AuthedReq, res: Response) => {
   const user = resolveReqUser(req);
+  if (user?.role === 'klinik_group_ceo') {
+    const db = klinikInternalEngine.ensureCollections();
+    return res.json({ handovers: db.klinikCrossDeptHandovers });
+  }
   const auth = klinikInternalEngine.authorize({
     user,
     module: 'dept_handovers',
@@ -1438,8 +1480,13 @@ klinikInternalRouter.patch('/api/klinik/handovers/:id', (req: AuthedReq, res: Re
 });
 
 klinikInternalRouter.get('/api/klinik/tasks', (req: AuthedReq, res: Response) => {
+  const user = resolveReqUser(req);
+  if (user?.role === 'klinik_group_ceo') {
+    const db = klinikInternalEngine.ensureCollections();
+    return res.json({ tasks: db.klinikDepartmentTasks });
+  }
   const auth = klinikInternalEngine.authorize({
-    user: resolveReqUser(req),
+    user,
     module: 'dept_tasks',
     action: 'view',
     ...getClientMeta(req),
@@ -1544,8 +1591,13 @@ klinikInternalRouter.patch('/api/klinik/tasks/:id', (req: AuthedReq, res: Respon
 });
 
 klinikInternalRouter.get('/api/klinik/escalations', (req: AuthedReq, res: Response) => {
+  const user = resolveReqUser(req);
+  if (user?.role === 'klinik_group_ceo') {
+    const db = klinikInternalEngine.ensureCollections();
+    return res.json({ escalations: db.klinikEscalations });
+  }
   const auth = klinikInternalEngine.authorize({
-    user: resolveReqUser(req),
+    user,
     module: 'dept_escalations',
     action: 'view',
     ...getClientMeta(req),
@@ -1661,8 +1713,11 @@ klinikInternalRouter.patch('/api/klinik/escalations/:id', (req: AuthedReq, res: 
 // ==========================================
 
 klinikInternalRouter.get('/api/klinik/reports/consolidated', (req: AuthedReq, res: Response) => {
-  const admin = requireSuperAdmin(req, res);
-  if (!admin) return;
+  const user = resolveReqUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  if (user.role !== 'superadmin' && user.role !== 'klinik_group_ceo') {
+    return res.status(403).json({ error: 'FORBIDDEN: Executive or SuperAdmin access required.', code: 'EXECUTIVE_OR_SUPERADMIN_REQUIRED' });
+  }
   const range = (req.query.range as ReportRangeType) || 'monthly';
   const start = req.query.start_date as string | undefined;
   const end = req.query.end_date as string | undefined;
@@ -1676,6 +1731,17 @@ klinikInternalRouter.get('/api/klinik/reports/consolidated', (req: AuthedReq, re
 
 klinikInternalRouter.get('/api/klinik/reports/department/:code', (req: AuthedReq, res: Response) => {
   const user = resolveReqUser(req);
+  const targetDept = req.params.code as KlinikDepartmentCode;
+  if (user?.role === 'klinik_group_ceo') {
+    const range = (req.query.range as ReportRangeType) || 'monthly';
+    const start = req.query.start_date as string | undefined;
+    const end = req.query.end_date as string | undefined;
+    try {
+      return res.json(klinikInternalEngine.computeDepartmentMetrics(targetDept, range, start, end));
+    } catch (err: any) {
+      return res.status(400).json({ error: err.message });
+    }
+  }
   const auth = klinikInternalEngine.authorize({
     user,
     module: 'dept_reports',
@@ -1684,7 +1750,6 @@ klinikInternalRouter.get('/api/klinik/reports/department/:code', (req: AuthedReq
   });
   if (!auth.allowed) return res.status(auth.status).json({ error: auth.error, code: auth.code });
 
-  const targetDept = req.params.code as KlinikDepartmentCode;
   if (!auth.isSuperAdmin && auth.context!.department.code !== targetDept) {
     return res.status(403).json({
       error: `DEPARTMENT_ISOLATION: Cannot view reports for '${targetDept}'.`,

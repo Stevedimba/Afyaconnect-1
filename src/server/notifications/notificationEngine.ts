@@ -397,6 +397,18 @@ export function canUserAccessNotification(user: UserSession | undefined | null, 
     return n.recipient_role === 'courier' && (!n.recipient_user_id || n.recipient_user_id === user.id);
   }
 
+  // 3b. CEO – Klinik Group: executive governance, reports & escalations ONLY (never pharmacy/Rx/clinical alerts)
+  if (role === 'klinik_group_ceo') {
+    if (isPrescriptionNotification(n) || isClinicalNotification(n)) return false;
+    if (n.notification_type && SUPERADMIN_FORBIDDEN_TYPES.has(n.notification_type)) return false;
+    if (n.workflow_type && SUPERADMIN_FORBIDDEN_WORKFLOWS.has(n.workflow_type)) return false;
+    if (n.recipient_user_id && n.recipient_user_id !== user.id) return false;
+    return (
+      n.recipient_role === 'klinik_group_ceo' ||
+      Boolean(n.recipient_roles?.includes('klinik_group_ceo'))
+    );
+  }
+
   // 4. Customer / Corporate / Klinik internal staff do not receive staff dashboard facility alerts here
   if (role === 'patient' || role === 'corporate_admin' || role === 'klinik_internal_staff') {
     return Boolean(n.recipient_user_id && n.recipient_user_id === user.id);

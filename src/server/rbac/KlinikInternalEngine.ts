@@ -25,6 +25,7 @@ import {
 import {
   DEFAULT_KLINIK_DEPARTMENTS,
   DEFAULT_KLINIK_ROLE_TEMPLATES,
+  buildRoleTemplatesForDepartment,
   isModulePermittedForDepartment,
   KLINIK_MODULE_CATALOG,
   validateStrongPassword,
@@ -38,9 +39,21 @@ export class KlinikInternalEngine {
     const db = storageManager.getState();
     if (!db.klinikDepartments || db.klinikDepartments.length === 0) {
       db.klinikDepartments = JSON.parse(JSON.stringify(DEFAULT_KLINIK_DEPARTMENTS));
+    } else {
+      for (const defDept of DEFAULT_KLINIK_DEPARTMENTS) {
+        if (!db.klinikDepartments.some((d) => d.code === defDept.code)) {
+          db.klinikDepartments.push(JSON.parse(JSON.stringify(defDept)));
+        }
+      }
     }
     if (!db.klinikRoleTemplates || db.klinikRoleTemplates.length === 0) {
       db.klinikRoleTemplates = JSON.parse(JSON.stringify(DEFAULT_KLINIK_ROLE_TEMPLATES));
+    } else {
+      for (const dept of db.klinikDepartments || []) {
+        if (!db.klinikRoleTemplates.some((t) => t.department_code === dept.code)) {
+          db.klinikRoleTemplates.push(...buildRoleTemplatesForDepartment(dept));
+        }
+      }
     }
     if (!db.klinikInternalStaff) db.klinikInternalStaff = [];
     if (!db.klinikInternalSessions) db.klinikInternalSessions = [];
@@ -52,7 +65,13 @@ export class KlinikInternalEngine {
     if (!db.klinikFinancialRequests) db.klinikFinancialRequests = [];
     if (!db.klinikCommercialLeads) db.klinikCommercialLeads = [];
     if (!db.klinikStaffAuditLogs) db.klinikStaffAuditLogs = [];
+    if (!db.klinikGroupCeoProfiles) db.klinikGroupCeoProfiles = [];
     return db;
+  }
+
+  public getActiveGroupCeo() {
+    const db = this.ensureCollections();
+    return db.klinikGroupCeoProfiles!.find((c) => c.status === 'active') || null;
   }
 
   public recordAudit(params: {
@@ -206,7 +225,7 @@ export class KlinikInternalEngine {
     // Filter out any modules not belonging to this department (enforces transfer auto-revocation & isolation)
     const permMap = new Map<KlinikModuleCode, Set<KlinikPermissionAction>>();
     for (const entry of basePerms) {
-      if (!isModulePermittedForDepartment(staff.department_code, entry.module)) {
+      if (!isModulePermittedForDepartment(staff.department_code, entry.module, department.allowed_modules)) {
         continue;
       }
       permMap.set(entry.module, new Set(entry.actions));
@@ -236,23 +255,43 @@ export class KlinikInternalEngine {
       (code) => !allowedModules.has(code)
     );
 
+    const activeCeo = this.getActiveGroupCeo();
     const manager = staff.reporting_manager_id
       ? db.klinikInternalStaff!.find((m) => m.id === staff.reporting_manager_id)
       : undefined;
 
-    return {
-      staff,
-      department,
-      effective_permissions,
-      restricted_modules,
-      reporting_manager: manager
+    const reporting_manager =
+      staff.permission_level === 'department_head' && activeCeo
+        ? {
+            staff_id: activeCeo.id,
+            full_name: activeCeo.full_name,
+            job_title: activeCeo.title || 'CEO – Klinik Group',
+            official_email: activeCeo.official_email,
+            role: 'klinik_group_ceo' as const,
+          }
+        : manager
         ? {
             staff_id: manager.id,
             full_name: manager.full_name,
             job_title: manager.job_title,
             official_email: manager.official_email,
           }
-        : null,
+        : staff.permission_level === 'department_head'
+        ? {
+            staff_id: 'ceo-klinik-group',
+            full_name: 'CEO – Klinik Group',
+            job_title: 'CEO – Klinik Group (Executive Reporting Line)',
+            official_email: '',
+            role: 'klinik_group_ceo' as const,
+          }
+        : null;
+
+    return {
+      staff,
+      department,
+      effective_permissions,
+      restricted_modules,
+      reporting_manager,
     };
   }
 
@@ -530,9 +569,21 @@ export class KlinikInternalEngine {
       (t) => t.department_code === dept.code && t.permission_level === params.permission_level
     );
 
+    const activeCeo = this.getActiveGroupCeo();
     const manager = params.reporting_manager_id
       ? db.klinikInternalStaff!.find((s) => s.id === params.reporting_manager_id)
       : undefined;
+
+    const resolvedManagerId =
+      params.permission_level === 'department_head' && activeCeo
+        ? activeCeo.user_id
+        : manager?.id;
+    const resolvedManagerName =
+      params.permission_level === 'department_head'
+        ? activeCeo?.full_name || 'CEO – Klinik Group'
+        : manager?.full_name;
+    const resolvedManagerRole =
+      params.permission_level === 'department_head' ? ('klinik_group_ceo' as const) : undefined;
 
     const now = new Date().toISOString();
     const userId = `user-klinik-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
@@ -543,7 +594,9 @@ export class KlinikInternalEngine {
 
     // Validate & scope custom permissions strictly to department mandate if provided
     const sanitizedCustomPerms = params.custom_permissions
-      ? params.custom_permissions.filter((p) => isModulePermittedForDepartment(dept.code, p.module))
+      ? params.custom_permissions.filter((p) =>
+          isModulePermittedForDepartment(dept.code, p.module, dept.allowed_modules)
+        )
       : undefined;
 
     // Temporary random secret (never returned; staff sets own strong password via invitation)
@@ -579,8 +632,9 @@ export class KlinikInternalEngine {
       job_title: params.job_title.trim(),
       permission_level: params.permission_level,
       assigned_role_label: template?.role_title || `${dept.name} (${params.permission_level})`,
-      reporting_manager_id: manager?.id,
-      reporting_manager_name: manager?.full_name,
+      reporting_manager_id: resolvedManagerId,
+      reporting_manager_name: resolvedManagerName,
+      reporting_manager_role: resolvedManagerRole,
       account_status: accountStatus,
       profile_photo_url: params.profile_photo_url?.trim() || undefined,
       mfa_enabled: Boolean(params.mfa_enabled),
@@ -599,6 +653,11 @@ export class KlinikInternalEngine {
     if (params.permission_level === 'department_head' && !dept.head_staff_id) {
       dept.head_staff_id = staffProfile.id;
       dept.head_staff_name = staffProfile.full_name;
+      dept.reports_to_ceo = true;
+      if (activeCeo) {
+        dept.executive_manager_user_id = activeCeo.user_id;
+        dept.executive_manager_name = activeCeo.full_name;
+      }
       dept.updated_at = now;
     }
 
@@ -635,6 +694,109 @@ export class KlinikInternalEngine {
 
     storageManager.saveImmediate();
     return { staff: staffProfile, invitation_token: inviteToken };
+  }
+
+  public createDepartment(params: {
+    actor: UserSession;
+    name: string;
+    code?: string;
+    mandate: string;
+    responsibilities?: string[];
+    monthly_budget_kes?: number;
+    head_staff_id?: string;
+    ip_address?: string;
+  }): KlinikDepartment {
+    const db = this.ensureCollections();
+    const cleanName = params.name.trim();
+    if (!cleanName || !params.mandate.trim()) {
+      throw new Error('Department name and mandate are required.');
+    }
+    const slug = (
+      params.code?.trim() ||
+      cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+    ) as KlinikDepartmentCode;
+
+    if (!slug) throw new Error('Valid department code is required.');
+    if (db.klinikDepartments!.some((d) => d.code.toLowerCase() === slug.toLowerCase())) {
+      const err: any = new Error(`Department with code '${slug}' already exists.`);
+      err.status = 409;
+      throw err;
+    }
+
+    const now = new Date().toISOString();
+    const activeCeo = this.getActiveGroupCeo();
+
+    const newDept: KlinikDepartment = {
+      id: `dept-${slug}-${Date.now()}`,
+      code: slug,
+      name: cleanName,
+      mandate: params.mandate.trim(),
+      responsibilities:
+        params.responsibilities && params.responsibilities.length > 0
+          ? params.responsibilities
+          : [
+              `Lead ${cleanName} operational delivery and KPI execution.`,
+              'Submit mandatory weekly and monthly reports directly to the CEO – Klinik Group.',
+              'Escalate material operational, regulatory, and financial risks promptly.',
+            ],
+      access_summary: [
+        `View and manage ${cleanName} team workload, tasks, escalations, and executive reporting.`,
+      ],
+      restrictions: [
+        'Cannot access patient clinical consultation notes or dispensary prescription records.',
+        'Cannot modify platform RBAC security settings or approve unauthorised financial disbursements.',
+      ],
+      kpi_definitions: [
+        { key: 'task_completion_rate_pct', label: 'Departmental Execution Rate', unit: '%', target_label: '>= 90%' },
+        { key: 'sla_compliance_pct', label: 'Operational SLA Compliance', unit: '%', target_label: '>= 95%' },
+        { key: 'budget_utilisation_pct', label: 'Budget Utilisation Ratio', unit: '%', target_label: '<= 100%' },
+      ],
+      reports_to_ceo: true,
+      executive_manager_user_id: activeCeo?.user_id,
+      executive_manager_name: activeCeo?.full_name || 'CEO – Klinik Group',
+      monthly_budget_kes: Number(params.monthly_budget_kes || 0),
+      is_custom: true,
+      status: 'active',
+      created_at: now,
+      updated_at: now,
+    };
+
+    if (params.head_staff_id) {
+      const head = db.klinikInternalStaff!.find((s) => s.id === params.head_staff_id);
+      if (head) {
+        newDept.head_staff_id = head.id;
+        newDept.head_staff_name = head.full_name;
+      }
+    }
+
+    db.klinikDepartments!.push(newDept);
+    const newTemplates = buildRoleTemplatesForDepartment(newDept);
+    db.klinikRoleTemplates!.push(...newTemplates);
+
+    this.recordAudit({
+      staff_id: params.actor.id,
+      employee_id: params.actor.employee_id,
+      employee_name: params.actor.name,
+      department_code: 'platform_superadmin',
+      department_name: 'Platform SuperAdmin',
+      action_performed: 'CREATE_DEPARTMENT',
+      module_accessed: 'klinik_departments',
+      record_affected: newDept.code,
+      ip_address: params.ip_address,
+      new_value: {
+        name: newDept.name,
+        code: newDept.code,
+        reports_to_ceo: true,
+        executive_manager_name: newDept.executive_manager_name,
+      },
+      outcome: 'allowed',
+    });
+
+    storageManager.saveImmediate();
+    return newDept;
   }
 
   public acceptInvitation(params: {
@@ -753,9 +915,27 @@ export class KlinikInternalEngine {
     if (params.new_job_title?.trim()) {
       staff.job_title = params.new_job_title.trim();
     }
-    if (params.new_reporting_manager_id !== undefined) {
+    const activeCeo = this.getActiveGroupCeo();
+    if (nextLevel === 'department_head') {
+      staff.reporting_manager_id = activeCeo?.user_id || undefined;
+      staff.reporting_manager_name = activeCeo?.full_name || 'CEO – Klinik Group';
+      staff.reporting_manager_role = 'klinik_group_ceo';
+      if (!targetDept.head_staff_id) {
+        targetDept.head_staff_id = staff.id;
+        targetDept.head_staff_name = staff.full_name;
+        targetDept.reports_to_ceo = true;
+        if (activeCeo) {
+          targetDept.executive_manager_user_id = activeCeo.user_id;
+          targetDept.executive_manager_name = activeCeo.full_name;
+        }
+        targetDept.updated_at = now;
+      }
+    } else if (params.new_reporting_manager_id !== undefined) {
       staff.reporting_manager_id = manager?.id;
       staff.reporting_manager_name = manager?.full_name;
+      staff.reporting_manager_role = undefined;
+    } else if (prevLevel === 'department_head') {
+      staff.reporting_manager_role = undefined;
     }
     staff.updated_at = now;
 
@@ -1077,6 +1257,47 @@ export class KlinikInternalEngine {
         { key: 'reconciliation_rate_pct', label: 'Payment Reconciliation Rate', value: `${recRate}%`, numeric: recRate, unit: '%' },
         { key: 'pending_maker_checker_approvals', label: 'Pending Maker-Checker Approvals', value: pendingApprovals, numeric: pendingApprovals, unit: 'requests' },
       ];
+    } else if (deptCode === 'technology_product') {
+      const totalAudit = (db.auditLogs || []).length + (db.klinikStaffAuditLogs || []).length;
+      const deniedSecurityEvents = (db.auditLogs || []).filter(
+        (a) => a.event === 'ACCESS_BLOCKED' || a.event === 'IDOR_ATTEMPT_BLOCKED'
+      ).length;
+      const activeIntegrations =
+        ((db.sasapayConfigs || []).length > 0 ? 1 : 0) +
+        ((db.telephonyConfigs || []).length > 0 ? 1 : 0) +
+        (pharmacies.length > 0 ? 1 : 0);
+      const completedTasks = deptTasks.filter((t) => t.status === 'completed').length;
+      const deliveryRate = deptTasks.length > 0 ? Math.round((completedTasks / deptTasks.length) * 100) : 100;
+
+      kpis = [
+        { key: 'platform_uptime_pct', label: 'Platform Uptime SLA', value: '99.9%', numeric: 99.9, unit: '%' },
+        { key: 'release_delivery_rate_pct', label: 'Roadmap Delivery Rate', value: `${deliveryRate}%`, numeric: deliveryRate, unit: '%' },
+        { key: 'security_events_blocked', label: 'Blocked Access Attempts Audited', value: deniedSecurityEvents, numeric: deniedSecurityEvents, unit: 'events' },
+        { key: 'active_integrations_count', label: 'Configured Platform Integrations', value: activeIntegrations, numeric: activeIntegrations, unit: 'integrations' },
+        { key: 'audit_events_logged', label: 'Total Security Audit Entries', value: totalAudit, numeric: totalAudit, unit: 'logs' },
+      ];
+    } else if (deptCode === 'hr_administration') {
+      const totalInternal = db.klinikInternalStaff!.length;
+      const activeInternal = db.klinikInternalStaff!.filter((s) => s.account_status === 'active').length;
+      const mfaEnabledCount = db.klinikInternalStaff!.filter((s) => s.mfa_enabled).length;
+      const onboardingRate = totalInternal > 0 ? Math.round((activeInternal / totalInternal) * 100) : 100;
+      const mfaRate = totalInternal > 0 ? Math.round((mfaEnabledCount / totalInternal) * 100) : 100;
+      const activeDeptCount = db.klinikDepartments!.filter((d) => d.status === 'active').length;
+
+      kpis = [
+        { key: 'internal_headcount', label: 'Internal Klinik Headcount', value: totalInternal, numeric: totalInternal, unit: 'staff' },
+        { key: 'onboarding_completion_pct', label: 'Account Activation Rate', value: `${onboardingRate}%`, numeric: onboardingRate, unit: '%' },
+        { key: 'training_compliance_pct', label: 'MFA & Security Compliance Rate', value: `${mfaRate}%`, numeric: mfaRate, unit: '%' },
+        { key: 'active_departments_count', label: 'Active Operational Departments', value: activeDeptCount, numeric: activeDeptCount, unit: 'depts' },
+      ];
+    } else {
+      const completed = deptTasks.filter((t) => t.status === 'completed').length;
+      const execRate = deptTasks.length > 0 ? Math.round((completed / deptTasks.length) * 100) : 100;
+      kpis = [
+        { key: 'task_completion_rate_pct', label: 'Departmental Execution Rate', value: `${execRate}%`, numeric: execRate, unit: '%' },
+        { key: 'active_staff_count', label: 'Active Staff Members', value: staffInDept.filter((s) => s.account_status === 'active').length, numeric: staffInDept.filter((s) => s.account_status === 'active').length, unit: 'staff' },
+        { key: 'open_escalations_count', label: 'Open Escalations', value: deptEscalations.length, numeric: deptEscalations.length, unit: 'escalations' },
+      ];
     }
 
     const completedTasks = deptTasks.filter((t) => t.status === 'completed').length;
@@ -1115,6 +1336,7 @@ export class KlinikInternalEngine {
     const db = this.ensureCollections();
     const { start, end, label } = this.computeDateWindow(range, customStart, customEnd);
     const staff = db.klinikInternalStaff!;
+    const activeCeo = this.getActiveGroupCeo();
     const departments = db.klinikDepartments!.map((dept) => {
       const metrics = this.computeDepartmentMetrics(dept.code, range, customStart, customEnd);
       const head = dept.head_staff_id
@@ -1126,6 +1348,8 @@ export class KlinikInternalEngine {
         mandate: dept.mandate,
         head_name: head?.full_name || dept.head_staff_name || 'Unassigned',
         head_staff_id: head?.id || dept.head_staff_id || null,
+        reports_to_ceo: dept.reports_to_ceo !== false,
+        executive_manager_name: activeCeo?.full_name || dept.executive_manager_name || 'CEO – Klinik Group',
         ...metrics,
       };
     });
@@ -1136,6 +1360,14 @@ export class KlinikInternalEngine {
       period_label: label,
       start_date: start.toISOString(),
       end_date: end.toISOString(),
+      group_ceo: activeCeo
+        ? {
+            id: activeCeo.id,
+            full_name: activeCeo.full_name,
+            title: activeCeo.title,
+            official_email: activeCeo.official_email,
+          }
+        : null,
       totals: {
         total_staff: staff.length,
         active_staff: staff.filter((s) => s.account_status === 'active').length,

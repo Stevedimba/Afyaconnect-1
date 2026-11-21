@@ -19,7 +19,8 @@ export type Role =
   | 'patient'
   | 'courier'
   | 'corporate_admin'
-  | 'klinik_internal_staff';
+  | 'klinik_internal_staff'
+  | 'klinik_group_ceo';
 
 export type TenantStatus = 'active' | 'suspended' | 'pending' | 'pending_onboarding' | 'pending_approval' | 'deactivated';
 export type SubscriptionTier = 'basic' | 'standard' | 'premium';
@@ -244,6 +245,8 @@ export type NotificationType =
   | 'practitioner_verification'
   | 'consultation_payment_verification'
   | 'withdrawal_request'
+  | 'ceo_report_submitted'
+  | 'executive_escalation'
   | 'system_info';
 
 export type NotificationWorkflowType =
@@ -255,6 +258,7 @@ export type NotificationWorkflowType =
   | 'credential_verification'
   | 'payment_verification'
   | 'withdrawal_approval'
+  | 'executive_reporting'
   | 'governance_info';
 
 export interface NotificationAuditEntry {
@@ -278,6 +282,7 @@ export interface InAppNotification {
   id: string;
   recipient_role:
     | 'superadmin'
+    | 'klinik_group_ceo'
     | 'admin'
     | 'pharmacist'
     | 'pharmTech'
@@ -5640,7 +5645,10 @@ export type KlinikDepartmentCode =
   | 'pharmacy_operations'
   | 'logistics_operations'
   | 'clinical_governance'
-  | 'finance';
+  | 'finance'
+  | 'technology_product'
+  | 'hr_administration'
+  | (string & {});
 
 export type KlinikPermissionLevel =
   | 'department_head'
@@ -5691,6 +5699,14 @@ export type KlinikModuleCode =
   | 'fin_wallets'
   | 'fin_refunds_adjustments'
   | 'fin_approvals'
+  | 'tech_platform'
+  | 'tech_deployments'
+  | 'tech_security'
+  | 'tech_integrations'
+  | 'hr_headcount'
+  | 'hr_recruitment'
+  | 'hr_performance'
+  | 'hr_policies'
   | 'dept_team_management'
   | 'dept_tasks'
   | 'dept_handovers'
@@ -5718,6 +5734,12 @@ export interface KlinikDepartment {
   }>;
   head_staff_id?: string;
   head_staff_name?: string;
+  reports_to_ceo?: boolean;
+  executive_manager_user_id?: string;
+  executive_manager_name?: string;
+  monthly_budget_kes?: number;
+  allowed_modules?: KlinikModuleCode[];
+  is_custom?: boolean;
   status: 'active' | 'inactive';
   created_at: string;
   updated_at: string;
@@ -5762,6 +5784,7 @@ export interface KlinikInternalStaffProfile {
   assigned_role_label: string;
   reporting_manager_id?: string;
   reporting_manager_name?: string;
+  reporting_manager_role?: Role;
   account_status: 'invited' | 'active' | 'suspended' | 'deactivated';
   profile_photo_url?: string;
   mfa_enabled: boolean;
@@ -5953,7 +5976,236 @@ export interface ResolvedKlinikInternalContext {
     full_name: string;
     job_title: string;
     official_email: string;
+    role?: Role;
   } | null;
 }
+
+// ==========================================
+// KLINIK GROUP CEO – EXECUTIVE MANAGEMENT ROLE TYPES
+// ==========================================
+
+export type CeoReportType =
+  | 'weekly_progress'
+  | 'monthly_kpi'
+  | 'monthly_budget'
+  | 'quarterly_strategy'
+  | 'incident_risk_escalation';
+
+export type CeoEnterpriseRiskCategory =
+  | 'clinical_governance'
+  | 'financial'
+  | 'regulatory_compliance'
+  | 'data_protection'
+  | 'cybersecurity'
+  | 'operational'
+  | 'reputational';
+
+export interface KlinikGroupCeoProfile {
+  id: string;
+  user_id: string;
+  employee_id: string;
+  full_name: string;
+  official_email: string;
+  phone: string;
+  title: string; // 'CEO – Klinik Group'
+  status: 'active' | 'suspended' | 'deactivated';
+  mfa_enabled: boolean;
+  delegated_approval_limit_kes: number;
+  appointed_by_user_id: string;
+  appointed_by_name: string;
+  appointed_at: string;
+  last_login?: string;
+  updated_at: string;
+}
+
+export interface KlinikCeoSession {
+  id: string;
+  token: string;
+  user_id: string;
+  ceo_profile_id: string;
+  revoked: boolean;
+  revoked_reason?: string;
+  ip_address: string;
+  created_at: string;
+  expires_at: string;
+  last_activity_at: string;
+}
+
+export interface CeoBusinessUnitConfig {
+  id: string;
+  code: string;
+  name: string;
+  unit_head_name: string;
+  supporting_departments: KlinikDepartmentCode[];
+  description: string;
+  status: 'active' | 'planned' | 'paused';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CeoStrategicObjective {
+  id: string;
+  title: string;
+  description: string;
+  department_code: KlinikDepartmentCode;
+  department_name: string;
+  business_unit_code: string;
+  target_metric: string;
+  target_value: number;
+  actual_value: number;
+  unit: string;
+  progress_pct: number;
+  deadline: string;
+  status: 'on_track' | 'at_risk' | 'behind' | 'completed' | 'corrective_action_required';
+  corrective_action_plan?: string;
+  assigned_by_user_id: string;
+  assigned_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CeoDepartmentKpiTarget {
+  id: string;
+  department_code: KlinikDepartmentCode;
+  department_name: string;
+  kpi_key: string;
+  kpi_label: string;
+  period: string; // e.g., '2026-11' or 'Q4-2026'
+  target_value: number;
+  actual_value: number;
+  unit: string;
+  achievement_pct: number;
+  status: 'exceeding' | 'on_track' | 'below_target' | 'critical';
+  set_by_user_id: string;
+  set_by_name: string;
+  updated_at: string;
+}
+
+export interface CeoExecutiveTask {
+  id: string;
+  title: string;
+  description: string;
+  department_code: KlinikDepartmentCode;
+  department_name: string;
+  assigned_head_staff_id?: string;
+  assigned_head_name?: string;
+  business_unit_code?: string;
+  task_type: 'executive_action' | 'corrective_action_plan' | 'interdepartmental_resolution' | 'strategy_execution';
+  priority: 'medium' | 'high' | 'critical';
+  deadline: string;
+  progress_pct: number;
+  status: 'assigned' | 'in_progress' | 'blocked' | 'submitted_for_review' | 'completed';
+  department_update_notes?: string;
+  ceo_notes?: string;
+  assigned_by_user_id: string;
+  assigned_by_name: string;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string;
+}
+
+export interface CeoExecutiveDecision {
+  id: string;
+  decision_number: string;
+  category:
+    | 'operational_plan_approval'
+    | 'delegated_authority_approval'
+    | 'corrective_action_directive'
+    | 'board_escalation'
+    | 'policy_directive'
+    | 'budget_approval';
+  title: string;
+  summary: string;
+  rationale: string;
+  department_code?: KlinikDepartmentCode;
+  department_name?: string;
+  business_unit_code?: string;
+  related_report_id?: string;
+  financial_impact_kes?: number;
+  within_delegated_authority: boolean;
+  status: 'approved' | 'rejected' | 'escalated_to_board' | 'directive_issued';
+  board_packet_ref?: string;
+  decided_by_user_id: string;
+  decided_by_name: string;
+  decided_at: string;
+}
+
+export interface CeoDepartmentReport {
+  id: string;
+  report_number: string;
+  department_code: KlinikDepartmentCode;
+  department_name: string;
+  report_type: CeoReportType;
+  reporting_period: string;
+  title: string;
+  executive_summary: string;
+  key_achievements: string;
+  kpi_summary: Array<{ label: string; target: string; actual: string; unit?: string }>;
+  budget_allocated_kes: number;
+  budget_utilised_kes: number;
+  risks_and_incidents: string;
+  interdepartmental_issues: string;
+  requested_ceo_decisions: string;
+  submitted_by_staff_id: string;
+  submitted_by_user_id: string;
+  submitted_by_name: string;
+  submitted_by_title: string;
+  status: 'submitted' | 'under_review' | 'approved' | 'revision_requested' | 'corrective_action_ordered' | 'escalated_to_board';
+  ceo_review_notes?: string;
+  reviewed_by_user_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface CeoDepartmentBudget {
+  id: string;
+  department_code: KlinikDepartmentCode;
+  department_name: string;
+  period: string; // YYYY-MM
+  allocated_budget_kes: number;
+  actual_expenditure_kes: number;
+  committed_kes: number;
+  notes?: string;
+  approved_by_user_id?: string;
+  approved_by_name?: string;
+  updated_at: string;
+}
+
+export interface CeoEnterpriseRiskItem {
+  id: string;
+  category: CeoEnterpriseRiskCategory;
+  title: string;
+  description: string;
+  department_code?: KlinikDepartmentCode;
+  business_unit_code?: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  likelihood: 'low' | 'medium' | 'high';
+  mitigation_plan: string;
+  owner_name: string;
+  status: 'open' | 'mitigating' | 'escalated_to_board' | 'closed';
+  logged_by_user_id: string;
+  logged_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CeoAuditLog {
+  id: string;
+  user_id: string;
+  user_name: string;
+  role: Role;
+  action: string;
+  resource: string;
+  resource_id?: string;
+  details: string;
+  outcome: 'allowed' | 'denied';
+  date: string;
+  timestamp: string;
+  ip_address: string;
+  integrity_hash: string;
+}
+
 
 

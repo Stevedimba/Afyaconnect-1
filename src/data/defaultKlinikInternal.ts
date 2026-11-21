@@ -72,6 +72,18 @@ export const KLINIK_MODULE_CATALOG: Array<{
   { code: 'fin_refunds_adjustments', label: 'Prepare Financial Refunds & Adjustments', department: 'finance', sensitive: true, description: 'Maker step: prepare & submit refunds/adjustments for independent approval.' },
   { code: 'fin_approvals', label: 'Approve Financial Adjustments (Maker-Checker)', department: 'finance', sensitive: true, description: 'Checker step: approve/reject financial requests prepared by another officer.' },
 
+  // G. Technology & Product
+  { code: 'tech_platform', label: 'Platform Uptime & Architecture', department: 'technology_product', description: 'Monitor platform reliability, SLA uptime, latency & incident remediation.' },
+  { code: 'tech_deployments', label: 'Releases & Product Roadmap', department: 'technology_product', description: 'Track product releases, feature delivery & engineering velocity.' },
+  { code: 'tech_security', label: 'Application Security & Hardening', department: 'technology_product', description: 'Track security posture, vulnerability remediation & access hardening.' },
+  { code: 'tech_integrations', label: 'Partner API & Gateway Integrations', department: 'technology_product', description: 'Monitor M-Pesa, SasaPay, telephony & health integration stability.' },
+
+  // H. Human Resources & Administration
+  { code: 'hr_headcount', label: 'Staff Directory & Workforce Planning', department: 'hr_administration', description: 'Internal workforce planning, headcount & departmental staffing levels.' },
+  { code: 'hr_recruitment', label: 'Recruitment & Onboarding Operations', department: 'hr_administration', description: 'Track open roles, time-to-fill & internal onboarding completion.' },
+  { code: 'hr_performance', label: 'Performance Reviews & Training', department: 'hr_administration', description: 'Coordinate KPI appraisals, capability building & compliance training.' },
+  { code: 'hr_policies', label: 'HR Policies & Workplace Compliance', department: 'hr_administration', description: 'Maintain employment policies, occupational compliance & administration.' },
+
   // Shared Department Governance & Collaboration
   { code: 'dept_team_management', label: 'Department Team & Workload', department: 'shared', description: 'View department roster & allocate team responsibilities.' },
   { code: 'dept_tasks', label: 'Department Tasks', department: 'shared', description: 'Create, assign & complete departmental operational tasks.' },
@@ -308,12 +320,74 @@ export const DEFAULT_KLINIK_DEPARTMENTS: KlinikDepartment[] = [
       { key: 'revenue_growth_pct', label: 'Revenue Growth', unit: '%', target_label: 'Period-over-period' },
     ],
     status: 'active',
+    reports_to_ceo: true,
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'dept-technology-product',
+    code: 'technology_product',
+    name: 'Technology & Product',
+    mandate: 'Build, secure, and scale Klinik platforms, integrations, and digital health product capabilities across all business units.',
+    responsibilities: [
+      'Maintain high availability, performance, and reliability across AfyaConnect, Klinik Telehealth, Klinik Access, and Klinik Wallet.',
+      'Deliver product roadmap milestones and platform enhancements aligned with Group CEO priorities.',
+      'Enforce application security, encryption, and infrastructure hardening controls with Super Admin.',
+      'Manage third-party payment, SMS, telephony, and healthcare partner integrations.',
+    ],
+    access_summary: [
+      'View platform reliability, release tracking, and integration metrics.',
+      'Manage Technology & Product operational tasks, escalations, and executive reports.',
+    ],
+    restrictions: [
+      'Cannot access unredacted patient clinical consultation notes.',
+      'Cannot approve financial disbursements or refunds.',
+      'Cannot alter regulatory clinical governance decisions.',
+    ],
+    kpi_definitions: [
+      { key: 'platform_uptime_pct', label: 'Platform Uptime SLA', unit: '%', target_label: '>= 99.9%' },
+      { key: 'release_delivery_rate_pct', label: 'Roadmap Delivery Rate', unit: '%', target_label: '>= 90%' },
+      { key: 'critical_bugs_resolved_hours', label: 'P1 Incident Resolution Time', unit: 'hrs', target_label: '<= 4 hrs' },
+      { key: 'security_remediation_rate_pct', label: 'Security Patch SLA', unit: '%', target_label: '100%' },
+    ],
+    reports_to_ceo: true,
+    status: 'active',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'dept-hr-administration',
+    code: 'hr_administration',
+    name: 'Human Resources & Administration',
+    mandate: 'Lead talent acquisition, performance management, internal policies, and corporate administration across the Klinik Group.',
+    responsibilities: [
+      'Coordinate recruitment, internal onboarding, and departmental workforce planning.',
+      'Manage performance review cycles, staff training compliance, and employee relations.',
+      'Maintain HR governance policies, workplace administration, and office operations.',
+      'Support Department Heads and Group CEO on organisational capability and succession.',
+    ],
+    access_summary: [
+      'View internal workforce analytics, onboarding metrics, and HR policy compliance.',
+      'Manage HR & Administration tasks, cross-department handovers, escalations, and executive reports.',
+    ],
+    restrictions: [
+      'Cannot access patient clinical records or pharmacy dispensing data.',
+      'Cannot modify platform technical RBAC or approve financial disbursements.',
+    ],
+    kpi_definitions: [
+      { key: 'staff_retention_pct', label: 'Annualised Staff Retention', unit: '%', target_label: '>= 92%' },
+      { key: 'onboarding_completion_pct', label: 'Internal Onboarding Completion', unit: '%', target_label: '100%' },
+      { key: 'training_compliance_pct', label: 'Mandatory Policy & Security Training', unit: '%', target_label: '>= 98%' },
+      { key: 'open_roles_fill_days', label: 'Average Time-to-Fill', unit: 'days', target_label: '<= 30 days' },
+    ],
+    reports_to_ceo: true,
+    status: 'active',
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',
   },
 ];
 
-const DEPT_MODULES_MAP: Record<KlinikDepartmentCode, KlinikModuleCode[]> = {
+const DEPT_MODULES_MAP: Record<string, KlinikModuleCode[]> = {
   business_development: [
     'bd_leads',
     'bd_prospective_facilities',
@@ -382,94 +456,129 @@ const DEPT_MODULES_MAP: Record<KlinikDepartmentCode, KlinikModuleCode[]> = {
     'dept_escalations',
     'dept_reports',
   ],
+  technology_product: [
+    'tech_platform',
+    'tech_deployments',
+    'tech_security',
+    'tech_integrations',
+    'dept_tasks',
+    'dept_handovers',
+    'dept_escalations',
+    'dept_reports',
+  ],
+  hr_administration: [
+    'hr_headcount',
+    'hr_recruitment',
+    'hr_performance',
+    'hr_policies',
+    'dept_tasks',
+    'dept_handovers',
+    'dept_escalations',
+    'dept_reports',
+  ],
 };
 
-export function getDepartmentNativeModules(dept: KlinikDepartmentCode): KlinikModuleCode[] {
-  return [...DEPT_MODULES_MAP[dept], 'dept_team_management'];
+const SHARED_DEPT_MODULES: KlinikModuleCode[] = [
+  'dept_team_management',
+  'dept_tasks',
+  'dept_handovers',
+  'dept_escalations',
+  'dept_reports',
+];
+
+export function getDepartmentNativeModules(
+  dept: KlinikDepartmentCode,
+  customModules?: KlinikModuleCode[]
+): KlinikModuleCode[] {
+  const base = DEPT_MODULES_MAP[dept] || ['dept_tasks', 'dept_handovers', 'dept_escalations', 'dept_reports'];
+  return Array.from(new Set([...base, ...(customModules || []), 'dept_team_management']));
 }
 
 export function isModulePermittedForDepartment(
   dept: KlinikDepartmentCode,
-  module: KlinikModuleCode
+  module: KlinikModuleCode,
+  customModules?: KlinikModuleCode[]
 ): boolean {
-  if (
-    module === 'dept_team_management' ||
-    module === 'dept_tasks' ||
-    module === 'dept_handovers' ||
-    module === 'dept_escalations' ||
-    module === 'dept_reports'
-  ) {
+  if (SHARED_DEPT_MODULES.includes(module)) {
     return true;
   }
-  return DEPT_MODULES_MAP[dept].includes(module);
+  const native = DEPT_MODULES_MAP[dept] || [];
+  if (native.includes(module)) return true;
+  if (customModules && customModules.includes(module)) return true;
+  return false;
 }
 
-export function buildDefaultRoleTemplates(): KlinikDepartmentRoleTemplate[] {
-  const templates: KlinikDepartmentRoleTemplate[] = [];
+export function buildRoleTemplatesForDepartment(dept: KlinikDepartment): KlinikDepartmentRoleTemplate[] {
   const now = new Date().toISOString();
+  const coreModules = Array.from(
+    new Set([
+      ...(DEPT_MODULES_MAP[dept.code] || ['dept_tasks', 'dept_handovers', 'dept_escalations', 'dept_reports']),
+      ...(dept.allowed_modules || []),
+    ])
+  );
 
-  for (const dept of DEFAULT_KLINIK_DEPARTMENTS) {
-    const coreModules = DEPT_MODULES_MAP[dept.code];
+  const headPerms: KlinikModulePermissionEntry[] = [
+    ...coreModules.map((m): KlinikModulePermissionEntry => {
+      if (m === 'cg_clinical_inspection') {
+        return { module: m, actions: ['view', 'export'] };
+      }
+      if (m === 'fin_approvals') {
+        return { module: m, actions: ['view', 'approve', 'reject', 'export'] };
+      }
+      if (m === 'fin_refunds_adjustments') {
+        return { module: m, actions: ['view', 'export'] };
+      }
+      if (m === 'dept_reports') {
+        return { module: m, actions: ['view', 'create', 'submit', 'export'] };
+      }
+      return {
+        module: m,
+        actions: ['view', 'create', 'edit', 'submit', 'approve', 'reject', 'assign', 'export'],
+      };
+    }),
+    {
+      module: 'dept_team_management',
+      actions: ['view', 'assign', 'edit'],
+    },
+  ];
 
-    // 1. Department Head
-    const headPerms: KlinikModulePermissionEntry[] = [
-      ...coreModules.map((m): KlinikModulePermissionEntry => {
-        if (m === 'cg_clinical_inspection') {
-          return { module: m, actions: ['view', 'export'] };
-        }
-        if (m === 'fin_approvals') {
-          return { module: m, actions: ['view', 'approve', 'reject', 'export'] };
-        }
-        if (m === 'fin_refunds_adjustments') {
-          // Separation of duties: Head checks/approves; Officer prepares/submits (unless explicitly customized, but backend still blocks self-approval!)
-          return { module: m, actions: ['view', 'export'] };
-        }
-        if (m === 'dept_reports') {
-          return { module: m, actions: ['view', 'create', 'export'] };
-        }
-        return {
-          module: m,
-          actions: ['view', 'create', 'edit', 'submit', 'approve', 'reject', 'assign', 'export'],
-        };
-      }),
-      {
-        module: 'dept_team_management',
-        actions: ['view', 'assign', 'edit'],
-      },
-    ];
+  const officerPerms: KlinikModulePermissionEntry[] = coreModules.map((m): KlinikModulePermissionEntry => {
+    if (m === 'cg_clinical_inspection') {
+      return { module: m, actions: ['view'] };
+    }
+    if (m === 'fin_approvals') {
+      return { module: m, actions: ['view'] };
+    }
+    if (m === 'fin_refunds_adjustments') {
+      return { module: m, actions: ['view', 'create', 'submit'] };
+    }
+    if (m === 'dept_reports') {
+      return { module: m, actions: ['view', 'export'] };
+    }
+    return {
+      module: m,
+      actions: ['view', 'create', 'edit', 'submit'],
+    };
+  });
 
-    templates.push({
+  const viewerPerms: KlinikModulePermissionEntry[] = coreModules
+    .filter((m) => m !== 'cg_clinical_inspection' && m !== 'fin_approvals')
+    .map((m): KlinikModulePermissionEntry => ({
+      module: m,
+      actions: ['view'],
+    }));
+
+  return [
+    {
       id: `krole-${dept.code}-head`,
       department_code: dept.code,
       permission_level: 'department_head',
       role_title: `Head of ${dept.name}`,
-      description: `Manages ${dept.name} team members, assigned workflows, escalations, and departmental reports.`,
+      description: `Manages ${dept.name} team members, reports directly to the Klinik Group CEO, and oversees departmental KPIs & reports.`,
       permissions: headPerms,
       updated_at: now,
-    });
-
-    // 2. Department Officer
-    const officerPerms: KlinikModulePermissionEntry[] = coreModules.map((m): KlinikModulePermissionEntry => {
-      if (m === 'cg_clinical_inspection') {
-        return { module: m, actions: ['view'] };
-      }
-      if (m === 'fin_approvals') {
-        // Maker-checker: Officers prepare & reconcile; they do NOT hold checker approval by default
-        return { module: m, actions: ['view'] };
-      }
-      if (m === 'fin_refunds_adjustments') {
-        return { module: m, actions: ['view', 'create', 'submit'] };
-      }
-      if (m === 'dept_reports') {
-        return { module: m, actions: ['view', 'export'] };
-      }
-      return {
-        module: m,
-        actions: ['view', 'create', 'edit', 'submit'],
-      };
-    });
-
-    templates.push({
+    },
+    {
       id: `krole-${dept.code}-officer`,
       department_code: dept.code,
       permission_level: 'department_officer',
@@ -477,17 +586,8 @@ export function buildDefaultRoleTemplates(): KlinikDepartmentRoleTemplate[] {
       description: `Performs assigned ${dept.name} operational tasks, handovers, and ticket resolution.`,
       permissions: officerPerms,
       updated_at: now,
-    });
-
-    // 3. Department Viewer
-    const viewerPerms: KlinikModulePermissionEntry[] = coreModules
-      .filter((m) => m !== 'cg_clinical_inspection' && m !== 'fin_approvals')
-      .map((m): KlinikModulePermissionEntry => ({
-        module: m,
-        actions: ['view'],
-      }));
-
-    templates.push({
+    },
+    {
       id: `krole-${dept.code}-viewer`,
       department_code: dept.code,
       permission_level: 'department_viewer',
@@ -495,9 +595,15 @@ export function buildDefaultRoleTemplates(): KlinikDepartmentRoleTemplate[] {
       description: `Read-only access to authorised ${dept.name} dashboards and operational metrics.`,
       permissions: viewerPerms,
       updated_at: now,
-    });
-  }
+    },
+  ];
+}
 
+export function buildDefaultRoleTemplates(): KlinikDepartmentRoleTemplate[] {
+  const templates: KlinikDepartmentRoleTemplate[] = [];
+  for (const dept of DEFAULT_KLINIK_DEPARTMENTS) {
+    templates.push(...buildRoleTemplatesForDepartment(dept));
+  }
   return templates;
 }
 
