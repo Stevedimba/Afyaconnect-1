@@ -59,12 +59,14 @@ import {
   ResolvedCentreRbacContext,
   FacilityCategoryType,
   ResolvedKlinikInternalContext,
+  InAppNotification,
 } from '../../types';
 import {
   isCentreStaffRole,
   DEFAULT_CENTRE_ROLE_DEFINITIONS,
 } from '../../data/defaultCentreRbac';
 import { NotificationDrawer } from './NotificationDrawer';
+import { RoleNotificationBanner } from './RoleNotificationBanner';
 import { HelpGuideModal } from './HelpGuideModal';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
 import { api } from '../../services/api';
@@ -202,6 +204,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [paidTicketsCount, setPaidTicketsCount] = useState<number>(0);
   const [pickupTicketsCount, setPickupTicketsCount] = useState<number>(0);
   const [totalTicketsCount, setTotalTicketsCount] = useState<number>(0);
+  const [popupAlerts, setPopupAlerts] = useState<InAppNotification[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
+  const [accessDeniedBanner, setAccessDeniedBanner] = useState<string | null>(null);
 
   const isCentreWorkspace =
     isCentreStaffRole(currentRole) ||
@@ -252,14 +257,30 @@ export const AppShell: React.FC<AppShellProps> = ({
     return Boolean(entry && entry.actions.includes(action));
   };
 
+  // Poll prescription ticket counters strictly for Pharmacy operational roles (NEVER SuperAdmin)
   React.useEffect(() => {
-    if (isCentreWorkspace || currentRole === 'klinik_internal_staff') return;
+    const isPharmacyTicketRole =
+      !isCentreWorkspace && ['admin', 'pharmacist', 'pharmTech'].includes(currentRole);
+    if (!isPharmacyTicketRole) {
+      setUnreadTicketsCount(0);
+      setPaidTicketsCount(0);
+      setPickupTicketsCount(0);
+      setTotalTicketsCount(0);
+      return;
+    }
     const fetchUnread = async () => {
       try {
-        const phId = currentRole === 'superadmin' ? undefined : activePharmacy?.id || currentUser.pharmacy_id;
+        const phId = activePharmacy?.id || currentUser.pharmacy_id;
+        if (!phId) return;
         const res = await api.getPrescriptionTickets(phId);
         if (res && res.tickets) {
-          const newCount = res.tickets.filter((t: any) => !t.opened_by_pharmacy || t.status === 'NEW – AWAITING PHARMACY RESPONSE' || t.status === 'NEW' || t.status === 'VIEWED').length;
+          const newCount = res.tickets.filter(
+            (t: any) =>
+              !t.opened_by_pharmacy ||
+              t.status === 'NEW – AWAITING PHARMACY RESPONSE' ||
+              t.status === 'NEW' ||
+              t.status === 'VIEWED'
+          ).length;
           const paidCount = res.tickets.filter((t: any) => t.status === 'PAID').length;
           const pickupCount = res.tickets.filter((t: any) => t.status === 'READY FOR COLLECTION').length;
           setUnreadTicketsCount(newCount);
@@ -274,9 +295,91 @@ export const AppShell: React.FC<AppShellProps> = ({
       }
     };
     fetchUnread();
-    const interval = setInterval(fetchUnread, 12000);
-    return () => clearInterval(interval);
+    const interval = setInterval(fetchUnread, 10000);
+    window.addEventListener('afya-notifications-updated', fetchUnread);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('afya-notifications-updated', fetchUnread);
+    };
   }, [currentRole, activePharmacy?.id, currentUser.pharmacy_id, isCentreWorkspace]);
+
+  // Real-time role-based in-app notifications polling (without page refresh)
+  React.useEffect(() => {
+    if (currentRole === 'patient') {
+      setPopupAlerts([]);
+      setUnreadNotifCount(0);
+      return;
+    }
+    let cancelled = false;
+    const fetchRoleNotifications = async () => {
+      try {
+        const res = await api.getInAppNotifications();
+        if (cancelled) return;
+        setUnreadNotifCount(res.unread_count || 0);
+        setPopupAlerts(res.popup_alerts || (res.notifications || []).filter((n) => !n.read && n.lifecycle_status !== 'COMPLETED' && n.lifecycle_status !== 'REJECTED'));
+      } catch {
+        // silent fallback
+      }
+    };
+    fetchRoleNotifications();
+    const interval = setInterval(fetchRoleNotifications, 8000);
+    window.addEventListener('focus', fetchRoleNotifications);
+    window.addEventListener('afya-notifications-updated', fetchRoleNotifications);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', fetchRoleNotifications);
+      window.removeEventListener('afya-notifications-updated', fetchRoleNotifications);
+    };
+  }, [currentRole, currentUser.id, activePharmacy?.id]);
+
+  const handleNotificationAction = async (notif: InAppNotification) => {
+    setPopupAlerts((prev) => prev.filter((n) => n.id !== notif.id));
+    try {
+      await api.markInAppNotificationRead(notif.id);
+    } catch {
+      // ignore
+    }
+    const target = notif.target_tab || 'dashboard';
+    if (
+      notif.reference_id &&
+      (target.startsWith('prescriptions:tickets') || target === 'prescription_tickets' || target === 'tickets')
+    ) {
+      try {
+        sessionStorage.setItem('afya_selected_ticket_id', notif.reference_id);
+        window.dispatchEvent(new Event('afya-selected-ticket-changed'));
+      } catch {
+        // ignore
+      }
+    }
+    onTabChange(target);
+  };
+
+  // Deep-link notification RBAC guard (?notifId=...)
+  React.useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const notifId = params.get('notifId');
+      if (!notifId) return;
+      api
+        .getInAppNotificationById(notifId)
+        .then((res) => {
+          setAccessDeniedBanner(null);
+          handleNotificationAction(res.notification);
+        })
+        .catch((err: any) => {
+          if (err?.status === 403) {
+            setAccessDeniedBanner(
+              'Access Denied (403): You are not authorized to access this notification or its target record.'
+            );
+          } else {
+            setAccessDeniedBanner(err?.message || 'Unable to open notification target.');
+          }
+        });
+    } catch {
+      // ignore URL parsing errors
+    }
+  }, [currentUser.id, currentRole]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -581,7 +684,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'facility_governance', label: 'Categories & Services', icon: <Layers className="w-4 h-4" /> },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: <CreditCard className="w-4 h-4" /> },
             { id: 'fleets', label: 'Fleet Logistics & Couriers', icon: <Truck className="w-4 h-4" /> },
-            { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: <FileText className="w-4 h-4" />, badge: unreadTicketsCount > 0 ? `${unreadTicketsCount} NEW` : undefined },
+            { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: <FileText className="w-4 h-4" /> },
             { id: 'onboarding', label: 'Onboarding Engine', icon: <Users className="w-4 h-4" /> },
             { id: 'customers', label: 'Customer Accounts', icon: <HeartPulse className="w-4 h-4" /> },
           ],
@@ -1145,7 +1248,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                 aria-label="Open notifications"
               >
                 <Bell className="w-4 h-4" />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-600 ring-2 ring-white" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono tabular-nums flex items-center justify-center ring-2 ring-white">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
               </button>
 
               {/* Help & First-Time User Guide (Requirement 28) */}
@@ -1513,76 +1620,40 @@ export const AppShell: React.FC<AppShellProps> = ({
 
         {/* MAIN WORKSPACE AREA */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
-          {/* Urgent PAID TICKETS Alert Banner (Requirement 4: Pack & Attach Courier / Verify Pickup) */}
-          {paidTicketsCount > 0 && currentRole !== 'patient' && !isCentreWorkspace && (
-            <div className="mb-5 p-4 bg-gradient-to-r from-emerald-950 via-slate-900 to-teal-950 border-2 border-emerald-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center justify-center shrink-0 animate-pulse">
-                  <PackageCheck className="w-5 h-5 text-emerald-300" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-[10px] uppercase tracking-wider bg-emerald-500 text-white px-2.5 py-0.5 rounded-full shadow-xs">
-                      CLIENT PAYMENT CONFIRMED
-                    </span>
-                    <span className="text-sm font-bold text-white">
-                      {paidTicketsCount} Paid Prescription Ticket{paidTicketsCount > 1 ? 's' : ''} Ready for Fulfillment!
-                    </span>
-                  </div>
-                  <p className="text-xs text-emerald-200 mt-1">
-                    Client payment received. Proceed to pack drugs &amp; attach a courier for delivery, or verify client identity for self-pickup.
-                  </p>
-                </div>
+          {accessDeniedBanner && (
+            <div className="mb-5 p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-rose-900">
+              <div className="flex items-center gap-2.5 text-xs font-semibold">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{accessDeniedBanner}</span>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  if (currentRole === 'superadmin') handleNavClick('tickets:analytics');
-                  else if (currentRole === 'admin') handleNavClick('prescriptions:tickets:paid');
-                  else handleNavClick('prescriptions:tickets:paid');
-                }}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-all cursor-pointer shrink-0 text-xs shadow-lg shadow-emerald-950/40 flex items-center justify-center gap-1.5"
+                onClick={() => setAccessDeniedBanner(null)}
+                className="p-1 text-rose-600 hover:text-rose-900 rounded cursor-pointer"
+                aria-label="Dismiss access denied alert"
               >
-                <PackageCheck className="w-4 h-4" />
-                <span>Proceed to Pack &amp; Dispatch ({paidTicketsCount}) →</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          {/* Prominent NEW TICKET Alert Banner (Requirement 2) */}
-          {unreadTicketsCount > 0 && currentRole !== 'patient' && !isCentreWorkspace && (
-            <div className="mb-5 p-4 bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 border-2 border-purple-400 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-white shadow-xl animate-in fade-in duration-300">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30 flex items-center justify-center shrink-0 animate-pulse">
-                  <FileText className="w-5 h-5 text-purple-300" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-[10px] uppercase tracking-wider bg-purple-500 text-white px-2.5 py-0.5 rounded-full">
-                      NEW TICKET ALERT
-                    </span>
-                    <span className="text-sm font-bold">
-                      {unreadTicketsCount} Prescription Ticket{unreadTicketsCount > 1 ? 's' : ''} Awaiting Response!
-                    </span>
-                  </div>
-                  <p className="text-xs text-purple-200 mt-1">
-                    Customer uploaded a prescription requiring pharmacy pricing, inventory availability review &amp; itemised quotation.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentRole === 'superadmin') handleNavClick('tickets:analytics');
-                  else if (currentRole === 'admin') handleNavClick('prescription_tickets');
-                  else handleNavClick('prescriptions:tickets');
-                }}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl transition-all cursor-pointer shrink-0 text-xs shadow-md flex items-center justify-center gap-1.5"
-              >
-                <span>Open Prescription Tickets →</span>
-              </button>
-            </div>
-          )}
+          <RoleNotificationBanner
+            currentRole={currentRole}
+            isCentreWorkspace={isCentreWorkspace}
+            popupAlerts={popupAlerts}
+            unreadTicketsCount={unreadTicketsCount}
+            paidTicketsCount={paidTicketsCount}
+            onAcknowledge={async (notifId) => {
+              setPopupAlerts((prev) => prev.filter((n) => n.id !== notifId));
+              try {
+                await api.markInAppNotificationRead(notifId);
+              } catch {
+                // ignore
+              }
+            }}
+            onAction={handleNotificationAction}
+            onNavigateTab={(tab) => handleNavClick(tab)}
+          />
           {currentUser?.must_change_password && onOpenFirstLoginModal && (
             <div className="mb-5 p-3.5 bg-amber-50 border border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900 shadow-xs animate-in fade-in duration-200">
               <div className="flex items-start sm:items-center gap-2.5">

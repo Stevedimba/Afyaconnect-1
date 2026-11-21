@@ -26,6 +26,7 @@ import {
   isProfessionalCentreFacility,
   PHARMACY_ONLY_ROLES,
 } from './CentreRbacEngine.ts';
+import { dispatchNotification } from '../notifications/notificationEngine.ts';
 
 interface AuthedReq extends Request {
   user?: UserSession;
@@ -1012,6 +1013,35 @@ centreRbacRouter.post('/api/centre/:facilityId/patients', (req: AuthedReq, res: 
   };
 
   db.centrePatientRegistrations.unshift(reg);
+  if (prof) {
+    const linkedProfUser = db.users.find(
+      (u) =>
+        u.pharmacy_id === facilityId &&
+        (u.id === prof.user_id || (prof.email && u.email?.toLowerCase() === prof.email.toLowerCase()))
+    );
+    dispatchNotification({
+      event_key: `clinical_task:${reg.id}`,
+      recipient_role: 'professional',
+      recipient_professional_id: prof.id,
+      recipient_user_id: linkedProfUser?.id,
+      pharmacy_id: facilityId,
+      category: 'action_required',
+      priority: 'pending_review',
+      notification_type: 'new_clinical_task',
+      workflow_type: 'clinical_task',
+      title: `New Clinical Intake Assigned (${reg.patient_number})`,
+      message: `Patient ${reg.full_name} has been registered and assigned to you for clinical review. Open workspace to inspect intake details.`,
+      reference_id: reg.id,
+      reference_number: reg.patient_number,
+      entity_name: prof.full_name,
+      primary_owner_role: 'Assigned Practitioner',
+      escalation_role: 'Clinical Operations',
+      required_action: 'Open assigned clinical intake & record assessment',
+      action_label: 'Open Clinical Tasks →',
+      target_tab: 'centre:clinical',
+      actor: user!,
+    });
+  }
   centreRbacEngine.recordAudit({
     facility_id: facilityId,
     user: user!,
@@ -1818,16 +1848,26 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/break-glass', (req: Auth
   db.clinicalBreakGlassGrants.unshift(grant);
 
   // Real-time alert to Clinical Director & Facility Owner
-  db.inAppNotifications.unshift({
-    id: `notif-bg-${Date.now()}`,
-    recipient_role: 'admin',
+  dispatchNotification({
+    event_key: `break_glass:${grant.id}`,
+    recipient_role: 'clinical_director',
+    recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'clinical_director'],
     pharmacy_id: facilityId,
     category: 'urgent',
+    priority: 'urgent',
+    notification_type: 'system_info',
+    workflow_type: 'governance_info',
     title: `EMERGENCY BREAK-GLASS INVOKED: ${user!.name}`,
-    message: `${user!.name} (${resolved.context.role_display_name}) invoked ${boundedMinutes}-min emergency clinical access for ${patient_id || appointment_id}. Reason: "${grant.reason}"`,
+    message: `${user!.name} (${resolved.context.role_display_name}) invoked ${boundedMinutes}-min emergency clinical access. Review audit trail immediately.`,
     reference_id: grant.id,
-    timestamp: now.toISOString(),
-    read: false,
+    reference_number: grant.id,
+    entity_name: user!.name,
+    primary_owner_role: 'Clinical Director',
+    escalation_role: 'Facility Owner',
+    required_action: 'Review break-glass emergency access justification',
+    action_label: 'Open Audit Logs →',
+    target_tab: 'centre:audit_logs',
+    actor: user!,
   });
 
   centreRbacEngine.recordAudit({

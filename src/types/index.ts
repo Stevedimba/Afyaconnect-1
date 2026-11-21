@@ -224,9 +224,73 @@ export interface PaymentSubmissionRecord {
   }>;
 }
 
+export type NotificationLifecycleStatus =
+  | 'NEW'
+  | 'READ'
+  | 'IN_PROGRESS'
+  | 'ACTION_REQUIRED'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'OVERDUE';
+
+export type NotificationType =
+  | 'new_prescription_ticket'
+  | 'prescription_clarification'
+  | 'prescription_paid'
+  | 'new_consultation_request'
+  | 'consultation_payment_verified'
+  | 'new_clinical_task'
+  | 'facility_approval'
+  | 'practitioner_verification'
+  | 'consultation_payment_verification'
+  | 'withdrawal_request'
+  | 'system_info';
+
+export type NotificationWorkflowType =
+  | 'prescription_quotation'
+  | 'prescription_fulfillment'
+  | 'consultation_request'
+  | 'clinical_task'
+  | 'facility_approval'
+  | 'credential_verification'
+  | 'payment_verification'
+  | 'withdrawal_approval'
+  | 'governance_info';
+
+export interface NotificationAuditEntry {
+  event:
+    | 'CREATED'
+    | 'UPDATED'
+    | 'ACKNOWLEDGED'
+    | 'IN_PROGRESS'
+    | 'COMPLETED'
+    | 'REJECTED'
+    | 'ESCALATED'
+    | 'ACCESS_DENIED';
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  timestamp: string;
+  details?: string;
+}
+
 export interface InAppNotification {
   id: string;
-  recipient_role: 'superadmin' | 'admin' | 'all' | 'professional' | 'pharmacist';
+  recipient_role:
+    | 'superadmin'
+    | 'admin'
+    | 'pharmacist'
+    | 'pharmTech'
+    | 'professional'
+    | 'clinical_director'
+    | 'centre_owner'
+    | 'centre_admin'
+    | 'finance_officer'
+    | 'courier'
+    | 'all';
+  recipient_roles?: string[];
+  recipient_user_id?: string;
+  recipient_professional_id?: string;
   pharmacy_id?: string;
   category: 'urgent' | 'action_required' | 'info';
   title: string;
@@ -236,6 +300,27 @@ export interface InAppNotification {
   action_label?: string;
   target_tab?: string;
   reference_id?: string;
+  event_key?: string;
+  notification_type?: NotificationType;
+  workflow_type?: NotificationWorkflowType;
+  primary_owner_role?: string;
+  primary_owner_name?: string;
+  escalation_role?: string;
+  escalation_reason?: string;
+  lifecycle_status?: NotificationLifecycleStatus;
+  priority?: 'urgent' | 'pending_review' | 'info';
+  reference_number?: string;
+  entity_name?: string;
+  required_action?: string;
+  checklist_items?: string[];
+  sla_due_at?: string;
+  acknowledged_at?: string;
+  acknowledged_by_id?: string;
+  acknowledged_by_name?: string;
+  actioned_at?: string;
+  actioned_by_id?: string;
+  actioned_by_name?: string;
+  audit_trail?: NotificationAuditEntry[];
 }
 
 export interface PlatformPaymentConfig {

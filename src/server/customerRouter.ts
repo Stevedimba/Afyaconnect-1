@@ -33,6 +33,7 @@ import {
 import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 import { syncLinkedRecords, validateTicketCompletionPrerequisites } from './lifecycleSync.ts';
+import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
 
 export const customerRouter = Router();
 
@@ -1871,20 +1872,33 @@ customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
     reference_id: ticketId,
   });
 
-  // Notify the selected pharmacy's staff so New Ticket appears in NotificationDrawer too
-  const { inAppNotifications } = getCustomerCollections();
-  inAppNotifications.unshift({
-    id: `notif-pharm-rx-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+  // Notify selected pharmacy staff strictly (NEVER SuperAdmin)
+  dispatchNotification({
+    event_key: `rx_ticket_new:${ticketId}`,
     pharmacy_id: ph.id,
-    recipient_role: 'admin',
+    recipient_role: 'pharmacist',
+    recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'action_required',
-    title: `New Prescription Ticket: ${ticketId}`,
-    message: `${newTicket.customer_name} uploaded a prescription for review (${delivery_type === 'collection' ? 'Self-Pickup' : 'Delivery'}).`,
-    timestamp: now,
-    read: false,
-    action_label: 'Review & Quote',
+    priority: 'pending_review',
+    notification_type: 'new_prescription_ticket',
+    workflow_type: 'prescription_quotation',
+    title: 'New Prescription Ticket – Awaiting Response!',
+    message: `A customer has uploaded a prescription (${delivery_type === 'collection' ? 'Self-Pickup' : 'Delivery'}) requiring pharmacy review & itemised quotation.`,
+    checklist_items: [
+      'Review the uploaded prescription.',
+      'Confirm medicine availability and inventory.',
+      'Review prescribed quantities and applicable pricing.',
+      'Prepare and submit an itemised quotation to the customer.',
+    ],
+    action_label: 'Open Prescription Tickets →',
     target_tab: 'prescriptions:tickets:new',
     reference_id: ticketId,
+    reference_number: newTicket.ticket_number || ticketId,
+    entity_name: ph.name,
+    primary_owner_role: 'Pharmacist',
+    escalation_role: 'Pharmacy Administrator',
+    required_action: 'Review uploaded prescription & submit itemised quotation',
+    sla_minutes: 30,
   });
 
   storageManager.saveImmediate();
@@ -2115,6 +2129,14 @@ customerRouter.patch('/api/tickets/:id/open', (req: Request, res: Response) => {
   }
 
   ticket.updated_at = now;
+  syncNotificationLifecycle({
+    event_key: `rx_ticket_new:${ticket.id}`,
+    reference_id: ticket.id,
+    notification_types: ['new_prescription_ticket'],
+    lifecycle_status: 'IN_PROGRESS',
+    actor: { id: user_id, name: user_name, role: user_role },
+    details: `Ticket opened for review by ${user_name}.`,
+  });
   storageManager.saveImmediate();
 
   res.json({ success: true, ticket });
@@ -2306,6 +2328,25 @@ customerRouter.post('/api/tickets/:id/quote', (req: Request, res: Response) => {
 
   ticket.updated_at = now;
   syncLinkedRecords({ source: 'ticket', ticketId: ticket.id, actorId: user_id, actorName: user_name, actorRole: user_role });
+  if (is_draft) {
+    syncNotificationLifecycle({
+      event_key: `rx_ticket_new:${ticket.id}`,
+      reference_id: ticket.id,
+      notification_types: ['new_prescription_ticket', 'prescription_clarification'],
+      lifecycle_status: 'IN_PROGRESS',
+      actor: { id: user_id, name: user_name, role: user_role },
+      details: `Quotation draft saved by ${user_name}.`,
+    });
+  } else {
+    syncNotificationLifecycle({
+      event_key: `rx_ticket_new:${ticket.id}`,
+      reference_id: ticket.id,
+      notification_types: ['new_prescription_ticket', 'prescription_clarification'],
+      lifecycle_status: 'COMPLETED',
+      actor: { id: user_id, name: user_name, role: user_role },
+      details: `Itemised quotation ${quotationNumber} submitted to customer.`,
+    });
+  }
   storageManager.saveImmediate();
 
   res.json({
@@ -2393,20 +2434,28 @@ customerRouter.post('/api/tickets/:id/clarify', (req: Request, res: Response) =>
       comments: `Patient submitted clarification response: "${message.slice(0, 80)}${message.length > 80 ? '...' : ''}"${attachment_name ? ` [Attachment: ${attachment_name}]` : ''}`,
     });
 
-    // Notify pharmacy staff in inAppNotifications
-    const targetNotifs = inAppNotifications || db.inAppNotifications || [];
-    targetNotifs.unshift({
-      id: `notif-reply-${Date.now()}`,
+    // Notify pharmacy staff via centralized engine (strictly scoped to ticket.pharmacy_id)
+    dispatchNotification({
+      event_key: `rx_ticket_clarify:${ticket.id}`,
       pharmacy_id: ticket.pharmacy_id,
-      recipient_role: 'admin',
+      recipient_role: 'pharmacist',
+      recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
       category: 'action_required',
-      title: `Patient Responded to Clarification (Ticket #${ticket.id})`,
-      message: `${sender_name} replied: "${message.slice(0, 100)}"`,
-      timestamp: now,
-      read: false,
-      action_label: 'Review Response',
-      target_tab: 'prescriptions',
+      priority: 'pending_review',
+      lifecycle_status: 'ACTION_REQUIRED',
+      notification_type: 'prescription_clarification',
+      workflow_type: 'prescription_quotation',
+      title: `Clarification Response Received (${ticket.ticket_number || ticket.id})`,
+      message: `${sender_name} responded to pharmacy clarification request. Review response and update quotation.`,
+      action_label: 'Review Response →',
+      target_tab: 'prescriptions:tickets',
       reference_id: ticket.id,
+      reference_number: ticket.ticket_number || ticket.id,
+      entity_name: ticket.pharmacy_name,
+      primary_owner_role: 'Pharmacist',
+      escalation_role: 'Pharmacy Administrator',
+      required_action: 'Review patient clarification & complete itemised quotation',
+      actor: { id: sender_id, name: sender_name, role: 'patient' },
     });
   } else {
     // Pharmacist requested clarification
@@ -2618,19 +2667,27 @@ customerRouter.post('/api/orders/:id/clarify', (req: Request, res: Response) => 
   if (isPatient) {
     order.clarification_status = 'patient_responded';
 
-    const targetNotifs = inAppNotifications || db.inAppNotifications || [];
-    targetNotifs.unshift({
-      id: `notif-ord-reply-${Date.now()}`,
+    dispatchNotification({
+      event_key: `rx_order_clarify:${order.id}`,
       pharmacy_id: order.pharmacy_id,
-      recipient_role: 'admin',
+      recipient_role: 'pharmacist',
+      recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
       category: 'action_required',
-      title: `Patient Responded to Order Clarification (#${order.order_number || order.id})`,
-      message: `${sender_name} replied: "${message.slice(0, 100)}"`,
-      timestamp: now,
-      read: false,
-      action_label: 'View Order',
-      target_tab: 'prescriptions',
-      reference_id: order.id,
+      priority: 'pending_review',
+      lifecycle_status: 'ACTION_REQUIRED',
+      notification_type: 'prescription_clarification',
+      workflow_type: 'prescription_quotation',
+      title: `Order Clarification Reply (#${order.order_number || order.id})`,
+      message: `${sender_name} replied to pharmacy clarification inquiry.`,
+      action_label: 'Review Order →',
+      target_tab: 'prescriptions:tickets',
+      reference_id: order.ticket_id || order.id,
+      reference_number: order.order_number || order.id,
+      entity_name: order.pharmacy_name,
+      primary_owner_role: 'Pharmacist',
+      escalation_role: 'Pharmacy Administrator',
+      required_action: 'Review clarification response and continue fulfillment',
+      actor: { id: sender_id, name: sender_name, role: 'patient' },
     });
   } else {
     order.clarification_status = 'awaiting_patient_response';
@@ -2988,21 +3045,36 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       reference_id: ticket.id,
     });
 
-    // Notify pharmacy staff
-    inAppNotifications.unshift({
-      id: `notif-pharm-paid-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    // Notify selected pharmacy staff strictly (NEVER SuperAdmin)
+    dispatchNotification({
+      event_key: `rx_ticket_paid:${ticket.id}`,
       pharmacy_id: ticket.pharmacy_id,
-      recipient_role: 'admin',
-      category: 'action_required',
-      title: `Payment Confirmed: ${ticket.id}`,
-      message: `${ticket.customer_name} completed payment. Ready to pack and fulfil.`,
-      timestamp: now,
-      read: false,
-      action_label: 'Pack & Fulfil',
+      recipient_role: 'pharmacist',
+      recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
+      category: 'urgent',
+      priority: 'urgent',
+      notification_type: 'prescription_paid',
+      workflow_type: 'prescription_fulfillment',
+      title: `Paid Prescription Ready for Fulfillment: ${ticket.ticket_number || ticket.id}`,
+      message: `${ticket.customer_name} completed payment (${ticket.delivery_type === 'collection' ? 'Self-Pickup' : 'Delivery'}). Proceed to pack & dispatch.`,
+      action_label: 'Proceed to Pack & Dispatch →',
       target_tab: 'prescriptions:tickets:paid',
       reference_id: ticket.id,
+      reference_number: ticket.ticket_number || ticket.id,
+      entity_name: ticket.pharmacy_name,
+      primary_owner_role: 'Pharmacist',
+      escalation_role: 'Pharmacy Administrator',
+      required_action: 'Pack dispensed medicines & assign courier or verify pickup PIN',
     });
   } else if (status === 'READY FOR COLLECTION') {
+    syncNotificationLifecycle({
+      event_key: `rx_ticket_paid:${ticket.id}`,
+      reference_id: ticket.id,
+      notification_types: ['prescription_paid'],
+      lifecycle_status: 'IN_PROGRESS',
+      actor: { id: user_id, name: user_name, role: effectiveRole || user_role },
+      details: 'Prescription packed and ready for customer collection.',
+    });
     customerNotifications.unshift({
       id: `notif-${Date.now()}`,
       customer_id: ticket.customer_id,
@@ -3015,6 +3087,14 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       reference_id: ticket.id,
     });
   } else if (status === 'OUT FOR DELIVERY') {
+    syncNotificationLifecycle({
+      event_key: `rx_ticket_paid:${ticket.id}`,
+      reference_id: ticket.id,
+      notification_types: ['prescription_paid'],
+      lifecycle_status: 'IN_PROGRESS',
+      actor: { id: user_id, name: user_name, role: effectiveRole || user_role },
+      details: 'Prescription dispatched with courier.',
+    });
     customerNotifications.unshift({
       id: `notif-${Date.now()}`,
       customer_id: ticket.customer_id,
@@ -3027,6 +3107,14 @@ customerRouter.post('/api/tickets/:id/status', (req: Request, res: Response) => 
       reference_id: ticket.id,
     });
   } else if (status === 'COMPLETED') {
+    syncNotificationLifecycle({
+      event_key: `rx_ticket_paid:${ticket.id}`,
+      reference_id: ticket.id,
+      notification_types: ['prescription_paid', 'new_prescription_ticket'],
+      lifecycle_status: 'COMPLETED',
+      actor: { id: user_id, name: user_name, role: effectiveRole || user_role },
+      details: 'Prescription order fulfilled and completed.',
+    });
     customerNotifications.unshift({
       id: `notif-${Date.now()}`,
       customer_id: ticket.customer_id,
@@ -4123,18 +4211,25 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   });
 
   // Notify selected pharmacy staff strictly scoped to pharmacy_id
-  inAppNotifications.unshift({
-    id: `notif-pharm-ord-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+  dispatchNotification({
+    event_key: `rx_ticket_new:${ticketId}`,
     pharmacy_id,
-    recipient_role: 'admin',
+    recipient_role: 'pharmacist',
+    recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'action_required',
+    priority: 'pending_review',
+    notification_type: 'new_prescription_ticket',
+    workflow_type: 'prescription_quotation',
     title: `New Customer Medicine Order: ${orderId}`,
     message: `${resolvedCustomerName} placed an OTC order (${verifiedItems.length} items, KES ${totalBill.toLocaleString()}) routed to Ticket #${ticketId}.`,
-    timestamp: now,
-    read: false,
-    action_label: 'Open New Ticket',
+    action_label: 'Open Prescription Tickets →',
     target_tab: 'prescriptions:tickets:new',
     reference_id: ticketId,
+    reference_number: newTicket.ticket_number || ticketId,
+    entity_name: pharmacyName,
+    primary_owner_role: 'Pharmacist',
+    escalation_role: 'Pharmacy Administrator',
+    required_action: 'Confirm stock availability & process order ticket',
   });
 
   storageManager.saveImmediate();
@@ -4274,19 +4369,26 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     reference_id: order.id,
   });
 
-  // Notify selected pharmacy that payment is confirmed
-  inAppNotifications.unshift({
-    id: `notif-pharm-ordpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+  // Notify selected pharmacy staff strictly that payment is confirmed
+  dispatchNotification({
+    event_key: `rx_ticket_paid:${order.ticket_id || order.id}`,
     pharmacy_id: order.pharmacy_id,
-    recipient_role: 'admin',
-    category: 'action_required',
-    title: `Order Paid – Ready to Pack: ${order.id}`,
+    recipient_role: 'pharmacist',
+    recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
+    category: 'urgent',
+    priority: 'urgent',
+    notification_type: 'prescription_paid',
+    workflow_type: 'prescription_fulfillment',
+    title: `Order Paid – Ready to Pack: ${order.order_number || order.id}`,
     message: `${order.customer_name || 'Customer'} paid KES ${paidTotal.toLocaleString()} (${order.payment_method}). Proceed to pack & dispatch.`,
-    timestamp: now,
-    read: false,
-    action_label: 'View Paid Ticket',
+    action_label: 'Proceed to Pack & Dispatch →',
     target_tab: 'prescriptions:tickets:paid',
     reference_id: order.ticket_id || order.id,
+    reference_number: order.order_number || order.id,
+    entity_name: order.pharmacy_name,
+    primary_owner_role: 'Pharmacist',
+    escalation_role: 'Pharmacy Administrator',
+    required_action: 'Pack paid order & assign courier or verify pickup PIN',
   });
 
   // Synchronize linked PrescriptionTicket and PrescriptionUploadSubmission

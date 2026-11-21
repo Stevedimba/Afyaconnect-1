@@ -214,10 +214,13 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
     loadTickets(false);
     const pollId = setInterval(() => loadTickets(true), 15000);
     const onFocus = () => loadTickets(true);
+    const onTicketSelected = () => loadTickets(false);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('afya-selected-ticket-changed', onTicketSelected);
     return () => {
       clearInterval(pollId);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('afya-selected-ticket-changed', onTicketSelected);
     };
   }, [selectedPharmacyFilter, activePharmacy?.id, currentUser.pharmacy_id]);
 
@@ -315,6 +318,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
         );
         setSelectedTicket(updated);
         setTickets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+        window.dispatchEvent(new Event('afya-notifications-updated'));
       } catch (e) {
         console.warn('Failed to record ticket open status:', e);
       }
@@ -402,6 +406,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
       setSelectedTicket(res.ticket);
       setTickets((prev) => prev.map((t) => (t.id === res.ticket.id ? res.ticket : t)));
+      window.dispatchEvent(new Event('afya-notifications-updated'));
       if (!isDraft) {
         setIsRevisionMode(false);
         const sentAt = res.ticket.quotation?.revised_at || res.ticket.quotation?.quoted_at || new Date().toISOString();

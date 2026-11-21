@@ -62,6 +62,19 @@ import {
   validateAttachmentPayload,
   verifySignedDocToken,
 } from './utils/documentSecurity.ts';
+import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
+
+function resolveLinkedPractitionerUserId(db: DatabaseState, facilityId: string, prof?: ProfessionalProfile): string | undefined {
+  if (!prof) return undefined;
+  if (prof.user_id) return prof.user_id;
+  const emailLower = (prof.email || '').trim().toLowerCase();
+  const matched = db.users.find(
+    (u) =>
+      u.pharmacy_id === facilityId &&
+      (u.id === prof.user_id || (emailLower && u.email && u.email.trim().toLowerCase() === emailLower))
+  );
+  return matched?.id;
+}
 
 export const facilityRouter = express.Router();
 
@@ -1362,16 +1375,24 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       db.paymentSubmissions.unshift(newSub);
     }
 
-    db.inAppNotifications.unshift({
-      id: `notif-fac-${Date.now()}`,
+    dispatchNotification({
+      event_key: `facility_app:${newFacilityId}`,
       recipient_role: 'superadmin',
       category: 'action_required',
-      title: `New ${facType === 'professional_centre' ? 'Professional Centre' : 'Pharmacy'} Registration`,
-      message: `${trimmedName} (${facilityCode}) submitted onboarding application & KYC for review.`,
-      target_tab: 'pharmacies',
+      priority: 'pending_review',
+      notification_type: 'facility_approval',
+      workflow_type: 'facility_approval',
+      title: `New ${facType === 'professional_centre' ? 'Professional Centre' : 'Pharmacy'} Application`,
+      message: `${trimmedName} (${facilityCode}, ${facilityCounty}) submitted onboarding application & KYC for SuperAdmin review.`,
+      target_tab: 'tenants',
       reference_id: newFacilityId,
-      timestamp: now,
-      read: false,
+      reference_number: facilityCode,
+      entity_name: trimmedName,
+      primary_owner_role: 'Super Admin',
+      escalation_role: 'Super Admin Oversight',
+      required_action: 'Verify licence/registration, inspect submission & approve or reject',
+      action_label: 'Review Facility Application →',
+      actor: { id: newAdminId, name: newAdmin.name, role: adminRole },
     });
 
     addFacilityAudit(
@@ -1951,18 +1972,49 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   };
 
   db.professionals.unshift(newProf);
-  db.inAppNotifications.unshift({
-    id: `notif-prof-${Date.now()}`,
-    recipient_role: isFirstPractitioner ? 'superadmin' : 'admin',
-    pharmacy_id: isFirstPractitioner ? undefined : facilityId,
-    category: 'action_required',
-    title: `${isFirstPractitioner ? 'First Practitioner Verification Required' : 'New Practitioner Invited'}: ${newProf.full_name}`,
-    message: `${facility.name} onboarded ${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}). ${isFirstPractitioner ? 'Requires SuperAdmin verification before activation.' : 'Secure invitation issued.'}`,
-    target_tab: 'professionals',
-    reference_id: newProf.id,
-    timestamp: now,
-    read: false,
-  });
+  if (isFirstPractitioner) {
+    dispatchNotification({
+      event_key: `cred_verify:${newProf.id}`,
+      recipient_role: 'superadmin',
+      category: 'action_required',
+      priority: 'pending_review',
+      notification_type: 'practitioner_verification',
+      workflow_type: 'credential_verification',
+      title: `Practitioner Credential Verification Required: ${newProf.full_name}`,
+      message: `${facility.name} onboarded lead practitioner ${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}). Requires SuperAdmin verification before activation.`,
+      target_tab: 'professionals_review',
+      reference_id: newProf.id,
+      reference_number: newProf.registration_number,
+      entity_name: `${newProf.full_name} (${facility.name})`,
+      primary_owner_role: 'Super Admin',
+      escalation_role: 'Clinical Governance',
+      required_action: 'Verify professional licence, check regulatory status & approve/reject',
+      action_label: 'Verify Practitioner Credentials →',
+      actor: user,
+    });
+  } else {
+    dispatchNotification({
+      event_key: `cred_facility:${newProf.id}`,
+      recipient_role: 'admin',
+      recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'clinical_director'],
+      pharmacy_id: facilityId,
+      category: 'action_required',
+      priority: 'pending_review',
+      notification_type: 'system_info',
+      workflow_type: 'credential_verification',
+      title: `New Practitioner Invited: ${newProf.full_name}`,
+      message: `${newProf.full_name} (${newProf.category_name}, Reg: ${newProf.registration_number}) was onboarded and awaits credential verification.`,
+      target_tab: 'centre:professionals',
+      reference_id: newProf.id,
+      reference_number: newProf.registration_number,
+      entity_name: newProf.full_name,
+      primary_owner_role: 'Facility Admin',
+      escalation_role: 'Super Admin',
+      required_action: 'Review uploaded credentials & verify practitioner profile',
+      action_label: 'Open Professionals →',
+      actor: user,
+    });
+  }
 
   addFacilityAudit(
     facilityId,
@@ -2187,30 +2239,48 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/credentia
     timestamp: now,
   });
 
-  // Notify Company Admin & SuperAdmin
-  db.inAppNotifications.unshift({
-    id: `notif-cred-${Date.now()}`,
+  // Notify Facility Admin & SuperAdmin for credential verification
+  dispatchNotification({
+    event_key: `cred_facility:${prof.id}`,
     recipient_role: 'admin',
+    recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'clinical_director'],
     pharmacy_id: facilityId,
     category: 'action_required',
+    priority: 'pending_review',
+    notification_type: 'system_info',
+    workflow_type: 'credential_verification',
     title: `Practitioner Credentials Submitted: ${prof.full_name}`,
-    message: `${prof.full_name} uploaded ${cred.document_name} (${cred.credential_type}). Pending review.`,
+    message: `${prof.full_name} uploaded ${cred.document_name} (${cred.credential_type}). Pending verification review.`,
+    target_tab: 'centre:professionals',
     reference_id: prof.id,
-    timestamp: now,
-    read: false,
+    reference_number: prof.registration_number,
+    entity_name: prof.full_name,
+    primary_owner_role: 'Facility Admin',
+    escalation_role: 'Super Admin',
+    required_action: 'Inspect practitioner credential document',
+    action_label: 'Review Practitioner →',
+    actor: auth.user,
   });
 
-  if (prof.is_first_practitioner) {
-    db.inAppNotifications.unshift({
-      id: `notif-cred-sa-${Date.now()}`,
+  if (prof.is_first_practitioner || prof.verification_status !== 'verified') {
+    dispatchNotification({
+      event_key: `cred_verify:${prof.id}`,
       recipient_role: 'superadmin',
       category: 'action_required',
-      title: `First Practitioner Credentials Ready: ${prof.full_name}`,
-      message: `${prof.facility_name} first practitioner ${prof.full_name} submitted ${cred.document_name} for SuperAdmin review.`,
-      target_tab: 'professionals',
+      priority: 'pending_review',
+      notification_type: 'practitioner_verification',
+      workflow_type: 'credential_verification',
+      title: `Practitioner Credential Verification: ${prof.full_name}`,
+      message: `${prof.facility_name} practitioner ${prof.full_name} (${prof.registration_number}) submitted ${cred.document_name} for SuperAdmin regulatory verification.`,
+      target_tab: 'professionals_review',
       reference_id: prof.id,
-      timestamp: now,
-      read: false,
+      reference_number: prof.registration_number,
+      entity_name: `${prof.full_name} (${prof.facility_name})`,
+      primary_owner_role: 'Super Admin',
+      escalation_role: 'Clinical Governance',
+      required_action: 'Verify professional licence, check regulatory status & approve/reject',
+      action_label: 'Verify Practitioner Credentials →',
+      actor: auth.user,
     });
   }
 
@@ -2332,11 +2402,33 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/operation
     timestamp: now,
   });
 
-  db.inAppNotifications.unshift({
-    id: `notif-oprev-${Date.now()}`,
+  syncNotificationLifecycle({
+    event_key: `cred_facility:${prof.id}`,
+    reference_id: prof.id,
+    lifecycle_status: action === 'approve' ? 'COMPLETED' : action === 'reject' ? 'REJECTED' : 'ACTION_REQUIRED',
+    actor: user,
+    details: `Company Admin operational review: ${action}`,
+  });
+  if (action === 'approve' || action === 'reject') {
+    syncNotificationLifecycle({
+      event_key: `cred_verify:${prof.id}`,
+      reference_id: prof.id,
+      notification_types: ['practitioner_verification'],
+      lifecycle_status: action === 'approve' ? 'COMPLETED' : 'REJECTED',
+      actor: user,
+      details: `Operational review ${action} by ${user.name}.`,
+    });
+  }
+
+  dispatchNotification({
     recipient_role: 'professional',
+    recipient_professional_id: prof.id,
+    recipient_user_id: resolveLinkedPractitionerUserId(db, facilityId, prof),
     pharmacy_id: facilityId,
     category: action === 'approve' ? 'info' : 'urgent',
+    priority: action === 'approve' ? 'info' : 'urgent',
+    notification_type: 'system_info',
+    workflow_type: 'credential_verification',
     title:
       action === 'approve'
         ? `Credentials Approved: ${prof.full_name}`
@@ -2348,8 +2440,10 @@ facilityRouter.post('/api/facilities/:facilityId/professionals/:profId/operation
         ? `Company Admin (${user.name}) approved your credentials. You may now accept bookings.`
         : `${user.name}: ${notes}`,
     reference_id: prof.id,
-    timestamp: now,
-    read: false,
+    reference_number: prof.registration_number,
+    entity_name: prof.facility_name,
+    target_tab: 'centre:professionals',
+    actor: user,
   });
 
   addFacilityAudit(
@@ -2851,16 +2945,24 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
         created_at: now,
       };
       db.suspiciousPaymentFlags.unshift(flag);
-      db.inAppNotifications.unshift({
-        id: `notif-dup-${Date.now()}`,
+      dispatchNotification({
+        event_key: `dup_pay:${flag.id}`,
         recipient_role: 'superadmin',
+        recipient_roles: ['superadmin', 'finance_officer'],
         category: 'urgent',
+        priority: 'urgent',
+        notification_type: 'consultation_payment_verification',
+        workflow_type: 'payment_verification',
         title: `Duplicate Payment Reference Flagged: ${resolvedPayRef}`,
         message: `${resolvedCustomerName} attempted to reuse transaction reference "${resolvedPayRef}" (matches ${dup.existingBookingRef || 'existing record'}).`,
         target_tab: 'consultation_payments',
         reference_id: flag.id,
-        timestamp: now,
-        read: false,
+        reference_number: resolvedPayRef,
+        entity_name: facility.name,
+        primary_owner_role: 'Finance / Super Admin',
+        escalation_role: 'Finance Oversight',
+        required_action: 'Inspect duplicate transaction attempt & audit flags',
+        action_label: 'Review Pending Payments →',
       });
       storageManager.saveImmediate();
       return res.status(409).json({
@@ -3023,16 +3125,49 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   });
 
   if (createdSubmission) {
-    db.inAppNotifications.unshift({
-      id: `notif-pay-sa-${Date.now()}`,
+    dispatchNotification({
+      event_key: `pay_verify:${createdSubmission.id}`,
       recipient_role: 'superadmin',
+      recipient_roles: ['superadmin', 'finance_officer'],
       category: 'action_required',
-      title: `Consultation Payment Verification Needed (${apptNumber})`,
-      message: `${resolvedCustomerName} submitted ${createdSubmission.payment_method} ref ${resolvedPayRef} (KES ${createdSubmission.amount_kes.toLocaleString()}) for ${prof.full_name}.`,
+      priority: 'pending_review',
+      notification_type: 'consultation_payment_verification',
+      workflow_type: 'payment_verification',
+      title: `Consultation Payment Awaiting Verification (${apptNumber})`,
+      message: `${resolvedCustomerName} submitted ${createdSubmission.payment_method} ref ${resolvedPayRef} (KES ${createdSubmission.amount_kes.toLocaleString()}) for ${prof.full_name} at ${facility.name}.`,
       target_tab: 'consultation_payments',
       reference_id: createdSubmission.id,
-      timestamp: now,
-      read: false,
+      reference_number: apptNumber,
+      entity_name: `${facility.name} · ${prof.full_name}`,
+      primary_owner_role: 'Finance / Super Admin',
+      escalation_role: 'Finance Oversight',
+      required_action: 'Verify transaction code against payment confirmation & confirm or reject',
+      action_label: 'Review Pending Payments →',
+      actor: { id: user.id, name: resolvedCustomerName, role: user.role },
+    });
+  } else if (apptStatus === 'confirmed') {
+    // Confirmed booking (e.g. corporate) -> Notify ONLY assigned practitioner, no clinical notes in preview
+    dispatchNotification({
+      event_key: `consult_req:${apptId}`,
+      recipient_role: 'professional',
+      recipient_professional_id: prof.id,
+      recipient_user_id: resolveLinkedPractitionerUserId(db, facility.id, prof),
+      pharmacy_id: facility.id,
+      category: 'action_required',
+      priority: 'pending_review',
+      notification_type: 'new_consultation_request',
+      workflow_type: 'consultation_request',
+      title: `New Consultation Request Assigned: ${apptNumber}`,
+      message: `${resolvedCustomerName} booked a ${mode.toUpperCase()} consultation for ${scheduled_date} at ${scheduled_time} (${facility.name}).`,
+      target_tab: 'centre:appointments',
+      reference_id: apptId,
+      reference_number: apptNumber,
+      entity_name: `${prof.full_name} · ${facility.name}`,
+      primary_owner_role: 'Assigned Practitioner',
+      escalation_role: 'Clinical Operations',
+      required_action: 'Confirm schedule availability & prepare consultation session',
+      action_label: 'Open Consultation Requests →',
+      actor: { id: user.id, name: resolvedCustomerName, role: user.role },
     });
   }
 
@@ -3183,16 +3318,25 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
   appt.reservation_expires_at = new Date(Date.now() + 120 * 60 * 1000).toISOString();
   appt.updated_at = now;
 
-  db.inAppNotifications.unshift({
-    id: `notif-resub-sa-${Date.now()}`,
+  dispatchNotification({
+    event_key: `pay_verify:${sub.id}`,
     recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
     category: 'action_required',
-    title: `Payment Reference Submitted for Verification (${appt.appointment_number})`,
-    message: `${appt.customer_name} submitted ${sub.payment_method} ref ${cleanRef} (KES ${expectedAmount.toLocaleString()}).`,
+    priority: 'pending_review',
+    notification_type: 'consultation_payment_verification',
+    workflow_type: 'payment_verification',
+    title: `Consultation Payment Awaiting Verification (${appt.appointment_number})`,
+    message: `${appt.customer_name} submitted ${sub.payment_method} ref ${cleanRef} (KES ${expectedAmount.toLocaleString()}) for ${appt.professional_name}.`,
     target_tab: 'consultation_payments',
     reference_id: sub.id,
-    timestamp: now,
-    read: false,
+    reference_number: appt.appointment_number,
+    entity_name: `${appt.facility_name} · ${appt.professional_name}`,
+    primary_owner_role: 'Finance / Super Admin',
+    escalation_role: 'Finance Oversight',
+    required_action: 'Verify transaction code against payment confirmation & confirm or reject',
+    action_label: 'Review Pending Payments →',
+    actor: { id: user.id, name: appt.customer_name, role: user.role },
   });
 
   storageManager.saveImmediate();
@@ -3310,16 +3454,37 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', (req: A
     reference_id: appt.id,
   });
 
-  db.inAppNotifications.unshift({
-    id: `notif-prac-conf-${Date.now()}`,
+  syncNotificationLifecycle({
+    event_key: `pay_verify:${sub.id}`,
+    reference_id: sub.id,
+    notification_types: ['consultation_payment_verification'],
+    lifecycle_status: 'COMPLETED',
+    actor,
+    details: `Payment ref ${sub.transaction_reference} verified (${receiptNumber}).`,
+  });
+
+  const assignedProf = db.professionals.find((p) => p.id === appt.professional_id);
+  dispatchNotification({
+    event_key: `consult_paid:${appt.id}`,
     recipient_role: 'professional',
+    recipient_professional_id: appt.professional_id,
+    recipient_user_id: resolveLinkedPractitionerUserId(db, appt.facility_id, assignedProf),
     pharmacy_id: appt.facility_id,
     category: 'info',
-    title: `Confirmed Consultation Assigned: ${appt.appointment_number}`,
-    message: `Payment verified for ${appt.customer_name}'s ${appt.consultation_mode.toUpperCase()} consultation on ${appt.scheduled_date} at ${appt.scheduled_time}.`,
+    priority: 'info',
+    notification_type: 'consultation_payment_verified',
+    workflow_type: 'consultation_request',
+    title: `Consultation Payment Verified – Proceed (${appt.appointment_number})`,
+    message: `Payment verified for ${appt.customer_name}'s ${appt.consultation_mode.toUpperCase()} consultation on ${appt.scheduled_date} at ${appt.scheduled_time}. You may proceed with the consultation.`,
+    target_tab: 'centre:appointments',
     reference_id: appt.id,
-    timestamp: now,
-    read: false,
+    reference_number: appt.appointment_number,
+    entity_name: `${appt.professional_name} · ${appt.facility_name}`,
+    primary_owner_role: 'Assigned Practitioner',
+    escalation_role: 'Clinical Operations',
+    required_action: 'Proceed with scheduled consultation',
+    action_label: 'View Consultation →',
+    actor,
   });
 
   addFacilityAudit(
@@ -3410,6 +3575,15 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/reject', (req: Au
       reference_id: appt.id,
     });
   }
+
+  syncNotificationLifecycle({
+    event_key: `pay_verify:${sub.id}`,
+    reference_id: sub.id,
+    notification_types: ['consultation_payment_verification'],
+    lifecycle_status: 'REJECTED',
+    actor,
+    details: `Payment ref ${sub.transaction_reference} rejected: ${sub.rejection_reason}`,
+  });
 
   addFacilityAudit(
     sub.facility_id,
@@ -3894,17 +4068,32 @@ facilityRouter.post('/api/customer/prescriptions/:rxId/share-with-pharmacy', (re
   rx.status = 'shared_with_pharmacy';
   rx.updated_at = now;
 
-  db.inAppNotifications.unshift({
-    id: `notif-rxph-${Date.now()}`,
+  dispatchNotification({
+    event_key: `rx_ticket_new:${ticketId}`,
     recipient_role: 'pharmacist',
+    recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     pharmacy_id: pharmacy.id,
     category: 'action_required',
-    title: `Verified Digital Prescription Received (${rx.prescription_reference})`,
-    message: `${rx.patient_name} shared Digital Rx ${rx.prescription_reference} (Code: ${rx.verification_code}) from ${rx.practitioner_name} for fulfilment.`,
-    target_tab: 'tickets',
+    priority: 'pending_review',
+    notification_type: 'new_prescription_ticket',
+    workflow_type: 'prescription_quotation',
+    title: 'New Prescription Ticket – Awaiting Response!',
+    message: `${rx.patient_name} shared verified Digital Rx ${rx.prescription_reference} (${rx.medications.length} medications) from ${rx.practitioner_name} for pricing & fulfilment.`,
+    checklist_items: [
+      'Review the uploaded prescription.',
+      'Confirm medicine availability and inventory.',
+      'Review prescribed quantities and applicable pricing.',
+      'Prepare and submit an itemised quotation to the customer.',
+    ],
+    action_label: 'Open Prescription Tickets →',
+    target_tab: 'prescriptions:tickets:new',
     reference_id: ticketId,
-    timestamp: now,
-    read: false,
+    reference_number: rx.prescription_reference || ticketId,
+    entity_name: pharmacy.name,
+    primary_owner_role: 'Pharmacist',
+    escalation_role: 'Pharmacy Administrator',
+    required_action: 'Review digital prescription & submit itemised quotation',
+    sla_minutes: 30,
   });
 
   db.customerNotifications.unshift({
@@ -4706,34 +4895,59 @@ facilityRouter.post('/api/superadmin/professionals/:profId/review', (req: Authed
             ? 'Suspended'
             : 'Reactivated';
 
-  db.inAppNotifications.unshift({
-    id: `notif-verif-${Date.now()}`,
+  syncNotificationLifecycle({
+    event_key: `cred_verify:${prof.id}`,
+    reference_id: prof.id,
+    notification_types: ['practitioner_verification'],
+    lifecycle_status:
+      action === 'approve' || action === 'reactivate'
+        ? 'COMPLETED'
+        : action === 'reject' || action === 'suspend'
+          ? 'REJECTED'
+          : 'ACTION_REQUIRED',
+    actor: user,
+    details: `SuperAdmin credential review: ${actionLabel}`,
+  });
+
+  dispatchNotification({
     recipient_role: 'admin',
+    recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'clinical_director'],
     pharmacy_id: prof.facility_id,
     category: action === 'approve' || action === 'reactivate' ? 'info' : 'urgent',
+    priority: action === 'approve' || action === 'reactivate' ? 'info' : 'urgent',
+    notification_type: 'system_info',
+    workflow_type: 'credential_verification',
     title: `Practitioner ${actionLabel}: ${prof.full_name}`,
     message:
       action === 'approve' || action === 'reactivate'
         ? `${prof.full_name} is approved & verified by SuperAdmin (${user.name}) and live for patient bookings.`
         : `${prof.full_name}: ${notes}`,
     reference_id: prof.id,
-    timestamp: now,
-    read: false,
+    reference_number: prof.registration_number,
+    entity_name: prof.facility_name,
+    target_tab: 'centre:professionals',
+    actor: user,
   });
 
-  db.inAppNotifications.unshift({
-    id: `notif-verif-prof-${Date.now()}`,
+  dispatchNotification({
     recipient_role: 'professional',
+    recipient_professional_id: prof.id,
+    recipient_user_id: resolveLinkedPractitionerUserId(db, prof.facility_id, prof),
     pharmacy_id: prof.facility_id,
     category: action === 'approve' || action === 'reactivate' ? 'info' : 'urgent',
+    priority: action === 'approve' || action === 'reactivate' ? 'info' : 'urgent',
+    notification_type: 'system_info',
+    workflow_type: 'credential_verification',
     title: `Credential Status Update: ${actionLabel}`,
     message:
       action === 'approve' || action === 'reactivate'
         ? `Your practitioner profile (${prof.registration_number}) has been verified by SuperAdmin (${user.name}).`
         : `${user.name}: ${notes}`,
     reference_id: prof.id,
-    timestamp: now,
-    read: false,
+    reference_number: prof.registration_number,
+    entity_name: prof.facility_name,
+    target_tab: 'centre:professionals',
+    actor: user,
   });
 
   addFacilityAudit(

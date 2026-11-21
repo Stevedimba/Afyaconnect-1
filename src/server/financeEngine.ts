@@ -27,6 +27,7 @@ import {
   WithdrawalRequest,
 } from '../types';
 import { storageManager, DatabaseState } from './storage.ts';
+import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
 
 // =============================================================================
 // INTEGER MINOR-UNIT (CENTS) HELPERS — ZERO FLOATING POINT DRIFT
@@ -212,6 +213,7 @@ function pushFinanceNotification(params: {
   title: string;
   message: string;
   reference_id?: string;
+  target_tab?: string;
 }) {
   const db = ensureFinanceCollections();
   const ts = nowIso();
@@ -230,17 +232,22 @@ function pushFinanceNotification(params: {
     return;
   }
 
-  db.inAppNotifications!.unshift({
-    id: genRef('FNOTIF'),
+  dispatchNotification({
     recipient_role: params.recipient_role === 'superadmin' ? 'superadmin' : 'admin',
+    recipient_roles:
+      params.recipient_role === 'superadmin'
+        ? ['superadmin', 'finance_officer']
+        : ['admin', 'centre_admin', 'centre_owner', 'centre_finance_officer'],
     pharmacy_id: params.pharmacy_id,
     category: params.category === 'critical' ? 'urgent' : params.category === 'warning' ? 'action_required' : 'info',
+    notification_type: 'system_info',
+    workflow_type: 'governance_info',
     title: params.title,
     message: params.message,
-    read: false,
-    timestamp: ts,
-    target_tab: 'finance',
+    target_tab: params.target_tab || 'finance',
     reference_id: params.reference_id,
+    primary_owner_role: params.recipient_role === 'superadmin' ? 'Finance / Super Admin' : 'Facility Admin',
+    escalation_role: 'Super Admin',
   });
 }
 
@@ -2154,6 +2161,27 @@ export function submitWithdrawalRequest(params: {
     summary: `${wallet.owner_name} requested withdrawal ${wr.withdrawal_ref} for KES ${reqKes.toLocaleString()}. Funds reserved immediately.`,
   });
 
+  dispatchNotification({
+    event_key: `withdrawal_req:${wr.id}`,
+    recipient_role: 'superadmin',
+    recipient_roles: ['superadmin', 'finance_officer'],
+    category: 'action_required',
+    priority: 'pending_review',
+    notification_type: 'withdrawal_request',
+    workflow_type: 'withdrawal_approval',
+    title: `New Withdrawal Request: ${wr.withdrawal_ref}`,
+    message: `${wallet.owner_name} (${params.owner_type}) requested a payout of KES ${reqKes.toLocaleString()} to ${wr.destination_summary}.`,
+    reference_id: wr.id,
+    reference_number: wr.withdrawal_ref,
+    entity_name: wallet.owner_name,
+    primary_owner_role: 'Finance / Super Admin',
+    escalation_role: 'Super Admin',
+    required_action: 'Verify settlement balance, review request & process payout',
+    action_label: 'Review Withdrawal Requests →',
+    target_tab: 'finance:withdrawals',
+    actor: params.actor,
+  });
+
   storageManager.saveImmediate();
   return wr;
 }
@@ -2221,6 +2249,33 @@ export function reviewWithdrawalRequest(params: {
       summary: `Withdrawal ${wr.withdrawal_ref} rejected (${wr.rejection_reason}); reservation released.`,
     });
 
+    syncNotificationLifecycle({
+      event_key: `withdrawal_req:${wr.id}`,
+      reference_id: wr.id,
+      notification_types: ['withdrawal_request'],
+      lifecycle_status: 'REJECTED',
+      actor: params.actor,
+      details: `Withdrawal rejected: ${wr.rejection_reason}`,
+    });
+
+    if (wr.owner_type === 'facility') {
+      dispatchNotification({
+        recipient_role: 'admin',
+        recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'centre_finance_officer'],
+        pharmacy_id: wr.owner_id,
+        category: 'urgent',
+        notification_type: 'system_info',
+        workflow_type: 'governance_info',
+        title: `Withdrawal Rejected: ${wr.withdrawal_ref}`,
+        message: `Your withdrawal request of KES ${wr.requested_amount_kes.toLocaleString()} was rejected (${wr.rejection_reason}). Reserved funds have been released.`,
+        reference_id: wr.id,
+        reference_number: wr.withdrawal_ref,
+        entity_name: wallet.owner_name,
+        target_tab: 'finance:withdrawals',
+        actor: params.actor,
+      });
+    }
+
     storageManager.saveImmediate();
     return wr;
   }
@@ -2249,6 +2304,33 @@ export function reviewWithdrawalRequest(params: {
     entity_id: wr.id,
     summary: `Approved withdrawal ${wr.withdrawal_ref} for KES ${wr.requested_amount_kes.toLocaleString()}; queued for payment batch.`,
   });
+
+  syncNotificationLifecycle({
+    event_key: `withdrawal_req:${wr.id}`,
+    reference_id: wr.id,
+    notification_types: ['withdrawal_request'],
+    lifecycle_status: 'COMPLETED',
+    actor: params.actor,
+    details: `Withdrawal ${wr.withdrawal_ref} approved and queued for payout batch.`,
+  });
+
+  if (wr.owner_type === 'facility') {
+    dispatchNotification({
+      recipient_role: 'admin',
+      recipient_roles: ['admin', 'centre_admin', 'centre_owner', 'centre_finance_officer'],
+      pharmacy_id: wr.owner_id,
+      category: 'info',
+      notification_type: 'system_info',
+      workflow_type: 'governance_info',
+      title: `Withdrawal Approved: ${wr.withdrawal_ref}`,
+      message: `Withdrawal request of KES ${wr.requested_amount_kes.toLocaleString()} was approved and queued for payout batching.`,
+      reference_id: wr.id,
+      reference_number: wr.withdrawal_ref,
+      entity_name: wallet.owner_name,
+      target_tab: 'finance:withdrawals',
+      actor: params.actor,
+    });
+  }
 
   storageManager.saveImmediate();
   return wr;

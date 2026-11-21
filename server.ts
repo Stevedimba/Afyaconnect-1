@@ -12,6 +12,14 @@ import {
 } from './src/server/communicationProvider.ts';
 import { entitlementEngine } from './src/server/subscription/FeatureEntitlementEngine.ts';
 import {
+  acknowledgeAllNotifications,
+  acknowledgeNotification,
+  dispatchNotification,
+  getAuthorizedNotificationById,
+  getNotificationsForUser,
+  syncNotificationLifecycle,
+} from './src/server/notifications/notificationEngine.ts';
+import {
   Role,
   UserSession,
   PharmacyTenant,
@@ -229,7 +237,10 @@ db.operatingExpenses = operatingExpenses;
 db.scheduledReports = scheduledReports;
 
 export function addInAppNotification(notif: {
-  recipient_role: 'superadmin' | 'admin' | 'all';
+  recipient_role: InAppNotification['recipient_role'];
+  recipient_roles?: string[];
+  recipient_user_id?: string;
+  recipient_professional_id?: string;
   pharmacy_id?: string;
   category: 'urgent' | 'action_required' | 'info';
   title: string;
@@ -237,19 +248,20 @@ export function addInAppNotification(notif: {
   action_label?: string;
   target_tab?: string;
   reference_id?: string;
+  event_key?: string;
+  notification_type?: InAppNotification['notification_type'];
+  workflow_type?: InAppNotification['workflow_type'];
+  primary_owner_role?: string;
+  escalation_role?: string;
+  reference_number?: string;
+  entity_name?: string;
+  required_action?: string;
+  checklist_items?: string[];
 }): InAppNotification {
-  const newNotif: InAppNotification = {
-    id: `notif-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-    timestamp: new Date().toISOString(),
-    read: false,
-    ...notif,
-  };
-  inAppNotifications.unshift(newNotif);
-  if (inAppNotifications.length > 200) {
-    inAppNotifications.length = 200;
-  }
+  const created = dispatchNotification(notif);
+  inAppNotifications = storageManager.getState().inAppNotifications || [];
   db.inAppNotifications = inAppNotifications;
-  return newNotif;
+  return created;
 }
 
 export function syncDatabaseReferences() {
@@ -2397,6 +2409,26 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       `Pharmacy self-sign up submitted for "${trimmedName}" (${pharmacyCode}). Payment reference: ${payment.reference || paymentRef} (${payment.method || 'mpesa'}). Awaiting SuperAdmin Review & Approval.`
     );
 
+    dispatchNotification({
+      event_key: `facility_app:${newPharmacyId}`,
+      recipient_role: 'superadmin',
+      category: 'action_required',
+      priority: 'pending_review',
+      notification_type: 'facility_approval',
+      workflow_type: 'facility_approval',
+      title: 'New Pharmacy Application Pending Approval',
+      message: `${trimmedName} (${pharmacyCode}, ${facilityCounty}) submitted onboarding KYC and subscription payment ref ${payment.reference || paymentRef} for review.`,
+      reference_id: newPharmacyId,
+      reference_number: pharmacyCode,
+      entity_name: trimmedName,
+      primary_owner_role: 'Super Admin',
+      escalation_role: 'Super Admin Oversight',
+      required_action: 'Verify licence/registration, inspect submission & approve or reject',
+      action_label: 'Review Facility Application →',
+      target_tab: 'tenants',
+      actor: { id: newAdmin.id, name: newAdmin.name, role: 'admin' },
+    });
+
     // 8. Synchronously persist to disk storage
     try {
       storageManager.saveImmediate();
@@ -2533,6 +2565,15 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     `SuperAdmin ${user.name} reviewed and approved pharmacy "${pharmacy.name}" (${pharmacy.pharmacy_code}). Congratulations notification dispatched to ${recipientPhone}.`
   );
 
+  syncNotificationLifecycle({
+    event_key: `facility_app:${pharmacy.id}`,
+    reference_id: pharmacy.id,
+    notification_types: ['facility_approval'],
+    lifecycle_status: 'COMPLETED',
+    actor: { id: user.id, name: user.name, role: user.role },
+    details: `Facility application approved by ${user.name}.`,
+  });
+
   try {
     storageManager.saveImmediate();
   } catch (err) {
@@ -2643,6 +2684,15 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
     `SuperAdmin ${user.name} rejected application for pharmacy "${pharmacy.name}" (${pharmacy.pharmacy_code}). Reason: "${trimmedReason}". Feedback SMS sent to ${recipientPhone}.`
   );
 
+  syncNotificationLifecycle({
+    event_key: `facility_app:${pharmacy.id}`,
+    reference_id: pharmacy.id,
+    notification_types: ['facility_approval'],
+    lifecycle_status: 'REJECTED',
+    actor: { id: user.id, name: user.name, role: user.role },
+    details: `Facility application rejected: ${trimmedReason}`,
+  });
+
   try {
     storageManager.saveImmediate();
   } catch (err) {
@@ -2722,6 +2772,26 @@ app.post('/api/pharmacies/:id/resubmit', (req: Request, res: Response) => {
       'medium',
       `Pharmacy "${pharmacy.name}" (${pharmacy.pharmacy_code}) corrected regulatory documents / payment and resubmitted application for SuperAdmin review.`
     );
+
+    dispatchNotification({
+      event_key: `facility_app:${pharmacy.id}`,
+      recipient_role: 'superadmin',
+      category: 'action_required',
+      priority: 'pending_review',
+      lifecycle_status: 'ACTION_REQUIRED',
+      notification_type: 'facility_approval',
+      workflow_type: 'facility_approval',
+      title: 'Facility Application Resubmitted for Review',
+      message: `${pharmacy.name} (${pharmacy.pharmacy_code}) uploaded corrections and resubmitted onboarding documents for approval.`,
+      reference_id: pharmacy.id,
+      reference_number: pharmacy.pharmacy_code,
+      entity_name: pharmacy.name,
+      primary_owner_role: 'Super Admin',
+      escalation_role: 'Super Admin Oversight',
+      required_action: 'Review updated registration documents & approve or reject',
+      action_label: 'Review Facility Application →',
+      target_tab: 'tenants',
+    });
 
     try {
       storageManager.saveImmediate();
@@ -3418,16 +3488,42 @@ app.post('/api/payments/sasapay/callback', (req: Request, res: Response) => {
               reference_id: matchedAppt.id,
             });
 
-            (liveDb.inAppNotifications || []).unshift({
-              id: `notif-cb-prac-${Date.now()}`,
+            syncNotificationLifecycle({
+              event_key: `pay_verify:${matchedConsultSub.id}`,
+              reference_id: matchedConsultSub.id,
+              notification_types: ['consultation_payment_verification'],
+              lifecycle_status: 'COMPLETED',
+              actor: { id: 'system-sasapay-callback', name: 'SasaPay / M-Pesa Gateway', role: 'system' },
+              details: `Payment auto-verified via SasaPay callback (${receiptNumber}).`,
+            });
+
+            const matchedProfObj = (liveDb.professionals || []).find((p) => p.id === matchedAppt.professional_id);
+            const matchedProfUser = (liveDb.users || []).find(
+              (u) =>
+                u.pharmacy_id === matchedAppt.facility_id &&
+                (u.id === matchedProfObj?.user_id ||
+                  (matchedProfObj?.email && u.email?.toLowerCase() === matchedProfObj.email.toLowerCase()))
+            );
+            dispatchNotification({
+              event_key: `consult_paid:${matchedAppt.id}`,
               recipient_role: 'professional',
+              recipient_professional_id: matchedAppt.professional_id,
+              recipient_user_id: matchedProfUser?.id,
               pharmacy_id: matchedAppt.facility_id,
               category: 'info',
-              title: `Confirmed Consultation: ${matchedAppt.appointment_number}`,
-              message: `Automated payment confirmed for ${matchedAppt.customer_name} on ${matchedAppt.scheduled_date} at ${matchedAppt.scheduled_time}.`,
+              priority: 'info',
+              notification_type: 'consultation_payment_verified',
+              workflow_type: 'consultation_request',
+              title: 'Consultation Payment Verified – Proceed',
+              message: `Payment verified for ${matchedAppt.appointment_number} (${matchedAppt.scheduled_date} at ${matchedAppt.scheduled_time}). You may proceed with the consultation.`,
               reference_id: matchedAppt.id,
-              timestamp: cbNow,
-              read: false,
+              reference_number: matchedAppt.appointment_number,
+              entity_name: `${matchedAppt.professional_name} · ${matchedAppt.facility_name}`,
+              primary_owner_role: 'Assigned Practitioner',
+              escalation_role: 'Clinical Operations',
+              required_action: 'Proceed with scheduled consultation',
+              action_label: 'View Consultation →',
+              target_tab: 'centre:appointments',
             });
 
             try {
@@ -13827,53 +13923,50 @@ app.get('/api/subscription/pharmacy/:id/upgrade-history', (req: AuthenticatedReq
   });
 });
 
-// 7l. In-App Notifications API (Real-time and persistent across sessions)
+// 7l. In-App Notifications API (Strict Role-Based Routing, Persistence & RBAC Guard)
 app.get('/api/in-app-notifications', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  let filtered = [...inAppNotifications];
-
-  if (user.role === 'superadmin') {
-    filtered = filtered.filter((n) => n.recipient_role === 'superadmin' || n.recipient_role === 'all');
-  } else {
-    filtered = filtered.filter(
-      (n) =>
-        (n.recipient_role === 'admin' || n.recipient_role === 'all') &&
-        (!n.pharmacy_id || n.pharmacy_id === user.pharmacy_id)
-    );
-  }
+  const unreadOnly = req.query.unread_only === 'true';
+  const lifecycleStatus = typeof req.query.lifecycle_status === 'string' ? req.query.lifecycle_status : undefined;
+  const result = getNotificationsForUser(user, { unread_only: unreadOnly, lifecycle_status: lifecycleStatus });
 
   res.json({
     success: true,
-    notifications: filtered,
-    unread_count: filtered.filter((n) => !n.read).length,
+    ...result,
   });
 });
 
-app.post('/api/in-app-notifications/:id/read', (req: AuthenticatedRequest, res: Response) => {
-  const notif = inAppNotifications.find((n) => n.id === req.params.id);
-  if (notif) {
-    notif.read = true;
-    storageManager.saveImmediate();
+app.get('/api/in-app-notifications/:id', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const check = getAuthorizedNotificationById(req.params.id, user);
+  if (check.status !== 200) {
+    return res.status(check.status).json({ error: check.error });
   }
-  res.json({ success: true });
+  res.json({ success: true, notification: check.notification });
+});
+
+app.post('/api/in-app-notifications/:id/read', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const result = acknowledgeNotification(req.params.id, user);
+  if (result.status !== 200) {
+    return res.status(result.status).json({ error: result.error });
+  }
+  res.json({ success: true, notification: result.notification });
+});
+
+app.post('/api/in-app-notifications/:id/acknowledge', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const result = acknowledgeNotification(req.params.id, user);
+  if (result.status !== 200) {
+    return res.status(result.status).json({ error: result.error });
+  }
+  res.json({ success: true, notification: result.notification });
 });
 
 app.post('/api/in-app-notifications/read-all', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  inAppNotifications.forEach((n) => {
-    if (user.role === 'superadmin') {
-      if (n.recipient_role === 'superadmin' || n.recipient_role === 'all') n.read = true;
-    } else {
-      if (
-        (n.recipient_role === 'admin' || n.recipient_role === 'all') &&
-        (!n.pharmacy_id || n.pharmacy_id === user.pharmacy_id)
-      ) {
-        n.read = true;
-      }
-    }
-  });
-  storageManager.saveImmediate();
-  res.json({ success: true });
+  const acknowledgedCount = acknowledgeAllNotifications(user);
+  res.json({ success: true, acknowledged_count: acknowledgedCount });
 });
 
 // 8. SuperAdmin Direct Plan Change (Override only)

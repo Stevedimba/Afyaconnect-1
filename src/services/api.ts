@@ -405,7 +405,9 @@ export const api = {
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new Error(err.error || `HTTP ${res.status}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('afya-notifications-updated'));
+    return data;
   },
 
   // Pharmacy Admin Dismiss Approval Congratulations Banner
@@ -436,7 +438,9 @@ export const api = {
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new Error(err.error || `HTTP ${res.status}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('afya-notifications-updated'));
+    return data;
   },
 
   // Applicant Resubmit Corrected Pharmacy Application
@@ -2150,12 +2154,21 @@ export const api = {
     return res.json();
   },
 
-  async getInAppNotifications(params?: { unread_only?: boolean }): Promise<{
+  async getInAppNotifications(params?: {
+    unread_only?: boolean;
+    lifecycle_status?: string;
+  }): Promise<{
     success: boolean;
     notifications: InAppNotification[];
     unread_count: number;
+    actionable_count?: number;
+    overdue_count?: number;
+    popup_alerts?: InAppNotification[];
   }> {
-    const qs = params?.unread_only ? '?unread_only=true' : '';
+    const query = new URLSearchParams();
+    if (params?.unread_only) query.set('unread_only', 'true');
+    if (params?.lifecycle_status) query.set('lifecycle_status', params.lifecycle_status);
+    const qs = query.toString() ? `?${query.toString()}` : '';
     const res = await fetch(`/api/in-app-notifications${qs}`, { headers: getHeaders() });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -2164,19 +2177,39 @@ export const api = {
     return res.json();
   },
 
-  async markInAppNotificationRead(id: string): Promise<{ success: boolean }> {
-    const res = await fetch(`/api/in-app-notifications/${id}/read`, {
+  async getInAppNotificationById(id: string): Promise<{
+    success: boolean;
+    notification: InAppNotification;
+  }> {
+    const res = await fetch(`/api/in-app-notifications/${encodeURIComponent(id)}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      const error: any = new Error(err.error || `HTTP ${res.status}`);
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async markInAppNotificationRead(id: string): Promise<{ success: boolean; notification?: InAppNotification }> {
+    const res = await fetch(`/api/in-app-notifications/${encodeURIComponent(id)}/read`, {
       method: 'POST',
       headers: getHeaders(),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const error: any = new Error(err.error || `HTTP ${res.status}`);
+      error.status = res.status;
+      throw error;
     }
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('afya-notifications-updated'));
+    }
+    return data;
   },
 
-  async markAllInAppNotificationsRead(): Promise<{ success: boolean }> {
+  async markAllInAppNotificationsRead(): Promise<{ success: boolean; acknowledged_count?: number }> {
     const res = await fetch('/api/in-app-notifications/read-all', {
       method: 'POST',
       headers: getHeaders(),
@@ -2185,7 +2218,11 @@ export const api = {
       const err = await res.json().catch(() => ({ error: res.statusText }));
       throw new Error(err.error || `HTTP ${res.status}`);
     }
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('afya-notifications-updated'));
+    }
+    return data;
   },
 
   async submitBankTransferDetails(payload: {
@@ -5804,7 +5841,9 @@ export const api = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('afya-notifications-updated'));
+    return data;
   },
 
   async getSuperAdminCorporateOverview(): Promise<{ totals: any; clients: CorporateClient[]; invoices: CorporateInvoice[]; recent_transactions: CorporateTransaction[] }> {
@@ -6049,7 +6088,9 @@ export const api = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.json();
+    const data = await res.json();
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('afya-notifications-updated'));
+    return data;
   },
 
   async createWithdrawalBatch(withdrawalIds?: string[]): Promise<{ success: boolean; batch: WithdrawalBatch; csv: string }> {
@@ -8110,6 +8151,7 @@ export const api = {
     );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('afya-notifications-updated'));
     return data;
   },
 
@@ -8127,6 +8169,7 @@ export const api = {
     );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('afya-notifications-updated'));
     return data;
   },
 
