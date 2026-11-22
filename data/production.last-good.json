@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-22T06:13:01.085Z",
+  "last_updated_at": "2026-11-22T06:50:31.894Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2044,7 +2044,7 @@
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
       "employee_id": "AFYA-HQ-001",
       "must_change_password": false,
-      "last_login": "2026-11-22T06:13:00.657Z",
+      "last_login": "2026-11-22T06:50:31.384Z",
       "temp_password": "DatalinK123*"
     },
     {
@@ -3393,7 +3393,7 @@
   ],
   "auditLogs": [
     {
-      "id": "audit-1795327980884-533",
+      "id": "audit-1795330231692-997",
       "pharmacy_id": "klinik_platform",
       "pharmacy_name": "Klinik Telehealth Platform",
       "user_id": "user-superadmin-prod",
@@ -3401,12 +3401,12 @@
       "user_role": "superadmin",
       "event": "DATA_ISOLATION_VERIFIED",
       "severity": "critical",
-      "details": "SuperAdmin Platform SuperAdmin imported portable database snapshot (15 facilities, 43 users). Pre-import backup: backup-production-2026-11-22T06-13-00-838Z-pre-external-import.json",
-      "timestamp": "2026-11-22T06:13:00.884Z",
+      "details": "SuperAdmin Platform SuperAdmin imported portable database snapshot (15 facilities, 43 users). Pre-import backup: backup-production-2026-11-22T06-50-31-662Z-pre-external-import.json",
+      "timestamp": "2026-11-22T06:50:31.692Z",
       "ip_address": "127.0.0.1"
     },
     {
-      "id": "audit-1795327980693-227",
+      "id": "audit-1795330231433-950",
       "pharmacy_id": "klinik_platform",
       "pharmacy_name": "Klinik Telehealth Platform",
       "user_id": "user-superadmin-prod",
@@ -3415,11 +3415,11 @@
       "event": "DATA_BACKUP_CREATED",
       "severity": "medium",
       "details": "SuperAdmin Platform SuperAdmin exported portable database snapshot (15 facilities, 43 users).",
-      "timestamp": "2026-11-22T06:13:00.693Z",
+      "timestamp": "2026-11-22T06:50:31.433Z",
       "ip_address": "127.0.0.1"
     },
     {
-      "id": "audit-1795327980667-85",
+      "id": "audit-1795330231395-383",
       "pharmacy_id": "klinik_platform",
       "pharmacy_name": "Klinik Telehealth Platform",
       "user_id": "user-superadmin-prod",
@@ -3428,7 +3428,7 @@
       "event": "USER_LOGIN_SUCCESS",
       "severity": "low",
       "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
-      "timestamp": "2026-11-22T06:13:00.667Z",
+      "timestamp": "2026-11-22T06:50:31.395Z",
       "ip_address": "127.0.0.1"
     },
     {
@@ -23174,7 +23174,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-22T06:13:00.884Z"
+      "updated_at": "2026-11-22T06:50:31.692Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -23232,7 +23232,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-22T06:13:00.884Z"
+      "updated_at": "2026-11-22T06:50:31.692Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],

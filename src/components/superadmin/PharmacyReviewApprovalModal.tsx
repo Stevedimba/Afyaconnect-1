@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   X,
@@ -26,7 +26,7 @@ import {
   Lock,
   PenTool,
 } from 'lucide-react';
-import { PharmacyTenant, PharmacyKycDocument } from '../../types';
+import { PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
 import {
   FACILITY_PARTNER_TERMS_PDF_URL,
@@ -40,16 +40,30 @@ interface PharmacyReviewApprovalModalProps {
   onApproved: (updatedPharmacy: PharmacyTenant) => void;
 }
 
+type ModalReviewTab = 'all' | 'payment' | 'kyc' | 'legal';
+
 export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalProps> = ({
   isOpen,
   onClose,
   pharmacy,
   onApproved,
 }) => {
+  const [activeSectionTab, setActiveSectionTab] = useState<ModalReviewTab>('all');
   const [isApproving, setIsApproving] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
+  const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [paymentActionNotice, setPaymentActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Live Verification Bundle from backend (subscriptions, invoices, payment submissions)
+  const [bundleLoading, setBundleLoading] = useState(false);
+  const [verificationBundle, setVerificationBundle] = useState<Awaited<
+    ReturnType<typeof api.getPharmacyVerificationBundle>
+  > | null>(null);
+  const [paymentVerifyNotes, setPaymentVerifyNotes] = useState('');
+  const [paymentVerifyRef, setPaymentVerifyRef] = useState('');
+  const [paymentVerifyAmount, setPaymentVerifyAmount] = useState('');
 
   // Rejection view state
   const [showRejectForm, setShowRejectForm] = useState(false);
@@ -66,16 +80,55 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
     mimeType?: string;
   } | null>(null);
 
+  useEffect(() => {
+    if (!isOpen || !pharmacy?.id) return;
+    let active = true;
+    setActiveSectionTab('all');
+    setErrorMsg(null);
+    setSuccessMessage(null);
+    setPaymentActionNotice(null);
+    setShowRejectForm(false);
+    setRejectionReason('');
+    setFlaggedItems([]);
+    setBundleLoading(true);
+    api
+      .getPharmacyVerificationBundle(pharmacy.id)
+      .then((res) => {
+        if (!active) return;
+        setVerificationBundle(res);
+        setPaymentVerifyRef(res.summary?.reference && res.summary.reference !== 'N/A' ? res.summary.reference : '');
+        setPaymentVerifyAmount(
+          res.summary?.amount_paid_kes !== undefined ? String(res.summary.amount_paid_kes) : ''
+        );
+        setPaymentVerifyNotes(res.summary?.reconciliation_notes || '');
+      })
+      .catch(() => {
+        if (active) setVerificationBundle(null);
+      })
+      .finally(() => {
+        if (active) setBundleLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, pharmacy?.id]);
+
+  const isCentre = pharmacy?.facility_type === 'professional_centre';
+
   // Quick preset feedback templates for SuperAdmin
   const PRESET_REJECTION_REASONS = [
     {
-      label: 'Blurry PPB License',
-      text: 'The uploaded PPB Premise License is illegible or blurry. Please upload a high-resolution, clear PDF or scan showing the 2026 renewal stamp and premises code.',
+      label: isCentre ? 'Blurry Facility / Practice Licence' : 'Blurry PPB License',
+      text: isCentre
+        ? 'The uploaded Facility / Clinical Practice Licence is illegible or incomplete. Please upload a clear scan showing current 2026 renewal status.'
+        : 'The uploaded PPB Premise License is illegible or blurry. Please upload a high-resolution, clear PDF or scan showing the 2026 renewal stamp and premises code.',
       item: 'ppb_license',
     },
     {
-      label: 'Superintendent Name Mismatch',
-      text: 'The superintendent pharmacist name on the practice license does not match the facility administrator record. Please provide matching credentials.',
+      label: isCentre ? 'Lead Practitioner Name Mismatch' : 'Superintendent Name Mismatch',
+      text: isCentre
+        ? 'The Lead Practitioner / Clinical Director name on the practice licence does not match the registered profile. Please provide matching credentials.'
+        : 'The superintendent pharmacist name on the practice license does not match the facility administrator record. Please provide matching credentials.',
       item: 'superintendent_license',
     },
     {
@@ -102,26 +155,28 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
 
   if (!isOpen || !pharmacy) return null;
 
-  const isCentre = pharmacy.facility_type === 'professional_centre';
+  // KYC document definitions (maps both Pharmacy Cap 244 keys and Professional Centre keys cleanly)
+  const uploadedKeys = Object.keys(pharmacy.kyc_documents || {});
+  const primaryFacDocKey = isCentre && uploadedKeys.includes('facility_license') ? 'facility_license' : 'ppb_license';
+  const primaryLeadDocKey = isCentre && uploadedKeys.includes('director_license') ? 'director_license' : 'superintendent_license';
 
-  // KYC document definitions (supports both Pharmacy Cap 244 & Professional Centre uploaded docs)
   const baseKycDocsConfig = isCentre
     ? [
         {
-          key: 'facility_license',
+          key: primaryFacDocKey,
           num: '1',
-          title: 'Facility / Practice License',
-          defaultName: 'facility_license.pdf',
+          title: 'Facility / Practice Licence',
+          defaultName: 'facility_practice_license.pdf',
           defaultSize: 450,
-          description: 'KMPDC / Clinical Board Facility Registration Certificate',
+          description: `${pharmacy.licensing_body || 'KMPDC / Regulatory Board'} Facility or Practice Registration`,
         },
         {
-          key: 'director_license',
+          key: primaryLeadDocKey,
           num: '2',
-          title: 'Lead Practitioner / Director License',
-          defaultName: 'director_practice_license.pdf',
+          title: 'Lead Practitioner / Director Licence',
+          defaultName: 'practitioner_retention_license.pdf',
           defaultSize: 320,
-          description: 'Current Annual Retention / Practice Certificate',
+          description: 'Current Annual Practice / Retention Licence',
         },
         {
           key: 'incorporation_cert',
@@ -175,7 +230,6 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
         },
       ];
 
-  const uploadedKeys = Object.keys(pharmacy.kyc_documents || {});
   const extraKycDocs = uploadedKeys
     .filter((k) => !baseKycDocsConfig.some((d) => d.key === k))
     .map((k, idx) => ({
@@ -187,11 +241,7 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
       description: 'Submitted Facility Regulatory / KYC Evidence',
     }));
 
-  const kycDocsConfig = isCentre
-    ? baseKycDocsConfig
-        .filter((d) => !['facility_license', 'director_license'].includes(d.key) || uploadedKeys.includes(d.key) || !uploadedKeys.includes('ppb_license'))
-        .concat(extraKycDocs)
-    : baseKycDocsConfig.concat(extraKycDocs);
+  const kycDocsConfig = baseKycDocsConfig.concat(extraKycDocs);
 
   // Download individual KYC file (real document submitted by applicant or verified binary stream)
   const handleDownloadFile = (key: string, docTitle: string, defaultFileName: string) => {
@@ -305,11 +355,67 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
   };
 
   const paymentRecord = pharmacy.payment_record;
+  const bundleSummary = verificationBundle?.summary;
+  const isFreeTrial = Boolean(
+    bundleSummary?.is_free_trial ||
+      (paymentRecord as any)?.status === 'trial' ||
+      (String(paymentRecord?.reference || '').toUpperCase().startsWith('TRIAL-') && Number(paymentRecord?.amount_kes ?? 0) === 0)
+  );
+  const paymentMethod = String(bundleSummary?.method || paymentRecord?.method || 'mpesa').toLowerCase();
+  const paymentRef = bundleSummary?.reference || paymentRecord?.reference || 'N/A';
+  const amountExpectedKes =
+    bundleSummary?.amount_expected_kes ?? (isFreeTrial ? 0 : Number(paymentRecord?.amount_kes ?? 0));
+  const amountPaidKes =
+    bundleSummary?.amount_paid_kes ?? Number(paymentRecord?.amount_kes ?? 0);
+  const paymentStatus =
+    bundleSummary?.verification_status ||
+    (isFreeTrial
+      ? 'FREE_TRIAL'
+      : (paymentRecord as any)?.status === 'completed'
+        ? 'VERIFIED'
+        : (paymentRecord as any)?.status === 'flagged'
+          ? 'FLAGGED'
+          : paymentRecord || pharmacy.pasted_payment_confirmation
+            ? 'PENDING_REVIEW'
+            : 'MISSING');
   const pastedConfirmation =
+    bundleSummary?.pasted_confirmation ||
     pharmacy.pasted_payment_confirmation ||
     paymentRecord?.confirmation_notes ||
     paymentRecord?.pasted_confirmation_raw ||
-    paymentRecord?.reference;
+    (paymentRef !== 'N/A' ? paymentRef : '');
+
+  const handleVerifyPayment = async (action: 'confirm' | 'flag') => {
+    setIsVerifyingPayment(true);
+    setPaymentActionNotice(null);
+    try {
+      const parsedAmount = paymentVerifyAmount.trim() !== '' ? Number(paymentVerifyAmount) : undefined;
+      const res = await api.verifyPharmacyOnboardingPayment(pharmacy.id, {
+        action,
+        notes: paymentVerifyNotes.trim() || undefined,
+        confirmed_reference: paymentVerifyRef.trim() || undefined,
+        confirmed_amount_kes: parsedAmount !== undefined && !Number.isNaN(parsedAmount) ? parsedAmount : undefined,
+      });
+      setPaymentActionNotice({ type: 'success', text: res.message });
+      const refreshed = await api.getPharmacyVerificationBundle(pharmacy.id).catch(() => null);
+      if (refreshed) setVerificationBundle(refreshed);
+      if (action === 'flag') {
+        setShowRejectForm(true);
+        if (!flaggedItems.includes('payment')) setFlaggedItems((prev) => [...prev, 'payment']);
+        if (!rejectionReason.trim()) {
+          setRejectionReason(
+            paymentVerifyNotes.trim() ||
+              'The onboarding payment reference or amount could not be reconciled. Please verify and resubmit your M-Pesa/bank confirmation.'
+          );
+        }
+      }
+      onApproved(res.pharmacy);
+    } catch (err: any) {
+      setPaymentActionNotice({ type: 'error', text: err.message || 'Failed to update payment verification status.' });
+    } finally {
+      setIsVerifyingPayment(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in overflow-y-auto">
@@ -353,8 +459,44 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
           </button>
         </div>
 
+        {/* Review Navigation Tabs */}
+        <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all' as ModalReviewTab, label: 'All Review Sections' },
+            {
+              id: 'payment' as ModalReviewTab,
+              label: isFreeTrial
+                ? 'Payment Verification · FREE TRIAL'
+                : `Payment Verification · KES ${amountPaidKes.toLocaleString()}`,
+              badgeColor:
+                paymentStatus === 'VERIFIED'
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                  : paymentStatus === 'FLAGGED' || paymentStatus === 'MISSING'
+                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                    : paymentStatus === 'FREE_TRIAL'
+                      ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                      : 'bg-amber-100 text-amber-900 border-amber-300',
+            },
+            { id: 'kyc' as ModalReviewTab, label: `KYC Documents (${kycDocsConfig.length})` },
+            { id: 'legal' as ModalReviewTab, label: 'Schedule 3 Legal' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSectionTab(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 border ${
+                activeSectionTab === tab.id
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                  : tab.badgeColor || 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <span>{tab.label}</span>
+            </button>
+          ))}
+        </div>
+
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-5 max-h-[70vh] overflow-y-auto">
           {errorMsg && (
             <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs flex items-start gap-2.5 animate-in fade-in">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -402,207 +544,427 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
           )}
 
           {/* Section 1: Facility & Regulatory Overview */}
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-emerald-600" />
-                <span>{pharmacy.name}</span>
-                <span className="text-xs font-mono font-bold text-slate-500">
-                  ({pharmacy.pharmacy_code})
+          {(activeSectionTab === 'all' || activeSectionTab === 'kyc') && (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-emerald-600" />
+                  <span>{pharmacy.name}</span>
+                  <span className="text-xs font-mono font-bold text-slate-500">
+                    ({pharmacy.pharmacy_code})
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold uppercase">
+                  {bundleSummary?.plan_name || `${pharmacy.subscription_plan} Plan`}
                 </span>
               </div>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold uppercase">
-                {pharmacy.subscription_plan} Plan
-              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase font-mono">
+                    {isCentre ? 'Facility / Practice Registration No' : 'PPB Premise Registration No'}
+                  </span>
+                  <strong className="font-semibold">
+                    {pharmacy.registration_number || (isCentre ? 'FACILITY/2026/SUBMITTED' : 'PPB/PREM/2026/VALID')}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase font-mono">
+                    {isCentre ? 'Lead Practitioner / Clinical Director' : 'Superintendent Pharmacist'}
+                  </span>
+                  <strong className="font-semibold">
+                    {pharmacy.superintendent_name || (isCentre ? 'Assigned Clinical Lead' : 'Dr. Registered Pharmacist')}{' '}
+                    {pharmacy.superintendent_reg_number ? `(${pharmacy.superintendent_reg_number})` : ''}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase font-mono">
+                    County &amp; Physical Address
+                  </span>
+                  <span>
+                    {pharmacy.county} · {pharmacy.address}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase font-mono">
+                    Facility Contact Info
+                  </span>
+                  <span>
+                    {pharmacy.phone} · {pharmacy.email}
+                  </span>
+                </div>
+              </div>
             </div>
+          )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-mono">
-                  {isCentre ? 'Facility / Practice Registration No' : 'PPB Premise Registration No'}
-                </span>
-                <strong className="font-semibold">
-                  {pharmacy.registration_number || (isCentre ? 'FACILITY/2026/SUBMITTED' : 'PPB/PREM/2026/VALID')}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-mono">
-                  {isCentre ? 'Lead Practitioner / Clinical Director' : 'Superintendent Pharmacist'}
-                </span>
-                <strong className="font-semibold">
-                  {pharmacy.superintendent_name || (isCentre ? 'Assigned Clinical Lead' : 'Dr. Registered Pharmacist')}{' '}
-                  {pharmacy.superintendent_reg_number ? `(${pharmacy.superintendent_reg_number})` : ''}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-mono">
-                  County &amp; Physical Address
-                </span>
-                <span>
-                  {pharmacy.county} · {pharmacy.address}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-mono">
-                  Facility Contact Info
-                </span>
-                <span>
-                  {pharmacy.phone} · {pharmacy.email}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: KYC REGULATORY DOCUMENTS CHECKLIST & DOWNLOAD (USER REQUIREMENT) */}
-          <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-emerald-600" />
-                <span className="font-bold text-slate-900 text-xs">
-                  Mandatory KYC Regulatory Documents ({kycDocsConfig.length} of {kycDocsConfig.length} Submitted)
-                </span>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                  {isCentre ? 'Kenya Health & Regulatory KYC' : 'GPP Cap 244 Compliant'}
-                </span>
-              </div>
-
-              {/* Download All KYC Bundle Action */}
-              <button
-                type="button"
-                onClick={handleDownloadAllKyc}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer w-fit shadow-2xs"
-                title="Download all 4 KYC files as individual documents"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download All 4 Files</span>
-              </button>
-            </div>
-
-            {/* 4 Document Cards with Detailed Download & Preview */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {kycDocsConfig.map((item) => {
-                const doc = pharmacy.kyc_documents?.[item.key];
-                const fileName = doc?.file_name || `${item.key}_${pharmacy.pharmacy_code}.pdf`;
-                const fileSize = doc?.file_size_kb || item.defaultSize;
-
-                return (
-                  <div
-                    key={item.key}
-                    className="p-3 rounded-xl bg-slate-50/80 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/20 transition-all flex flex-col justify-between space-y-2.5"
+          {/* Section 2: PAYMENT & SUBSCRIPTION VERIFICATION (Placed prominently above KYC) */}
+          {(activeSectionTab === 'all' || activeSectionTab === 'payment') && (
+            <div className="p-4 bg-emerald-50/40 border-2 border-emerald-500/40 rounded-xl space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-emerald-200">
+                <div className="font-bold text-slate-900 text-xs flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-emerald-600" />
+                  <span>Subscription &amp; Onboarding Payment Verification</span>
+                  {bundleLoading && (
+                    <RefreshCw className="w-3.5 h-3.5 text-emerald-600 animate-spin" />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-800 font-bold uppercase">
+                    {bundleSummary?.plan_name || pharmacy.subscription_plan} · {bundleSummary?.billing_cycle || paymentRecord?.billing_cycle || 'monthly'}
+                  </span>
+                  <span
+                    className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase ${
+                      paymentStatus === 'VERIFIED'
+                        ? 'bg-emerald-600 text-white'
+                        : paymentStatus === 'FREE_TRIAL'
+                          ? 'bg-indigo-600 text-white'
+                          : paymentStatus === 'FLAGGED' || paymentStatus === 'MISSING'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-amber-400 text-slate-950'
+                    }`}
                   >
-                    <div>
-                      <div className="flex items-start justify-between gap-1">
-                        <span className="text-slate-900 font-bold text-xs leading-tight">
-                          {item.num}. {item.title}
-                        </span>
-                        <span className="text-[9px] font-mono text-emerald-800 font-bold bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
-                          ✓ VERIFIED
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
-                        {item.description}
-                      </p>
-                      <div className="mt-1.5 flex items-center gap-2 text-[11px] font-mono text-slate-600 truncate">
-                        <FileCheck2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span className="truncate">{fileName}</span>
-                        <span className="text-[10px] text-slate-400 shrink-0">({fileSize} KB)</span>
-                      </div>
-                    </div>
+                    {paymentStatus === 'VERIFIED'
+                      ? '✓ Payment Verified'
+                      : paymentStatus === 'FREE_TRIAL'
+                        ? 'Free Trial Onboarding'
+                        : paymentStatus === 'FLAGGED'
+                          ? 'Payment Flagged'
+                          : paymentStatus === 'MISSING'
+                            ? 'No Payment Proof'
+                            : 'Pending SuperAdmin Verification'}
+                  </span>
+                </div>
+              </div>
 
-                    {/* Download & Preview Actions */}
-                    <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewDoc({
-                            key: item.key,
-                            title: item.title,
-                            fileName,
-                            docType: item.key,
-                            dataUrl: doc?.data_url,
-                            mimeType: doc?.mime_type,
-                          })
-                        }
-                        className="flex-1 py-1 px-2 text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1"
-                        title="View document verification details"
-                      >
-                        <Eye className="w-3 h-3 text-slate-500" />
-                        <span>View</span>
-                      </button>
+              {paymentActionNotice && (
+                <div
+                  className={`p-2.5 rounded-lg text-xs border flex items-center gap-2 ${
+                    paymentActionNotice.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-rose-50 border-rose-300 text-rose-900'
+                  }`}
+                >
+                  {paymentActionNotice.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{paymentActionNotice.text}</span>
+                </div>
+              )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadFile(item.key, item.title, fileName)}
-                        className="flex-1 py-1 px-2 text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-2xs"
-                        title={`Download ${fileName}`}
-                      >
-                        <Download className="w-3 h-3 text-emerald-700" />
-                        <span>Download</span>
-                      </button>
-                    </div>
+              {/* Financial & Channel Breakdown */}
+              <div className="p-3 bg-white border border-emerald-200 rounded-lg text-xs space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[11px] text-slate-600">
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-mono">Payment Channel</span>
+                    <strong className="text-slate-900">
+                      {bundleSummary?.channel_label ||
+                        (paymentMethod === 'bank_transfer'
+                          ? 'DTB Bank · Greenspan · A/c 0982834001'
+                          : 'Klinik Paybill: 756756 · A/c: 500467')}
+                    </strong>
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-mono">Method &amp; Gateway</span>
+                    <strong className="text-emerald-700 font-semibold">
+                      {bundleSummary?.gateway_label ||
+                        (paymentMethod === 'bank_transfer' ? 'Direct Bank / RTGS' : 'M-Pesa (SasaPay C2B)')}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-mono">Transaction / Trial Ref</span>
+                    <strong className="font-mono text-slate-950 text-xs">{paymentRef}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-mono">Expected Plan Fee</span>
+                    <strong className="font-mono text-slate-800">
+                      {isFreeTrial ? 'KES 0 (Free Trial)' : `KES ${amountExpectedKes.toLocaleString()}`}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-mono">Amount Submitted</span>
+                    <strong
+                      className={`font-mono ${
+                        !isFreeTrial && amountExpectedKes > 0 && amountPaidKes < amountExpectedKes
+                          ? 'text-rose-700'
+                          : 'text-emerald-800'
+                      }`}
+                    >
+                      KES {amountPaidKes.toLocaleString()}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-mono">Payer / Contact Phone</span>
+                    <strong className="text-slate-800">
+                      {bundleSummary?.payer_name || pharmacy.administrator_name || pharmacy.name} ·{' '}
+                      {bundleSummary?.payer_phone || paymentRecord?.phone_number || pharmacy.phone}
+                    </strong>
+                  </div>
+                </div>
 
-          {/* Section 3: PAYMENT CONFIRMATION DETAILS */}
-          <div className="p-4 bg-emerald-50/40 border-2 border-emerald-500/40 rounded-xl space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
-              <div className="font-bold text-slate-900 text-xs flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-emerald-600" />
-                <span>Client Payment Confirmation Details</span>
-              </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-200 text-emerald-900 font-bold uppercase">
-                {paymentRecord?.method === 'bank_transfer' ? 'DTB Bank Transfer' : 'M-Pesa (SasaPay)'}
-              </span>
-            </div>
-
-            {/* Target Payment Routing Info */}
-            <div className="p-2.5 bg-white border border-emerald-200 rounded-lg text-xs space-y-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600">
-                <div>
-                  <span className="text-slate-400">Target Channel: </span>
-                  <strong className="text-slate-800">
-                    {paymentRecord?.method === 'bank_transfer'
-                      ? 'DTB bank · Greenspan mall · A/c 0982834001'
-                      : 'Klinik Paybill: 756756 · A/c: 500467'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-slate-400">Payment Gateway: </span>
-                  <strong className="text-emerald-700 font-semibold">
-                    {paymentRecord?.method === 'bank_transfer' ? 'Direct RTGS / Bank' : 'Powered by SasaPay'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-slate-400">Reference Extracted: </span>
-                  <strong className="font-mono text-slate-900">{paymentRecord?.reference || 'N/A'}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400">Amount Paid: </span>
-                  <strong className="font-mono text-emerald-800">
-                    KES {(paymentRecord?.amount_kes || 7500).toLocaleString()}
-                  </strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Pasted Confirmation from Client */}
-            <div>
-              <span className="block text-[11px] font-bold text-slate-800 mb-1">
-                Pasted Payment Confirmation Details from Client:
-              </span>
-              <div className="p-3 bg-slate-900 text-emerald-400 rounded-lg font-mono text-xs whitespace-pre-wrap border border-slate-800 shadow-inner">
-                {pastedConfirmation || (
-                  <span className="text-slate-500 italic">No confirmation text was pasted.</span>
+                {(bundleSummary?.invoice_number || bundleSummary?.verified_by || bundleSummary?.trial_ends_at) && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                    {bundleSummary?.invoice_number && (
+                      <span>
+                        Invoice: <strong className="font-mono text-slate-900">{bundleSummary.invoice_number}</strong> (
+                        {bundleSummary.invoice_status})
+                      </span>
+                    )}
+                    {bundleSummary?.trial_ends_at && (
+                      <span>
+                        Trial Ends:{' '}
+                        <strong className="font-mono text-indigo-800">
+                          {new Date(bundleSummary.trial_ends_at).toLocaleDateString()}
+                        </strong>
+                      </span>
+                    )}
+                    {bundleSummary?.verified_by && (
+                      <span className="text-emerald-700 font-semibold">
+                        Verified by {bundleSummary.verified_by} (
+                        {bundleSummary.verified_at ? new Date(bundleSummary.verified_at).toLocaleString() : ''})
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
-          </div>
 
-          {/* Section 3B: SCHEDULE 3 — PARTNER LEGAL ACCEPTANCE & EXECUTED AGREEMENTS */}
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              {/* Pasted Confirmation from Client */}
+              <div>
+                <span className="block text-[11px] font-bold text-slate-800 mb-1">
+                  Submitted Payment Confirmation / M-Pesa SMS / Receipt Details:
+                </span>
+                <div className="p-3 bg-slate-900 text-emerald-400 rounded-lg font-mono text-xs whitespace-pre-wrap border border-slate-800 shadow-inner">
+                  {pastedConfirmation || (
+                    <span className="text-slate-400 italic">No confirmation text was pasted by applicant.</span>
+                  )}
+                </div>
+              </div>
+
+              {/* SuperAdmin Pre-Approval Payment Verification Controls */}
+              {!isFreeTrial && (
+                <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-900">
+                      SuperAdmin Payment Reconciliation Action
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Confirm payment matches Paybill/DTB statement before approving facility.
+                    </span>
+                  </div>
+
+                  {activeSectionTab === 'payment' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div>
+                        <label className="block text-[10px] font-mono uppercase text-slate-500 mb-0.5">
+                          Confirmed Ref
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentVerifyRef}
+                          onChange={(e) => setPaymentVerifyRef(e.target.value)}
+                          placeholder="e.g. UCK8491XYZ"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono uppercase text-slate-500 mb-0.5">
+                          Confirmed Amount (KES)
+                        </label>
+                        <input
+                          type="number"
+                          value={paymentVerifyAmount}
+                          onChange={(e) => setPaymentVerifyAmount(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono uppercase text-slate-500 mb-0.5">
+                          Verification Notes
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentVerifyNotes}
+                          onChange={(e) => setPaymentVerifyNotes(e.target.value)}
+                          placeholder="Matched SasaPay / DTB credit"
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {activeSectionTab !== 'payment' && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveSectionTab('payment')}
+                        className="px-3 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer mr-auto"
+                      >
+                        Edit Ref / Reconciliation Details →
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isVerifyingPayment}
+                      onClick={() => handleVerifyPayment('flag')}
+                      className="px-3 py-1.5 text-[11px] font-bold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      Flag Payment Issue
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isVerifyingPayment}
+                      onClick={() => handleVerifyPayment('confirm')}
+                      className="px-3.5 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{paymentStatus === 'VERIFIED' ? 'Re-Confirm Payment' : 'Confirm Payment Received'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Detailed History inside dedicated Payment tab */}
+              {activeSectionTab === 'payment' && verificationBundle && (
+                <div className="space-y-2 pt-1">
+                  {verificationBundle.invoices?.length > 0 && (
+                    <div className="p-3 bg-white border border-slate-200 rounded-lg text-xs space-y-1.5">
+                      <div className="font-bold text-slate-800 text-[11px] uppercase font-mono">
+                        Linked Onboarding Invoices ({verificationBundle.invoices.length})
+                      </div>
+                      {verificationBundle.invoices.map((inv: any) => (
+                        <div key={inv.id} className="flex items-center justify-between text-[11px] py-1 border-t border-slate-100">
+                          <span className="font-mono font-semibold text-slate-800">{inv.invoice_number}</span>
+                          <span className="text-slate-600">KES {(inv.total_kes ?? 0).toLocaleString()}</span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">
+                            {inv.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {verificationBundle.payment_submissions?.length > 0 && (
+                    <div className="p-3 bg-white border border-slate-200 rounded-lg text-xs space-y-1.5">
+                      <div className="font-bold text-slate-800 text-[11px] uppercase font-mono">
+                        Submitted Payment Verification Queue Records ({verificationBundle.payment_submissions.length})
+                      </div>
+                      {verificationBundle.payment_submissions.map((sub: any) => (
+                        <div key={sub.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] py-1 border-t border-slate-100">
+                          <span className="font-mono font-bold text-slate-900">{sub.transaction_reference || 'N/A'}</span>
+                          <span className="text-slate-600">
+                            Paid KES {(sub.amount_paid_kes ?? sub.amount_paid ?? 0).toLocaleString()} / Expected KES{' '}
+                            {(sub.amount_expected_kes ?? sub.amount_expected ?? 0).toLocaleString()}
+                          </span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold uppercase">
+                            {sub.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section 3: KYC REGULATORY DOCUMENTS CHECKLIST & DOWNLOAD */}
+          {(activeSectionTab === 'all' || activeSectionTab === 'kyc') && (
+            <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-emerald-600" />
+                  <span className="font-bold text-slate-900 text-xs">
+                    Mandatory KYC Regulatory Documents ({kycDocsConfig.length} of {kycDocsConfig.length} Submitted)
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                    {isCentre ? 'Kenya Health & Regulatory KYC' : 'GPP Cap 244 Compliant'}
+                  </span>
+                </div>
+
+                {/* Download All KYC Bundle Action */}
+                <button
+                  type="button"
+                  onClick={handleDownloadAllKyc}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer w-fit shadow-2xs"
+                  title="Download all KYC files as individual documents"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download All {kycDocsConfig.length} Files</span>
+                </button>
+              </div>
+
+              {/* Document Cards with Detailed Download & Preview */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {kycDocsConfig.map((item) => {
+                  const doc = pharmacy.kyc_documents?.[item.key];
+                  const fileName = doc?.file_name || `${item.key}_${pharmacy.pharmacy_code}.pdf`;
+                  const fileSize = doc?.file_size_kb || item.defaultSize;
+
+                  return (
+                    <div
+                      key={item.key}
+                      className="p-3 rounded-xl bg-slate-50/80 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/20 transition-all flex flex-col justify-between space-y-2.5"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-1">
+                          <span className="text-slate-900 font-bold text-xs leading-tight">
+                            {item.num}. {item.title}
+                          </span>
+                          <span className="text-[9px] font-mono text-emerald-800 font-bold bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
+                            ✓ VERIFIED
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-0.5 leading-tight">
+                          {item.description}
+                        </p>
+                        <div className="mt-1.5 flex items-center gap-2 text-[11px] font-mono text-slate-600 truncate">
+                          <FileCheck2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span className="truncate">{fileName}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">({fileSize} KB)</span>
+                        </div>
+                      </div>
+
+                      {/* Download & Preview Actions */}
+                      <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewDoc({
+                              key: item.key,
+                              title: item.title,
+                              fileName,
+                              docType: item.key,
+                              dataUrl: doc?.data_url,
+                              mimeType: doc?.mime_type,
+                            })
+                          }
+                          className="flex-1 py-1 px-2 text-[11px] font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1"
+                          title="View document verification details"
+                        >
+                          <Eye className="w-3 h-3 text-slate-500" />
+                          <span>View</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadFile(item.key, item.title, fileName)}
+                          className="flex-1 py-1 px-2 text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1 shadow-2xs"
+                          title={`Download ${fileName}`}
+                        >
+                          <Download className="w-3 h-3 text-emerald-700" />
+                          <span>Download</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Section 4: SCHEDULE 3 — PARTNER LEGAL ACCEPTANCE & EXECUTED AGREEMENTS */}
+          {(activeSectionTab === 'all' || activeSectionTab === 'legal') && (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
               <div className="font-bold text-slate-900 text-xs flex items-center gap-2">
                 <Scale className="w-4 h-4 text-emerald-600" />
@@ -775,9 +1137,10 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                 </div>
               </div>
             )}
-          </div>
+            </div>
+          )}
 
-          {/* Section 4: REJECTION & REQUEST CORRECTIONS FORM (USER REQUIREMENT) */}
+          {/* Section 4: REJECTION & REQUEST CORRECTIONS FORM */}
           {showRejectForm && (
             <div className="p-4 bg-rose-50/60 border-2 border-rose-300 rounded-xl space-y-3.5 animate-in slide-in-from-top-2">
               <div className="flex items-center justify-between pb-2 border-b border-rose-200">
@@ -810,8 +1173,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                   {[
-                    { key: 'ppb_license', label: 'PPB Premise License' },
-                    { key: 'superintendent_license', label: 'Superintendent License' },
+                    { key: 'ppb_license', label: isCentre ? 'Facility / Practice Licence' : 'PPB Premise License' },
+                    { key: 'superintendent_license', label: isCentre ? 'Lead Practitioner Licence' : 'Superintendent License' },
                     { key: 'incorporation_cert', label: 'BRS Incorporation' },
                     { key: 'kra_pin', label: 'KRA PIN Certificate' },
                     { key: 'payment', label: 'Payment Confirmation' },

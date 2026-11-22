@@ -2835,6 +2835,282 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
   });
 });
 
+// SuperAdmin Facility Onboarding Payment & Subscription Verification Bundle
+app.get('/api/pharmacies/:id/verification-bundle', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can inspect facility verification bundles.' });
+  }
+
+  const liveDb = storageManager.getState();
+  if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
+  const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy) return res.status(404).json({ error: 'Facility tenant not found' });
+
+  const isNonPharm = isNonPharmacyFacility(pharmacy);
+  const platformPaymentCfg = liveDb.platformPaymentConfig || DEFAULT_PLATFORM_PAYMENT_CONFIG;
+
+  // 1. Subscription & Pricing Context
+  const npSub = isNonPharm ? professionalSubscriptionEngine.getSubscription(pharmacy.id) : undefined;
+  const pharmSub = !isNonPharm ? entitlementEngine.getSubscription(pharmacy.id) : undefined;
+
+  const npPayments = (liveDb.nonPharmacySubscriptionPayments || [])
+    .filter((p) => p.facility_id === pharmacy.id)
+    .sort((a, b) => new Date(b.submitted_at || 0).getTime() - new Date(a.submitted_at || 0).getTime());
+  const npInvoices = (liveDb.nonPharmacySubscriptionInvoices || [])
+    .filter((inv) => inv.facility_id === pharmacy.id)
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+  const legacySubmissions = (liveDb.paymentSubmissions || [])
+    .filter((s) => s.pharmacy_id === pharmacy.id)
+    .sort((a, b) => new Date(b.submitted_at || 0).getTime() - new Date(a.submitted_at || 0).getTime());
+  const legacyInvoices = (liveDb.invoices || [])
+    .filter((inv) => inv.pharmacy_id === pharmacy.id)
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+  const primaryNpPay = npPayments[0];
+  const primaryLegacyPay = legacySubmissions[0];
+  const primaryInv = npInvoices[0] || legacyInvoices[0];
+  const pr = pharmacy.payment_record as any;
+
+  const planCode = String(npSub?.plan_code || pharmacy.subscription_plan || 'pro');
+  const pkgPrice = !isNonPharm && pharmSub ? (entitlementEngine.packages as any)?.[pharmSub.plan]?.price_kes : undefined;
+  const billingCycle = String(npSub?.billing_cycle || pr?.billing_cycle || primaryLegacyPay?.billing_cycle || 'monthly');
+  const expectedAmount = Number(
+    primaryNpPay?.amount_expected_kes ??
+      primaryLegacyPay?.amount_expected ??
+      (primaryInv as any)?.total_kes ??
+      npSub?.total_recurring_kes ??
+      pr?.amount_kes ??
+      pkgPrice ??
+      0
+  );
+
+  const rawRef = String(
+    pr?.reference ||
+      primaryNpPay?.transaction_reference ||
+      primaryLegacyPay?.transaction_reference ||
+      ''
+  ).trim();
+  const isTrial =
+    npSub?.status === 'FREE TRIAL' ||
+    pr?.status === 'trial' ||
+    (rawRef.toUpperCase().startsWith('TRIAL-') && Number(pr?.amount_kes ?? 0) === 0);
+
+  const amountPaid = isTrial
+    ? Number(pr?.amount_kes ?? 0)
+    : Number(
+        pr?.amount_kes ??
+          primaryNpPay?.amount_paid_kes ??
+          primaryLegacyPay?.amount_paid ??
+          0
+      );
+
+  const method = String(
+    pr?.method ||
+      primaryNpPay?.payment_method ||
+      (primaryLegacyPay?.payment_method === 'BANK_TRANSFER' ? 'bank_transfer' : 'mpesa')
+  ).toLowerCase();
+
+  const paybill = platformPaymentCfg.mpesa_paybill;
+  const bank = platformPaymentCfg.bank_transfer;
+  const channelLabel = isTrial
+    ? '14-Day Free Trial Onboarding (No upfront charge)'
+    : method === 'bank_transfer' || method === 'bank'
+      ? `${bank.bank_name} · ${bank.branch_name || 'Greenspan'} · A/c ${bank.account_number}`
+      : `${paybill.business_name} · Paybill ${paybill.paybill_number} · ${paybill.account_reference_instructions || 'A/c 500467'}`;
+
+  const gatewayLabel = isTrial
+    ? 'Trial Activation'
+    : method === 'bank_transfer' || method === 'bank'
+      ? 'Direct Bank / RTGS Deposit'
+      : 'M-Pesa / SasaPay C2B';
+
+  const pastedConfirmation = String(
+    pharmacy.pasted_payment_confirmation ||
+      pr?.pasted_confirmation_raw ||
+      pr?.confirmation_notes ||
+      primaryNpPay?.evidence_notes ||
+      primaryLegacyPay?.evidence_notes ||
+      rawRef ||
+      ''
+  ).trim();
+
+  let verificationStatus: 'VERIFIED' | 'PENDING_REVIEW' | 'FLAGGED' | 'FREE_TRIAL' | 'MISSING' = 'MISSING';
+  if (isTrial) {
+    verificationStatus = 'FREE_TRIAL';
+  } else if (
+    pr?.status === 'completed' ||
+    primaryNpPay?.status === 'verified' ||
+    primaryLegacyPay?.status === 'APPROVED' ||
+    (pharmacy as any).payment_verified_at
+  ) {
+    verificationStatus = 'VERIFIED';
+  } else if (pr?.status === 'flagged' || primaryNpPay?.status === 'rejected' || primaryLegacyPay?.status === 'REJECTED') {
+    verificationStatus = 'FLAGGED';
+  } else if (rawRef || pastedConfirmation || primaryNpPay || primaryLegacyPay) {
+    verificationStatus = 'PENDING_REVIEW';
+  }
+
+  const adminUser = liveDb.users.find(
+    (u) =>
+      u.pharmacy_id === pharmacy.id &&
+      (u.role === 'admin' ||
+        u.role === 'centre_owner' ||
+        u.role === 'centre_admin' ||
+        u.role === 'clinical_director' ||
+        u.role === 'professional' ||
+        u.role === 'pharmacist')
+  );
+
+  res.json({
+    success: true,
+    pharmacy_id: pharmacy.id,
+    facility_type: pharmacy.facility_type || 'pharmacy',
+    summary: {
+      has_payment_record: Boolean(pr || primaryNpPay || primaryLegacyPay || isTrial),
+      is_free_trial: isTrial,
+      trial_ends_at: npSub?.trial_ends_at,
+      plan_code: planCode,
+      plan_name: npSub?.plan_name || `${planCode.toUpperCase()} Plan`,
+      billing_cycle: billingCycle,
+      method,
+      channel_label: channelLabel,
+      gateway_label: gatewayLabel,
+      reference: rawRef || (isTrial ? 'FREE_TRIAL' : 'N/A'),
+      amount_expected_kes: isTrial ? 0 : expectedAmount,
+      amount_paid_kes: amountPaid,
+      payer_name: primaryNpPay?.payer_name || primaryLegacyPay?.payer_name || pharmacy.administrator_name || adminUser?.name || pharmacy.name,
+      payer_phone: pr?.phone_number || primaryNpPay?.payer_phone || primaryLegacyPay?.payer_phone || pharmacy.administrator_phone || pharmacy.phone,
+      pasted_confirmation: pastedConfirmation,
+      verification_status: verificationStatus,
+      invoice_number: (primaryInv as any)?.invoice_number,
+      invoice_status: (primaryInv as any)?.status,
+      submitted_at: pr?.paid_at || primaryNpPay?.submitted_at || primaryLegacyPay?.submitted_at || pharmacy.created_at,
+      verified_by: (pharmacy as any).payment_verified_by || primaryNpPay?.verified_by_name || primaryLegacyPay?.reviewed_by_name,
+      verified_at: (pharmacy as any).payment_verified_at || primaryNpPay?.verified_at || primaryLegacyPay?.reviewed_at,
+      reconciliation_notes: (pharmacy as any).payment_verification_notes || primaryNpPay?.rejection_reason || primaryLegacyPay?.action_required_notes || primaryLegacyPay?.rejection_reason,
+    },
+    subscription: npSub || pharmSub || null,
+    payment_submissions: npPayments.length > 0 ? npPayments : legacySubmissions,
+    invoices: npInvoices.length > 0 ? npInvoices : legacyInvoices,
+  });
+});
+
+// SuperAdmin Verify / Flag Onboarding Payment Prior to Approval
+app.post('/api/pharmacies/:id/verify-payment', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can verify facility onboarding payments.' });
+  }
+
+  const liveDb = storageManager.getState();
+  if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
+  const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy) return res.status(404).json({ error: 'Facility tenant not found' });
+
+  const { action, notes, confirmed_reference, confirmed_amount_kes } = req.body || {};
+  if (action !== 'confirm' && action !== 'flag') {
+    return res.status(400).json({ error: 'Verification action must be either "confirm" or "flag".' });
+  }
+
+  const now = new Date().toISOString();
+  const trimmedNotes = typeof notes === 'string' && notes.trim() ? notes.trim() : undefined;
+
+  if (!pharmacy.payment_record) {
+    pharmacy.payment_record = {
+      payment_id: `pay-${Date.now()}`,
+      reference: confirmed_reference || 'VERIFIED-MANUAL',
+      method: 'mpesa',
+      amount_kes: Number(confirmed_amount_kes ?? 0),
+      plan: pharmacy.subscription_plan,
+      billing_cycle: 'monthly',
+      status: action === 'confirm' ? 'completed' : ('flagged' as any),
+      paid_at: now,
+    };
+  }
+
+  if (confirmed_reference && String(confirmed_reference).trim()) {
+    pharmacy.payment_record.reference = String(confirmed_reference).trim();
+  }
+  if (confirmed_amount_kes !== undefined && confirmed_amount_kes !== null && !Number.isNaN(Number(confirmed_amount_kes))) {
+    pharmacy.payment_record.amount_kes = Number(confirmed_amount_kes);
+  }
+  pharmacy.payment_record.status = action === 'confirm' ? 'completed' : ('flagged' as any);
+  (pharmacy as any).payment_verified_at = action === 'confirm' ? now : undefined;
+  (pharmacy as any).payment_verified_by = action === 'confirm' ? user.name : undefined;
+  (pharmacy as any).payment_verification_notes = trimmedNotes || (action === 'confirm' ? 'Verified by SuperAdmin against SasaPay / Bank statement.' : 'Flagged for applicant correction.');
+  pharmacy.updated_at = now;
+
+  // Update paymentSubmissions & invoices
+  (liveDb.paymentSubmissions || [])
+    .filter((s) => s.pharmacy_id === pharmacy.id && (s.status === 'PENDING_REVIEW' || s.status === 'REJECTED'))
+    .forEach((s) => {
+      s.status = action === 'confirm' ? 'APPROVED' : 'REJECTED';
+      s.reviewed_by_id = user.id;
+      s.reviewed_by_name = user.name;
+      s.reviewed_at = now;
+      if (trimmedNotes) {
+        s.action_required_notes = trimmedNotes;
+        if (action === 'flag') s.rejection_reason = trimmedNotes;
+      }
+      if (confirmed_reference) s.transaction_reference = String(confirmed_reference).trim();
+    });
+
+  if (action === 'confirm') {
+    (liveDb.invoices || [])
+      .filter((inv) => inv.pharmacy_id === pharmacy.id && inv.status === 'ISSUED')
+      .forEach((inv) => {
+        inv.status = 'PAID';
+        inv.paid_at = now;
+        inv.amount_paid_kes = inv.total_kes;
+        inv.balance_due_kes = 0;
+        inv.notes = `Confirmed by SuperAdmin ${user.name} (${pharmacy.payment_record?.reference || 'VERIFIED'})`;
+      });
+  }
+
+  // Sync non-pharmacy subscription payment if present
+  if (isNonPharmacyFacility(pharmacy)) {
+    const npPay = (liveDb.nonPharmacySubscriptionPayments || []).find(
+      (p) => p.facility_id === pharmacy.id && p.status === 'pending_verification'
+    );
+    if (npPay) {
+      try {
+        professionalSubscriptionEngine.verifyPayment({
+          payment_id: npPay.id,
+          action: action === 'confirm' ? 'approve' : 'reject',
+          notes: (pharmacy as any).payment_verification_notes,
+          actor: { id: user.id, name: user.name, role: user.role },
+        });
+      } catch (e) {
+        console.error('[Non-Pharmacy Payment Verify Warning]', e);
+      }
+    }
+  }
+
+  logAuditEvent(
+    pharmacy.id,
+    user.id,
+    user.name,
+    'superadmin',
+    'SETTINGS_UPDATED',
+    'high',
+    `SuperAdmin ${user.name} ${action === 'confirm' ? 'CONFIRMED' : 'FLAGGED'} onboarding payment for "${pharmacy.name}" (${pharmacy.pharmacy_code}). Ref: ${pharmacy.payment_record.reference} · KES ${pharmacy.payment_record.amount_kes}.`
+  );
+
+  storageManager.saveImmediate();
+
+  res.json({
+    success: true,
+    action,
+    pharmacy,
+    message:
+      action === 'confirm'
+        ? `Payment reference ${pharmacy.payment_record.reference} verified and marked confirmed.`
+        : `Payment flagged for review/correction.`,
+  });
+});
+
 // Dismiss SuperAdmin Approval Congratulations Notification Banner permanently
 app.post('/api/pharmacies/:id/dismiss-congratulations', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;

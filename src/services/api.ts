@@ -422,6 +422,71 @@ export const api = {
     return data;
   },
 
+  // SuperAdmin Facility Onboarding Payment & Subscription Verification Bundle
+  async getPharmacyVerificationBundle(pharmacyId: string): Promise<{
+    success: boolean;
+    pharmacy_id: string;
+    facility_type: string;
+    summary: {
+      has_payment_record: boolean;
+      is_free_trial: boolean;
+      trial_ends_at?: string;
+      plan_code: string;
+      plan_name: string;
+      billing_cycle: string;
+      method: string;
+      channel_label: string;
+      gateway_label: string;
+      reference: string;
+      amount_expected_kes: number;
+      amount_paid_kes: number;
+      payer_name: string;
+      payer_phone: string;
+      pasted_confirmation: string;
+      verification_status: 'VERIFIED' | 'PENDING_REVIEW' | 'FLAGGED' | 'FREE_TRIAL' | 'MISSING';
+      invoice_number?: string;
+      invoice_status?: string;
+      submitted_at?: string;
+      verified_by?: string;
+      verified_at?: string;
+      reconciliation_notes?: string;
+    };
+    subscription: any;
+    payment_submissions: any[];
+    invoices: any[];
+  }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/verification-bundle`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // SuperAdmin Confirm or Flag Onboarding Payment Proof
+  async verifyPharmacyOnboardingPayment(
+    pharmacyId: string,
+    payload: {
+      action: 'confirm' | 'flag';
+      notes?: string;
+      confirmed_reference?: string;
+      confirmed_amount_kes?: number;
+    }
+  ): Promise<{ success: boolean; action: 'confirm' | 'flag'; pharmacy: PharmacyTenant; message: string }> {
+    const res = await fetch(`/api/pharmacies/${pharmacyId}/verify-payment`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   // Pharmacy Admin Dismiss Approval Congratulations Banner
   async dismissCongratulationsBanner(pharmacyId: string): Promise<{ success: boolean; message: string }> {
     const res = await fetch(`/api/pharmacies/${pharmacyId}/dismiss-congratulations`, {
