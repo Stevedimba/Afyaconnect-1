@@ -210,8 +210,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [roleTemplateNotice, setRoleTemplateNotice] = useState<string | null>(null);
   const [governanceLoading, setGovernanceLoading] = useState(false);
 
-  const pendingApprovals = pharmacies.filter(
-    (p) => p.status === 'pending_approval' || (p as any).approval_status === 'pending_approval'
+  const pendingApprovals = React.useMemo(
+    () =>
+      pharmacies
+        .filter((p) => p.status === 'pending_approval' || (p as any).approval_status === 'pending_approval')
+        .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()),
+    [pharmacies]
   );
 
   // Synchronously compute effectiveTab so switching tabs from AppShell or subnav is immediate
@@ -397,6 +401,23 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     window.addEventListener('afya-open-notification-task', onOpenTask);
     return () => window.removeEventListener('afya-open-notification-task', onOpenTask);
   }, [processPendingNotificationAction]);
+
+  // Keep SuperAdmin facilities & pending approvals synchronized when notifications arrive or window regains focus
+  const lastAutoRefreshRef = React.useRef<number>(0);
+  useEffect(() => {
+    const triggerThrottledRefresh = () => {
+      const now = Date.now();
+      if (now - lastAutoRefreshRef.current < 10_000) return;
+      lastAutoRefreshRef.current = now;
+      onRefresh();
+    };
+    window.addEventListener('afya-notifications-updated', triggerThrottledRefresh);
+    window.addEventListener('focus', triggerThrottledRefresh);
+    return () => {
+      window.removeEventListener('afya-notifications-updated', triggerThrottledRefresh);
+      window.removeEventListener('focus', triggerThrottledRefresh);
+    };
+  }, [onRefresh]);
 
   useEffect(() => {
     if (effectiveTab === 'professionals_review' || effectiveTab === 'calendars_overview') {
@@ -1843,13 +1864,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   </div>
                   <div>
                     <div className="font-bold text-slate-900 flex items-center gap-2">
-                      <span>{pendingApprovals.length} Pharmacy Account{pendingApprovals.length > 1 ? 's' : ''} Awaiting SuperAdmin Approval</span>
+                      <span>{pendingApprovals.length} Facility Partner Account{pendingApprovals.length > 1 ? 's' : ''} Awaiting SuperAdmin Approval</span>
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-bold uppercase">
                         Action Required
                       </span>
                     </div>
                     <p className="text-slate-600 text-[11px] mt-0.5">
-                      New clients have self-registered and submitted KYC documents &amp; payment confirmation for approval.
+                      New facility partners have self-registered and submitted KYC documents &amp; payment confirmation for approval.
                     </p>
                   </div>
                 </div>

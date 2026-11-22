@@ -2586,6 +2586,25 @@ export const api = {
     return res.json();
   },
 
+  async exportSystemSnapshot(): Promise<Blob> {
+    const res = await fetch('/api/system/backups/export', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.blob();
+  },
+
+  async importSystemSnapshot(payload: any): Promise<{ success: boolean; message: string; pre_restore_backup: string; total_facilities: number; total_users: number }> {
+    const res = await fetch('/api/system/backups/import', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Snapshot import failed' }));
+      throw new Error(err.error || 'Snapshot import failed');
+    }
+    return res.json();
+  },
+
   async getVulnerabilityRegister(): Promise<{ success: boolean; register: any[] }> {
     const res = await fetch('/api/system/vulnerability-register', { headers: getHeaders() });
     if (!res.ok) throw new Error(await res.text());

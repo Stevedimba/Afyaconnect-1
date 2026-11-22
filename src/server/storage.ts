@@ -241,8 +241,10 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '../../');
-const DATA_DIR = path.resolve(ROOT_DIR, 'data');
-const BACKUPS_DIR = path.resolve(DATA_DIR, 'backups');
+export const DATA_DIR = process.env.AFYACONNECT_DATA_DIR
+  ? path.resolve(process.env.AFYACONNECT_DATA_DIR)
+  : path.resolve(ROOT_DIR, 'data');
+export const BACKUPS_DIR = path.resolve(DATA_DIR, 'backups');
 
 export type EnvironmentMode = 'production' | 'demonstration';
 
@@ -852,13 +854,103 @@ class StorageManager {
     };
   }
 
+  private getLastGoodFilePath(env: EnvironmentMode): string {
+    return path.resolve(DATA_DIR, `${env}.last-good.json`);
+  }
+
+  private writeFileAtomic(targetPath: string, content: string): void {
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, targetPath);
+  }
+
+  private tryParseDatabaseCandidate(candidatePath: string): DatabaseState | null {
+    if (!fs.existsSync(candidatePath)) return null;
+    const raw = fs.readFileSync(candidatePath, 'utf-8');
+    if (!raw || !raw.trim()) {
+      throw new Error(`Empty database file at ${candidatePath}`);
+    }
+    const parsed = JSON.parse(raw);
+    const extracted = parsed?.state && Array.isArray(parsed.state.pharmacies) ? parsed.state : parsed;
+    if (!extracted || typeof extracted !== 'object' || !Array.isArray(extracted.pharmacies) || !Array.isArray(extracted.users)) {
+      throw new Error(`Invalid database root structure at ${candidatePath}`);
+    }
+    return extracted as DatabaseState;
+  }
+
   private loadOrCreateDatabase(env: EnvironmentMode): void {
+    this.ensureDirectories();
     const filePath = this.getDatabaseFilePath(env);
+    const lastGoodPath = this.getLastGoodFilePath(env);
+    let recoveredFromFallback = false;
+    let loadedState: DatabaseState | null = null;
+
+    // 1. Primary database file
     if (fs.existsSync(filePath)) {
       try {
-        const raw = fs.readFileSync(filePath, 'utf-8');
-        this.state = JSON.parse(raw);
-        this.state.environment = env;
+        loadedState = this.tryParseDatabaseCandidate(filePath);
+      } catch (err) {
+        console.error(`[AfyaConnect DB] Error reading ${filePath}, preserving corrupt copy and attempting recovery:`, err);
+        try {
+          const corruptBackupPath = path.resolve(BACKUPS_DIR, `corrupt-${env}-${Date.now()}.json`);
+          fs.copyFileSync(filePath, corruptBackupPath);
+          console.warn(`[AfyaConnect DB] Corrupted database snapshot preserved at ${corruptBackupPath}`);
+        } catch (copyErr) {
+          console.error('[AfyaConnect DB] Failed to copy corrupted database file:', copyErr);
+        }
+      }
+    }
+
+    // 2. Fallback to verified .last-good.json mirror
+    if (!loadedState && fs.existsSync(lastGoodPath)) {
+      try {
+        loadedState = this.tryParseDatabaseCandidate(lastGoodPath);
+        if (loadedState) {
+          recoveredFromFallback = true;
+          console.warn(`[AfyaConnect DB] Recovered ${env.toUpperCase()} database from verified mirror: ${lastGoodPath}`);
+        }
+      } catch (err) {
+        console.error(`[AfyaConnect DB] Failed reading mirror ${lastGoodPath}:`, err);
+      }
+    }
+
+    // 3. Fallback to newest valid backup snapshot in BACKUPS_DIR
+    if (!loadedState && fs.existsSync(BACKUPS_DIR)) {
+      try {
+        const candidates = fs
+          .readdirSync(BACKUPS_DIR)
+          .filter((f) => f.endsWith('.json') && !f.startsWith('corrupt-') && f.includes(`-${env}-`))
+          .map((f) => {
+            const p = path.resolve(BACKUPS_DIR, f);
+            return { path: p, mtimeMs: fs.statSync(p).mtimeMs };
+          })
+          .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+        for (const cand of candidates) {
+          try {
+            loadedState = this.tryParseDatabaseCandidate(cand.path);
+            if (loadedState) {
+              recoveredFromFallback = true;
+              console.warn(`[AfyaConnect DB] Recovered ${env.toUpperCase()} database from backup snapshot: ${cand.path}`);
+              break;
+            }
+          } catch {
+            // Try older backup
+          }
+        }
+      } catch (dirErr) {
+        console.error('[AfyaConnect DB] Error scanning backup directory for recovery:', dirErr);
+      }
+    }
+
+    if (loadedState) {
+      this.state = loadedState;
+      this.state.environment = env;
+      {
         if (!this.state.telephonyConfigs) this.state.telephonyConfigs = [];
         if (!this.state.callRecords) this.state.callRecords = [];
         if (!this.state.voiceCampaigns) this.state.voiceCampaigns = [];
@@ -1169,14 +1261,15 @@ class StorageManager {
         // Strict Production Data Isolation: Never auto-seed sample records in production
         // Invoices, transactions, patients, and inventory must only be created through authorized production workflows.
 
-        console.log(`[AfyaConnect DB] Loaded database for environment: ${env.toUpperCase()}`);
+        if (recoveredFromFallback) {
+          this.saveImmediate();
+        }
+        console.log(`[AfyaConnect DB] Loaded database for environment: ${env.toUpperCase()} (${this.state.pharmacies.length} facilities, ${this.state.users.length} users)`);
         return;
-      } catch (err) {
-        console.error(`[AfyaConnect DB] Error reading ${filePath}, creating backup and reinitializing`, err);
       }
     }
 
-    // Initialize fresh state for environment
+    // Initialize fresh state for environment only when no primary, mirror, or valid backup exists
     if (env === 'production') {
       this.state = this.createPristineProductionState();
     } else {
@@ -1211,14 +1304,39 @@ class StorageManager {
     this.state.last_updated_at = new Date().toISOString();
     if (this.saveTimeout) clearTimeout(this.saveTimeout);
     this.saveTimeout = setTimeout(() => {
+      this.saveTimeout = null;
       this.saveImmediate();
     }, 200);
   }
 
+  public flushPendingSave(): void {
+    if (this.saveTimeout) {
+      clearTimeout(this.saveTimeout);
+      this.saveTimeout = null;
+    }
+    this.saveImmediate();
+  }
+
   public saveImmediate(): void {
+    if (this.saveTimeout) {
+      clearTimeout(this.saveTimeout);
+      this.saveTimeout = null;
+    }
     try {
+      this.ensureDirectories();
+      this.state.last_updated_at = new Date().toISOString();
       const filePath = this.getDatabaseFilePath(this.activeEnv);
-      fs.writeFileSync(filePath, JSON.stringify(this.state, null, 2), 'utf-8');
+      const serialized = JSON.stringify(this.state, null, 2);
+      this.writeFileAtomic(filePath, serialized);
+
+      // Maintain verified mirror when state has persisted records
+      if (
+        Array.isArray(this.state.pharmacies) &&
+        (this.state.pharmacies.length > 0 || this.state.users.length > 1 || this.state.patients.length > 0)
+      ) {
+        const lastGoodPath = this.getLastGoodFilePath(this.activeEnv);
+        this.writeFileAtomic(lastGoodPath, serialized);
+      }
     } catch (err) {
       console.error(`[AfyaConnect DB] Failed to save database to disk:`, err);
     }
@@ -1241,7 +1359,7 @@ class StorageManager {
       state: this.state,
     };
 
-    fs.writeFileSync(backupPath, JSON.stringify(backupPayload, null, 2), 'utf-8');
+    this.writeFileAtomic(backupPath, JSON.stringify(backupPayload, null, 2));
 
     const totalRecords =
       this.state.pharmacies.length +

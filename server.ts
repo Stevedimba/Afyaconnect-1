@@ -1627,6 +1627,70 @@ app.post('/api/system/backups/:filename/verify', (req: AuthenticatedRequest, res
   res.json({ success: true, ...result });
 });
 
+// 6b. Export Live Database Snapshot JSON (Portable across deployments)
+app.get('/api/system/backups/export', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: Only SuperAdmin can export database snapshots.' });
+  }
+  storageManager.flushPendingSave();
+  const liveState = storageManager.getState();
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const exportName = `afyaconnect-${liveState.environment}-snapshot-${timestamp}.json`;
+
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'DATA_BACKUP_CREATED',
+    'medium',
+    `SuperAdmin ${user.name} exported portable database snapshot (${liveState.pharmacies.length} facilities, ${liveState.users.length} users).`
+  );
+
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Disposition', `attachment; filename="${exportName}"`);
+  res.send(
+    JSON.stringify(
+      {
+        version: '2.0.0',
+        exported_at: new Date().toISOString(),
+        environment: liveState.environment,
+        state: liveState,
+      },
+      null,
+      2
+    )
+  );
+});
+
+// 6c. Import / Restore Live Database Snapshot JSON
+app.post('/api/system/backups/import', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access denied: Only SuperAdmin can import database snapshots.' });
+  }
+
+  try {
+    const result = disasterRecoveryManager.importSnapshot(req.body);
+    syncDatabaseReferences();
+
+    logAuditEvent(
+      'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'DATA_ISOLATION_VERIFIED',
+      'critical',
+      `SuperAdmin ${user.name} imported portable database snapshot (${result.total_facilities} facilities, ${result.total_users} users). Pre-import backup: ${result.pre_restore_backup}`
+    );
+
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Snapshot import failed' });
+  }
+});
+
 // 7. Comprehensive Vulnerability Register
 app.get('/api/system/vulnerability-register', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user;
@@ -1646,8 +1710,13 @@ app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
   if (!user) {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
   }
+  const liveDb = storageManager.getState();
+  if (pharmacies !== liveDb.pharmacies) {
+    syncDatabaseReferences();
+  }
+  const livePharmacies = liveDb.pharmacies;
   if (user.role === 'superadmin') {
-    return res.json(pharmacies);
+    return res.json(livePharmacies);
   }
   if (
     user.role === 'admin' ||
@@ -1659,9 +1728,9 @@ app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
     const assignments = centreRbacEngine.getUserFacilityAssignments(user.id).filter((a) => a.status === 'active');
     if (assignments.length > 0) {
       const assignedIds = new Set(assignments.map((a) => a.facility_id));
-      return res.json(pharmacies.filter((p) => assignedIds.has(p.id)));
+      return res.json(livePharmacies.filter((p) => assignedIds.has(p.id)));
     }
-    const own = pharmacies.filter((p) => p.id === user.pharmacy_id);
+    const own = livePharmacies.filter((p) => p.id === user.pharmacy_id);
     return res.json(own);
   }
   return res.status(403).json({ error: 'Access forbidden: Insufficient permissions' });
@@ -1691,7 +1760,8 @@ app.get('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
     return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other pharmacy' });
   }
 
-  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  const livePharmacies = storageManager.getState().pharmacies;
+  const pharmacy = livePharmacies.find((p) => p.id === targetId);
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
   res.json(pharmacy);
 });
@@ -2623,7 +2693,9 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can approve pharmacy accounts' });
   }
 
-  const pharmacy = pharmacies.find((p) => p.id === req.params.id);
+  const liveDb = storageManager.getState();
+  if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
+  const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
 
   pharmacy.status = 'active';
@@ -2796,7 +2868,9 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
     return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can reject or request corrections on pharmacy applications' });
   }
 
-  const pharmacy = pharmacies.find((p) => p.id === req.params.id);
+  const liveDb = storageManager.getState();
+  if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
+  const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
 
   const { reason } = req.body;
@@ -2820,11 +2894,21 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
   });
   pharmacy.updated_at = new Date().toISOString();
 
-  // Find admin user and ensure status is suspended until approved
-  const adminUser = users.find((u) => u.pharmacy_id === pharmacy.id && (u.role === 'admin' || u.role === 'pharmacist'));
-  if (adminUser) {
-    adminUser.status = 'suspended';
-  }
+  // Find admin / lead practitioner users and ensure status is suspended until approved
+  const facilityLeads = liveDb.users.filter(
+    (u) =>
+      u.pharmacy_id === pharmacy.id &&
+      (u.role === 'admin' ||
+        u.role === 'centre_owner' ||
+        u.role === 'centre_admin' ||
+        u.role === 'clinical_director' ||
+        u.role === 'professional' ||
+        u.role === 'pharmacist')
+  );
+  facilityLeads.forEach((u) => {
+    u.status = 'suspended';
+  });
+  const adminUser = facilityLeads[0];
 
   // Send SMS notification to applicant explaining the rejection reason and corrective actions
   const recipientPhone = adminUser?.phone || pharmacy.phone;
@@ -2874,7 +2958,9 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
 // Applicant Resubmit Pharmacy Application after Corrections
 app.post('/api/pharmacies/:id/resubmit', (req: Request, res: Response) => {
   try {
-    const pharmacy = pharmacies.find((p) => p.id === req.params.id);
+    const liveDb = storageManager.getState();
+    if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
+    const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
     if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
 
     const { kyc_documents, payment, pasted_payment_confirmation, superintendent_name, superintendent_reg_number, address } = req.body;
@@ -2982,7 +3068,18 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Query string (email, phone, or pharmacy code) is required.' });
   }
 
-  const pharmacy = pharmacies.find(
+  const liveDb = storageManager.getState();
+  const livePharmacies = liveDb.pharmacies;
+  const liveUsers = liveDb.users;
+  const isFacilityLeadRole = (role?: string) =>
+    role === 'admin' ||
+    role === 'centre_owner' ||
+    role === 'centre_admin' ||
+    role === 'clinical_director' ||
+    role === 'professional' ||
+    role === 'pharmacist';
+
+  const pharmacy = livePharmacies.find(
     (p) =>
       p.id.toLowerCase() === query ||
       p.pharmacy_code.toLowerCase() === query ||
@@ -2991,9 +3088,9 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
   );
 
   if (!pharmacy) {
-    const adminUser = users.find((u) => u.email.toLowerCase() === query);
+    const adminUser = liveUsers.find((u) => u.email.toLowerCase() === query);
     if (adminUser && adminUser.pharmacy_id) {
-      const pharm = pharmacies.find((p) => p.id === adminUser.pharmacy_id);
+      const pharm = livePharmacies.find((p) => p.id === adminUser.pharmacy_id);
       if (pharm) {
         return res.json({ found: true, pharmacy: pharm, admin_email: adminUser.email, admin_phone: adminUser.phone });
       }
@@ -3001,7 +3098,7 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
     return res.json({ found: false });
   }
 
-  const admin = users.find((u) => u.pharmacy_id === pharmacy.id && (u.role === 'admin' || u.role === 'pharmacist'));
+  const admin = liveUsers.find((u) => u.pharmacy_id === pharmacy.id && isFacilityLeadRole(u.role));
   res.json({
     found: true,
     pharmacy,
@@ -3017,7 +3114,8 @@ app.get('/api/pharmacies/:id/approval-status', (req: Request, res: Response) => 
     return res.status(400).json({ error: 'Pharmacy identifier is required' });
   }
 
-  const pharmacy = pharmacies.find(
+  const liveDb = storageManager.getState();
+  const pharmacy = liveDb.pharmacies.find(
     (p) =>
       p.id.toLowerCase() === target ||
       p.pharmacy_code.toLowerCase() === target ||
@@ -3029,7 +3127,16 @@ app.get('/api/pharmacies/:id/approval-status', (req: Request, res: Response) => 
     return res.status(404).json({ error: 'Pharmacy application not found' });
   }
 
-  const admin = users.find((u) => u.pharmacy_id === pharmacy.id && (u.role === 'admin' || u.role === 'pharmacist'));
+  const admin = liveDb.users.find(
+    (u) =>
+      u.pharmacy_id === pharmacy.id &&
+      (u.role === 'admin' ||
+        u.role === 'centre_owner' ||
+        u.role === 'centre_admin' ||
+        u.role === 'clinical_director' ||
+        u.role === 'professional' ||
+        u.role === 'pharmacist')
+  );
 
   res.json({
     id: pharmacy.id,
@@ -3050,7 +3157,7 @@ app.get('/api/pharmacies/:id/approval-status', (req: Request, res: Response) => 
 // Dedicated KYC Document Download Endpoint (Serves Real Applicant Document or Verified Regulatory PDF Stream)
 app.get('/api/pharmacies/:id/kyc/:docType/download', (req: Request, res: Response) => {
   const { id, docType } = req.params;
-  const pharmacy = pharmacies.find((p) => p.id === id);
+  const pharmacy = storageManager.getState().pharmacies.find((p) => p.id === id);
   if (!pharmacy) return res.status(404).send('Pharmacy facility not found');
 
   const doc = pharmacy.kyc_documents?.[docType];
@@ -15335,6 +15442,21 @@ async function startServer() {
     }, 60_000);
     finTimer.unref();
   });
+  const handleGracefulShutdown = (signal: string) => {
+    try {
+      storageManager.flushPendingSave();
+      console.log(`[AfyaConnect DB] Flushed pending database writes before shutdown (${signal}).`);
+    } catch (flushErr) {
+      console.error('[AfyaConnect DB] Error flushing database on shutdown:', flushErr);
+    }
+    if (signal === 'SIGINT' || signal === 'SIGTERM') {
+      process.exit(0);
+    }
+  };
+
+  process.once('SIGINT', () => handleGracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+  process.once('beforeExit', () => handleGracefulShutdown('beforeExit'));
 }
 
 startServer();

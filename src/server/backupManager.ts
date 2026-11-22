@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { storageManager, DatabaseState } from './storage.ts';
+import { storageManager, DatabaseState, BACKUPS_DIR } from './storage.ts';
 
 export interface BackupMetadata {
   filename: string;
@@ -18,7 +18,7 @@ export class BackupDisasterRecoveryManager {
   private backupDir: string;
 
   constructor() {
-    this.backupDir = path.join(process.cwd(), 'data', 'backups');
+    this.backupDir = BACKUPS_DIR;
     if (!fs.existsSync(this.backupDir)) {
       fs.mkdirSync(this.backupDir, { recursive: true });
     }
@@ -51,7 +51,9 @@ export class BackupDisasterRecoveryManager {
       state,
     };
 
-    fs.writeFileSync(filepath, JSON.stringify(snapshot, null, 2), 'utf-8');
+    const tmpPath = `${filepath}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(snapshot, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, filepath);
     const stats = fs.statSync(filepath);
     const checksum = this.computeChecksum(filepath);
 
@@ -82,7 +84,9 @@ export class BackupDisasterRecoveryManager {
   public listBackups(): BackupMetadata[] {
     if (!fs.existsSync(this.backupDir)) return [];
 
-    const files = fs.readdirSync(this.backupDir).filter((f) => f.endsWith('.json'));
+    const files = fs
+      .readdirSync(this.backupDir)
+      .filter((f) => f.endsWith('.json') && !f.startsWith('corrupt-'));
     const backups: BackupMetadata[] = [];
 
     for (const filename of files) {
@@ -179,6 +183,28 @@ export class BackupDisasterRecoveryManager {
       success: true,
       message: `System successfully restored to point-in-time snapshot "${filename}". RTO target achieved.`,
       pre_restore_backup: preRestoreSnapshot.filename,
+    };
+  }
+
+  /**
+   * Imports and restores an uploaded JSON snapshot payload (e.g., migrated from another deployment).
+   */
+  public importSnapshot(rawPayload: any): { success: boolean; message: string; pre_restore_backup: string; total_facilities: number; total_users: number } {
+    const targetState: DatabaseState = rawPayload?.state && Array.isArray(rawPayload.state.pharmacies) ? rawPayload.state : rawPayload;
+    if (!targetState || !Array.isArray(targetState.pharmacies) || !Array.isArray(targetState.users)) {
+      throw new Error('Invalid snapshot payload: must contain valid pharmacies and users collections.');
+    }
+
+    const preRestoreSnapshot = this.createBackup('pre-external-import');
+    storageManager.restoreSnapshot(targetState);
+    const live = storageManager.getState();
+
+    return {
+      success: true,
+      message: `Imported live snapshot (${live.pharmacies.length} facilities, ${live.users.length} users). Pre-import safety backup: ${preRestoreSnapshot.filename}`,
+      pre_restore_backup: preRestoreSnapshot.filename,
+      total_facilities: live.pharmacies.length,
+      total_users: live.users.length,
     };
   }
 }

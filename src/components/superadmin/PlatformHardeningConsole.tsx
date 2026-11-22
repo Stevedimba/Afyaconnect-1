@@ -127,6 +127,58 @@ export const PlatformHardeningConsole: React.FC = () => {
     }
   };
 
+  const handleExportSnapshot = async () => {
+    setActionPending(true);
+    setFeedback(null);
+    try {
+      const blob = await api.exportSystemSnapshot();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `afyaconnect-live-snapshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setFeedback({
+        type: 'success',
+        message: 'Portable live database snapshot (.json) downloaded. You can import this file after any publish or patch to restore runtime applications.',
+      });
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Snapshot export failed.' });
+    } finally {
+      setActionPending(false);
+    }
+  };
+
+  const handleImportSnapshotFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const confirmed = window.confirm(
+      `RESTORE DATABASE FROM FILE "${file.name}"?\n\nThis will replace the current container's in-memory & disk database state with the imported snapshot (a pre-import safety backup will be created automatically). Proceed?`
+    );
+    if (!confirmed) return;
+
+    setActionPending(true);
+    setFeedback(null);
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText);
+      const res = await api.importSystemSnapshot(parsed);
+      setFeedback({
+        type: 'success',
+        message: `${res.message}. Reloading dashboard state...`,
+      });
+      await loadAllHardeningData();
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message || 'Invalid JSON snapshot file.' });
+    } finally {
+      setActionPending(false);
+    }
+  };
+
   if (loading && !envReport) {
     return <SkeletonPage titleWidth="w-64" metricsCount={4} />;
   }
@@ -532,15 +584,39 @@ export const PlatformHardeningConsole: React.FC = () => {
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={actionPending}
-              onClick={handleCreateBackup}
-              className="py-2 px-4 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5 self-start sm:self-auto"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Create Immediate Snapshot</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                disabled={actionPending}
+                onClick={handleExportSnapshot}
+                className="py-2 px-3.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Snapshot (.json)</span>
+              </button>
+
+              <label className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import Snapshot</span>
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  disabled={actionPending}
+                  onChange={handleImportSnapshotFile}
+                  className="hidden"
+                />
+              </label>
+
+              <button
+                type="button"
+                disabled={actionPending}
+                onClick={handleCreateBackup}
+                className="py-2 px-4 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>Create Immediate Snapshot</span>
+              </button>
+            </div>
           </div>
 
           {/* Backup List */}
