@@ -894,9 +894,21 @@ class StorageManager {
         if (!this.state.courierNotifications) this.state.courierNotifications = [];
         if (!this.state.legalDocuments || this.state.legalDocuments.length === 0) {
           this.state.legalDocuments = JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_SUMMARIES));
+        } else {
+          for (const defDoc of DEFAULT_LEGAL_DOCUMENT_SUMMARIES) {
+            if (!this.state.legalDocuments.some((d) => d.slug === defDoc.slug)) {
+              this.state.legalDocuments.push(JSON.parse(JSON.stringify(defDoc)));
+            }
+          }
         }
         if (!this.state.legalDocumentVersions || this.state.legalDocumentVersions.length === 0) {
           this.state.legalDocumentVersions = JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_VERSIONS));
+        } else {
+          for (const defVer of DEFAULT_LEGAL_DOCUMENT_VERSIONS) {
+            if (!this.state.legalDocumentVersions.some((v) => v.slug === defVer.slug && v.version === defVer.version)) {
+              this.state.legalDocumentVersions.push(JSON.parse(JSON.stringify(defVer)));
+            }
+          }
         }
         if (!this.state.userConsents) this.state.userConsents = [];
         if (!this.state.pharmacyComplianceProfiles) this.state.pharmacyComplianceProfiles = [];

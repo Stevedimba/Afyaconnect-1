@@ -37,7 +37,13 @@ interface AuthedReq extends Request {
   user?: UserSession;
 }
 
-const VALID_SLUGS: LegalDocumentSlug[] = ['privacy-policy', 'terms-of-service', 'return-refund-policy'];
+const VALID_SLUGS: LegalDocumentSlug[] = [
+  'privacy-policy',
+  'terms-of-service',
+  'return-refund-policy',
+  'facility-partner-terms',
+  'facility-privacy-policy',
+];
 
 const QUALITY_INCIDENT_CATEGORIES: ReturnRequestCategory[] = [
   'incorrect_product',
@@ -74,9 +80,21 @@ function getCollections() {
   const db = storageManager.getState();
   if (!db.legalDocuments || db.legalDocuments.length === 0) {
     db.legalDocuments = JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_SUMMARIES));
+  } else {
+    for (const defDoc of DEFAULT_LEGAL_DOCUMENT_SUMMARIES) {
+      if (!db.legalDocuments.some((d) => d.slug === defDoc.slug)) {
+        db.legalDocuments.push(JSON.parse(JSON.stringify(defDoc)));
+      }
+    }
   }
   if (!db.legalDocumentVersions || db.legalDocumentVersions.length === 0) {
     db.legalDocumentVersions = JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_VERSIONS));
+  } else {
+    for (const defVer of DEFAULT_LEGAL_DOCUMENT_VERSIONS) {
+      if (!db.legalDocumentVersions.some((v) => v.slug === defVer.slug && v.version === defVer.version)) {
+        db.legalDocumentVersions.push(JSON.parse(JSON.stringify(defVer)));
+      }
+    }
   }
   if (!db.userConsents) db.userConsents = [];
   if (!db.pharmacyComplianceProfiles) db.pharmacyComplianceProfiles = [];
@@ -253,9 +271,16 @@ complianceRouter.get('/api/legal/reconsent-status', (req: AuthedReq, res: Respon
     'privacy-policy': 'privacy_policy',
     'terms-of-service': 'terms_of_service',
     'return-refund-policy': 'return_refund_policy',
+    'facility-partner-terms': 'facility_partner_terms',
+    'facility-privacy-policy': 'facility_privacy_policy',
   };
 
+  const isPatientOrCourier = user.role === 'patient' || user.role === 'courier';
+
   for (const doc of db.legalDocuments || []) {
+    if (isPatientOrCourier && (doc.slug === 'facility-partner-terms' || doc.slug === 'facility-privacy-policy')) {
+      continue;
+    }
     const live = (db.legalDocumentVersions || []).find(
       (v) => v.slug === doc.slug && v.status === 'published'
     );
@@ -342,6 +367,8 @@ complianceRouter.post('/api/consents', (req: AuthedReq, res: Response) => {
       terms_of_service: 'terms-of-service',
       privacy_policy: 'privacy-policy',
       return_refund_policy: 'return-refund-policy',
+      facility_partner_terms: 'facility-partner-terms',
+      facility_privacy_policy: 'facility-privacy-policy',
     };
     const matchedDoc = slugMap[item.policy_type]
       ? (db.legalDocuments || []).find((d) => d.slug === slugMap[item.policy_type])

@@ -39,6 +39,10 @@ import {
   isNonPharmacyFacility,
   professionalSubscriptionEngine,
 } from './subscription/ProfessionalSubscriptionEngine.ts';
+import {
+  validatePartnerAcceptanceInput,
+  buildAndPersistPartnerAcceptance,
+} from './partnerLegalHelper.ts';
 import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import { rpDigitalTelephonyService } from './telephony/RPDigitalTelephonyService.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
@@ -819,6 +823,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       practitioner_profile,
       clinical_director,
       additional_practitioners,
+      partner_acceptance,
     } = req.body || {};
 
     const facType: FacilityTypeCode = facility_type === 'pharmacy' ? 'pharmacy' : 'professional_centre';
@@ -883,6 +888,14 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
     if (facType === 'professional_centre' && paymentRef && professionalSubscriptionEngine.isDuplicateTransactionReference(paymentRef)) {
       return res.status(409).json({
         error: `DUPLICATE_TRANSACTION_REFERENCE: Transaction reference "${paymentRef}" has already been submitted.`,
+      });
+    }
+
+    const acceptanceValidation = validatePartnerAcceptanceInput(partner_acceptance);
+    if (!acceptanceValidation.valid) {
+      return res.status(400).json({
+        error: acceptanceValidation.error,
+        code: 'PARTNER_LEGAL_ACCEPTANCE_REQUIRED',
       });
     }
 
@@ -1096,6 +1109,31 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       must_change_password: false,
       created_at: now,
     };
+
+    const defaultSchedule1Cat =
+      facType === 'pharmacy'
+        ? 'Retail Pharmacy'
+        : pMode === 'individual'
+          ? 'Independent Medical Practitioner'
+          : 'Professional or Multi-Professional Centre';
+
+    const executedAcceptance = buildAndPersistPartnerAcceptance({
+      req,
+      facilityId: newFacilityId,
+      facilityCode,
+      facilityLegalName: trimmedName,
+      registrationNumber: newFacility.registration_number,
+      defaultCategory: defaultSchedule1Cat,
+      adminUserId: newAdminId,
+      adminName: String(admin_name).trim(),
+      adminEmail: trimmedAdminEmail,
+      adminPhone: (admin_phone || phone).trim(),
+      subscriptionPackage: normalizedPlan.toUpperCase(),
+      billingCycle: billing_cycle || 'monthly',
+      amountKes: Number(payment?.amount_kes || 0),
+      input: acceptanceValidation.data,
+    });
+    newFacility.partner_acceptance = executedAcceptance;
 
     db.pharmacies.push(newFacility);
     db.users.push(newAdmin);
@@ -1410,6 +1448,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
       facility: newFacility,
       pharmacy: newFacility,
       user: newAdmin,
+      partner_acceptance: executedAcceptance,
       professional: createdProfessional,
       additional_professionals: createdAdditionalProfessionals,
       non_pharmacy_subscription: createdNonPharmacySub?.subscription,

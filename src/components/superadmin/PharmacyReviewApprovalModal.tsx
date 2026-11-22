@@ -22,9 +22,16 @@ import {
   Check,
   AlertCircle,
   FileCheck2,
+  Scale,
+  Lock,
+  PenTool,
 } from 'lucide-react';
 import { PharmacyTenant, PharmacyKycDocument } from '../../types';
 import { api } from '../../services/api';
+import {
+  FACILITY_PARTNER_TERMS_PDF_URL,
+  FACILITY_PRIVACY_POLICY_PDF_URL,
+} from '../../data/defaultLegalPolicies';
 
 interface PharmacyReviewApprovalModalProps {
   isOpen: boolean;
@@ -531,6 +538,182 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Section 3B: SCHEDULE 3 — PARTNER LEGAL ACCEPTANCE & EXECUTED AGREEMENTS */}
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+              <div className="font-bold text-slate-900 text-xs flex items-center gap-2">
+                <Scale className="w-4 h-4 text-emerald-600" />
+                <span>Schedule 3: Partner Legal Acceptance &amp; Executed Agreements</span>
+              </div>
+              {pharmacy.partner_acceptance ? (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold uppercase w-fit">
+                  ✓ Executed · {pharmacy.partner_acceptance.acceptance_reference}
+                </span>
+              ) : (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold uppercase w-fit">
+                  Legacy Application (Pre-v1.0)
+                </span>
+              )}
+            </div>
+
+            {pharmacy.partner_acceptance ? (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-white border border-slate-200 rounded-lg">
+                  <div>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 block">
+                      Schedule 1 Facility Category
+                    </span>
+                    <strong className="text-slate-900 font-semibold">
+                      {pharmacy.partner_acceptance.schedule1_facility_category}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 block">
+                      Schedule 2 Commercial Summary
+                    </span>
+                    {pharmacy.partner_acceptance.schedule2_commercial_summary ? (
+                      <>
+                        <strong className="text-slate-900 font-semibold uppercase">
+                          {pharmacy.partner_acceptance.schedule2_commercial_summary.subscription_package}
+                        </strong>
+                        <span className="text-slate-600 ml-1.5">
+                          · {pharmacy.partner_acceptance.schedule2_commercial_summary.billing_cycle} · KES{' '}
+                          {pharmacy.partner_acceptance.schedule2_commercial_summary.amount_kes.toLocaleString()}
+                        </span>
+                      </>
+                    ) : (
+                      <strong className="text-slate-900 font-semibold uppercase">
+                        {pharmacy.subscription_plan}
+                      </strong>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 block">
+                      Authorised Representative
+                    </span>
+                    <strong className="text-slate-900 font-semibold">
+                      {pharmacy.partner_acceptance.authorised_representative}
+                    </strong>
+                    <span className="block text-[11px] text-slate-500">
+                      {pharmacy.partner_acceptance.official_email}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 block">
+                      Designation / Title
+                    </span>
+                    <strong className="text-slate-900 font-semibold">
+                      {pharmacy.partner_acceptance.designation}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 block">
+                      Electronic Signature
+                    </span>
+                    <div className="inline-flex items-center gap-1.5 font-semibold italic text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded mt-0.5">
+                      <PenTool className="w-3 h-3 text-emerald-600" />
+                      <span>{pharmacy.partner_acceptance.electronic_signature}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-mono text-slate-500 block">
+                      Executed Timestamp &amp; IP
+                    </span>
+                    <span className="text-slate-800 font-mono text-[11px]">
+                      {new Date(pharmacy.partner_acceptance.accepted_at).toLocaleString()} ·{' '}
+                      {pharmacy.partner_acceptance.accepted_ip || 'Recorded'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Accepted Agreements & Official PDF Links */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-[11px] truncate">
+                        Facility &amp; Pharmacy Partner ToS
+                      </div>
+                      <div className="text-[10px] font-mono text-emerald-700">
+                        v{pharmacy.partner_acceptance.terms_version} · Accepted:{' '}
+                        {pharmacy.partner_acceptance.terms_accepted ? 'Yes' : 'No'}
+                      </div>
+                    </div>
+                    <a
+                      href={pharmacy.partner_acceptance.terms_pdf_url || FACILITY_PARTNER_TERMS_PDF_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>PDF</span>
+                    </a>
+                  </div>
+
+                  <div className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-[11px] truncate">
+                        Facility Privacy &amp; Data Notice
+                      </div>
+                      <div className="text-[10px] font-mono text-emerald-700">
+                        v{pharmacy.partner_acceptance.privacy_version} · Accepted:{' '}
+                        {pharmacy.partner_acceptance.privacy_accepted ? 'Yes' : 'No'}
+                      </div>
+                    </div>
+                    <a
+                      href={pharmacy.partner_acceptance.privacy_pdf_url || FACILITY_PRIVACY_POLICY_PDF_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md inline-flex items-center gap-1 shrink-0"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>PDF</span>
+                    </a>
+                  </div>
+                </div>
+
+                {/* Tamper-evident Integrity Hash */}
+                <div className="p-2.5 bg-slate-900 text-slate-200 rounded-lg text-[10px] font-mono flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="text-slate-400 shrink-0">SHA-256 Execution Digest:</span>
+                    <span className="truncate text-emerald-400">
+                      {pharmacy.partner_acceptance.integrity_hash}
+                    </span>
+                  </div>
+                  <span className="text-[9px] text-slate-400 uppercase shrink-0">
+                    Immutable Record
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900 space-y-2">
+                <p>
+                  This legacy facility application was submitted prior to mandatory Schedule 3 electronic acceptance enforcement. Reference official partner agreements below:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={FACILITY_PARTNER_TERMS_PDF_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 rounded-md font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Partner Terms of Service (PDF)</span>
+                  </a>
+                  <a
+                    href={FACILITY_PRIVACY_POLICY_PDF_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 rounded-md font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Facility Privacy Policy (PDF)</span>
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Section 4: REJECTION & REQUEST CORRECTIONS FORM (USER REQUIREMENT) */}

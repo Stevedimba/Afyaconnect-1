@@ -10,6 +10,10 @@ import {
   communicationEngine,
   providerRegistry,
 } from './src/server/communicationProvider.ts';
+import {
+  validatePartnerAcceptanceInput,
+  buildAndPersistPartnerAcceptance,
+} from './src/server/partnerLegalHelper.ts';
 import { entitlementEngine } from './src/server/subscription/FeatureEntitlementEngine.ts';
 import {
   acknowledgeAllNotifications,
@@ -2188,6 +2192,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       admin_password,
       kyc_documents,
       payment,
+      partner_acceptance,
     } = req.body;
 
     // 1. Mandatory Field Validations
@@ -2282,6 +2287,15 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
     ) {
       return res.status(400).json({
         error: 'Activation Payment Required: Subscription payment details and transaction reference must be provided before the application can be submitted for review.',
+      });
+    }
+
+    // 4B. MANDATORY PARTNER LEGAL ACCEPTANCE (Terms of Service v1.0 & Privacy Policy v1.0)
+    const acceptanceValidation = validatePartnerAcceptanceInput(partner_acceptance);
+    if (!acceptanceValidation.valid) {
+      return res.status(400).json({
+        error: acceptanceValidation.error,
+        code: 'PARTNER_LEGAL_ACCEPTANCE_REQUIRED',
       });
     }
 
@@ -2461,7 +2475,25 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       created_at: new Date().toISOString(),
     };
 
-    // 7. Push to In-Memory Stores
+    // 7. Build Schedule 3 Partner Acceptance Record & Push to In-Memory Stores
+    const executedAcceptance = buildAndPersistPartnerAcceptance({
+      req,
+      facilityId: newPharmacyId,
+      facilityCode: pharmacyCode,
+      facilityLegalName: trimmedName,
+      registrationNumber: newPharmacy.registration_number,
+      defaultCategory: 'Retail Pharmacy',
+      adminUserId: newAdminId,
+      adminName: admin_name.trim(),
+      adminEmail: trimmedAdminEmail,
+      adminPhone: admin_phone?.trim() || phone.trim(),
+      subscriptionPackage: normalizedPlan.toUpperCase(),
+      billingCycle: billing_cycle || 'monthly',
+      amountKes: Number(payment.amount_kes) || 0,
+      input: acceptanceValidation.data,
+    });
+    newPharmacy.partner_acceptance = executedAcceptance;
+
     pharmacies.push(newPharmacy);
     users.push(newAdmin);
     entitlementEngine.changePlan(newPharmacyId, normalizedPlan, 'Self sign-up onboarding submitted with payment');
@@ -2574,6 +2606,7 @@ app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
       success: true,
       pharmacy: newPharmacy,
       user: newAdmin,
+      partner_acceptance: executedAcceptance,
       token,
       message: `Application Submitted! Pharmacy "${trimmedName}" (${pharmacyCode}) has been received and sent to AfyaConnect SuperAdmin for review & approval.`,
     });

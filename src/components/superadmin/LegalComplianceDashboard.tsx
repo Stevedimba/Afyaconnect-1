@@ -505,9 +505,11 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
               </h3>
               {(
                 [
-                  { slug: 'privacy-policy', title: 'Privacy Policy' },
-                  { slug: 'terms-of-service', title: 'Terms of Service' },
+                  { slug: 'privacy-policy', title: 'Customer Privacy Policy' },
+                  { slug: 'terms-of-service', title: 'Customer Terms of Service' },
                   { slug: 'return-refund-policy', title: 'Return, Cancellation & Refund Policy' },
+                  { slug: 'facility-partner-terms', title: 'Facility & Pharmacy Partner Terms of Service' },
+                  { slug: 'facility-privacy-policy', title: 'Facility Privacy Policy & Data Protection Notice' },
                 ] as Array<{ slug: LegalDocumentSlug; title: string }>
               ).map((item) => {
                 const pub = policyVersions.find(

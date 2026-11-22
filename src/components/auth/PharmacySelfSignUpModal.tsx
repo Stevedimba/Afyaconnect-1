@@ -44,7 +44,22 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { SubscriptionPlan, SubscriptionTier, PackageDefinition, UserSession, PharmacyTenant, PlatformPaymentConfig, FacilityTypeCode, PracticeMode, ProfessionalCategory, NonPharmacySubscriptionPlan, NonPharmacyBillingCycle } from '../../types';
+import {
+  SubscriptionPlan,
+  SubscriptionTier,
+  PackageDefinition,
+  UserSession,
+  PharmacyTenant,
+  PlatformPaymentConfig,
+  FacilityTypeCode,
+  PracticeMode,
+  ProfessionalCategory,
+  NonPharmacySubscriptionPlan,
+  NonPharmacyBillingCycle,
+  LegalDocumentSlug,
+  LegalDocumentVersion,
+  PartnerAcceptanceRecord,
+} from '../../types';
 import { api } from '../../services/api';
 import {
   KENYA_COUNTIES,
@@ -53,6 +68,12 @@ import {
   SUB_COUNTY_ESTATES_PRESETS,
 } from '../../data/kenyaLocations';
 import { DEFAULT_PROFESSIONAL_CATEGORIES } from '../../data/defaultFacilityConfig';
+import {
+  FACILITY_PARTNER_TERMS_PDF_URL,
+  FACILITY_PRIVACY_POLICY_PDF_URL,
+  SCHEDULE1_FACILITY_CATEGORIES,
+  getDefaultPolicyBySlug,
+} from '../../data/defaultLegalPolicies';
 
 interface UploadedKycFile {
   doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
@@ -231,9 +252,17 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
 
-  // Step 6: Legal & Compliance Sign-Off
+  // Step 6: Legal & Compliance Sign-Off (Schedule 1, 2 & 3 Partner Acceptance)
   const [agreePpbCompliance, setAgreePpbCompliance] = useState(false);
   const [agreeOdpcPrivacy, setAgreeOdpcPrivacy] = useState(false);
+  const [authorisedRepresentative, setAuthorisedRepresentative] = useState('');
+  const [representativeDesignation, setRepresentativeDesignation] = useState('Director / Facility Administrator');
+  const [schedule1Category, setSchedule1Category] = useState('Retail Pharmacy');
+  const [electronicSignature, setElectronicSignature] = useState('');
+  const [legalReaderSlug, setLegalReaderSlug] = useState<LegalDocumentSlug | null>(null);
+  const [legalReaderDoc, setLegalReaderDoc] = useState<LegalDocumentVersion | null>(null);
+  const [hasOpenedTerms, setHasOpenedTerms] = useState(false);
+  const [hasOpenedPrivacy, setHasOpenedPrivacy] = useState(false);
 
   // Payment confirmation details slot & SuperAdmin approval flow
   const [pastedPaymentDetails, setPastedPaymentDetails] = useState('');
@@ -245,6 +274,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [activatedResult, setActivatedResult] = useState<{
     pharmacy: PharmacyTenant;
     user: UserSession;
+    partner_acceptance?: PartnerAcceptanceRecord;
     token: string;
     message: string;
   } | null>(null);
@@ -805,7 +835,48 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }, 1200);
   };
 
-  // Handler for client pasting payment confirmation and submitting to SuperAdmin
+  const openAgreementReader = async (slug: 'facility-partner-terms' | 'facility-privacy-policy') => {
+    const fallback = getDefaultPolicyBySlug(slug).version;
+    setLegalReaderSlug(slug);
+    setLegalReaderDoc(fallback);
+    if (slug === 'facility-partner-terms') setHasOpenedTerms(true);
+    if (slug === 'facility-privacy-policy') setHasOpenedPrivacy(true);
+    try {
+      const res = await fetch(`/api/legal/documents/${slug}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.document) setLegalReaderDoc(data.document);
+      }
+    } catch {
+      // Fallback default version already loaded
+    }
+  };
+
+  const prefillSchedule3Fields = () => {
+    if (!authorisedRepresentative.trim()) {
+      setAuthorisedRepresentative((adminName || superintendentName || '').trim());
+    }
+    if (facilityType === 'pharmacy') {
+      setSchedule1Category('Retail Pharmacy');
+      if (representativeDesignation === 'Director / Facility Administrator' && superintendentName.trim()) {
+        setRepresentativeDesignation('Superintendent Pharmacist / Director');
+      }
+    } else {
+      const catSlug = (selectedCategory?.slug || '').toLowerCase();
+      if (catSlug.includes('counsel') || catSlug.includes('psych')) {
+        setSchedule1Category('Counselling and Therapy Centre');
+      } else if (catSlug.includes('nutri') || catSlug.includes('diet')) {
+        setSchedule1Category('Nutrition and Wellness Centre');
+      } else if (practiceMode === 'individual') {
+        setSchedule1Category('Independent Medical Practitioner');
+        setRepresentativeDesignation('Independent Healthcare Practitioner');
+      } else {
+        setSchedule1Category('Professional or Multi-Professional Centre');
+      }
+    }
+  };
+
+  // Validate payment confirmation on Step 5 and advance cleanly to Step 6 (Mandatory Partner Legal Acceptance)
   const handleConfirmPaymentAndSubmit = async () => {
     setErrorMsg(null);
     if (!pastedPaymentDetails.trim()) {
@@ -813,7 +884,6 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       return;
     }
 
-    // Extract reference if possible or use clean code
     let ref = paymentReference;
     if (!ref) {
       const match = pastedPaymentDetails.match(/\b([A-Z0-9]{8,14})\b/i);
@@ -823,133 +893,14 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setPaymentStatus('completed');
     setStkPushStep('confirmed');
 
-    // Enforce that real KYC documents are uploaded
     if (!kycDocs.ppb_license || !kycDocs.superintendent_license || !kycDocs.incorporation_cert || !kycDocs.kra_pin) {
-      setErrorMsg('All 4 regulatory KYC documents must be uploaded in Step 4 before submitting your application.');
+      setErrorMsg('All 4 regulatory KYC documents must be uploaded in Step 4 before proceeding.');
       setStep(4);
       return;
     }
-    const docs = { ...kycDocs };
 
-    setIsSubmitting(true);
-    try {
-      const payload = {
-        name: pharmacyName.trim() || 'New Community Chemist',
-        registration_number: regNumber.trim() || `PPB/RET/2026/${Math.floor(1000 + Math.random() * 9000)}`,
-        phone: facilityPhone.trim() || '+254 700 000 000',
-        email: facilityEmail.trim() || adminEmail.trim() || 'info@pharmacy.co.ke',
-        address: [buildingStreet.trim(), landmark.trim(), townEstate.trim(), subCounty.trim(), address.trim()].filter(Boolean).join(', ') || address.trim() || 'Main Dispensary, Kenya',
-        county: county || 'Nairobi County',
-        sub_county: subCounty.trim(),
-        town_estate: townEstate.trim(),
-        building_street: buildingStreet.trim(),
-        landmark: landmark.trim(),
-        plus_code: plusCode.trim(),
-        latitude: Number(latitude) || -1.2618,
-        longitude: Number(longitude) || 36.8041,
-        delivery_radius_km: Number(deliveryRadiusKm) || 10,
-        is_24_hours: is24Hours,
-        delivery_available: deliveryAvailable,
-        delivery_fee: Number(deliveryFeeKes) || 150,
-        superintendent_name: superintendentName.trim() || 'Dr. Registered Superintendent',
-        superintendent_reg_number: superintendentRegNumber.trim() || 'PS/2026/VALID',
-        subscription_plan: selectedPlan,
-        subscription_plan_code: facilityType === 'professional_centre' ? selectedPlan : undefined,
-        start_free_trial: facilityType === 'professional_centre' ? startFreeTrial : false,
-        billing_cycle: billingCycle,
-        admin_name: adminName.trim() || 'Pharmacy Administrator',
-        admin_email: adminEmail.trim().toLowerCase() || `admin@${pharmacyName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'pharmacy'}.co.ke`,
-        admin_phone: adminPhone.trim() || facilityPhone.trim(),
-        admin_password: adminPassword || 'Afya#2026',
-        kyc_documents: docs,
-        payment: startFreeTrial && facilityType === 'professional_centre'
-          ? {
-              reference: `TRIAL-${Date.now().toString().slice(-6)}`,
-              method: 'mpesa',
-              phone_number: adminPhone.trim() || facilityPhone.trim(),
-              amount_kes: 0,
-              pasted_confirmation: 'FREE_TRIAL',
-              confirmation_notes: 'Started Free Trial upon onboarding',
-              status: 'trial',
-            }
-          : {
-              reference: ref,
-              method: paymentMethod,
-              phone_number: mpesaPhone,
-              amount_kes: currentPrice,
-              pasted_confirmation: pastedPaymentDetails.trim(),
-              confirmation_notes: pastedPaymentDetails.trim(),
-              status: 'completed',
-            },
-        ...(facilityType === 'professional_centre'
-          ? {
-              facility_type: 'professional_centre' as FacilityTypeCode,
-              practice_mode: practiceMode,
-              primary_category_id: primaryCategoryId,
-              licensing_body: licensingBody,
-              category_id: primaryCategoryId,
-              years_experience: Number(yearsExperience) || 5,
-              practitioner_profile: {
-                full_name: superintendentName.trim() || adminName.trim(),
-                category_id: primaryCategoryId,
-                licensing_body: licensingBody,
-                registration_number: superintendentRegNumber.trim() || regNumber.trim(),
-                qualifications: practitionerQualifications
-                  .split(',')
-                  .map((q) => q.trim())
-                  .filter(Boolean),
-                bio: practitionerBio.trim() || undefined,
-                years_experience: Number(yearsExperience) || 5,
-                consultation_fee_kes: Math.max(0, Number(consultationFeeKes) || 1500),
-                physical_enabled: consultationModes.physical,
-                phone_enabled: consultationModes.phone,
-                video_enabled: consultationModes.video,
-                chat_enabled: consultationModes.chat,
-              },
-              ...(practiceMode === 'multi_professional' && hasSeparateClinicalDirector && clinicalDirectorName.trim()
-                ? {
-                    clinical_director: {
-                      name: clinicalDirectorName.trim(),
-                      category_id: clinicalDirectorCategoryId || primaryCategoryId,
-                      licensing_body: clinicalDirectorBody || licensingBody,
-                      registration_number: clinicalDirectorReg.trim() || superintendentRegNumber.trim(),
-                      email: clinicalDirectorEmail.trim().toLowerCase() || undefined,
-                      phone: clinicalDirectorPhone.trim() || adminPhone.trim() || facilityPhone.trim(),
-                      password: clinicalDirectorPassword.trim() || undefined,
-                    },
-                  }
-                : {}),
-              ...(practiceMode === 'multi_professional' && initialAdditionalPractitioners.length > 0
-                ? {
-                    additional_practitioners: initialAdditionalPractitioners
-                      .filter((ap) => ap.full_name.trim())
-                      .map((ap) => ({
-                        full_name: ap.full_name.trim(),
-                        category_id: ap.category_id,
-                        licensing_body: ap.licensing_body,
-                        registration_number: ap.registration_number.trim() || 'PENDING',
-                        consultation_fee_kes: Math.max(0, Number(ap.consultation_fee_kes) || 1500),
-                        email: ap.email.trim().toLowerCase() || undefined,
-                        phone: ap.phone.trim() || facilityPhone.trim(),
-                      })),
-                  }
-                : {}),
-            }
-          : { facility_type: 'pharmacy' as FacilityTypeCode }),
-      };
-
-      const result =
-        facilityType === 'professional_centre'
-          ? await api.registerFacility(payload)
-          : await api.selfSignupPharmacy(payload);
-      setActivatedResult(result);
-      setStep(7); // Show Client Account Pending Approval screen
-    } catch (err: any) {
-      console.error('[Self Sign-Up Error]', err);
-      setErrorMsg(err.message || 'Registration failed. Please check inputs and try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    prefillSchedule3Fields();
+    setStep(6);
   };
 
   // Handler for applicant resubmitting corrected application
@@ -1136,6 +1087,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       if (facilityType === 'professional_centre' && startFreeTrial) {
         setPaymentStatus('completed');
         setPaymentReference(`TRIAL-${Date.now().toString().slice(-6)}`);
+        prefillSchedule3Fields();
         setStep(6);
         return;
       }
@@ -1156,6 +1108,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           setAdminEmail(facilityEmail.trim());
         }
       }
+      if (step + 1 === 6) prefillSchedule3Fields();
       setStep((prev) => Math.min(prev + 1, 6));
     }
   };
@@ -1170,7 +1123,16 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     setErrorMsg(null);
 
     if (!agreePpbCompliance || !agreeOdpcPrivacy) {
-      setErrorMsg('Please acknowledge the PPB compliance and Kenya ODPC privacy commitments.');
+      setErrorMsg(
+        'Please accept both the Facility & Pharmacy Partner Terms of Service (v1.0) and the Facility Privacy Policy & Data Protection Notice (v1.0).'
+      );
+      return;
+    }
+
+    if (!authorisedRepresentative.trim() || !representativeDesignation.trim() || !electronicSignature.trim()) {
+      setErrorMsg(
+        'Schedule 3 Partner Acceptance requires Authorised Representative full name, Designation, and typed Electronic Signature.'
+      );
       return;
     }
 
@@ -1210,6 +1172,23 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         admin_phone: adminPhone.trim() || facilityPhone.trim(),
         admin_password: adminPassword,
         kyc_documents: kycDocs,
+        partner_acceptance: {
+          terms_accepted: agreePpbCompliance,
+          privacy_accepted: agreeOdpcPrivacy,
+          schedule1_facility_category: schedule1Category,
+          authorised_representative: authorisedRepresentative.trim(),
+          designation: representativeDesignation.trim(),
+          official_email: (adminEmail || facilityEmail).trim().toLowerCase(),
+          electronic_signature: electronicSignature.trim(),
+          declarations_confirmed: {
+            authorised_to_represent: agreePpbCompliance,
+            accurate_documents_supplied: agreePpbCompliance,
+            licences_held_or_obtained_before_activation: agreePpbCompliance,
+            read_understood_partner_terms: agreePpbCompliance,
+            agrees_category_obligations: agreePpbCompliance,
+            acknowledges_privacy_and_dpa: agreeOdpcPrivacy,
+          },
+        },
         payment: startFreeTrial && facilityType === 'professional_centre'
           ? {
               reference: paymentReference || `TRIAL-${Date.now().toString().slice(-6)}`,
@@ -3447,7 +3426,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         ) : (
                           <>
                             <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                            <span>Confirm &amp; Send to SuperAdmin for Approval ➔</span>
+                            <span>Confirm Payment &amp; Proceed to Legal Acceptance ➔</span>
                           </>
                         )}
                       </button>
@@ -3642,7 +3621,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         ) : (
                           <>
                             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                            <span>Confirm &amp; Send to SuperAdmin for Approval ➔</span>
+                            <span>Confirm Payment &amp; Proceed to Legal Acceptance ➔</span>
                           </>
                         )}
                       </button>
@@ -3790,33 +3769,214 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               </div>
 
-              {/* Compliance Checkboxes */}
-              <div className="space-y-2 pt-2 border-t border-slate-200">
-                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={agreePpbCompliance}
-                    onChange={(e) => setAgreePpbCompliance(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>
-                    {facilityType === 'professional_centre'
-                      ? `I certify that all uploaded regulatory credentials are genuine, unaltered, and comply with applicable Kenyan healthcare regulatory standards (${licensingBody}) and clinical governance guidelines.`
-                      : 'I certify that all uploaded regulatory certifications are genuine, unaltered, and comply with Kenya Pharmacy and Poisons Board (Cap 244) Good Pharmacy Practice standards.'}
+              {/* Schedule 1–3 Partner Legal Agreement & Privacy Policy Acceptance */}
+              <div className="p-4 bg-slate-50 border border-slate-300 rounded-xl space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-emerald-700" />
+                      <span>Partner Legal Agreements &amp; Schedule 3 Electronic Acceptance</span>
+                    </h4>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Applying Partners must review and electronically accept both agreements prior to SuperAdmin verification.
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-900 text-white w-fit shrink-0">
+                    Effective 20 Nov 2026 · v1.0
                   </span>
-                </label>
+                </div>
 
-                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={agreeOdpcPrivacy}
-                    onChange={(e) => setAgreeOdpcPrivacy(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>
-                    I agree to the AfyaConnect Terms of Service, Kenya ODPC Sensitive Health Data Protection protocols, and multi-tenant security architecture.
-                  </span>
-                </label>
+                {/* Two Official Documents Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="p-3 bg-white border border-slate-200 rounded-xl flex flex-col justify-between space-y-2.5">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-slate-900 text-xs">
+                          1. Facility &amp; Pharmacy Partner Terms of Service
+                        </div>
+                        {hasOpenedTerms && (
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0">
+                            ✓ REVIEWED
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        v1.0 · Binding contractual framework between Facility Partner &amp; Klinik Telehealth Limited (Sections 1–25, Schedules 1–3).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openAgreementReader('facility-partner-terms')}
+                        className="flex-1 py-1.5 px-2.5 text-[11px] font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Read Full Terms</span>
+                      </button>
+                      <a
+                        href={FACILITY_PARTNER_TERMS_PDF_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setHasOpenedTerms(true)}
+                        className="py-1.5 px-2.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>PDF</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white border border-slate-200 rounded-xl flex flex-col justify-between space-y-2.5">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-slate-900 text-xs">
+                          2. Facility Privacy Policy &amp; Data Protection Notice
+                        </div>
+                        {hasOpenedPrivacy && (
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0">
+                            ✓ REVIEWED
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        v1.0 · Kenya DPA 2019 notice governing Facility data, Controller/Processor duties &amp; sensitive health data protection (Sections 1–9).
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openAgreementReader('facility-privacy-policy')}
+                        className="flex-1 py-1.5 px-2.5 text-[11px] font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Read Full Notice</span>
+                      </button>
+                      <a
+                        href={FACILITY_PRIVACY_POLICY_PDF_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setHasOpenedPrivacy(true)}
+                        className="py-1.5 px-2.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>PDF</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Schedule 3 Execution Inputs */}
+                <div className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-800">
+                      Schedule 3: Partner Acceptance Particulars
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      Date of Acceptance: {new Date().toISOString().slice(0, 10)} · {adminEmail}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Schedule 1 Facility Category *
+                      </label>
+                      <select
+                        value={schedule1Category}
+                        onChange={(e) => setSchedule1Category(e.target.value)}
+                        className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      >
+                        {SCHEDULE1_FACILITY_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Authorised Representative *
+                      </label>
+                      <input
+                        type="text"
+                        value={authorisedRepresentative}
+                        onChange={(e) => setAuthorisedRepresentative(e.target.value)}
+                        placeholder="Full legal name of signatory"
+                        className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Designation / Capacity *
+                      </label>
+                      <input
+                        type="text"
+                        value={representativeDesignation}
+                        onChange={(e) => setRepresentativeDesignation(e.target.value)}
+                        placeholder="e.g. Director / Superintendent Pharmacist"
+                        className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Binding Acceptance Checkboxes */}
+                  <div className="space-y-2.5 pt-1">
+                    <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-800 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={agreePpbCompliance}
+                        onChange={(e) => setAgreePpbCompliance(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className="leading-relaxed">
+                        <strong>I Agree and Accept — Partner Terms of Service (Schedule 3, Clauses 1–5):</strong> I confirm that (1) I am authorised to represent the applying Facility; (2) all supplied information and regulatory documents are genuine and authentic; (3) the Facility holds or will obtain before activation all licences required for its intended activities (
+                        {facilityType === 'professional_centre'
+                          ? `${licensingBody} & Digital Health Agency`
+                          : 'PPB Cap 244 & Good Pharmacy Practice'}
+                        ); (4) I have read and understood the <strong>AfyaConnect Facility &amp; Pharmacy Partner Terms of Service (v1.0)</strong>; and (5) the Facility agrees to comply with all obligations applicable to <strong>{schedule1Category}</strong>.
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-800 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={agreeOdpcPrivacy}
+                        onChange={(e) => setAgreeOdpcPrivacy(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className="leading-relaxed">
+                        <strong>I Agree and Accept — Facility Privacy Policy &amp; Data Protection Notice (Schedule 3, Clause 6):</strong> I acknowledge that the <strong>AfyaConnect Facility Privacy Policy and Data Protection Notice (v1.0)</strong> and applicable Data Processing Agreement form part of our contractual framework, and commit to Kenya Data Protection Act, 2019 safeguards, strict tenant isolation, and patient health-data confidentiality.
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Electronic Signature */}
+                  <div className="pt-1 flex flex-col sm:flex-row sm:items-end gap-3">
+                    <div className="flex-1">
+                      <label className="block text-[11px] font-bold text-slate-900 mb-1">
+                        Electronic Signature / Acceptance (Type Full Legal Name) *
+                      </label>
+                      <input
+                        type="text"
+                        value={electronicSignature}
+                        onChange={(e) => setElectronicSignature(e.target.value)}
+                        placeholder={authorisedRepresentative ? `Type "${authorisedRepresentative}" to sign electronically` : 'Type your full legal name as electronic signature'}
+                        className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-emerald-50/30 text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                    {authorisedRepresentative.trim() && electronicSignature.trim() !== authorisedRepresentative.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setElectronicSignature(authorisedRepresentative.trim())}
+                        className="py-2 px-3 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800 cursor-pointer shrink-0"
+                      >
+                        Sign as {authorisedRepresentative.trim()}
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -3975,6 +4135,40 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         <span className="text-slate-500 font-medium">Amount Confirmed:</span>
                         <strong className="font-mono text-emerald-800 font-bold">KES {currentPrice.toLocaleString()}</strong>
                       </div>
+                      {(activatedResult.partner_acceptance || activatedResult.pharmacy.partner_acceptance) && (
+                        <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-emerald-800 font-medium">Schedule 3 Acceptance Ref:</span>
+                            <strong className="font-mono text-emerald-950 font-bold">
+                              {(activatedResult.partner_acceptance || activatedResult.pharmacy.partner_acceptance)?.acceptance_reference}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between text-[11px] text-emerald-800">
+                            <span>Signed By ({(activatedResult.partner_acceptance || activatedResult.pharmacy.partner_acceptance)?.designation}):</span>
+                            <strong className="font-mono">
+                              {(activatedResult.partner_acceptance || activatedResult.pharmacy.partner_acceptance)?.electronic_signature}
+                            </strong>
+                          </div>
+                          <div className="flex items-center gap-3 pt-1 text-[11px]">
+                            <a
+                              href={FACILITY_PARTNER_TERMS_PDF_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-emerald-700 hover:underline font-semibold flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" /> Partner Terms v1.0 PDF
+                            </a>
+                            <a
+                              href={FACILITY_PRIVACY_POLICY_PDF_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-emerald-700 hover:underline font-semibold flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" /> Facility Privacy Policy v1.0 PDF
+                            </a>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Pasted Confirmation Details Display */}
                       <div className="pt-1">
@@ -4155,21 +4349,28 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <button
                   type="button"
                   onClick={handleFinalSubmit}
-                  disabled={isSubmitting || !agreePpbCompliance || !agreeOdpcPrivacy}
+                  disabled={
+                    isSubmitting ||
+                    !agreePpbCompliance ||
+                    !agreeOdpcPrivacy ||
+                    !authorisedRepresentative.trim() ||
+                    !representativeDesignation.trim() ||
+                    !electronicSignature.trim()
+                  }
                   className="py-2 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-2 cursor-pointer text-xs shadow-xs"
                 >
                   {isSubmitting ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Activating Profile...</span>
+                      <span>Submitting Application...</span>
                     </>
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
                       <span>
                         {facilityType === 'professional_centre'
-                          ? 'Submit Professional Centre'
-                          : 'Activate Pharmacy Profile'}
+                          ? 'I Agree & Submit Application'
+                          : 'I Agree & Activate Pharmacy Application'}
                       </span>
                     </>
                   )}
@@ -4179,6 +4380,99 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           </div>
         )}
       </div>
+
+      {/* IN-MODAL FULL LEGAL AGREEMENT READER */}
+      {legalReaderSlug && legalReaderDoc && (
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col border border-slate-300 overflow-hidden">
+            <div className="p-4 sm:p-5 bg-slate-900 text-white flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded bg-emerald-500 text-white">
+                    v{legalReaderDoc.version}
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-300">
+                    Effective: {legalReaderDoc.effective_date} · Republic of Kenya
+                  </span>
+                </div>
+                <h3 className="text-base font-bold mt-1">{legalReaderDoc.document_title}</h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={
+                    legalReaderDoc.pdf_url ||
+                    (legalReaderSlug === 'facility-partner-terms'
+                      ? FACILITY_PARTNER_TERMS_PDF_URL
+                      : FACILITY_PRIVACY_POLICY_PDF_URL)
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Official PDF</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLegalReaderSlug(null)}
+                  className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs text-slate-700 leading-relaxed flex-1">
+              {legalReaderDoc.sections.map((sec) => (
+                <section key={sec.id} className="space-y-1.5 border-b border-slate-100 pb-3 last:border-b-0">
+                  <h4 className="text-sm font-bold text-slate-900">
+                    {sec.number ? `${sec.number}. ` : ''}
+                    {sec.title}
+                  </h4>
+                  <p className="text-slate-700">{sec.content}</p>
+                  {sec.bullets && sec.bullets.length > 0 && (
+                    <ul className="list-disc pl-5 space-y-1 text-slate-600">
+                      {sec.bullets.map((b, i) => (
+                        <li key={i}>{b}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {sec.subsections && sec.subsections.length > 0 && (
+                    <div className="pl-3 space-y-2 border-l-2 border-slate-200 mt-2">
+                      {sec.subsections.map((sub, si) => (
+                        <div key={si} className="space-y-1">
+                          <div className="font-bold text-slate-800">{sub.subtitle}</div>
+                          <p className="text-slate-600">{sub.content}</p>
+                          {sub.bullets && sub.bullets.length > 0 && (
+                            <ul className="list-disc pl-5 space-y-0.5 text-slate-600">
+                              {sub.bullets.map((sb, bi) => (
+                                <li key={bi}>{sb}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ))}
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <span className="text-[11px] text-slate-500">
+                Operator: Klinik Telehealth Limited · Platform: AfyaConnect
+              </span>
+              <button
+                type="button"
+                onClick={() => setLegalReaderSlug(null)}
+                className="py-2 px-4 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer"
+              >
+                Close &amp; Return to Acceptance Form
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

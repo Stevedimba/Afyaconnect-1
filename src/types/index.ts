@@ -743,6 +743,7 @@ export interface PharmacyTenant {
   clinical_director_phone?: string;
   consultation_config?: FacilityConsultationConfig;
   consultation_rooms?: ConsultationRoom[];
+  partner_acceptance?: PartnerAcceptanceRecord;
   created_at: string;
   updated_at: string;
 }
@@ -3069,7 +3070,12 @@ export interface CourierDashboardSummary {
 // AFYACONNECT LEGAL, PRIVACY, RISK & COMPLIANCE MODULE TYPES
 // ==========================================
 
-export type LegalDocumentSlug = 'privacy-policy' | 'terms-of-service' | 'return-refund-policy';
+export type LegalDocumentSlug =
+  | 'privacy-policy'
+  | 'terms-of-service'
+  | 'return-refund-policy'
+  | 'facility-partner-terms'
+  | 'facility-privacy-policy';
 
 export type LegalPolicyStatus = 'draft' | 'published' | 'archived';
 
@@ -3100,6 +3106,7 @@ export interface LegalDocumentVersion {
   approved_by_id?: string;
   approved_by_name?: string;
   published_at?: string;
+  pdf_url?: string;
   sections: LegalPolicySection[];
   created_at: string;
 }
@@ -3114,6 +3121,7 @@ export interface LegalDocumentSummary {
   last_updated_date: string;
   jurisdiction: string;
   requires_reconsent_version?: string;
+  pdf_url?: string;
   updated_at: string;
 }
 
@@ -3122,7 +3130,48 @@ export type ConsentPolicyType =
   | 'privacy_policy'
   | 'return_refund_policy'
   | 'health_data_processing'
-  | 'marketing_communications';
+  | 'marketing_communications'
+  | 'facility_partner_terms'
+  | 'facility_privacy_policy';
+
+export interface PartnerAcceptanceRecord {
+  acceptance_reference: string;
+  facility_legal_name: string;
+  facility_registration_number: string;
+  schedule1_facility_category: string;
+  authorised_representative: string;
+  designation: string;
+  official_email: string;
+  electronic_signature: string;
+  terms_accepted: boolean;
+  terms_version: string;
+  terms_effective_date: string;
+  terms_pdf_url: string;
+  privacy_accepted: boolean;
+  privacy_version: string;
+  privacy_effective_date: string;
+  privacy_pdf_url: string;
+  declarations_confirmed: {
+    authorised_to_represent: boolean;
+    accurate_documents_supplied: boolean;
+    licences_held_or_obtained_before_activation: boolean;
+    read_understood_partner_terms: boolean;
+    agrees_category_obligations: boolean;
+    acknowledges_privacy_and_dpa: boolean;
+  };
+  schedule2_commercial_summary?: {
+    subscription_package: string;
+    billing_cycle: string;
+    amount_kes: number;
+    platform_commission_note?: string;
+    effective_date: string;
+  };
+  accepted_at: string;
+  accepted_ip?: string;
+  accepted_user_agent?: string;
+  klinik_countersignature?: string;
+  integrity_hash: string;
+}
 
 export interface UserConsentRecord {
   id: string;

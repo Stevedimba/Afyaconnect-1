@@ -486,6 +486,603 @@ export const RETURN_REFUND_POLICY_SECTIONS: LegalPolicySection[] = [
   },
 ];
 
+export const FACILITY_PARTNER_TERMS_PDF_URL =
+  '/assets/aistudio/FACILITY___PHARMACY_PARTNER_TERMS_OF_SERVICE_f2bc5ed2.pdf';
+
+export const FACILITY_PRIVACY_POLICY_PDF_URL =
+  '/assets/aistudio/FACILITY_PRIVACY_POLICY_AND_DATA_PROTECTION_NOTICE_3242d78a.pdf';
+
+export const SCHEDULE1_FACILITY_CATEGORIES: string[] = [
+  'Retail Pharmacy',
+  'Hospital',
+  'Medical Clinic',
+  'Independent Medical Practitioner',
+  'Professional or Multi-Professional Centre',
+  'Counselling and Therapy Centre',
+  'Diagnostic Laboratory',
+  'Nutrition and Wellness Centre',
+  'Other approved healthcare service provider',
+];
+
+export const FACILITY_PARTNER_TERMS_SECTIONS: LegalPolicySection[] = [
+  {
+    id: 'fpt-1',
+    number: '1',
+    title: 'Introduction and Contractual Relationship',
+    content:
+      'These Facility and Pharmacy Partner Terms of Service ("Agreement") constitute a legally binding agreement between the entity applying to use AfyaConnect ("Facility", "Partner", "you" or "your") and Klinik Telehealth Limited ("Klinik", "AfyaConnect", "we", "us" or "our"). AfyaConnect is a technology-enabled healthcare access, telehealth, pharmacy management and service coordination platform that connects patients, healthcare professionals, pharmacies, healthcare facilities and other authorised service providers. Jurisdiction: Republic of Kenya.',
+    bullets: [
+      'Pharmacy management and inventory administration.',
+      'Prescription submission, review and quotation.',
+      'Medicine ordering and fulfilment coordination.',
+      'Patient registration and communication.',
+      'Doctor and clinical practitioner consultations.',
+      'Counselling and therapy services.',
+      'Appointment and consultation management.',
+      'Laboratory and diagnostic service coordination.',
+      'Patient records and clinical information management.',
+      'Payment processing, reconciliation and settlement.',
+      'Delivery and logistics coordination.',
+      'Reporting, analytics and facility management.',
+      'By registering, signing electronically or selecting "I Agree and Accept", the Facility confirms that it has read, understood and agreed to these Terms.',
+    ],
+  },
+  {
+    id: 'fpt-2',
+    number: '2',
+    title: 'Definitions',
+    content: 'For purposes of this Agreement:',
+    bullets: [
+      'AfyaConnect: The digital platform, websites, applications, dashboards, APIs and associated services operated by Klinik.',
+      'Facility: A pharmacy, hospital, clinic, medical centre, diagnostic laboratory, counselling centre, nutrition centre, independent professional practice or other approved healthcare organisation.',
+      'Partner: A facility or professional organisation approved to offer services through AfyaConnect.',
+      'Patient/Customer: An individual accessing healthcare services, purchasing products or interacting with a Partner through the platform.',
+      'Authorised User: An employee, practitioner, pharmacist, administrator or representative granted access to a Facility account.',
+      'Clinical Data: Patient medical records, prescriptions, diagnoses, consultations, laboratory results, treatment information and other health-related information.',
+      'Prescription Ticket: A customer-submitted prescription requiring review, verification, pricing, stock confirmation or fulfilment by an authorised pharmacy.',
+      'Transaction: A payment, purchase, consultation, service request, refund or other financial activity conducted through AfyaConnect.',
+      'Partner Fees: Agreed commissions, subscription charges, transaction fees or other commercial charges payable to Klinik.',
+    ],
+  },
+  {
+    id: 'fpt-3',
+    number: '3',
+    title: 'Eligibility and Facility Registration',
+    content:
+      '3.1. Only legally established and appropriately licensed businesses, facilities and professionals may apply for Partner status. 3.2. The applicant must provide accurate and verifiable information, including where applicable:',
+    bullets: [
+      'Certificate of incorporation or business registration.',
+      'KRA PIN certificate.',
+      'Valid county business permit.',
+      'Relevant professional and facility licences.',
+      'Regulatory registration certificates.',
+      'Physical facility address and contact information.',
+      'Bank or approved mobile money settlement details.',
+      'Names and identification details of directors, proprietors or authorised representatives where legally required.',
+      'Details of the responsible professional or facility superintendent.',
+      'Professional indemnity or other relevant insurance evidence where applicable.',
+      '3.3. Pharmacy applicants must provide valid Pharmacy and Poisons Board premises licensing documentation and details of the registered superintendent.',
+      '3.4. Professional facilities must provide applicable registrations and practising licences for their practitioners, including the relevant professional regulatory body.',
+      '3.5. Klinik may request additional documentation for verification and regulatory compliance.',
+      '3.6. Submission of an application does not guarantee approval or activation.',
+      '3.7. Klinik reserves the right to reject, defer or suspend an application where documents are incomplete, misleading, expired or unverifiable.',
+      '3.8. A Partner shall immediately notify Klinik of any change in ownership, management, professional superintendent, licensing status, physical location or other material registration information.',
+    ],
+  },
+  {
+    id: 'fpt-4',
+    number: '4',
+    title: 'Facility Approval and Activation',
+    content:
+      '4.1. Every Facility application shall undergo administrative and regulatory verification. 4.2. Approval may include:',
+    bullets: [
+      'Verification of business registration.',
+      'Verification of regulatory licences.',
+      'Practitioner credential verification.',
+      'Verification of settlement details.',
+      'Review of facility operational information.',
+      'Acceptance of the Terms of Service and Privacy Policy.',
+      'Confirmation of applicable Digital Health Agency requirements.',
+      '4.3. AfyaConnect may activate different functionalities according to the Facility\'s approved category and regulatory status.',
+      '4.4. No Facility shall use AfyaConnect to deliver digital healthcare services where the required Digital Health Agency certification, facility go-live approval or other regulatory authorisation is absent.',
+      '4.5. Klinik may periodically request updated licences and compliance documentation.',
+      '4.6. Approval of a Facility profile must not be interpreted as an endorsement of the clinical quality of every service offered by that Facility.',
+    ],
+  },
+  {
+    id: 'fpt-5',
+    number: '5',
+    title: 'Independent Partner Status',
+    content:
+      '5.1. Each Facility operates as an independent business or professional practice. 5.2. Unless expressly agreed otherwise in writing, nothing in this Agreement establishes an employment relationship, a partnership or joint venture, an agency relationship, a clinical employer-employee relationship, or an exclusive distribution or supply relationship.',
+    bullets: [
+      '5.3. The Facility remains responsible for its employees, practitioners, professional conduct, operating costs, taxes, regulatory compliance and business obligations.',
+      '5.4. Klinik does not automatically become the supplier of medicines, healthcare provider or employer of practitioners merely because services are listed or coordinated through AfyaConnect.',
+      '5.5. The actual responsibilities of each party shall nevertheless be determined by the services it performs and applicable law, not merely by the description of the relationship in this Agreement.',
+    ],
+  },
+  {
+    id: 'fpt-6',
+    number: '6',
+    title: 'Facility Responsibilities',
+    content: 'The Partner agrees to:',
+    bullets: [
+      '6.1. Maintain valid business and professional licences throughout its participation.',
+      '6.2. Provide accurate information concerning its services, pricing, opening hours, location, staff and operational capacity.',
+      '6.3. Employ appropriately qualified and authorised personnel.',
+      '6.4. Maintain appropriate professional standards and patient-care procedures.',
+      '6.5. Ensure all healthcare services are delivered by appropriately registered and licensed professionals.',
+      '6.6. Maintain suitable premises, equipment, sanitation and operational safeguards.',
+      '6.7. Comply with patient rights, informed consent, confidentiality and applicable professional standards.',
+      '6.8. Ensure that only authorised personnel access the AfyaConnect system.',
+      '6.9. Keep passwords, authentication credentials and account access information confidential.',
+      '6.10. Immediately report suspected account compromise, unauthorised access or misuse.',
+      '6.11. Respond to patient requests, appointments, prescription tickets and service enquiries within the operational service levels communicated by AfyaConnect.',
+      '6.12. Avoid misleading advertising, false medical claims, discriminatory practices and fraudulent transactions.',
+      '6.13. Maintain records necessary to demonstrate compliance with applicable legislation.',
+      '6.14. Cooperate with reasonable compliance audits and investigations.',
+    ],
+  },
+  {
+    id: 'fpt-7',
+    number: '7',
+    title: 'Pharmacy-Specific Obligations',
+    content: 'This section applies to all Partners registered under the Pharmacy category.',
+    bullets: [
+      '7.1. The Pharmacy shall maintain a current PPB-approved premises licence and appropriately qualified superintendent.',
+      '7.2. The Pharmacy shall only list and supply medicines and health products lawfully authorised for sale in Kenya.',
+      '7.3. The Pharmacy shall ensure that medicine listings contain accurate information, including product identity, strength, formulation, quantity, price and availability.',
+      '7.4. The Pharmacy shall not advertise or supply counterfeit, expired, recalled, unauthorised or otherwise prohibited products.',
+      '7.5. Prescription medicines shall only be supplied against valid prescriptions and subject to applicable legal and professional requirements.',
+      '7.6. The Pharmacy shall independently assess prescription validity, appropriateness and fulfilment requirements before dispensing.',
+      '7.7. AfyaConnect shall not be treated as a substitute for professional pharmaceutical judgement.',
+      '7.8. The Pharmacy shall ensure that medicines are appropriately stored, handled, packaged and transported.',
+      '7.9. Temperature-sensitive and other specially controlled products shall be handled according to applicable requirements.',
+      '7.10. Products requiring special regulatory controls shall only be listed or supplied where the relevant legal permissions and platform controls permit.',
+      '7.11. The Pharmacy shall promptly notify Klinik of medicine recalls, regulatory restrictions, stock discrepancies and safety concerns.',
+      '7.12. The Pharmacy remains responsible for the accuracy of quotations, dispensing decisions, product quality and lawful supply.',
+      '7.13. No substitution of a prescribed medicine shall be made except where legally permitted and appropriately authorised.',
+      '7.14. Pharmacy personnel shall not use patient prescriptions or clinical records for unrelated marketing or commercial purposes.',
+    ],
+  },
+  {
+    id: 'fpt-8',
+    number: '8',
+    title: 'Professional Centre and Clinical Service Obligations',
+    content:
+      'This section applies to clinics, hospitals, doctors, clinical officers, counsellors, psychologists, nutrition professionals, laboratories and other approved healthcare providers.',
+    bullets: [
+      '8.1. The Facility shall ensure that all practitioners maintain current professional registration and practising licences.',
+      '8.2. Practitioners shall operate within their authorised scope of practice.',
+      '8.3. The Facility shall ensure that patients receive appropriate information before consultations and healthcare interventions.',
+      '8.4. Informed consent shall be obtained where required.',
+      '8.5. Teleconsultations shall be conducted using appropriate clinical judgement, professional standards and confidentiality safeguards.',
+      '8.6. Where remote consultation is unsuitable, the practitioner shall recommend appropriate in-person assessment or referral.',
+      '8.7. Clinical decisions shall remain the responsibility of the authorised healthcare professional.',
+      '8.8. Clinical records shall be accurate, complete and maintained in accordance with applicable legal and professional requirements.',
+      '8.9. Practitioners shall not share patient information with unauthorised personnel.',
+      '8.10. Facilities shall have appropriate clinical escalation and emergency referral procedures.',
+      '8.11. Laboratory and diagnostic facilities shall maintain applicable accreditation, licences, quality assurance and reporting requirements.',
+      '8.12. Counselling and therapy facilities shall maintain appropriate confidentiality, safeguarding and professional supervision procedures.',
+      '8.13. Services involving minors shall follow applicable consent, safeguarding and parental or guardian requirements.',
+    ],
+  },
+  {
+    id: 'fpt-9',
+    number: '9',
+    title: 'Prescription Ticket and Order Management',
+    content:
+      '9.1. AfyaConnect may provide a prescription ticket workflow through which customers submit prescriptions for pharmacy review and quotations. 9.2. Upon receipt of a ticket, the Pharmacy shall review the submitted prescription, verify its authenticity and validity, assess product availability, confirm quantities and pricing, identify any unavailable items, provide an itemised quotation, communicate any lawful alternatives where appropriate, and confirm acceptance or rejection of the order.',
+    bullets: [
+      '9.3. A quotation shall not constitute confirmation that a medicine has been dispensed.',
+      '9.4. The Pharmacy shall only mark an order as dispensed or fulfilled once the relevant activity has actually occurred.',
+      '9.5. Any discrepancy, cancellation, substitution or fulfilment issue shall be communicated promptly.',
+      '9.6. Courier personnel shall only receive the minimum information required to fulfil delivery. Clinical diagnoses, prescription images and unnecessary patient information shall not be exposed through logistics dashboards.',
+      '9.7. The Pharmacy remains accountable for dispensing and packaging, while the delivery provider remains accountable for its contracted transportation responsibilities.',
+    ],
+  },
+  {
+    id: 'fpt-10',
+    number: '10',
+    title: 'Commercial Terms, Subscriptions and Commissions',
+    content:
+      '10.1. The Partner agrees to pay the applicable subscription fees, transaction charges and commissions disclosed in its approved commercial package.',
+    bullets: [
+      '10.2. The applicable package shall be displayed in the Partner\'s account or commercial schedule.',
+      '10.3. The Partner authorises Klinik to deduct agreed platform commissions and other properly disclosed charges from eligible transactions before settlement.',
+      '10.4. Each transaction shall have an identifiable transaction reference and corresponding financial record.',
+      '10.5. Settlement shall be made to the verified bank or approved mobile money account registered by the Partner.',
+      '10.6. Settlement timelines, minimum withdrawal limits, transaction charges and applicable settlement conditions shall be specified in the relevant commercial schedule.',
+      '10.7. Klinik may withhold or delay a disputed settlement where reasonably necessary to investigate suspected fraud, a reversal, a chargeback, a payment-provider dispute or a legal requirement. The Partner shall be informed of the reason and the matter reviewed promptly.',
+      '10.8. No withdrawal shall be processed to an unverified third-party account.',
+      '10.9. The Partner shall be responsible for applicable taxes arising from its own business activities and supplies.',
+      '10.10. Klinik shall provide appropriate transaction statements and applicable platform fee records.',
+      '10.11. Subscription upgrades shall follow the payment and approval process displayed on the platform.',
+      '10.12. Subscription downgrades shall take effect according to the applicable billing-cycle policy.',
+      '10.13. No new subscription fee or commission shall be introduced retrospectively.',
+      '10.14. Changes to commercial fees shall be communicated in advance, with at least fifteen (15) days\' notice unless a different statutory requirement applies.',
+    ],
+  },
+  {
+    id: 'fpt-11',
+    number: '11',
+    title: 'Refunds, Cancellations and Transaction Disputes',
+    content:
+      '11.1. Partners shall cooperate in resolving customer complaints, payment disputes and refund requests.',
+    bullets: [
+      '11.2. Refunds shall be handled in accordance with applicable consumer protection legislation and the disclosed transaction terms.',
+      '11.3. A Partner shall not refuse a legally required refund or remedy merely because a transaction was processed through AfyaConnect.',
+      '11.4. Where an order is cancelled before fulfilment, the relevant parties shall cooperate to reverse or refund the applicable payment.',
+      '11.5. Disputes concerning the quality, accuracy or lawful supply of a Partner\'s products or services shall be investigated with the Partner.',
+      '11.6. Klinik may facilitate dispute resolution but shall not automatically assume the underlying clinical or supplier liability.',
+      '11.7. All refunds, reversals and adjustments shall be recorded against the original transaction reference.',
+    ],
+  },
+  {
+    id: 'fpt-12',
+    number: '12',
+    title: 'Data Protection and Patient Confidentiality',
+    content:
+      '12.1. The Partner shall comply with the Data Protection Act, 2019, its subsidiary regulations and applicable healthcare confidentiality requirements. 12.2. Patient health information shall be treated as sensitive personal data. 12.3. The Partner shall only access patient information necessary for its authorised healthcare, dispensing, fulfilment or administrative functions.',
+    bullets: [
+      '12.4. The Partner shall not: sell patient data; disclose patient records without a lawful basis; use prescriptions for unrelated advertising; share patient information with unauthorised couriers or third parties; download or export patient records for unauthorised purposes; access another Facility\'s patient information; or use patient information for unrelated profiling or commercial exploitation.',
+      '12.5. The Partner shall immediately report suspected data breaches or unauthorised disclosure to Klinik through the designated security reporting channel.',
+      '12.6. The parties shall cooperate in investigating and responding to incidents in accordance with applicable law.',
+      '12.7. Detailed processing responsibilities, retention periods, security obligations and data-subject rights are addressed in the AfyaConnect Privacy Policy and Data Processing Agreement.',
+    ],
+  },
+  {
+    id: 'fpt-13',
+    number: '13',
+    title: 'Information Security and User Access',
+    content: '13.1. Every Facility shall maintain secure user accounts and appropriate internal access controls.',
+    bullets: [
+      '13.2. Staff access shall be based on job responsibilities and least-privilege principles.',
+      '13.3. The Facility shall promptly disable accounts belonging to departed or unauthorised staff.',
+      '13.4. Shared user credentials are prohibited.',
+      '13.5. The Facility shall not attempt to bypass security controls, access restricted system functions or interfere with other accounts.',
+      '13.6. Klinik may maintain access logs, audit trails, security monitoring and other safeguards.',
+      '13.7. The Partner shall cooperate with security investigations and remediation activities.',
+    ],
+  },
+  {
+    id: 'fpt-14',
+    number: '14',
+    title: 'Platform Availability and Maintenance',
+    content: '14.1. Klinik shall use reasonable efforts to maintain AfyaConnect availability and security.',
+    bullets: [
+      '14.2. Temporary interruptions may arise from maintenance, connectivity failures, cyber incidents, third-party services or circumstances beyond reasonable control.',
+      '14.3. Klinik may undertake scheduled maintenance and shall provide reasonable advance notice where practicable.',
+      '14.4. The platform shall not be represented as a replacement for emergency medical services.',
+      '14.5. Partners shall maintain appropriate continuity arrangements for essential patient services.',
+      '14.6. Klinik shall communicate material service disruptions through available notification channels.',
+    ],
+  },
+  {
+    id: 'fpt-15',
+    number: '15',
+    title: 'Prohibited Conduct',
+    content: 'A Partner shall not:',
+    bullets: [
+      'Submit forged, misleading or expired licences.',
+      'Impersonate a healthcare professional.',
+      'Dispense medicines unlawfully.',
+      'Facilitate fraudulent payments or transactions.',
+      'Upload false prescriptions or records.',
+      'Access another Partner\'s records without authorisation.',
+      'Misuse patient information.',
+      'Engage in bribery, corruption or fraudulent conduct.',
+      'Manipulate platform reviews, orders or financial records.',
+      'Use AfyaConnect for unlawful purposes.',
+      'Circumvent platform payment or security controls.',
+      'Misrepresent its relationship with Klinik.',
+    ],
+  },
+  {
+    id: 'fpt-16',
+    number: '16',
+    title: 'Intellectual Property',
+    content:
+      '16.1. AfyaConnect, its software, source code, platform design, trademarks, documentation and associated intellectual property remain the property of Klinik or its licensors.',
+    bullets: [
+      '16.2. The Partner receives a limited, non-exclusive, non-transferable and revocable right to use the platform during the contractual relationship.',
+      '16.3. The Partner retains ownership of its trademarks, business information and independently created materials.',
+      '16.4. Patient information and clinical records shall not be treated as Klinik\'s commercial property merely because they are stored or processed through AfyaConnect.',
+      '16.5. Neither party may use the other\'s trademarks or branding without appropriate authorisation.',
+    ],
+  },
+  {
+    id: 'fpt-17',
+    number: '17',
+    title: 'Audits and Regulatory Cooperation',
+    content: '17.1. Klinik may conduct reasonable compliance reviews relating to:',
+    bullets: [
+      'Facility registration and licensing; Professional credentials; Platform access and security; Prescription ticket handling; Transaction reconciliation; Patient data access; and Fulfilment and operational performance.',
+      '17.2. The Partner shall cooperate with lawful regulatory requests and provide relevant evidence.',
+      '17.3. Audits involving patient records shall follow appropriate privacy, confidentiality and minimum-access safeguards.',
+      '17.4. Regulatory authorities retain their statutory oversight powers.',
+    ],
+  },
+  {
+    id: 'fpt-18',
+    number: '18',
+    title: 'Insurance and Professional Liability',
+    content: '18.1. The Partner shall maintain insurance required by law and, where appropriate, professional indemnity and public liability coverage.',
+    bullets: [
+      '18.2. Each healthcare professional remains responsible for their own clinical decisions and professional conduct.',
+      '18.3. Pharmacies remain responsible for their dispensing activities and the quality and lawful supply of their products.',
+      '18.4. Klinik remains responsible for its own contractual and legal obligations, including those relating to its platform operations and data-processing activities.',
+      '18.5. Nothing in this Agreement excludes liability for fraud, wilful misconduct, gross negligence, breach of confidentiality or any liability that cannot lawfully be excluded or limited.',
+    ],
+  },
+  {
+    id: 'fpt-19',
+    number: '19',
+    title: 'Indemnification',
+    content: '19.1. Each party shall be responsible for losses arising from its own breach of this Agreement, negligence, unlawful conduct or infringement of third-party rights.',
+    bullets: [
+      '19.2. The Partner shall indemnify Klinik against third-party claims to the extent directly caused by the Partner\'s unlawful dispensing, professional misconduct, misrepresentation, breach of licence conditions or unauthorised disclosure of patient information.',
+      '19.3. Klinik shall remain responsible for claims arising from its own unlawful conduct, negligent platform operations or breach of its applicable data protection obligations.',
+      '19.4. Any indemnity shall be subject to applicable law and shall not create liability for losses caused by the indemnified party\'s own wrongdoing.',
+    ],
+  },
+  {
+    id: 'fpt-20',
+    number: '20',
+    title: 'Suspension and Termination',
+    content: '20.1. Either party may terminate this Agreement by providing thirty (30) days\' written notice. 20.2. Klinik may temporarily suspend access where:',
+    bullets: [
+      'A required licence expires or is suspended; Fraud or suspicious transactions are detected; There is a credible patient safety concern; Unauthorised access or data misuse is suspected; The Partner materially breaches these Terms; A regulatory authority requires suspension; or The Partner poses a material security or operational risk.',
+      '20.3. Where practicable, Klinik shall communicate the reasons for suspension and provide the Partner an opportunity to respond.',
+      '20.4. Immediate suspension may be necessary where patient safety, legal compliance or data security requires urgent action.',
+      '20.5. Where a breach can reasonably be remedied, the Partner shall ordinarily be given fifteen (15) days to rectify it.',
+      '20.6. Klinik may terminate the relationship immediately for fraud, serious patient safety violations, unlawful operations or other material breaches that cannot reasonably be remedied.',
+      '20.7. Upon termination, Partner access shall be disabled and outstanding financial matters reconciled.',
+      '20.8. Patient records shall remain subject to applicable legal retention and continuity-of-care requirements.',
+      '20.9. Termination shall not extinguish accrued payment obligations or statutory responsibilities.',
+    ],
+  },
+  {
+    id: 'fpt-21',
+    number: '21',
+    title: 'Amendments',
+    content: '21.1. Klinik may update these Terms to reflect legal, regulatory, security or operational changes.',
+    bullets: [
+      '21.2. Material amendments shall be communicated at least fifteen (15) days before taking effect, unless an earlier change is required by law or necessary to address an urgent security or safety issue.',
+      '21.3. Partners shall be provided an opportunity to review material changes.',
+      '21.4. Where a Partner disagrees with a material amendment, it may terminate the Agreement before the effective date, subject to outstanding obligations.',
+      '21.5. Updated versions shall display their effective dates and version numbers.',
+    ],
+  },
+  {
+    id: 'fpt-22',
+    number: '22',
+    title: 'Force Majeure',
+    content:
+      'Neither party shall be liable for a failure to perform obligations caused by events reasonably beyond its control, provided that it takes reasonable steps to mitigate the consequences and resumes performance when practicable. This clause does not excuse statutory patient-safety, confidentiality, data protection or financial obligations that cannot lawfully be suspended.',
+  },
+  {
+    id: 'fpt-23',
+    number: '23',
+    title: 'Dispute Resolution',
+    content:
+      '23.1. The parties shall first attempt to resolve disputes through good-faith discussions. 23.2. If the dispute remains unresolved after thirty (30) days, the parties may agree to mediation in Kenya. 23.3. Where mediation fails or is inappropriate, either party may refer the dispute to the competent courts of Kenya. 23.4. Nothing in this clause prevents either party from seeking urgent injunctive or other appropriate legal relief.',
+  },
+  {
+    id: 'fpt-24',
+    number: '24',
+    title: 'Governing Law',
+    content:
+      'This Agreement shall be governed by and interpreted in accordance with the laws of the Republic of Kenya.',
+  },
+  {
+    id: 'fpt-25',
+    number: '25',
+    title: 'General Provisions',
+    content:
+      '25.1. This Agreement, together with its applicable schedules, Privacy Policy and Data Processing Agreement, constitutes the contractual framework governing the Partner\'s use of AfyaConnect.',
+    bullets: [
+      '25.2. If any provision is held invalid, the remaining provisions shall continue to apply.',
+      '25.3. Failure to enforce a provision shall not constitute a waiver of that provision.',
+      '25.4. The Partner may not transfer its account or contractual obligations without Klinik\'s written approval.',
+      '25.5. Electronic acceptance and electronic records shall be recognised to the extent permitted under Kenyan law.',
+      '25.6. Where the Partner uses additional services, the applicable service schedule shall form part of this Agreement.',
+    ],
+  },
+  {
+    id: 'fpt-sch1',
+    number: 'Schedule 1',
+    title: 'Facility Category',
+    content:
+      'The following facility categories may be approved (the obligations applicable to each category shall be determined by its approved services and regulatory requirements):',
+    bullets: [
+      '1. Retail Pharmacy.',
+      '2. Hospital.',
+      '3. Medical Clinic.',
+      '4. Independent Medical Practitioner.',
+      '5. Professional or Multi-Professional Centre.',
+      '6. Counselling and Therapy Centre.',
+      '7. Diagnostic Laboratory.',
+      '8. Nutrition and Wellness Centre.',
+      '9. Other approved healthcare service provider.',
+    ],
+  },
+  {
+    id: 'fpt-sch2',
+    number: 'Schedule 2',
+    title: 'Commercial Terms',
+    content:
+      'Completed from the Partner\'s approved commercial package during onboarding:',
+    bullets: [
+      'Subscription package, Monthly/annual subscription, Platform commission, Transaction fees, Settlement frequency, Withdrawal charges, Refund procedure, and Effective date as displayed in the Partner\'s account or commercial schedule.',
+    ],
+  },
+  {
+    id: 'fpt-sch3',
+    number: 'Schedule 3',
+    title: 'Partner Acceptance',
+    content:
+      'By executing Schedule 3 electronically during registration, the undersigned confirms:',
+    bullets: [
+      '1. I am authorised to represent the applying Facility.',
+      '2. The information and documents supplied are accurate and authentic.',
+      '3. The Facility holds, or will obtain before activation, the licences and approvals required for its intended activities.',
+      '4. I have read and understood the AfyaConnect Facility and Pharmacy Partner Terms of Service.',
+      '5. I agree to comply with the obligations applicable to the Facility category.',
+      '6. I acknowledge that the Privacy Policy and applicable Data Processing Agreement form part of the contractual framework.',
+    ],
+  },
+];
+
+export const FACILITY_PRIVACY_POLICY_SECTIONS: LegalPolicySection[] = [
+  {
+    id: 'fpp-1',
+    number: '1',
+    title: 'Introduction',
+    content:
+      'Klinik Telehealth Limited, operating AfyaConnect, is committed to protecting the privacy, confidentiality and security of personal information processed through the AfyaConnect platform. Applies To: All Facility and Pharmacy Applicants, Approved Partners and Authorised Users. This Policy is designed to comply with the Constitution of Kenya, the Data Protection Act, 2019, the applicable Data Protection Regulations and relevant healthcare legislation.',
+    bullets: [
+      'Facility owners and directors.',
+      'Business representatives.',
+      'Pharmacy owners and superintendents.',
+      'Healthcare practitioners.',
+      'Facility administrators.',
+      'Employees and authorised platform users.',
+      'Patients and customers where information is processed through AfyaConnect.',
+    ],
+  },
+  {
+    id: 'fpp-2',
+    number: '2',
+    title: 'Information We Collect',
+    content: 'We collect facility, personal, usage, and clinical information strictly necessary for verification, operations, and lawful healthcare delivery:',
+    subsections: [
+      {
+        subtitle: '2.1 Facility and Business Information',
+        content: 'We may collect:',
+        bullets: [
+          'Registered business name, Business registration number, KRA PIN, Business permits, Physical and postal addresses, and Facility contact details.',
+          'Ownership and management information, Directors\' and authorised representatives\' details, Professional and facility licences, Regulatory certificates, and Settlement and payment account information.',
+        ],
+      },
+      {
+        subtitle: '2.2 Personal Information',
+        content: 'Where necessary for verification and account management, we may collect:',
+        bullets: [
+          'Full names, National identification or passport details, Email addresses, Telephone numbers, Professional registration numbers, Job titles and organisational roles, Electronic signatures, and Authentication and access information.',
+        ],
+      },
+      {
+        subtitle: '2.3 Platform Usage Information',
+        content: 'We may collect:',
+        bullets: [
+          'Login and access records, IP and device information, User activity logs, Transaction records, Security events, System usage information, and Support requests and communications.',
+        ],
+      },
+      {
+        subtitle: '2.4 Patient and Clinical Information',
+        content: 'Depending on the Facility\'s approved services and platform functionality, AfyaConnect may process (as sensitive personal data receiving additional protection):',
+        bullets: [
+          'Patient identification and contact details, Prescriptions, Medical histories, Diagnoses, Consultation notes, Treatment information, Laboratory results, Vital signs, Appointment records, Pharmacy orders, Referral information, and Payment records relating to healthcare transactions.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'fpp-3',
+    number: '3',
+    title: 'Purposes of Processing',
+    content:
+      'We shall not use sensitive patient information for unrelated commercial advertising. Information may be processed for the following purposes:',
+    bullets: [
+      '1. Facility application and onboarding; 2. Business and professional verification; 3. Regulatory compliance; 4. Account creation and management.',
+      '5. Staff authentication and role allocation; 6. Healthcare service coordination; 7. Prescription and order management; 8. Patient communication.',
+      '9. Appointment and consultation administration; 10. Payment processing and reconciliation; 11. Customer support and complaint resolution.',
+      '12. Fraud prevention and security monitoring; 13. System performance and reliability; 14. Regulatory reporting and lawful requests.',
+      '15. Legal claims, investigations and dispute resolution; 16. Service improvement using appropriately protected and, where possible, de-identified or aggregated information.',
+    ],
+  },
+  {
+    id: 'fpp-4',
+    number: '4',
+    title: 'Lawful Basis for Processing',
+    content:
+      'Depending on the processing activity, AfyaConnect may rely on performance of a contract, compliance with a legal obligation, consent where required, protection of vital interests, or other lawful grounds recognised under the Data Protection Act. Health information shall only be processed on the specific lawful grounds and under the safeguards applicable to sensitive personal data. A general acceptance of this Privacy Policy shall not be treated as blanket consent to every form of patient health-data processing.',
+  },
+  {
+    id: 'fpp-5',
+    number: '5',
+    title: 'Health Data Controller and Processor Responsibilities',
+    content:
+      'The parties recognise that their data protection responsibilities may differ according to the service being provided:',
+    subsections: [
+      {
+        subtitle: '5.1 Facility as Data Controller',
+        content:
+          'Where a Facility determines why and how patient information is collected and used for clinical care, dispensing, diagnosis, treatment or other healthcare activities, it shall generally act as the data controller for those activities.',
+      },
+      {
+        subtitle: '5.2 Klinik as Data Processor',
+        content:
+          'Where Klinik processes patient information solely on documented instructions from a Facility to provide hosting, storage, communication, workflow or other platform services, Klinik shall act as a data processor, subject to the applicable Data Processing Agreement.',
+      },
+      {
+        subtitle: '5.3 Klinik as Independent Data Controller',
+        content:
+          'Klinik may independently determine the purposes and means of processing information required for Facility registration, Partner account administration, Billing and invoicing, Platform security, Fraud prevention, Its own legal compliance, and Partner relationship management.',
+      },
+      {
+        subtitle: '5.4 Shared Responsibilities',
+        content:
+          'Where the parties jointly determine the purposes and means of processing, their respective obligations shall be documented in an appropriate arrangement. The parties shall not rely solely on the labels used in this Policy where their actual activities indicate a different legal role.',
+      },
+    ],
+  },
+  {
+    id: 'fpp-6',
+    number: '6',
+    title: 'Information Sharing',
+    content:
+      'Access shall be restricted to the information necessary for the relevant purpose. A courier shall not receive unrestricted access to patient clinical records. A pharmacy shall not automatically receive access to unrelated consultations or records held by another Facility. Information may be shared with:',
+    bullets: [
+      'Authorised healthcare professionals.',
+      'Approved pharmacies and facilities involved in a patient\'s service request.',
+      'Payment service providers and Approved logistics and delivery providers.',
+      'Hosting and technology providers and Customer support service providers.',
+      'Regulators and government authorities where legally required, and Professional auditors and legal advisers where appropriate.',
+    ],
+  },
+  {
+    id: 'fpp-7',
+    number: '7',
+    title: 'Data Security',
+    content:
+      'Klinik shall maintain appropriate technical and organisational safeguards (including Encryption in transit and at rest, Role-based access control, Secure authentication, Access logs and audit trails, Security monitoring, Backup and recovery procedures, Restricted administrative access, Staff confidentiality obligations, and Security assessments and vulnerability management). Facilities shall also implement appropriate internal safeguards. No security system can guarantee absolute protection, but reasonable and legally required measures shall be maintained.',
+  },
+  {
+    id: 'fpp-8',
+    number: '8',
+    title: 'Data Retention',
+    content:
+      'Personal information shall be retained only for as long as necessary for the purpose for which it was collected, subject to applicable legal and regulatory retention requirements. Termination of a Facility account shall not automatically result in deletion of patient records where lawful retention or continuity-of-care obligations apply. Where appropriate, information shall be securely deleted, anonymised or returned in accordance with the applicable Data Processing Agreement.',
+    bullets: [
+      'Retention periods apply across: Business and contractual records; Financial and tax records; Professional and regulatory records; Patient medical records; Security and audit logs; and Disputes and legal claims.',
+    ],
+  },
+  {
+    id: 'fpp-9',
+    number: '9',
+    title: 'Data Subject Rights',
+    content: 'Subject to applicable law, individuals may exercise rights including:',
+    bullets: [
+      'The right to be informed.',
+      'The right of access.',
+      'The right to correction of inaccurate information.',
+      'The right to deletion where legally applicable.',
+    ],
+  },
+];
+
 export const DEFAULT_LEGAL_DOCUMENT_SUMMARIES: LegalDocumentSummary[] = [
   {
     id: 'doc-privacy-policy',
@@ -519,6 +1116,30 @@ export const DEFAULT_LEGAL_DOCUMENT_SUMMARIES: LegalDocumentSummary[] = [
     last_updated_date: '2026-11-12',
     jurisdiction: 'Republic of Kenya',
     updated_at: '2026-11-12T00:00:00.000Z',
+  },
+  {
+    id: 'doc-facility-partner-terms',
+    slug: 'facility-partner-terms',
+    title: 'Facility & Pharmacy Partner Terms of Service',
+    subtitle: 'Contractual Agreement, Licensing Obligations, Commercial Terms & Schedule 3 Acceptance',
+    current_version: '1.0',
+    effective_date: '2026-11-20',
+    last_updated_date: '2026-11-20',
+    jurisdiction: 'Republic of Kenya',
+    pdf_url: FACILITY_PARTNER_TERMS_PDF_URL,
+    updated_at: '2026-11-20T00:00:00.000Z',
+  },
+  {
+    id: 'doc-facility-privacy-policy',
+    slug: 'facility-privacy-policy',
+    title: 'Facility Privacy Policy and Data Protection Notice',
+    subtitle: 'Applicant, Partner & Authorised User Privacy Notice under Kenya DPA 2019',
+    current_version: '1.0',
+    effective_date: '2026-11-20',
+    last_updated_date: '2026-11-20',
+    jurisdiction: 'Republic of Kenya',
+    pdf_url: FACILITY_PRIVACY_POLICY_PDF_URL,
+    updated_at: '2026-11-20T00:00:00.000Z',
   },
 ];
 
@@ -570,6 +1191,40 @@ export const DEFAULT_LEGAL_DOCUMENT_VERSIONS: LegalDocumentVersion[] = [
     published_at: '2026-11-12T00:00:00.000Z',
     sections: RETURN_REFUND_POLICY_SECTIONS,
     created_at: '2026-11-12T00:00:00.000Z',
+  },
+  {
+    id: 'ver-fpt-1.0',
+    slug: 'facility-partner-terms',
+    document_title: 'Facility & Pharmacy Partner Terms of Service',
+    version: '1.0',
+    status: 'published',
+    effective_date: '2026-11-20',
+    last_updated_date: '2026-11-20',
+    change_summary: 'Published baseline Facility & Pharmacy Partner Terms of Service (v1.0) with Schedules 1, 2 & 3.',
+    is_material_change: false,
+    requires_reconsent: false,
+    approved_by_name: 'Klinik Telehealth Limited Legal & Governance',
+    published_at: '2026-11-20T00:00:00.000Z',
+    pdf_url: FACILITY_PARTNER_TERMS_PDF_URL,
+    sections: FACILITY_PARTNER_TERMS_SECTIONS,
+    created_at: '2026-11-20T00:00:00.000Z',
+  },
+  {
+    id: 'ver-fpp-1.0',
+    slug: 'facility-privacy-policy',
+    document_title: 'Facility Privacy Policy and Data Protection Notice',
+    version: '1.0',
+    status: 'published',
+    effective_date: '2026-11-20',
+    last_updated_date: '2026-11-20',
+    change_summary: 'Published baseline Facility Privacy Policy & Data Protection Notice (v1.0) under Kenya DPA 2019.',
+    is_material_change: false,
+    requires_reconsent: false,
+    approved_by_name: 'Klinik Telehealth Limited Legal & Governance',
+    published_at: '2026-11-20T00:00:00.000Z',
+    pdf_url: FACILITY_PRIVACY_POLICY_PDF_URL,
+    sections: FACILITY_PRIVACY_POLICY_SECTIONS,
+    created_at: '2026-11-20T00:00:00.000Z',
   },
 ];
 

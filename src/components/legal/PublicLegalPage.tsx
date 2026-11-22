@@ -39,6 +39,14 @@ const SLUG_LABELS: Record<LegalDocumentSlug, { title: string; short: string }> =
     title: 'Return, Cancellation and Refund Policy',
     short: 'Return & Refund Policy',
   },
+  'facility-partner-terms': {
+    title: 'Facility & Pharmacy Partner Terms',
+    short: 'Partner Terms',
+  },
+  'facility-privacy-policy': {
+    title: 'Facility Privacy & Data Notice',
+    short: 'Facility Privacy',
+  },
 };
 
 export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({
@@ -235,6 +243,18 @@ export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({
                   </div>
                 )}
               </div>
+
+              {(doc.pdf_url || summary?.pdf_url) && (
+                <a
+                  href={doc.pdf_url || summary?.pdf_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Open / Download Official PDF</span>
+                </a>
+              )}
 
               {versionHistory.length > 0 && (
                 <div className="pt-2 border-t border-slate-100 space-y-1.5">
