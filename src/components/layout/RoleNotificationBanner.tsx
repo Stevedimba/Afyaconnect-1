@@ -92,6 +92,9 @@ function getCategoryLabel(notif: InAppNotification): string {
     case 'withdrawal_request':
       return 'WITHDRAWAL APPROVAL REQUEST';
     default:
+      if (notif.target_tab === 'pharmacies' || notif.target_tab === 'tenants' || /facility|pharmacy|centre/i.test(notif.title || '')) {
+        return 'FACILITY / PHARMACY APPLICATION';
+      }
       return (notif.workflow_type || 'SYSTEM ALERT').replace(/_/g, ' ').toUpperCase();
   }
 }
@@ -117,6 +120,9 @@ function getIcon(notif: InAppNotification) {
     case 'withdrawal_request':
       return <Landmark className="w-5 h-5" />;
     default:
+      if (notif.target_tab === 'pharmacies' || notif.target_tab === 'tenants') {
+        return <Building2 className="w-5 h-5" />;
+      }
       return notif.category === 'urgent' ? (
         <AlertTriangle className="w-5 h-5" />
       ) : notif.category === 'info' ? (
@@ -320,8 +326,10 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
                   onClick={() => onAction(notif)}
                   className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${styles.cta}`}
                 >
-                  <span>{notif.action_label || 'Open Task →'}</span>
-                  {!notif.action_label?.includes('→') && <ArrowRight className="w-3.5 h-3.5" />}
+                  <span>{notif.action_label || 'Open Task'}</span>
+                  {!(notif.action_label || 'Open Task').includes('→') && (
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  )}
                 </button>
               </div>
             </div>

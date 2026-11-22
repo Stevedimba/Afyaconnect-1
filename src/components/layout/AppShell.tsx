@@ -348,7 +348,8 @@ export const AppShell: React.FC<AppShellProps> = ({
     } catch {
       // ignore
     }
-    const target = notif.target_tab || 'dashboard';
+    const rawTarget = notif.target_tab || 'dashboard';
+    const target = rawTarget === 'pharmacies' ? 'tenants' : rawTarget;
     if (
       notif.reference_id &&
       (target.startsWith('prescriptions:tickets') || target === 'prescription_tickets' || target === 'tickets')
@@ -359,6 +360,24 @@ export const AppShell: React.FC<AppShellProps> = ({
       } catch {
         // ignore
       }
+    }
+    const taskPayload = {
+      id: notif.id,
+      target_tab: target,
+      notification_type: notif.notification_type,
+      workflow_type: notif.workflow_type,
+      reference_id: notif.reference_id,
+      reference_number: notif.reference_number,
+      entity_name: notif.entity_name,
+      title: notif.title,
+      message: notif.message,
+      ts: Date.now(),
+    };
+    try {
+      sessionStorage.setItem('afya_pending_notification_action', JSON.stringify(taskPayload));
+      window.dispatchEvent(new CustomEvent('afya-open-notification-task', { detail: taskPayload }));
+    } catch {
+      // ignore
     }
     onTabChange(target);
   };

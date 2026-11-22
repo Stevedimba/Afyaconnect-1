@@ -102,41 +102,96 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
 
   if (!isOpen || !pharmacy) return null;
 
-  // KYC document definitions
-  const kycDocsConfig = [
-    {
-      key: 'ppb_license',
-      num: '1',
-      title: 'PPB Premise License',
-      defaultName: 'ppb_premise_license.pdf',
-      defaultSize: 480,
-      description: 'Annual Premise Registration Certificate (Cap 244)',
-    },
-    {
-      key: 'superintendent_license',
-      num: '2',
-      title: 'Superintendent Practice License',
-      defaultName: 'superintendent_practice_license.pdf',
-      defaultSize: 320,
-      description: 'Annual Practice License from Pharmacy & Poisons Board',
-    },
-    {
-      key: 'incorporation_cert',
-      num: '3',
-      title: 'BRS Certificate of Incorporation',
-      defaultName: 'certificate_of_incorporation.pdf',
-      defaultSize: 550,
-      description: 'Business Registration Service (BRS Kenya) Certificate',
-    },
-    {
-      key: 'kra_pin',
-      num: '4',
-      title: 'KRA PIN Certificate',
-      defaultName: 'kra_pin_certificate.pdf',
-      defaultSize: 210,
-      description: 'Kenya Revenue Authority Tax Compliance & iTax PIN',
-    },
-  ];
+  const isCentre = pharmacy.facility_type === 'professional_centre';
+
+  // KYC document definitions (supports both Pharmacy Cap 244 & Professional Centre uploaded docs)
+  const baseKycDocsConfig = isCentre
+    ? [
+        {
+          key: 'facility_license',
+          num: '1',
+          title: 'Facility / Practice License',
+          defaultName: 'facility_license.pdf',
+          defaultSize: 450,
+          description: 'KMPDC / Clinical Board Facility Registration Certificate',
+        },
+        {
+          key: 'director_license',
+          num: '2',
+          title: 'Lead Practitioner / Director License',
+          defaultName: 'director_practice_license.pdf',
+          defaultSize: 320,
+          description: 'Current Annual Retention / Practice Certificate',
+        },
+        {
+          key: 'incorporation_cert',
+          num: '3',
+          title: 'BRS Business Registration / Certificate',
+          defaultName: 'certificate_of_incorporation.pdf',
+          defaultSize: 550,
+          description: 'Business Registration Service (BRS Kenya) Certificate',
+        },
+        {
+          key: 'kra_pin',
+          num: '4',
+          title: 'KRA PIN Certificate',
+          defaultName: 'kra_pin_certificate.pdf',
+          defaultSize: 210,
+          description: 'Kenya Revenue Authority Tax Compliance & iTax PIN',
+        },
+      ]
+    : [
+        {
+          key: 'ppb_license',
+          num: '1',
+          title: 'PPB Premise License',
+          defaultName: 'ppb_premise_license.pdf',
+          defaultSize: 480,
+          description: 'Annual Premise Registration Certificate (Cap 244)',
+        },
+        {
+          key: 'superintendent_license',
+          num: '2',
+          title: 'Superintendent Practice License',
+          defaultName: 'superintendent_practice_license.pdf',
+          defaultSize: 320,
+          description: 'Annual Practice License from Pharmacy & Poisons Board',
+        },
+        {
+          key: 'incorporation_cert',
+          num: '3',
+          title: 'BRS Certificate of Incorporation',
+          defaultName: 'certificate_of_incorporation.pdf',
+          defaultSize: 550,
+          description: 'Business Registration Service (BRS Kenya) Certificate',
+        },
+        {
+          key: 'kra_pin',
+          num: '4',
+          title: 'KRA PIN Certificate',
+          defaultName: 'kra_pin_certificate.pdf',
+          defaultSize: 210,
+          description: 'Kenya Revenue Authority Tax Compliance & iTax PIN',
+        },
+      ];
+
+  const uploadedKeys = Object.keys(pharmacy.kyc_documents || {});
+  const extraKycDocs = uploadedKeys
+    .filter((k) => !baseKycDocsConfig.some((d) => d.key === k))
+    .map((k, idx) => ({
+      key: k,
+      num: String(baseKycDocsConfig.length + idx + 1),
+      title: k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      defaultName: `${k}.pdf`,
+      defaultSize: 300,
+      description: 'Submitted Facility Regulatory / KYC Evidence',
+    }));
+
+  const kycDocsConfig = isCentre
+    ? baseKycDocsConfig
+        .filter((d) => !['facility_license', 'director_license'].includes(d.key) || uploadedKeys.includes(d.key) || !uploadedKeys.includes('ppb_license'))
+        .concat(extraKycDocs)
+    : baseKycDocsConfig.concat(extraKycDocs);
 
   // Download individual KYC file (real document submitted by applicant or verified binary stream)
   const handleDownloadFile = (key: string, docTitle: string, defaultFileName: string) => {
@@ -268,7 +323,9 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                  Review &amp; Approve Pharmacy Application
+                  {isCentre
+                    ? `Review & Approve ${pharmacy.practice_mode === 'individual' ? 'Individual Practice' : 'Professional Centre'} Application`
+                    : 'Review & Approve Pharmacy Application'}
                 </h3>
                 <span
                   className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold uppercase ${
@@ -281,7 +338,9 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
-                Klinik SuperAdmin Operations Command Desk · PPB &amp; SasaPay Verification
+                {isCentre
+                  ? 'Klinik SuperAdmin Operations Command Desk · Regulatory & Payment Verification'
+                  : 'Klinik SuperAdmin Operations Command Desk · PPB & SasaPay Verification'}
               </p>
             </div>
           </div>
@@ -360,17 +419,19 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-700">
               <div>
                 <span className="text-slate-500 block text-[10px] uppercase font-mono">
-                  PPB Premise Registration No
+                  {isCentre ? 'Facility / Practice Registration No' : 'PPB Premise Registration No'}
                 </span>
-                <strong className="font-semibold">{pharmacy.registration_number || 'PPB/PREM/2026/VALID'}</strong>
+                <strong className="font-semibold">
+                  {pharmacy.registration_number || (isCentre ? 'FACILITY/2026/SUBMITTED' : 'PPB/PREM/2026/VALID')}
+                </strong>
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px] uppercase font-mono">
-                  Superintendent Pharmacist
+                  {isCentre ? 'Lead Practitioner / Clinical Director' : 'Superintendent Pharmacist'}
                 </span>
                 <strong className="font-semibold">
-                  {pharmacy.superintendent_name || 'Dr. Registered Pharmacist'} (
-                  {pharmacy.superintendent_reg_number || 'PS/2026/VALID'})
+                  {pharmacy.superintendent_name || (isCentre ? 'Assigned Clinical Lead' : 'Dr. Registered Pharmacist')}{' '}
+                  {pharmacy.superintendent_reg_number ? `(${pharmacy.superintendent_reg_number})` : ''}
                 </strong>
               </div>
               <div>
@@ -398,10 +459,10 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-emerald-600" />
                 <span className="font-bold text-slate-900 text-xs">
-                  Mandatory KYC Regulatory Documents (4 of 4 Submitted)
+                  Mandatory KYC Regulatory Documents ({kycDocsConfig.length} of {kycDocsConfig.length} Submitted)
                 </span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                  GPP Cap 244 Compliant
+                  {isCentre ? 'Kenya Health & Regulatory KYC' : 'GPP Cap 244 Compliant'}
                 </span>
               </div>
 

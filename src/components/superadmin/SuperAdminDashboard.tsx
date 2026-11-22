@@ -149,6 +149,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     mime?: string;
   } | null>(null);
   const [saReviewActionMsg, setSaReviewActionMsg] = useState<string | null>(null);
+  const [highlightedProfId, setHighlightedProfId] = useState<string | null>(null);
+  const notificationRefreshRequestedRef = React.useRef<string | null>(null);
   const [saCalendars, setSaCalendars] = useState<
     Array<{
       facility_id: string;
@@ -216,7 +218,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const effectiveTab = React.useMemo(() => {
     const raw = activeTab || internalTab || 'tenants';
     if (raw === 'security_suite' || raw === 'security') return 'security';
-    if (raw === 'dashboard') return 'tenants';
+    if (raw === 'dashboard' || raw === 'pharmacies') return 'tenants';
     return raw;
   }, [activeTab, internalTab]);
 
@@ -239,13 +241,162 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     if (activeTab) {
       if (activeTab === 'security_suite' || activeTab === 'security') {
         setInternalTab('security');
-      } else if (activeTab === 'dashboard') {
+      } else if (activeTab === 'dashboard' || activeTab === 'pharmacies') {
         setInternalTab('tenants');
       } else {
         setInternalTab(activeTab);
       }
     }
   }, [activeTab]);
+
+  // Open underlying review modal / task content whenever SuperAdmin clicks "Open Task" from banner or Notification Drawer
+  const processPendingNotificationAction = React.useCallback(
+    (incomingPayload?: any) => {
+      let payload = incomingPayload;
+      if (!payload) {
+        try {
+          const raw = sessionStorage.getItem('afya_pending_notification_action');
+          if (!raw) return;
+          payload = JSON.parse(raw);
+        } catch {
+          return;
+        }
+      }
+      if (!payload || typeof payload !== 'object') return;
+
+      // Ignore stale deep links older than 5 minutes
+      if (payload.ts && Date.now() - Number(payload.ts) > 5 * 60 * 1000) {
+        try {
+          sessionStorage.removeItem('afya_pending_notification_action');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      const rawTarget = String(payload.target_tab || '');
+      const normalizedTarget = rawTarget === 'pharmacies' || rawTarget === 'dashboard' ? 'tenants' : rawTarget;
+      const notifType = String(payload.notification_type || '');
+      const refId = payload.reference_id ? String(payload.reference_id) : '';
+      const refNumber = payload.reference_number ? String(payload.reference_number) : '';
+      const entityName = payload.entity_name ? String(payload.entity_name) : '';
+      const msgText = `${payload.title || ''} ${payload.message || ''}`;
+
+      // 1. Facility / Pharmacy / Professional Centre onboarding & tenant task
+      const isFacilityTask =
+        normalizedTarget === 'tenants' ||
+        notifType === 'facility_approval' ||
+        (!!refId && pharmacies.some((p) => p.id === refId));
+
+      if (isFacilityTask) {
+        setInternalTab('tenants');
+        if (onTabChange) onTabChange('tenants');
+        setFacilityTypeFilter('all');
+
+        // Extract facility code like AFPC-130 or AFYA-101 from message if reference_number omitted
+        const codeMatch = msgText.match(/\(([A-Z]{2,6}-\d+)\)/i);
+        const extractedCode = (refNumber || (codeMatch ? codeMatch[1] : '')).toLowerCase();
+
+        const matchedFacility =
+          (refId ? pharmacies.find((p) => p.id === refId) : undefined) ||
+          (extractedCode ? pharmacies.find((p) => p.pharmacy_code?.toLowerCase() === extractedCode) : undefined) ||
+          (entityName ? pharmacies.find((p) => p.name.toLowerCase() === entityName.toLowerCase()) : undefined);
+
+        if (matchedFacility) {
+          setSelectedPharmacy(matchedFacility);
+          const needsApprovalModal =
+            matchedFacility.status === 'pending_approval' ||
+            (matchedFacility as any).approval_status === 'pending_approval' ||
+            (matchedFacility as any).approval_status === 'rejected' ||
+            notifType === 'facility_approval' ||
+            /registration|application|approval|kyc/i.test(msgText);
+
+          if (needsApprovalModal) {
+            setReviewApprovalTarget(matchedFacility);
+          } else {
+            setTenant360Target(matchedFacility);
+          }
+
+          try {
+            sessionStorage.removeItem('afya_pending_notification_action');
+          } catch {
+            // ignore
+          }
+          notificationRefreshRequestedRef.current = null;
+          return;
+        }
+
+        // If newly created facility isn't in current pharmacies prop yet, refresh once
+        if (payload.id && notificationRefreshRequestedRef.current !== String(payload.id)) {
+          notificationRefreshRequestedRef.current = String(payload.id);
+          onRefresh();
+        }
+        return;
+      }
+
+      // 2. Practitioner Credential Verification Queue
+      if (normalizedTarget === 'professionals_review' || notifType === 'practitioner_verification') {
+        setInternalTab('professionals_review');
+        if (onTabChange) onTabChange('professionals_review');
+        setProfStatusFilter('all');
+        if (refId) {
+          setHighlightedProfId(refId);
+          setTimeout(() => {
+            const el = document.getElementById(`sa-prof-${refId}`);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 250);
+        }
+        try {
+          sessionStorage.removeItem('afya_pending_notification_action');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      // 3. Subscriptions Queue
+      if (normalizedTarget === 'subscriptions') {
+        setInternalTab('subscriptions');
+        if (onTabChange) onTabChange('subscriptions');
+        if (/pharmacy/i.test(msgText) && !/professional|centre|clinic/i.test(msgText)) {
+          setSubscriptionDomainTab('pharmacy');
+        } else if (/professional|centre|clinic|practitioner/i.test(msgText)) {
+          setSubscriptionDomainTab('professional');
+        }
+        try {
+          sessionStorage.removeItem('afya_pending_notification_action');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      // 4. Consultation Payments / Finance Withdrawals / Other tabs
+      if (normalizedTarget) {
+        setInternalTab(normalizedTarget);
+        if (onTabChange) onTabChange(normalizedTarget);
+        try {
+          sessionStorage.removeItem('afya_pending_notification_action');
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [pharmacies, onTabChange, onRefresh]
+  );
+
+  useEffect(() => {
+    processPendingNotificationAction();
+  }, [processPendingNotificationAction]);
+
+  useEffect(() => {
+    const onOpenTask = (ev: Event) => {
+      const customEv = ev as CustomEvent;
+      processPendingNotificationAction(customEv.detail);
+    };
+    window.addEventListener('afya-open-notification-task', onOpenTask);
+    return () => window.removeEventListener('afya-open-notification-task', onOpenTask);
+  }, [processPendingNotificationAction]);
 
   useEffect(() => {
     if (effectiveTab === 'professionals_review' || effectiveTab === 'calendars_overview') {
@@ -732,7 +883,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   return (
                     <div
                       key={prof.id}
-                      className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4"
+                      id={`sa-prof-${prof.id}`}
+                      className={`bg-white rounded-xl p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4 transition-all ${
+                        highlightedProfId === prof.id
+                          ? 'border-2 border-emerald-500 ring-2 ring-emerald-200/70 shadow-sm'
+                          : 'border border-slate-200'
+                      }`}
                     >
                       <div className="space-y-2 flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 text-xs">

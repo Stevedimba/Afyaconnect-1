@@ -20,6 +20,8 @@ export interface GlobalNotification {
   primaryOwnerRole?: string;
   escalationRole?: string;
   requiredAction?: string;
+  notificationType?: string;
+  workflowType?: string;
   isPersistentInApp?: boolean;
 }
 
@@ -89,6 +91,8 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             primaryOwnerRole: item.primary_owner_role,
             escalationRole: item.escalation_role,
             requiredAction: item.required_action,
+            notificationType: item.notification_type,
+            workflowType: item.workflow_type,
             isPersistentInApp: true,
           });
         });
@@ -334,12 +338,13 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         onClick={(e) => {
                           e.stopPropagation();
                           markItemRead(item);
+                          const rawTarget = item.targetTab || 'dashboard';
+                          const target = rawTarget === 'pharmacies' ? 'tenants' : rawTarget;
                           if (
                             item.referenceId &&
-                            item.targetTab &&
-                            (item.targetTab.startsWith('prescriptions:tickets') ||
-                              item.targetTab === 'prescription_tickets' ||
-                              item.targetTab === 'tickets')
+                            (target.startsWith('prescriptions:tickets') ||
+                              target === 'prescription_tickets' ||
+                              target === 'tickets')
                           ) {
                             try {
                               sessionStorage.setItem('afya_selected_ticket_id', item.referenceId);
@@ -348,9 +353,32 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               // ignore
                             }
                           }
+                          const taskPayload = {
+                            id: item.id,
+                            target_tab: target,
+                            notification_type: item.notificationType,
+                            workflow_type: item.workflowType,
+                            reference_id: item.referenceId,
+                            reference_number: item.referenceNumber,
+                            entity_name: item.entityName,
+                            title: item.title,
+                            message: item.description,
+                            ts: Date.now(),
+                          };
+                          try {
+                            sessionStorage.setItem(
+                              'afya_pending_notification_action',
+                              JSON.stringify(taskPayload)
+                            );
+                            window.dispatchEvent(
+                              new CustomEvent('afya-open-notification-task', { detail: taskPayload })
+                            );
+                          } catch {
+                            // ignore
+                          }
                           onClose();
-                          if (item.targetTab && onNavigate) {
-                            onNavigate(item.targetTab);
+                          if (onNavigate) {
+                            onNavigate(target);
                           }
                         }}
                         className={`text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
