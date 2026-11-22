@@ -449,10 +449,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] text-red-700 font-semibold uppercase tracking-wider">
                     <Building2 className="w-3 h-3 text-red-600" />
-                    <span>Pharmacy Premise Portal</span>
+                    <span>Facility portal</span>
                   </div>
                   <h2 className="text-xl font-bold tracking-tight text-slate-900">
-                    Sign in to Pharmacy Facility
+                    Sign in to Facility workspace
                   </h2>
                   <p className="text-xs text-slate-500">
                     Enter authorized facility credentials (SuperAdmin, Admin, Pharmacist, Assistant).
