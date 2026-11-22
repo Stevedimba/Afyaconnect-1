@@ -3062,15 +3062,32 @@ export const api = {
   // CUSTOMER / PATIENT PORTAL API METHODS
   // ==========================================
 
-  async sendCustomerOtp(identifier: string, type: 'phone' | 'email', purpose?: string): Promise<{ success: boolean; message: string; cooldown_seconds: number; devOtp?: string }> {
+  async sendCustomerOtp(
+    identifier: string,
+    type: 'phone' | 'email',
+    purpose?: string,
+    extra?: { email?: string; phone?: string }
+  ): Promise<{ success: boolean; message: string; cooldown_seconds: number; devOtp?: string }> {
     const res = await fetch('/api/customer/auth/send-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, type, purpose }),
+      body: JSON.stringify({
+        identifier,
+        type,
+        purpose,
+        ...(extra?.email ? { email: extra.email } : {}),
+        ...(extra?.phone ? { phone: extra.phone } : {}),
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      customErr.account_type = err.account_type;
+      customErr.recommended_portal = err.recommended_portal;
+      customErr.recommended_action = err.recommended_action;
+      customErr.conflict_field = err.conflict_field;
+      throw customErr;
     }
     return res.json();
   },
@@ -3083,7 +3100,9 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      throw customErr;
     }
     return res.json();
   },
@@ -3096,7 +3115,13 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      customErr.account_type = err.account_type;
+      customErr.recommended_portal = err.recommended_portal;
+      customErr.recommended_action = err.recommended_action;
+      customErr.conflict_field = err.conflict_field;
+      throw customErr;
     }
     return res.json();
   },
@@ -3112,7 +3137,11 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      customErr.account_type = err.account_type;
+      customErr.recommended_portal = err.recommended_portal;
+      throw customErr;
     }
     return res.json();
   },
@@ -3149,7 +3178,11 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
+      customErr.status = res.status;
+      customErr.account_type = err.account_type;
+      customErr.recommended_portal = err.recommended_portal;
+      throw customErr;
     }
     return res.json();
   },

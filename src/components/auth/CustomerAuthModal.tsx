@@ -68,6 +68,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [detectedFacilityAccount, setDetectedFacilityAccount] = useState<{ identifier: string; message: string } | null>(null);
+  const [detectedExistingPatient, setDetectedExistingPatient] = useState<string | null>(null);
 
   // Sync mode when initialMode changes upon opening
   React.useEffect(() => {
@@ -76,6 +77,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setErrorMessage(null);
       setSuccessNotice(null);
       setDetectedFacilityAccount(null);
+      setDetectedExistingPatient(null);
       setOtpSent(false);
       setOtpCode('');
       setTermsAccepted(false);
@@ -96,30 +98,75 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
   const showError = (msg: string | null) => {
     setErrorMessage(msg);
-    if (msg) setSuccessNotice(null);
+    if (msg) {
+      setSuccessNotice(null);
+    }
   };
 
   const showSuccess = (msg: string | null) => {
     setSuccessNotice(msg);
-    if (msg) setErrorMessage(null);
+    if (msg) {
+      setErrorMessage(null);
+      setDetectedFacilityAccount(null);
+      setDetectedExistingPatient(null);
+    }
   };
 
   const getIdentifier = () => {
     return method === 'phone' ? phone.trim().replace(/\s+/g, '') : email.trim().toLowerCase();
   };
 
+  const getOptionalPhoneNormalized = () => {
+    const compact = phone.trim().replace(/\s+/g, '');
+    if (!compact || compact === '+' || compact === '+254' || compact === '+2547' || compact === '254' || compact === '2547') {
+      return '';
+    }
+    return compact;
+  };
+
   const handleSendOtp = async (purpose: 'registration' | 'login' | 'recovery') => {
     const identifier = getIdentifier();
-    if (!identifier || (method === 'phone' && identifier.length < 10)) {
-      showError('Please enter a valid Kenyan phone number (e.g. +254712345678) or email');
-      return;
+    if (method === 'phone') {
+      if (!identifier || identifier.replace(/\D/g, '').length < 9) {
+        showError('Please enter a valid Kenyan phone number (e.g. +254712345678)');
+        return;
+      }
+    } else {
+      if (!identifier || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+        showError('Please enter a valid email address');
+        return;
+      }
+    }
+
+    const optPhone = getOptionalPhoneNormalized();
+    const optEmail = email.trim().toLowerCase();
+    if (purpose === 'registration') {
+      if (method === 'email' && optPhone && optPhone.replace(/\D/g, '').length < 9) {
+        showError('Please enter a complete Kenyan mobile phone number (e.g. +254712345678) or leave the optional phone field blank.');
+        return;
+      }
+      if (method === 'phone' && optEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail)) {
+        showError('Please enter a valid email address or leave the optional email field blank.');
+        return;
+      }
     }
 
     setLoading(true);
     showError(null);
     setDetectedFacilityAccount(null);
+    setDetectedExistingPatient(null);
     try {
-      const res = await api.sendCustomerOtp(identifier, method, purpose);
+      const res = await api.sendCustomerOtp(
+        identifier,
+        method,
+        purpose,
+        purpose === 'registration'
+          ? {
+              email: method === 'email' ? identifier : optEmail || undefined,
+              phone: method === 'phone' ? identifier : optPhone || undefined,
+            }
+          : undefined
+      );
       setOtpSent(true);
       setOtpCountdown(60);
       showSuccess(`Verification code dispatched to ${identifier}. Valid for 10 minutes. (Test OTP: 123456)`);
@@ -127,11 +174,19 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         showSuccess(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
       }
     } catch (err: any) {
+      setOtpSent(false);
+      setOtpCode('');
+      setSuccessNotice(null);
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
           message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
+        showError(null);
+      } else if (err.account_type === 'patient') {
+        setDetectedExistingPatient(
+          err.message || 'An account with these credentials already exists. Please sign in to your existing customer account.'
+        );
         showError(null);
       } else {
         showError(err.message || 'Failed to dispatch verification code');
@@ -198,6 +253,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       onSuccess(response.user);
     } catch (err: any) {
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
+        setOtpSent(false);
+        setOtpCode('');
+        setSuccessNotice(null);
         setDetectedFacilityAccount({
           identifier,
           message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
@@ -216,6 +274,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     const identifier = getIdentifier();
 
     if (!otpSent) {
+      if (method === 'email') {
+        if (!identifier || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
+          showError('Please enter a valid personal email address');
+          return;
+        }
+      } else if (!identifier || identifier.replace(/\D/g, '').length < 9) {
+        showError('Please enter a valid Kenyan mobile phone number (e.g. +254712345678)');
+        return;
+      }
+
       const resolvedName = fullName.trim() || (identifier.includes('@') ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'AfyaConnect Customer');
       if (!fullName.trim()) {
         setFullName(resolvedName);
@@ -243,10 +311,15 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
     setLoading(true);
     showError(null);
+    setDetectedFacilityAccount(null);
+    setDetectedExistingPatient(null);
     try {
       const resolvedName = fullName.trim() || (identifier.includes('@') ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'AfyaConnect Customer');
-      const regPhone = method === 'phone' ? identifier : (phone.trim().length > 6 ? phone.trim() : '+254 700 000 000');
-      const regEmail = method === 'email' ? identifier : (email.trim().includes('@') ? email.trim() : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`);
+      const optPhone = getOptionalPhoneNormalized();
+      const regPhone = method === 'phone' ? identifier : optPhone;
+      const regEmail = method === 'email'
+        ? identifier
+        : (email.trim().includes('@') ? email.trim().toLowerCase() : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`);
 
       const response = await api.registerCustomer({
         name: resolvedName,
@@ -254,7 +327,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         identifier,
         otpCode,
         password: password || 'Afya#2026',
-        phone: regPhone,
+        ...(regPhone ? { phone: regPhone } : {}),
         email: regEmail,
         county: county || 'Nairobi County',
         town_estate: town || 'Nairobi Central',
@@ -271,10 +344,21 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       onSuccess(response.user);
     } catch (err: any) {
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
+        setOtpSent(false);
+        setOtpCode('');
+        setSuccessNotice(null);
         setDetectedFacilityAccount({
           identifier,
           message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
+        showError(null);
+      } else if (err.account_type === 'patient' || err.status === 409) {
+        setOtpSent(false);
+        setOtpCode('');
+        setSuccessNotice(null);
+        setDetectedExistingPatient(
+          err.message || 'An account with these credentials already exists. Please sign in to your existing customer account.'
+        );
         showError(null);
       } else {
         showError(err.message || 'Registration failed. Please check your verification code.');
@@ -319,7 +403,18 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         setMode('login-password');
       }
     } catch (err: any) {
-      showError(err.message || 'Password reset failed');
+      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
+        setOtpSent(false);
+        setOtpCode('');
+        setSuccessNotice(null);
+        setDetectedFacilityAccount({
+          identifier,
+          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
+        });
+        showError(null);
+      } else {
+        showError(err.message || 'Password reset failed');
+      }
     } finally {
       setLoading(false);
     }
@@ -370,6 +465,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 setMode('login-password');
                 showError(null);
                 showSuccess(null);
+                setDetectedFacilityAccount(null);
+                setDetectedExistingPatient(null);
                 setOtpSent(false);
                 setOtpCode('');
               }}
@@ -387,6 +484,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 setMode('register');
                 showError(null);
                 showSuccess(null);
+                setDetectedFacilityAccount(null);
+                setDetectedExistingPatient(null);
                 setOtpSent(false);
                 setOtpCode('');
               }}
@@ -405,13 +504,18 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
           {/* Channel selector (Phone vs Email) */}
           <div className="flex items-center gap-2 pb-1 border-b border-slate-100 text-xs">
-            <span className="text-slate-500 font-medium">Sign in using:</span>
+            <span className="text-slate-500 font-medium">{mode === 'register' ? 'Register using:' : 'Sign in using:'}</span>
             <button
               type="button"
               onClick={() => {
                 setMethod('phone');
+                if (!phone.trim()) setPhone('+254 7');
                 showError(null);
                 showSuccess(null);
+                setDetectedFacilityAccount(null);
+                setDetectedExistingPatient(null);
+                setOtpSent(false);
+                setOtpCode('');
               }}
               className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                 method === 'phone'
@@ -430,6 +534,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 setMethod('email');
                 showError(null);
                 showSuccess(null);
+                setDetectedFacilityAccount(null);
+                setDetectedExistingPatient(null);
+                setOtpSent(false);
+                setOtpCode('');
               }}
               className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                 method === 'email'
@@ -465,6 +573,41 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 className="w-full py-2.5 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
               >
                 <span>Switch to Option A: Facility / Pharmacy Login →</span>
+              </button>
+            </div>
+          )}
+
+          {/* Duplicate Customer Account Notice */}
+          {detectedExistingPatient && (
+            <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl space-y-2.5 text-xs text-slate-800 animate-in fade-in duration-200 shadow-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-amber-950">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Account Already Registered</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetectedExistingPatient(null)}
+                  className="text-amber-500 hover:text-amber-800 p-0.5 rounded cursor-pointer"
+                  title="Dismiss message"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-amber-900 leading-relaxed">{detectedExistingPatient}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login-password');
+                  setDetectedExistingPatient(null);
+                  setOtpSent(false);
+                  setOtpCode('');
+                  showError(null);
+                }}
+                className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Switch to Sign In with Your Existing Account</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
@@ -737,31 +880,63 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Mobile Phone (+254) <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="+254 712 345 678"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Email Address (Optional)
-                      </label>
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="wanjiku@domain.co.ke"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
-                      />
-                    </div>
+                    {method === 'email' ? (
+                      <>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Email Address <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="wanjiku@domain.co.ke"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Mobile Phone (+254) (Optional)
+                          </label>
+                          <input
+                            type="tel"
+                            value={phone.trim() === '+254 7' ? '' : phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="+254 712 345 678"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Mobile Phone (+254) <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="tel"
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="+254 712 345 678"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Email Address (Optional)
+                          </label>
+                          <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="wanjiku@domain.co.ke"
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -925,7 +1100,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       disabled={loading}
                       className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
                     >
-                      <span>{loading ? 'Sending OTP...' : 'Verify Mobile & Continue →'}</span>
+                      <span>
+                        {loading
+                          ? 'Checking & Sending OTP...'
+                          : method === 'email'
+                            ? 'Verify Email & Continue →'
+                            : 'Verify Mobile & Continue →'}
+                      </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>

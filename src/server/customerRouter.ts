@@ -334,21 +334,105 @@ function getCoordinatesForPharmacy(ph: any, index: number): { lat: number; lng: 
   };
 }
 
+function canonicalPhoneDigits(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.toString().trim();
+  if (!trimmed) return '';
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  if (digits.length < 9) return '';
+  // Canonicalize Kenyan numbers (07xx / 2547xx / +2547xx / 01xx / 2541xx) to 9-digit subscriber number
+  if (digits.startsWith('254') && digits.length >= 12) {
+    return digits.slice(-9);
+  }
+  if (digits.startsWith('0') && digits.length === 10) {
+    return digits.slice(1);
+  }
+  return digits.slice(-9);
+}
+
+function isSamePhoneNumber(a?: string, b?: string): boolean {
+  const ca = canonicalPhoneDigits(a);
+  const cb = canonicalPhoneDigits(b);
+  return Boolean(ca && cb && ca === cb);
+}
+
+function isStubPhoneInput(raw?: string): boolean {
+  if (!raw) return true;
+  const compact = raw.toString().trim().replace(/\s+/g, '');
+  return compact === '' || compact === '+' || compact === '+254' || compact === '+2547' || compact === '254' || compact === '2547';
+}
+
+function findCredentialConflicts(
+  users: UserSession[],
+  customerProfiles: CustomerProfile[],
+  candidate: { email?: string; phone?: string }
+):
+  | { type: 'facility'; field: string }
+  | { type: 'patient'; field: string }
+  | null {
+  const cleanEmail = (candidate.email || '').trim().toLowerCase();
+  const cleanPhone = (candidate.phone || '').trim();
+  const isSyntheticPatientEmail = cleanEmail.endsWith('@patient.afyaconnect.co.ke');
+
+  // 1. Cross-portal conflict check: Facility / Platform Staff accounts cannot be reused for Customer accounts
+  for (const u of users) {
+    if (u.role === 'patient') continue;
+    const uEmail = (u.email || '').trim().toLowerCase();
+    const emailMatch = Boolean(cleanEmail && !isSyntheticPatientEmail && uEmail && uEmail === cleanEmail);
+    const phoneMatch = Boolean(cleanPhone && u.phone && isSamePhoneNumber(u.phone, cleanPhone));
+    if (emailMatch || phoneMatch) {
+      return {
+        type: 'facility',
+        field: emailMatch && phoneMatch ? 'email address and phone number' : emailMatch ? 'email address' : 'phone number',
+      };
+    }
+  }
+
+  // 2. Existing Customer / Patient duplicate check across users & customerProfiles
+  for (const u of users) {
+    if (u.role !== 'patient') continue;
+    const uEmail = (u.email || '').trim().toLowerCase();
+    const emailMatch = Boolean(cleanEmail && !isSyntheticPatientEmail && uEmail && uEmail === cleanEmail);
+    const phoneMatch = Boolean(cleanPhone && u.phone && isSamePhoneNumber(u.phone, cleanPhone));
+    if (emailMatch || phoneMatch) {
+      return {
+        type: 'patient',
+        field: emailMatch && phoneMatch ? 'email address and phone number' : emailMatch ? 'email address' : 'phone number',
+      };
+    }
+  }
+
+  for (const cp of customerProfiles) {
+    const cpEmail = (cp.email || '').trim().toLowerCase();
+    const emailMatch = Boolean(cleanEmail && !isSyntheticPatientEmail && cpEmail && cpEmail === cleanEmail);
+    const phoneMatch = Boolean(cleanPhone && cp.phone && isSamePhoneNumber(cp.phone, cleanPhone));
+    if (emailMatch || phoneMatch) {
+      return {
+        type: 'patient',
+        field: emailMatch && phoneMatch ? 'email address and phone number' : emailMatch ? 'email address' : 'phone number',
+      };
+    }
+  }
+
+  return null;
+}
+
 // ==========================================
 // 1. CUSTOMER AUTHENTICATION & OTP
 // ==========================================
 
 /**
- * Send OTP to customer phone or email with rate limiting
+ * Send OTP to customer phone or email with rate limiting and pre-dispatch conflict checks
  */
 customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response) => {
-  const { identifier, type, purpose = 'registration' } = req.body;
+  const { identifier, type, purpose = 'registration', email, phone } = req.body;
   if (!identifier) {
     return res.status(400).json({ error: 'Phone number or email address is required.' });
   }
 
   let normalizedId = identifier.toString().trim();
-  if (type === 'phone' || normalizedId.match(/^[0-9+]/)) {
+  const isPhoneChannel = type === 'phone' || (!type && normalizedId.match(/^[0-9+]/));
+  if (isPhoneChannel) {
     const val = validateAndNormalizePhoneNumber(normalizedId);
     if (!val.valid) {
       return res.status(400).json({ error: val.error || 'Please enter a valid Kenyan phone number.' });
@@ -361,33 +445,56 @@ customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response)
     }
   }
 
-  const { users } = getCustomerCollections();
-  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+  // Validate optional companion contact fields (e.g., phone + email entered together on registration)
+  let checkEmail = isPhoneChannel ? '' : normalizedId;
+  let checkPhone = isPhoneChannel ? normalizedId : '';
 
-  // Cross-portal uniqueness rule: facility staff credentials cannot be used in Patient Portal
-  const facilityConflict = users.find((u) => {
-    if (u.role === 'patient') return false;
-    const uEmail = (u.email || '').toLowerCase();
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-    const emailMatch = uEmail === normalizedId.toLowerCase();
-    return phoneMatch || emailMatch;
+  if (email !== undefined && email !== null && email.toString().trim() !== '') {
+    const cleanOptEmail = email.toString().trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanOptEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    checkEmail = cleanOptEmail;
+  }
+
+  if (phone !== undefined && phone !== null && !isStubPhoneInput(phone.toString())) {
+    const val = validateAndNormalizePhoneNumber(phone.toString().trim());
+    if (!val.valid) {
+      return res.status(400).json({ error: val.error || 'Please enter a valid Kenyan phone number (or leave the optional phone field blank).' });
+    }
+    checkPhone = val.normalized;
+  }
+
+  const { users, customerProfiles } = getCustomerCollections();
+  const conflict = findCredentialConflicts(users, customerProfiles, {
+    email: checkEmail,
+    phone: checkPhone,
   });
 
-  if (facilityConflict) {
+  if (conflict?.type === 'facility') {
     if (purpose === 'registration') {
       return res.status(409).json({
         error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
         account_type: 'facility',
         recommended_portal: 'facility',
-      });
-    } else {
-      return res.status(403).json({
-        error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
-        account_type: 'facility',
-        recommended_portal: 'facility',
+        conflict_field: conflict.field,
       });
     }
+    return res.status(403).json({
+      error: `Access Restricted: This ${conflict.field} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
+      account_type: 'facility',
+      recommended_portal: 'facility',
+      conflict_field: conflict.field,
+    });
+  }
+
+  if (conflict?.type === 'patient' && purpose === 'registration') {
+    return res.status(409).json({
+      error: `Account Already Exists: A Customer/Patient account with this ${conflict.field} is already registered. Verification codes cannot be dispatched for an already-taken credential. Please sign in to your existing account instead.`,
+      account_type: 'patient',
+      recommended_action: 'signin',
+      conflict_field: conflict.field,
+    });
   }
 
   const now = Date.now();
@@ -541,32 +648,37 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
   let normalizedEmail = '';
   let normalizedPhone = '';
 
-  if (email) {
+  if (email && email.toString().trim() !== '') {
     normalizedEmail = email.toString().trim().toLowerCase();
   } else if (identifier && identifier.toString().includes('@')) {
     normalizedEmail = identifier.toString().trim().toLowerCase();
   }
 
-  if (phone) {
-    const val = validateAndNormalizePhoneNumber(phone);
-    if (val.valid) normalizedPhone = val.normalized;
-    else normalizedPhone = phone.toString().trim();
+  if (phone !== undefined && phone !== null && !isStubPhoneInput(phone.toString())) {
+    const val = validateAndNormalizePhoneNumber(phone.toString().trim());
+    if (!val.valid) {
+      return res.status(400).json({ error: val.error || 'Please enter a valid Kenyan phone number.' });
+    }
+    normalizedPhone = val.normalized;
   } else if (identifier && identifier.toString().match(/^[0-9+]/)) {
-    const val = validateAndNormalizePhoneNumber(identifier);
-    if (val.valid) normalizedPhone = val.normalized;
-    else normalizedPhone = identifier.toString().trim();
+    const val = validateAndNormalizePhoneNumber(identifier.toString().trim());
+    if (!val.valid) {
+      return res.status(400).json({ error: val.error || 'Please enter a valid Kenyan phone number.' });
+    }
+    normalizedPhone = val.normalized;
   }
 
-  // Graceful fallbacks so registration never fails on format errors
-  if (!normalizedPhone && normalizedEmail) {
-    normalizedPhone = '+254 700 000 000';
+  if (!normalizedEmail && !normalizedPhone) {
+    return res.status(400).json({ error: 'A valid phone number or email address is required to register.' });
   }
+
+  // Generate unique non-colliding synthetic email only for phone-only registrations; never assign a shared dummy phone like +254 700 000 000
   if (!normalizedEmail && normalizedPhone) {
     normalizedEmail = `${normalizedPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`;
   }
 
   if (!resolvedName) {
-    if (normalizedEmail) {
+    if (normalizedEmail && !normalizedEmail.endsWith('@patient.afyaconnect.co.ke')) {
       const emailUser = normalizedEmail.split('@')[0];
       resolvedName = emailUser
         .replace(/[._-]/g, ' ')
@@ -577,38 +689,26 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
   }
 
   const { users, customerProfiles, patients } = getCustomerCollections();
-  const cleanPhone = normalizedPhone.replace(/[^0-9]/g, '');
-
-  // Rule 1: Check cross-portal facility credential conflict
-  const facilityConflict = users.find((u) => {
-    if (u.role === 'patient') return false;
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-    const emailMatch = normalizedEmail && (u.email || '').toLowerCase() === normalizedEmail;
-    return phoneMatch || emailMatch;
+  const conflict = findCredentialConflicts(users, customerProfiles, {
+    email: normalizedEmail,
+    phone: normalizedPhone,
   });
 
-  if (facilityConflict) {
+  if (conflict?.type === 'facility') {
     return res.status(409).json({
       error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
       account_type: 'facility',
       recommended_portal: 'facility',
+      conflict_field: conflict.field,
     });
   }
 
-  // Rule 2: Prevent duplicate patient accounts with the same credentials
-  const duplicatePatient = users.find((u) => {
-    if (u.role !== 'patient') return false;
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-    const emailMatch = normalizedEmail && (u.email || '').toLowerCase() === normalizedEmail;
-    return phoneMatch || emailMatch;
-  });
-
-  if (duplicatePatient) {
+  if (conflict?.type === 'patient') {
     return res.status(409).json({
-      error: `Account Already Exists: A Patient account with this ${normalizedEmail ? 'email address' : 'phone number'} already exists. Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
+      error: `Account Already Exists: A Customer/Patient account with this ${conflict.field} already exists. Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
       account_type: 'patient',
+      recommended_action: 'signin',
+      conflict_field: conflict.field,
     });
   }
 
@@ -785,6 +885,10 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
     metadata: { county: newProfile.county, marketing_consent: Boolean(marketing_consent) },
   }).catch(() => {});
 
+  if (identifier) otpStore.delete(identifier.toString().trim().toLowerCase());
+  if (normalizedEmail) otpStore.delete(normalizedEmail);
+  if (normalizedPhone) otpStore.delete(normalizedPhone);
+
   res.status(201).json({
     success: true,
     message: 'Customer account created successfully.',
@@ -814,14 +918,12 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
   }
 
   const { users, customerProfiles } = getCustomerCollections();
-  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
 
   // 1. Cross-portal conflict check: reject facility staff credentials
   const facilityConflict = users.find((u) => {
     if (u.role === 'patient') return false;
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
+    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
     return phoneMatch || emailMatch;
   });
 
@@ -836,9 +938,8 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
   // 2. Find customer user account
   const patientUser = users.find((u) => {
     if (u.role !== 'patient') return false;
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
+    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
     return phoneMatch || emailMatch;
   });
 
@@ -909,9 +1010,8 @@ customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response
   // 1. Cross-portal conflict check: reject facility staff credentials
   const facilityConflict = users.find((u) => {
     if (u.role === 'patient') return false;
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && (uPhone === cleanPhone || uPhone.endsWith(cleanPhone) || cleanPhone.endsWith(uPhone));
-    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
+    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
     return phoneMatch || emailMatch;
   });
 
@@ -925,9 +1025,8 @@ customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response
 
   let matchedUser = users.find((u) => {
     if (u.role !== 'patient') return false;
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && uPhone === cleanPhone && cleanPhone.length > 5;
-    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
+    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
     return phoneMatch || emailMatch;
   });
 
@@ -939,7 +1038,7 @@ customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response
       ? normalizedId.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())
       : 'AfyaConnect Customer';
     const emailVal = normalizedId.includes('@') ? normalizedId : `${cleanPhone}@patient.afyaconnect.co.ke`;
-    const phoneVal = normalizedId.match(/^[0-9+]/) ? normalizedId : '+254 700 000 000';
+    const phoneVal = normalizedId.match(/^[0-9+]/) ? normalizedId : '';
 
     matchedUser = {
       id: userId,
@@ -1023,17 +1122,31 @@ customerRouter.post('/api/customer/auth/recover-password', (req: Request, res: R
   }
 
   const { users } = getCustomerCollections();
-  const cleanPhone = normalizedId.replace(/[^0-9]/g, '');
+
+  const facilityConflict = users.find((u) => {
+    if (u.role === 'patient') return false;
+    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
+    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    return phoneMatch || emailMatch;
+  });
+
+  if (facilityConflict) {
+    return res.status(403).json({
+      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
+      account_type: 'facility',
+      recommended_portal: 'facility',
+    });
+  }
 
   const user = users.find((u) => {
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const phoneMatch = cleanPhone && uPhone && uPhone === cleanPhone;
-    const emailMatch = (u.email || '').toLowerCase() === normalizedId.toLowerCase();
+    if (u.role !== 'patient') return false;
+    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
+    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
     return phoneMatch || emailMatch;
   });
 
   if (!user) {
-    return res.status(404).json({ error: 'No account found with this phone or email.' });
+    return res.status(404).json({ error: 'No customer account found with this phone or email.' });
   }
 
   (user as any).password = new_password;
