@@ -44,14 +44,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   inactivityLoggedOut = false,
   logoutNotice = null,
 }) => {
-  // Active door view: 'selector' | 'facility' | 'courier'
-  const [activePortalDoor, setActivePortalDoor] = useState<'selector' | 'facility' | 'courier'>('selector');
+  // Active door view: 'selector' | 'facility' | 'courier' | 'superadmin'
+  const [activePortalDoor, setActivePortalDoor] = useState<'selector' | 'facility' | 'courier' | 'superadmin'>('selector');
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activePortalDoor]);
 
-  // Facility Login state
+  // Facility / SuperAdmin Login state
   const [emailInput, setEmailInput] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('afyaconnect_remember_facility_email') || '';
@@ -73,6 +73,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [rejectionFeedback, setRejectionFeedback] = useState<string | null>(null);
   const [detectedPatientAccount, setDetectedPatientAccount] = useState<{ email: string; message: string } | null>(null);
   const [detectedCourierAccount, setDetectedCourierAccount] = useState<{ email: string; message: string } | null>(null);
+  const [detectedFacilityRedirect, setDetectedFacilityRedirect] = useState<{ email: string; message: string } | null>(null);
 
   // Courier Login state
   const [courierInput, setCourierInput] = useState(() => {
@@ -280,12 +281,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setRejectionFeedback(null);
     setDetectedPatientAccount(null);
     setDetectedCourierAccount(null);
+    setDetectedFacilityRedirect(null);
 
     try {
       const response = await api.login({
         email: emailInput,
         password: passwordInput,
-        portal_type: 'facility',
+        portal_type: activePortalDoor === 'superadmin' ? 'superadmin' : 'facility',
         rememberMe: rememberFacility,
       });
 
@@ -319,6 +321,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           message: err.message || 'This credential belongs to a Customer / Patient account. Patient credentials cannot access the Pharmacy & Facility Portal.',
         });
         setDetectedCourierAccount(null);
+        setDetectedFacilityRedirect(null);
         setLoginError(null);
         setRejectedPharmacy(null);
       } else if (err.recommended_portal === 'courier' || err.account_type === 'courier') {
@@ -327,6 +330,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           message: err.message || 'Access Restricted: Fleet Courier accounts cannot access the Pharmacy & Facility Portal. Please sign in through Option C: Fleet Courier & Rider Portal.',
         });
         setDetectedPatientAccount(null);
+        setDetectedFacilityRedirect(null);
+        setLoginError(null);
+        setRejectedPharmacy(null);
+      } else if (activePortalDoor === 'superadmin' && err.recommended_portal === 'facility') {
+        setDetectedFacilityRedirect({
+          email: emailInput,
+          message: err.message || 'Access Restricted: Pharmacy and Facility Staff accounts must sign in through Option A: Pharmacy & Facility Portal.',
+        });
+        setDetectedPatientAccount(null);
+        setDetectedCourierAccount(null);
         setLoginError(null);
         setRejectedPharmacy(null);
       } else if (err.approval_status === 'rejected' || err.can_resubmit) {
@@ -335,11 +348,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         setLoginError(null);
         setDetectedPatientAccount(null);
         setDetectedCourierAccount(null);
+        setDetectedFacilityRedirect(null);
       } else {
         setRejectedPharmacy(null);
         setRejectionFeedback(null);
         setDetectedPatientAccount(null);
         setDetectedCourierAccount(null);
+        setDetectedFacilityRedirect(null);
         setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
       }
     } finally {
@@ -394,6 +409,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setLoginError(null);
                 setDetectedPatientAccount(null);
                 setDetectedCourierAccount(null);
+                setDetectedFacilityRedirect(null);
                 setDetectedStaffAccount(null);
                 setCourierError(null);
               }}
@@ -405,16 +421,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowPrivacyModal(true)}
-            className="flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 text-slate-300 hover:text-white text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
-            aria-label="Open Privacy and Security Information"
-          >
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="hidden lg:inline">Privacy &amp; Security Information</span>
-            <span className="lg:hidden">Privacy &amp; Security</span>
-          </button>
+          {activePortalDoor !== 'superadmin' && (
+            <button
+              type="button"
+              onClick={() => {
+                setActivePortalDoor('superadmin');
+                setLoginError(null);
+                setDetectedPatientAccount(null);
+                setDetectedCourierAccount(null);
+                setDetectedFacilityRedirect(null);
+                setDetectedStaffAccount(null);
+                setCourierError(null);
+              }}
+              className="flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 hover:text-white font-semibold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+              aria-label="Open Klinik Staff Sign In"
+              title="Sign in for all activated Klinik staff, Group CEO, Finance & Platform SuperAdmin"
+            >
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Klinik Staff Sign In</span>
+              <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0 hidden sm:inline" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -440,22 +467,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
         )}
 
-        {/* VIEW 1: DEDICATED FACILITY SIGN IN PAGE (Opens in view with no scrolling required) */}
-        {activePortalDoor === 'facility' ? (
+        {/* VIEW 1: DEDICATED FACILITY OR SUPER ADMIN SIGN IN PAGE */}
+        {activePortalDoor === 'facility' || activePortalDoor === 'superadmin' ? (
           <div className="w-full max-w-lg mx-auto animate-in fade-in zoom-in-95 duration-200">
             <div className="bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl border border-slate-200">
               {/* Card Header */}
               <div className="pb-5 border-b border-slate-100 flex items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] text-red-700 font-semibold uppercase tracking-wider">
-                    <Building2 className="w-3 h-3 text-red-600" />
-                    <span>Facility portal</span>
-                  </div>
+                  {activePortalDoor === 'superadmin' ? (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-[10px] text-amber-900 font-semibold uppercase tracking-wider">
+                      <ShieldCheck className="w-3 h-3 text-amber-600" />
+                      <span>Klinik Staff &amp; Platform Governance</span>
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[10px] text-red-700 font-semibold uppercase tracking-wider">
+                      <Building2 className="w-3 h-3 text-red-600" />
+                      <span>Facility portal</span>
+                    </div>
+                  )}
                   <h2 className="text-xl font-bold tracking-tight text-slate-900">
-                    Sign in to Facility workspace
+                    {activePortalDoor === 'superadmin'
+                      ? 'Sign in to Klinik Staff Portal'
+                      : 'Sign in to Facility workspace'}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Enter authorized facility credentials (SuperAdmin, Admin, Pharmacist, Assistant).
+                    {activePortalDoor === 'superadmin'
+                      ? 'For all activated Klinik internal staff'
+                      : 'Enter authorized facility credentials (SuperAdmin, Admin, Pharmacist, Assistant).'}
                   </p>
                 </div>
                 <button
@@ -464,6 +502,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     setActivePortalDoor('selector');
                     setLoginError(null);
                     setDetectedPatientAccount(null);
+                    setDetectedFacilityRedirect(null);
                   }}
                   className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                 >
@@ -546,6 +585,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
               )}
 
+              {/* Cross-Portal Block: Facility Staff on Super Admin Door */}
+              {detectedFacilityRedirect && (
+                <div className="my-4 p-4 bg-rose-50 border-2 border-red-300 rounded-xl space-y-2.5 text-xs text-slate-800 animate-in fade-in duration-200 shadow-sm">
+                  <div className="flex items-center gap-2 font-bold text-red-950">
+                    <Building2 className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>Facility Staff Account Detected</span>
+                  </div>
+                  <div className="p-2.5 bg-white rounded-lg border border-red-200 text-red-900 text-xs font-medium leading-relaxed">
+                    {detectedFacilityRedirect.message}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePortalDoor('facility');
+                      setDetectedFacilityRedirect(null);
+                      setLoginError(null);
+                    }}
+                    className="w-full py-2.5 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                  >
+                    <span>Switch to Option A: Facility / Pharmacy Portal →</span>
+                  </button>
+                </div>
+              )}
+
               {loginError && (
                 <div className="my-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -557,7 +620,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <form onSubmit={handleFacilitySubmit} className="space-y-4 mt-5">
                 <div>
                   <label htmlFor="facility-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Registered Email Address or Staff Username
+                    {activePortalDoor === 'superadmin'
+                      ? 'Official Klinik Email or Employee ID'
+                      : 'Registered Email Address or Staff Username'}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -568,9 +633,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       onChange={(e) => {
                         setEmailInput(e.target.value);
                         if (detectedPatientAccount) setDetectedPatientAccount(null);
+                        if (detectedFacilityRedirect) setDetectedFacilityRedirect(null);
                       }}
-                      placeholder="pharmacist@pharmacy.co.ke"
-                      className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-red-600 focus:ring-2 focus:ring-red-600/20 focus:outline-none"
+                      placeholder={
+                        activePortalDoor === 'superadmin'
+                          ? 'staff@klinik.co.ke or AFYA-HQ-001'
+                          : 'pharmacist@pharmacy.co.ke'
+                      }
+                      className={`w-full min-h-[44px] pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none ${
+                        activePortalDoor === 'superadmin'
+                          ? 'focus:border-amber-600 focus:ring-amber-500/20'
+                          : 'focus:border-red-600 focus:ring-red-600/20'
+                      }`}
                       required
                       autoComplete="username"
                       autoFocus
@@ -600,9 +674,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       onChange={(e) => {
                         setPasswordInput(e.target.value);
                         if (detectedPatientAccount) setDetectedPatientAccount(null);
+                        if (detectedFacilityRedirect) setDetectedFacilityRedirect(null);
                       }}
-                      placeholder="Enter staff password"
-                      className="w-full min-h-[44px] pl-10 pr-11 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-red-600 focus:ring-2 focus:ring-red-600/20 focus:outline-none"
+                      placeholder={
+                        activePortalDoor === 'superadmin'
+                          ? 'Enter your Klinik staff password'
+                          : 'Enter staff password'
+                      }
+                      className={`w-full min-h-[44px] pl-10 pr-11 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none ${
+                        activePortalDoor === 'superadmin'
+                          ? 'focus:border-amber-600 focus:ring-amber-500/20'
+                          : 'focus:border-red-600 focus:ring-red-600/20'
+                      }`}
                       required
                       autoComplete="current-password"
                     />
@@ -625,16 +708,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500 cursor-pointer"
                   />
                   <span className="text-xs text-slate-600">
-                    Remember me on this facility device
+                    Remember me on this device
                   </span>
                 </label>
 
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full min-h-[44px] py-3 px-4 bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 disabled:opacity-60 text-white font-semibold rounded-lg transition-all shadow-md shadow-red-950/40 flex items-center justify-center gap-2 cursor-pointer text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                  className={`w-full min-h-[44px] py-3 px-4 disabled:opacity-60 font-semibold rounded-lg transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm ${
+                    activePortalDoor === 'superadmin'
+                      ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-bold shadow-amber-950/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500'
+                      : 'bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white shadow-red-950/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600'
+                  }`}
                 >
-                  <span>{isSubmitting ? 'Authenticating Staff...' : 'Sign In to Facility Workspace'}</span>
+                  <span>
+                    {isSubmitting
+                      ? 'Authenticating...'
+                      : activePortalDoor === 'superadmin'
+                        ? 'Sign In to Klinik Staff Portal'
+                        : 'Sign In to Facility Workspace'}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
@@ -642,16 +735,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               {/* Bottom Actions */}
               <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-1.5">
-                    <span>New pharmacy?</span>
-                    <button
-                      type="button"
-                      onClick={() => setIsSelfSignUpOpen(true)}
-                      className="text-red-600 hover:text-red-700 font-semibold hover:underline cursor-pointer"
-                    >
-                      Register facility →
-                    </button>
-                  </div>
+                  {activePortalDoor !== 'superadmin' && (
+                    <div className="flex items-center gap-1.5">
+                      <span>New pharmacy?</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsSelfSignUpOpen(true)}
+                        className="text-red-600 hover:text-red-700 font-semibold hover:underline cursor-pointer"
+                      >
+                        Register facility →
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -665,16 +760,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     Activate Klinik Staff Invite
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePortalDoor('selector');
-                    openCustomerAuth('login-password');
-                  }}
-                  className="text-cyan-700 hover:text-cyan-800 font-medium hover:underline cursor-pointer"
-                >
-                  Switch to Customer Portal →
-                </button>
+                {activePortalDoor === 'superadmin' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePortalDoor('facility');
+                      setLoginError(null);
+                      setDetectedFacilityRedirect(null);
+                    }}
+                    className="text-red-700 hover:text-red-800 font-medium hover:underline cursor-pointer"
+                  >
+                    Switch to Facility Portal →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivePortalDoor('selector');
+                      openCustomerAuth('login-password');
+                    }}
+                    className="text-cyan-700 hover:text-cyan-800 font-medium hover:underline cursor-pointer"
+                  >
+                    Switch to Customer Portal →
+                  </button>
+                )}
               </div>
             </div>
 

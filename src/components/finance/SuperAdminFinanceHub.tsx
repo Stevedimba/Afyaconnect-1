@@ -157,8 +157,19 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   const [consultPayRejectReason, setConsultPayRejectReason] = useState('');
   const [consultPayApproveNotes, setConsultPayApproveNotes] = useState<Record<string, string>>({});
   const [consultPayInternalNote, setConsultPayInternalNote] = useState('');
-  const [consultPayPreviewDoc, setConsultPayPreviewDoc] = useState<{ title: string; url: string; downloadUrl: string; mime?: string } | null>(null);
+  const [consultPayPreviewDoc, setConsultPayPreviewDoc] = useState<{
+    title: string;
+    url: string;
+    downloadUrl: string;
+    mime?: string;
+    submission?: ConsultationPaymentSubmission;
+  } | null>(null);
   const [consultPaySubmitting, setConsultPaySubmitting] = useState(false);
+
+  const isConsultSubmissionActionable = (status?: string) => {
+    const normalized = String(status || '').toUpperCase();
+    return normalized === 'PENDING_VERIFICATION' || normalized === 'PENDING_APPROVAL' || normalized === 'SUBMITTED';
+  };
 
   useEffect(() => {
     if (activeSubTab && activeSubTab.startsWith('finance')) {
@@ -300,6 +311,49 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   useEffect(() => {
     loadAll();
   }, []);
+
+  useEffect(() => {
+    if (subTab === 'finance:consultation_payments') {
+      refreshConsultationPayments();
+    }
+  }, [subTab]);
+
+  useEffect(() => {
+    const trySelectPendingSubmission = (detail?: { id?: string; refNumber?: string }) => {
+      let target = detail;
+      if (!target) {
+        try {
+          const raw = sessionStorage.getItem('afya_selected_consult_payment');
+          if (!raw) return;
+          target = JSON.parse(raw);
+        } catch {
+          return;
+        }
+      }
+      if (!target || (!target.id && !target.refNumber)) return;
+      const match = consultPaymentsData.submissions.find(
+        (s) =>
+          (target!.id && s.id === target!.id) ||
+          (target!.refNumber && s.booking_reference === target!.refNumber)
+      );
+      if (match) {
+        setConsultPayDetailTarget(match);
+        try {
+          sessionStorage.removeItem('afya_selected_consult_payment');
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    trySelectPendingSubmission();
+    const onSelected = (ev: Event) => {
+      const ce = ev as CustomEvent;
+      trySelectPendingSubmission(ce.detail);
+    };
+    window.addEventListener('afya-selected-consult-payment-changed', onSelected);
+    return () => window.removeEventListener('afya-selected-consult-payment-changed', onSelected);
+  }, [consultPaymentsData.submissions]);
 
   useEffect(() => {
     if (!selectedFacilityId) return;
@@ -1138,30 +1192,32 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             {settlementsData.settlements.length === 0 ? (
               <div className="p-8 text-center text-slate-500">No settlement transactions posted yet.</div>
             ) : (
-              <table className="w-full text-left">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">Ref</th>
-                    <th className="py-2.5 px-4 font-semibold">Owner</th>
-                    <th className="py-2.5 px-4 font-semibold">Source</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Net Wallet Credit</th>
-                    <th className="py-2.5 px-4 font-semibold">Release Eligible</th>
-                    <th className="py-2.5 px-4 font-semibold">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {settlementsData.settlements.map((s) => (
-                    <tr key={s.id}>
-                      <td className="py-2.5 px-4 font-mono font-bold text-slate-900">{s.settlement_ref}</td>
-                      <td className="py-2.5 px-4">{s.owner_name} ({s.owner_type})</td>
-                      <td className="py-2.5 px-4 font-mono">{s.source_type}:{s.source_id}</td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold">{fmtKes(s.net_wallet_credit_kes)}</td>
-                      <td className="py-2.5 px-4 font-mono tabular-nums">{new Date(s.release_eligible_at).toLocaleString()}</td>
-                      <td className="py-2.5 px-4 uppercase font-bold text-[11px]">{s.status.replace(/_/g, ' ')}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Ref</th>
+                      <th className="py-2.5 px-4 font-semibold">Owner</th>
+                      <th className="py-2.5 px-4 font-semibold">Source</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Net Wallet Credit</th>
+                      <th className="py-2.5 px-4 font-semibold">Release Eligible</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {settlementsData.settlements.map((s) => (
+                      <tr key={s.id}>
+                        <td className="py-2.5 px-4 font-mono font-bold text-slate-900">{s.settlement_ref}</td>
+                        <td className="py-2.5 px-4">{s.owner_name} ({s.owner_type})</td>
+                        <td className="py-2.5 px-4 font-mono">{s.source_type}:{s.source_id}</td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold">{fmtKes(s.net_wallet_credit_kes)}</td>
+                        <td className="py-2.5 px-4 font-mono tabular-nums">{new Date(s.release_eligible_at).toLocaleString()}</td>
+                        <td className="py-2.5 px-4 uppercase font-bold text-[11px]">{s.status.replace(/_/g, ' ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
@@ -1179,52 +1235,54 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
           {disputesData.disputes.length === 0 ? (
             <div className="p-8 text-center text-slate-500">No open or resolved financial disputes.</div>
           ) : (
-            <table className="w-full text-left">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 px-4 font-semibold">Dispute #</th>
-                  <th className="py-2.5 px-4 font-semibold">Facility &amp; Reason</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">Disputed Amount</th>
-                  <th className="py-2.5 px-4 font-semibold">Status</th>
-                  <th className="py-2.5 px-4 font-semibold text-right">SuperAdmin Resolution</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {disputesData.disputes.map((d) => (
-                  <tr key={d.id}>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">{d.dispute_code}</td>
-                    <td className="py-3 px-4">
-                      <span className="font-semibold text-slate-900 block">{d.facility_name}</span>
-                      <span className="text-slate-500">{d.reason}</span>
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-rose-700">
-                      {fmtKes(d.disputed_amount_kes)}
-                    </td>
-                    <td className="py-3 px-4 uppercase font-bold text-[11px]">{d.status.replace(/_/g, ' ')}</td>
-                    <td className="py-3 px-4 text-right space-x-2">
-                      {['open', 'under_review'].includes(d.status) && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleResolveDispute(d.id, 'release_to_facility')}
-                            className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold cursor-pointer"
-                          >
-                            Release to Facility
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleResolveDispute(d.id, 'refund_customer')}
-                            className="px-2.5 py-1 bg-rose-700 text-white rounded font-semibold cursor-pointer"
-                          >
-                            Refund Customer
-                          </button>
-                        </>
-                      )}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-4 font-semibold">Dispute #</th>
+                    <th className="py-2.5 px-4 font-semibold">Facility &amp; Reason</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">Disputed Amount</th>
+                    <th className="py-2.5 px-4 font-semibold">Status</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">SuperAdmin Resolution</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {disputesData.disputes.map((d) => (
+                    <tr key={d.id}>
+                      <td className="py-3 px-4 font-mono font-bold text-slate-900">{d.dispute_code}</td>
+                      <td className="py-3 px-4">
+                        <span className="font-semibold text-slate-900 block">{d.facility_name}</span>
+                        <span className="text-slate-500">{d.reason}</span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-rose-700">
+                        {fmtKes(d.disputed_amount_kes)}
+                      </td>
+                      <td className="py-3 px-4 uppercase font-bold text-[11px]">{d.status.replace(/_/g, ' ')}</td>
+                      <td className="py-3 px-4 text-right space-x-2">
+                        {['open', 'under_review'].includes(d.status) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleResolveDispute(d.id, 'release_to_facility')}
+                              className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold cursor-pointer"
+                            >
+                              Release to Facility
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleResolveDispute(d.id, 'refund_customer')}
+                              className="px-2.5 py-1 bg-rose-700 text-white rounded font-semibold cursor-pointer"
+                            >
+                              Refund Customer
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -1261,70 +1319,72 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             {withdrawalsData.withdrawals.length === 0 ? (
               <div className="p-8 text-center text-slate-500">No facility or rider withdrawal requests queued.</div>
             ) : (
-              <table className="w-full text-left">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">Ref</th>
-                    <th className="py-2.5 px-4 font-semibold">Beneficiary</th>
-                    <th className="py-2.5 px-4 font-semibold">Channel</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
-                    <th className="py-2.5 px-4 font-semibold">Status</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {withdrawalsData.withdrawals.map((w) => (
-                    <tr key={w.id}>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900">{w.withdrawal_ref}</td>
-                      <td className="py-3 px-4">{w.owner_name} ({w.owner_type})</td>
-                      <td className="py-3 px-4">{w.destination_summary}</td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold">{fmtKes(w.net_payout_kes)}</td>
-                      <td className="py-3 px-4 uppercase font-bold text-[11px]">{w.status.replace(/_/g, ' ')}</td>
-                      <td className="py-3 px-4 text-right space-x-2">
-                        {w.status === 'pending_approval' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await api.reviewWithdrawalRequest(w.id, { action: 'approve' });
-                                notify(`Approved withdrawal ${w.withdrawal_ref}`);
-                                loadAll();
-                              }}
-                              className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold cursor-pointer"
-                            >
-                              Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await api.reviewWithdrawalRequest(w.id, { action: 'reject', rejection_reason: 'Finance check rejected' });
-                                notify(`Rejected withdrawal ${w.withdrawal_ref}`);
-                                loadAll();
-                              }}
-                              className="px-2.5 py-1 bg-rose-700 text-white rounded font-semibold cursor-pointer"
-                            >
-                              Reject
-                            </button>
-                          </>
-                        )}
-                        {(w.status === 'approved_queued_for_batch' || w.status === 'batch_exported') && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await api.confirmWithdrawalPayout(w.id, `MPE-${Date.now().toString().slice(-6)}`);
-                              notify(`Confirmed payout & debited wallet for ${w.withdrawal_ref}`);
-                              loadAll();
-                            }}
-                            className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
-                          >
-                            Confirm Paid
-                          </button>
-                        )}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Ref</th>
+                      <th className="py-2.5 px-4 font-semibold">Beneficiary</th>
+                      <th className="py-2.5 px-4 font-semibold">Channel</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {withdrawalsData.withdrawals.map((w) => (
+                      <tr key={w.id}>
+                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{w.withdrawal_ref}</td>
+                        <td className="py-3 px-4">{w.owner_name} ({w.owner_type})</td>
+                        <td className="py-3 px-4">{w.destination_summary}</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold">{fmtKes(w.net_payout_kes)}</td>
+                        <td className="py-3 px-4 uppercase font-bold text-[11px]">{w.status.replace(/_/g, ' ')}</td>
+                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          {w.status === 'pending_approval' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await api.reviewWithdrawalRequest(w.id, { action: 'approve' });
+                                  notify(`Approved withdrawal ${w.withdrawal_ref}`);
+                                  loadAll();
+                                }}
+                                className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await api.reviewWithdrawalRequest(w.id, { action: 'reject', rejection_reason: 'Finance check rejected' });
+                                  notify(`Rejected withdrawal ${w.withdrawal_ref}`);
+                                  loadAll();
+                                }}
+                                className="px-2.5 py-1 bg-rose-700 text-white rounded font-semibold cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          {(w.status === 'approved_queued_for_batch' || w.status === 'batch_exported') && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.confirmWithdrawalPayout(w.id, `MPE-${Date.now().toString().slice(-6)}`);
+                                notify(`Confirmed payout & debited wallet for ${w.withdrawal_ref}`);
+                                loadAll();
+                              }}
+                              className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
+                            >
+                              Confirm Paid
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
 
@@ -1428,51 +1488,53 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             {invoicesData.submissions.length === 0 ? (
               <div className="p-6 text-center text-slate-500">No facility payment proof submissions yet.</div>
             ) : (
-              <table className="w-full text-left">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">Submission</th>
-                    <th className="py-2.5 px-4 font-semibold">Facility &amp; Invoice</th>
-                    <th className="py-2.5 px-4 font-semibold">External Ref</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Submitted KES</th>
-                    <th className="py-2.5 px-4 font-semibold">Status</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Verify &amp; Allocate</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {invoicesData.submissions.map((sub) => (
-                    <tr key={sub.id}>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900">{sub.submission_ref}</td>
-                      <td className="py-3 px-4">
-                        {sub.facility_name} · <span className="font-mono">{sub.invoice_number}</span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-700">{sub.external_payment_ref}</td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold">
-                        {fmtKes(sub.submitted_amount_kes)}
-                      </td>
-                      <td className="py-3 px-4 uppercase font-bold text-[11px]">{sub.status.replace(/_/g, ' ')}</td>
-                      <td className="py-3 px-4 text-right">
-                        {sub.status !== 'verified_and_allocated' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVerifyModalSub(sub);
-                              setVerifyDraft({
-                                action: 'verify_and_allocate',
-                                verified_amount_kes: String(sub.submitted_amount_kes),
-                                notes: '',
-                              });
-                            }}
-                            className="px-3 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
-                          >
-                            Review &amp; Allocate
-                          </button>
-                        )}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-4 font-semibold">Submission</th>
+                      <th className="py-2.5 px-4 font-semibold">Facility &amp; Invoice</th>
+                      <th className="py-2.5 px-4 font-semibold">External Ref</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Submitted KES</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Verify &amp; Allocate</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {invoicesData.submissions.map((sub) => (
+                      <tr key={sub.id}>
+                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{sub.submission_ref}</td>
+                        <td className="py-3 px-4">
+                          {sub.facility_name} · <span className="font-mono">{sub.invoice_number}</span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-700">{sub.external_payment_ref}</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold">
+                          {fmtKes(sub.submitted_amount_kes)}
+                        </td>
+                        <td className="py-3 px-4 uppercase font-bold text-[11px]">{sub.status.replace(/_/g, ' ')}</td>
+                        <td className="py-3 px-4 text-right">
+                          {sub.status !== 'verified_and_allocated' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVerifyModalSub(sub);
+                                setVerifyDraft({
+                                  action: 'verify_and_allocate',
+                                  verified_amount_kes: String(sub.submitted_amount_kes),
+                                  notes: '',
+                                });
+                              }}
+                              className="px-3 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              Review &amp; Allocate
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
@@ -1792,19 +1854,12 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-3 px-3">Booking Ref</th>
-                  <th className="py-3 px-3">Client</th>
-                  <th className="py-3 px-3">Practitioner</th>
-                  <th className="py-3 px-3">Professional Centre</th>
-                  <th className="py-3 px-3">Service</th>
-                  <th className="py-3 px-3">Channel</th>
-                  <th className="py-3 px-3">Method</th>
-                  <th className="py-3 px-3">Transaction Code</th>
-                  <th className="py-3 px-3">Payment Phone</th>
-                  <th className="py-3 px-3">Amount</th>
-                  <th className="py-3 px-3">Submitted At</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3 text-right">Actions</th>
+                  <th className="py-3 px-3">Booking &amp; Client</th>
+                  <th className="py-3 px-3">Practitioner &amp; Centre</th>
+                  <th className="py-3 px-3">Consultation Service</th>
+                  <th className="py-3 px-3">Payment Details</th>
+                  <th className="py-3 px-3">Amount &amp; Status</th>
+                  <th className="py-3 px-3 text-right sticky right-0 bg-slate-50">SuperAdmin Decision</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1812,103 +1867,133 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   (s) => consultPayStatusFilter === 'ALL' || s.status === consultPayStatusFilter
                 ).length === 0 ? (
                   <tr>
-                    <td colSpan={13} className="py-10 text-center text-slate-500">
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
                       No consultation payment submissions match the selected status filter.
                     </td>
                   </tr>
                 ) : (
                   consultPaymentsData.submissions
                     .filter((s) => consultPayStatusFilter === 'ALL' || s.status === consultPayStatusFilter)
-                    .map((sub) => (
-                      <tr key={sub.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
-                          {sub.booking_reference}
-                        </td>
-                        <td className="py-3 px-3 text-slate-800">{sub.customer_name}</td>
-                        <td className="py-3 px-3 text-slate-700">{sub.professional_name}</td>
-                        <td className="py-3 px-3 text-slate-700">{sub.facility_name}</td>
-                        <td className="py-3 px-3 text-slate-700">{sub.service_name}</td>
-                        <td className="py-3 px-3 uppercase text-[11px] font-semibold text-slate-600">
-                          {sub.consultation_mode}
-                        </td>
-                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{sub.payment_method}</td>
-                        <td className="py-3 px-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                          {sub.transaction_reference}
-                        </td>
-                        <td className="py-3 px-3 font-mono text-slate-700 whitespace-nowrap">
-                          {sub.payment_phone || '—'}
-                        </td>
-                        <td className="py-3 px-3 font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
-                          {fmtKes(sub.amount_kes)}
-                        </td>
-                        <td className="py-3 px-3 font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
-                          {sub.submitted_at.slice(0, 16).replace('T', ' ')}
-                        </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <span
-                            className={`font-bold uppercase text-[11px] ${
-                              sub.status === 'VERIFIED'
-                                ? 'text-emerald-700'
-                                : sub.status === 'REJECTED'
-                                ? 'text-rose-700'
-                                : 'text-amber-700'
-                            }`}
-                          >
-                            {sub.status === 'PENDING_VERIFICATION' ? 'Pending Verification' : sub.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-right">
-                          <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => setConsultPayDetailTarget(sub)}
-                              className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    .map((sub) => {
+                      const canAct = isConsultSubmissionActionable(sub.status);
+                      return (
+                        <tr
+                          key={sub.id}
+                          onClick={() => setConsultPayDetailTarget(sub)}
+                          className="group hover:bg-slate-50/80 cursor-pointer transition-colors"
+                        >
+                          <td className="py-3 px-3 align-top">
+                            <p className="font-mono font-bold text-slate-900 whitespace-nowrap">
+                              {sub.booking_reference}
+                            </p>
+                            <p className="text-slate-800 font-medium mt-0.5">{sub.customer_name}</p>
+                            <p className="font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                              {sub.payment_phone || '—'}
+                            </p>
+                          </td>
+                          <td className="py-3 px-3 align-top">
+                            <p className="font-semibold text-slate-900">{sub.professional_name}</p>
+                            <p className="text-slate-600 mt-0.5">{sub.facility_name}</p>
+                            <p className="font-mono tabular-nums text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">
+                              {sub.submitted_at.slice(0, 16).replace('T', ' ')}
+                            </p>
+                          </td>
+                          <td className="py-3 px-3 align-top max-w-[200px]">
+                            <p className="text-slate-800 font-medium leading-snug">{sub.service_name}</p>
+                            <p className="text-[11px] text-slate-500 uppercase font-semibold mt-0.5">
+                              {sub.consultation_mode}
+                              {sub.scheduled_date ? ` · ${sub.scheduled_date}` : ''}
+                            </p>
+                          </td>
+                          <td className="py-3 px-3 align-top">
+                            <p className="font-mono font-bold text-slate-900 whitespace-nowrap">
+                              {sub.transaction_reference}
+                            </p>
+                            <p className="text-slate-600 mt-0.5 whitespace-nowrap">
+                              {sub.payment_method.replace(/_/g, ' ')}
+                            </p>
+                          </td>
+                          <td className="py-3 px-3 align-top">
+                            <p className="font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                              {fmtKes(sub.amount_kes)}
+                            </p>
+                            <p
+                              className={`font-bold uppercase text-[11px] mt-0.5 whitespace-nowrap ${
+                                sub.status === 'VERIFIED'
+                                  ? 'text-emerald-700'
+                                  : sub.status === 'REJECTED'
+                                  ? 'text-rose-700'
+                                  : 'text-amber-700'
+                              }`}
                             >
-                              Details
-                            </button>
-                            {sub.signed_attachment_preview_url && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setConsultPayPreviewDoc({
-                                    title: `${sub.booking_reference} · ${sub.payment_method} Proof`,
-                                    url: sub.signed_attachment_preview_url!,
-                                    downloadUrl: sub.signed_attachment_download_url || sub.signed_attachment_preview_url!,
-                                    mime: sub.attachment_mime,
-                                  })
-                                }
-                                className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                              >
-                                Proof
-                              </button>
+                              {sub.status === 'PENDING_VERIFICATION' ? 'Pending Verification' : sub.status}
+                            </p>
+                            {sub.receipt_number && (
+                              <p className="font-mono text-[10px] text-emerald-700 whitespace-nowrap">
+                                {sub.receipt_number}
+                              </p>
                             )}
-                            {sub.status === 'PENDING_VERIFICATION' && (
-                              <>
+                          </td>
+                          <td
+                            className="py-3 px-3 text-right align-top sticky right-0 bg-white group-hover:bg-slate-50"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex flex-col items-end gap-1.5">
+                              {canAct && (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={consultPaySubmitting}
+                                    onClick={() => handleApproveConsultationPayment(sub)}
+                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                  >
+                                    Confirm Payment
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={consultPaySubmitting}
+                                    onClick={() => {
+                                      setConsultPayRejectTarget(sub);
+                                      setConsultPayRejectReason('');
+                                    }}
+                                    className="px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-md font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              )}
+                              <div className="inline-flex items-center gap-1.5">
+                                {sub.signed_attachment_preview_url && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConsultPayPreviewDoc({
+                                        title: `${sub.booking_reference} · ${sub.payment_method} Proof`,
+                                        url: sub.signed_attachment_preview_url!,
+                                        downloadUrl:
+                                          sub.signed_attachment_download_url || sub.signed_attachment_preview_url!,
+                                        mime: sub.attachment_mime,
+                                        submission: sub,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    Verify Proof
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  disabled={consultPaySubmitting}
-                                  onClick={() => handleApproveConsultationPayment(sub)}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                  onClick={() => setConsultPayDetailTarget(sub)}
+                                  className="px-2.5 py-1 border border-slate-300 text-slate-700 hover:bg-slate-100 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0"
                                 >
-                                  Approve Payment
+                                  Details
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={consultPaySubmitting}
-                                  onClick={() => {
-                                    setConsultPayRejectTarget(sub);
-                                    setConsultPayRejectReason('');
-                                  }}
-                                  className="px-2.5 py-1 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded font-semibold cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                                >
-                                  Reject
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                 )}
               </tbody>
             </table>
@@ -2056,6 +2141,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                           consultPayDetailTarget.signed_attachment_download_url ||
                           consultPayDetailTarget.signed_attachment_preview_url!,
                         mime: consultPayDetailTarget.attachment_mime,
+                        submission: consultPayDetailTarget,
                       })
                     }
                     className="px-3 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
@@ -2073,7 +2159,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               </div>
             )}
 
-            {consultPayDetailTarget.status === 'PENDING_VERIFICATION' && (
+            {isConsultSubmissionActionable(consultPayDetailTarget.status) && (
               <div className="border-t border-slate-200 pt-3 flex flex-col sm:flex-row sm:items-center gap-2">
                 <input
                   type="text"
@@ -2088,17 +2174,18 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   type="button"
                   disabled={consultPaySubmitting}
                   onClick={() => handleApproveConsultationPayment(consultPayDetailTarget)}
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
                 >
-                  Approve Payment
+                  Confirm &amp; Approve Payment
                 </button>
                 <button
                   type="button"
+                  disabled={consultPaySubmitting}
                   onClick={() => {
                     setConsultPayRejectTarget(consultPayDetailTarget);
                     setConsultPayRejectReason('');
                   }}
-                  className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
                 >
                   Reject Payment
                 </button>
@@ -2237,8 +2324,43 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               <iframe
                 title={consultPayPreviewDoc.title}
                 src={consultPayPreviewDoc.url}
-                className="w-full h-[70vh] border border-slate-200 rounded-lg"
+                className="w-full h-[65vh] border border-slate-200 rounded-lg"
               />
+            )}
+            {consultPayPreviewDoc.submission && isConsultSubmissionActionable(consultPayPreviewDoc.submission.status) && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+                <span className="text-slate-600">
+                  Ref <strong className="font-mono text-slate-900">{consultPayPreviewDoc.submission.transaction_reference}</strong> ·{' '}
+                  <strong className="font-mono text-slate-900">{fmtKes(consultPayPreviewDoc.submission.amount_kes)}</strong>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={consultPaySubmitting}
+                    onClick={() => {
+                      const target = consultPayPreviewDoc.submission!;
+                      setConsultPayPreviewDoc(null);
+                      setConsultPayRejectTarget(target);
+                      setConsultPayRejectReason('');
+                    }}
+                    className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    Reject Payment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={consultPaySubmitting}
+                    onClick={async () => {
+                      const target = consultPayPreviewDoc.submission!;
+                      setConsultPayPreviewDoc(null);
+                      await handleApproveConsultationPayment(target);
+                    }}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    Confirm &amp; Approve Payment
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>

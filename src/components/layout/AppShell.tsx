@@ -1687,7 +1687,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         )}
 
         {/* MAIN WORKSPACE AREA */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden">
           {accessDeniedBanner && (
             <div className="mb-5 p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-rose-900">
               <div className="flex items-center gap-2.5 text-xs font-semibold">

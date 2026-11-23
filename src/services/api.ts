@@ -2680,7 +2680,7 @@ export const api = {
     email: string;
     password?: string;
     simulate_first_login?: boolean;
-    portal_type?: 'facility' | 'patient' | 'courier';
+    portal_type?: 'facility' | 'patient' | 'courier' | 'superadmin';
     rememberMe?: boolean;
   }): Promise<{
     user?: UserSession;

@@ -377,6 +377,20 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       // 4. Consultation Payments / Finance Withdrawals / Other tabs
       if (normalizedTarget) {
+        if (
+          (normalizedTarget === 'consultation_payments' ||
+            normalizedTarget === 'finance:consultation_payments' ||
+            notifType === 'consultation_payment_verification') &&
+          (refId || refNumber)
+        ) {
+          try {
+            const payTarget = { id: refId, refNumber };
+            sessionStorage.setItem('afya_selected_consult_payment', JSON.stringify(payTarget));
+            window.dispatchEvent(new CustomEvent('afya-selected-consult-payment-changed', { detail: payTarget }));
+          } catch {
+            // ignore
+          }
+        }
         setInternalTab(normalizedTarget);
         if (onTabChange) onTabChange(normalizedTarget);
         try {

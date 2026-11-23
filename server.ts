@@ -818,12 +818,21 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     );
   });
 
+  const PLATFORM_SUPERADMIN_PORTAL_ROLES = new Set([
+    'superadmin',
+    'klinik_group_ceo',
+    'klinik_internal_staff',
+    'finance_officer',
+  ]);
+
   let matchedUser: UserSession | undefined =
     (portalType === 'courier'
       ? matchingUsers.find((u) => u.role === 'courier')
       : portalType === 'patient'
         ? matchingUsers.find((u) => u.role === 'patient')
-        : matchingUsers.find((u) => u.role !== 'patient' && u.role !== 'courier')) || matchingUsers[0];
+        : portalType === 'superadmin'
+          ? matchingUsers.find((u) => PLATFORM_SUPERADMIN_PORTAL_ROLES.has(u.role))
+          : matchingUsers.find((u) => u.role !== 'patient' && u.role !== 'courier')) || matchingUsers[0];
 
   // Fallback for Courier Portal: resolve via courierProfiles (e.g., Rider ID / courier_id_code / phone)
   if (!matchedUser && portalType === 'courier') {
@@ -1041,6 +1050,39 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       error: errorMsg,
       account_type: matchedUser.role,
       recommended_portal: matchedUser.role === 'patient' ? 'patient' : 'facility',
+    });
+  }
+
+  // Rule 4: Klinik Staff & Executive Governance Portal admits activated Klinik staff & platform governance roles only
+  if (portalType === 'superadmin' && !PLATFORM_SUPERADMIN_PORTAL_ROLES.has(matchedUser.role)) {
+    logAuditEvent(
+      matchedUser.pharmacy_id || 'klinik_platform',
+      matchedUser.id,
+      matchedUser.name,
+      matchedUser.role,
+      'ACCESS_BLOCKED',
+      'medium',
+      `Blocked ${matchedUser.role} account ${matchedUser.email} from Klinik Staff portal`
+    );
+
+    if (matchedUser.role === 'patient') {
+      return res.status(403).json({
+        error: 'Access Restricted: Customer / Patient accounts cannot sign in to the Klinik Staff Portal. Please use Option B: Customer & Patient Portal.',
+        account_type: 'patient',
+        recommended_portal: 'patient',
+      });
+    }
+    if (matchedUser.role === 'courier') {
+      return res.status(403).json({
+        error: 'Access Restricted: Fleet Courier accounts cannot sign in to the Klinik Staff Portal. Please use Option C: Fleet Courier & Rider Portal.',
+        account_type: 'courier',
+        recommended_portal: 'courier',
+      });
+    }
+    return res.status(403).json({
+      error: 'Access Restricted: Pharmacy and Facility Staff accounts must sign in through Option A: Pharmacy & Facility Portal.',
+      account_type: matchedUser.role,
+      recommended_portal: 'facility',
     });
   }
 

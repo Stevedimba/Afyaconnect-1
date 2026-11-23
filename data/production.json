@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-22T06:12:37.724Z",
+  "last_updated_at": "2026-11-23T04:06:32.658Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2044,7 +2044,7 @@
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
       "employee_id": "AFYA-HQ-001",
       "must_change_password": false,
-      "last_login": "2026-11-22T06:12:37.471Z",
+      "last_login": "2026-11-23T04:06:32.411Z",
       "temp_password": "DatalinK123*"
     },
     {
@@ -3392,6 +3392,58 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-1795406792457-159",
+      "pharmacy_id": "all",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-courier-peter",
+      "user_name": "Peter Mwangi",
+      "user_role": "courier",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked courier account rider@bodamed.co.ke from SuperAdmin governance portal",
+      "timestamp": "2026-11-23T04:06:32.457Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795406792453-992",
+      "pharmacy_id": "all",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-cust-1793767847520",
+      "user_name": "Faith Wanjiru",
+      "user_role": "patient",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked patient account faith.patient2026@gmail.com from SuperAdmin governance portal",
+      "timestamp": "2026-11-23T04:06:32.453Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795406792445-716",
+      "pharmacy_id": "pharmacy-1791962027266-876",
+      "pharmacy_name": "Nairobi Central Care Pharmacy",
+      "user_id": "user-admin-1791962027267-464",
+      "user_name": "Dr. Beatrice Wanjiku",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Blocked admin account beatrice@carepharmacy.co.ke from SuperAdmin governance portal",
+      "timestamp": "2026-11-23T04:06:32.445Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795406792422-94",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-23T04:06:32.422Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1795327957524-751",
       "pharmacy_id": "klinik_platform",
@@ -23135,7 +23187,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-22T06:11:57.116Z"
+      "updated_at": "2026-11-23T04:06:26.647Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -23193,7 +23245,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-22T06:11:57.116Z"
+      "updated_at": "2026-11-23T04:06:26.647Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
