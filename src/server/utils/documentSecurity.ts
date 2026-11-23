@@ -5,9 +5,16 @@ const DOC_SIGNING_SECRET =
   process.env.AFYACONNECT_DOC_SIGNING_SECRET || 'afyaconnect-odpc-doc-hmac-2026-key';
 
 export interface SignedDocClaims {
-  docType: 'credential' | 'prescription_pdf' | 'payment_attachment';
+  docType:
+    | 'credential'
+    | 'prescription_pdf'
+    | 'payment_attachment'
+    | 'clinical_document_pdf'
+    | 'clinical_result_file'
+    | 'referral_attachment';
   docId: string;
   userId: string;
+  subId?: string;
   exp: number;
 }
 
@@ -15,12 +22,14 @@ export function createSignedDocToken(params: {
   docType: SignedDocClaims['docType'];
   docId: string;
   userId: string;
+  subId?: string;
   ttlSeconds?: number;
 }): string {
   const payload: SignedDocClaims = {
     docType: params.docType,
     docId: params.docId,
     userId: params.userId,
+    ...(params.subId ? { subId: params.subId } : {}),
     exp: Math.floor(Date.now() / 1000) + (params.ttlSeconds || 900),
   };
   const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -99,6 +108,111 @@ export function validateAttachmentPayload(params: {
     };
   }
   return { valid: true, sizeBytes };
+}
+
+/**
+ * Strict validator for patient-submitted / partner clinical result uploads.
+ * Enforces allowed types (PDF, JPG, JPEG, PNG), path-traversal hygiene, max 15MB,
+ * valid base64 encoding, and genuine file magic-byte signatures so corrupted or
+ * disguised files are cleanly rejected.
+ */
+export function validateClinicalResultFileUpload(params: {
+  file_name?: string;
+  mime_type?: string;
+  data_base64?: string;
+  maxBytes?: number;
+}): { valid: true; normalizedMime: string; sizeBytes: number; cleanBase64: string } | { valid: false; error: string } {
+  const maxBytes = params.maxBytes || 15 * 1024 * 1024;
+  const fileName = String(params.file_name || '').trim();
+  if (!fileName) {
+    return { valid: false, error: 'File name is required.' };
+  }
+  if (fileName.includes('..') || fileName.includes('/') || fileName.includes('\\')) {
+    return { valid: false, error: `Invalid filename "${fileName}".` };
+  }
+
+  const lower = fileName.toLowerCase();
+  const allowedExts = ['.pdf', '.jpg', '.jpeg', '.png'];
+  if (!allowedExts.some((ext) => lower.endsWith(ext))) {
+    return {
+      valid: false,
+      error: `Unsupported file type for "${fileName}". Only PDF, JPG, JPEG, and PNG files are accepted.`,
+    };
+  }
+
+  const allowedMimes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
+  const rawMime = String(params.mime_type || '').toLowerCase().trim();
+  if (rawMime && !allowedMimes.includes(rawMime)) {
+    return {
+      valid: false,
+      error: `Unsupported MIME type "${rawMime}". Only PDF, JPG, JPEG, and PNG files are accepted.`,
+    };
+  }
+
+  let rawData = String(params.data_base64 || '').trim();
+  if (!rawData) {
+    return { valid: false, error: `Uploaded file "${fileName}" appears empty or unreadable.` };
+  }
+
+  let detectedMime = rawMime;
+  if (rawData.startsWith('data:')) {
+    const match = rawData.match(/^data:([^;]+);base64,(.+)$/s);
+    if (!match) {
+      return { valid: false, error: `Uploaded file "${fileName}" is corrupted (malformed data URI).` };
+    }
+    const headerMime = match[1].toLowerCase().trim();
+    if (!allowedMimes.includes(headerMime)) {
+      return { valid: false, error: `Unsupported embedded format "${headerMime}" for "${fileName}".` };
+    }
+    detectedMime = headerMime;
+    rawData = match[2].trim();
+  }
+
+  // Validate strict base64 characters & decode
+  const cleanedB64 = rawData.replace(/\s+/g, '');
+  if (!cleanedB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedB64) || cleanedB64.length % 4 !== 0) {
+    return { valid: false, error: `File "${fileName}" appears corrupted or is not valid binary data.` };
+  }
+
+  const buf = Buffer.from(cleanedB64, 'base64');
+  if (buf.length < 8) {
+    return { valid: false, error: `File "${fileName}" is too small or corrupted.` };
+  }
+  if (buf.length > maxBytes) {
+    return {
+      valid: false,
+      error: `File "${fileName}" exceeds the maximum ${Math.round(maxBytes / (1024 * 1024))}MB limit.`,
+    };
+  }
+
+  // Magic byte verification
+  const isPdf = buf.subarray(0, 5).toString('ascii') === '%PDF-';
+  const isJpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+
+  if (lower.endsWith('.pdf')) {
+    if (!isPdf) {
+      return { valid: false, error: `File "${fileName}" is not a valid or intact PDF document.` };
+    }
+    detectedMime = 'application/pdf';
+  } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+    if (!isJpg) {
+      return { valid: false, error: `File "${fileName}" is not a valid or intact JPEG image.` };
+    }
+    detectedMime = 'image/jpeg';
+  } else if (lower.endsWith('.png')) {
+    if (!isPng) {
+      return { valid: false, error: `File "${fileName}" is not a valid or intact PNG image.` };
+    }
+    detectedMime = 'image/png';
+  }
+
+  return {
+    valid: true,
+    normalizedMime: detectedMime || 'application/pdf',
+    sizeBytes: buf.length,
+    cleanBase64: cleanedB64,
+  };
 }
 
 function pdfEscape(str: string): string {

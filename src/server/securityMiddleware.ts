@@ -93,6 +93,7 @@ export function securityHeadersMiddleware(req: Request, res: Response, next: Nex
     '/api/patients',
     '/api/prescriptions',
     '/api/clinical',
+    '/api/clinical-continuity',
     '/api/vitals',
     '/api/customer',
     '/api/courier',

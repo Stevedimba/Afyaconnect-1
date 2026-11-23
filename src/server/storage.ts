@@ -176,6 +176,16 @@ import {
   CeoDepartmentBudget,
   CeoEnterpriseRiskItem,
   CeoAuditLog,
+  ClinicalDocumentRecord,
+  ClinicalPrescriptionRecord,
+  ClinicalLaboratoryRequestRecord,
+  ClinicalSpecialistReferralRecord,
+  ReferralSubmissionRecord,
+  ReferralFacilityResponseRecord,
+  ClinicalResultsUploadRecord,
+  PractitionerResultsReviewRecord,
+  ClinicalDocumentAccessLogRecord,
+  DocumentNotificationRecord,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -426,6 +436,16 @@ export interface DatabaseState {
   ceoDepartmentBudgets?: CeoDepartmentBudget[];
   ceoEnterpriseRisks?: CeoEnterpriseRiskItem[];
   ceoAuditLogs?: CeoAuditLog[];
+  clinicalDocuments?: ClinicalDocumentRecord[];
+  clinicalPrescriptions?: ClinicalPrescriptionRecord[];
+  clinicalLaboratoryRequests?: ClinicalLaboratoryRequestRecord[];
+  clinicalSpecialistReferrals?: ClinicalSpecialistReferralRecord[];
+  referralSubmissions?: ReferralSubmissionRecord[];
+  referralFacilityResponses?: ReferralFacilityResponseRecord[];
+  clinicalResultsUploads?: ClinicalResultsUploadRecord[];
+  practitionerResultsReviews?: PractitionerResultsReviewRecord[];
+  clinicalDocumentAccessLogs?: ClinicalDocumentAccessLogRecord[];
+  documentNotifications?: DocumentNotificationRecord[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -683,6 +703,16 @@ class StorageManager {
       ceoDepartmentBudgets: [],
       ceoEnterpriseRisks: [],
       ceoAuditLogs: [],
+      clinicalDocuments: [],
+      clinicalPrescriptions: [],
+      clinicalLaboratoryRequests: [],
+      clinicalSpecialistReferrals: [],
+      referralSubmissions: [],
+      referralFacilityResponses: [],
+      clinicalResultsUploads: [],
+      practitionerResultsReviews: [],
+      clinicalDocumentAccessLogs: [],
+      documentNotifications: [],
     };
   }
 
@@ -851,6 +881,16 @@ class StorageManager {
       ceoDepartmentBudgets: [],
       ceoEnterpriseRisks: [],
       ceoAuditLogs: [],
+      clinicalDocuments: [],
+      clinicalPrescriptions: [],
+      clinicalLaboratoryRequests: [],
+      clinicalSpecialistReferrals: [],
+      referralSubmissions: [],
+      referralFacilityResponses: [],
+      clinicalResultsUploads: [],
+      practitionerResultsReviews: [],
+      clinicalDocumentAccessLogs: [],
+      documentNotifications: [],
     };
   }
 
@@ -1139,6 +1179,16 @@ class StorageManager {
         if (!this.state.ceoDepartmentBudgets) this.state.ceoDepartmentBudgets = [];
         if (!this.state.ceoEnterpriseRisks) this.state.ceoEnterpriseRisks = [];
         if (!this.state.ceoAuditLogs) this.state.ceoAuditLogs = [];
+        if (!this.state.clinicalDocuments) this.state.clinicalDocuments = [];
+        if (!this.state.clinicalPrescriptions) this.state.clinicalPrescriptions = [];
+        if (!this.state.clinicalLaboratoryRequests) this.state.clinicalLaboratoryRequests = [];
+        if (!this.state.clinicalSpecialistReferrals) this.state.clinicalSpecialistReferrals = [];
+        if (!this.state.referralSubmissions) this.state.referralSubmissions = [];
+        if (!this.state.referralFacilityResponses) this.state.referralFacilityResponses = [];
+        if (!this.state.clinicalResultsUploads) this.state.clinicalResultsUploads = [];
+        if (!this.state.practitionerResultsReviews) this.state.practitionerResultsReviews = [];
+        if (!this.state.clinicalDocumentAccessLogs) this.state.clinicalDocumentAccessLogs = [];
+        if (!this.state.documentNotifications) this.state.documentNotifications = [];
 
         // Idempotent migration: preserve existing departments and add missing defaults (Technology & Product, HR & Admin)
         const depts = (this.state.klinikDepartments ??= []);

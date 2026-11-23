@@ -125,6 +125,7 @@ import { klinikInternalRouter } from './src/server/rbac/klinikInternalRouter.ts'
 import { klinikInternalEngine } from './src/server/rbac/KlinikInternalEngine.ts';
 import { groupCeoRouter } from './src/server/rbac/groupCeoRouter.ts';
 import { groupCeoEngine } from './src/server/rbac/GroupCeoEngine.ts';
+import { clinicalContinuityRouter } from './src/server/clinicalContinuityRouter.ts';
 import { validateStrongPassword } from './src/data/defaultKlinikInternal.ts';
 import {
   allocateVerifiedPaymentToWallet,
@@ -649,6 +650,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const blockedForCeo =
     req.path.startsWith('/api/tickets') ||
     req.path.startsWith('/api/consultations') ||
+    req.path.startsWith('/api/clinical-continuity') ||
     req.path.startsWith('/api/centre/') ||
     req.path.startsWith('/api/system/backups') ||
     req.path === '/api/system/vulnerability-register' ||
@@ -735,6 +737,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     PUBLIC_SERVER_API_EXACT.has(req.path) ||
     req.path.startsWith('/api/webhooks/') ||
     req.path.startsWith('/api/documents/signed/') ||
+    req.path.startsWith('/api/clinical-continuity/signed/') ||
     req.path.startsWith('/api/public/professionals/') ||
     /^\/api\/customer\/pharmacies\/[^/]+\/inventory$/.test(req.path) ||
     (req.path === '/api/delivery-pricing' && req.method === 'GET') ||
@@ -755,6 +758,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
 });
 
 app.use(customerRouter);
+app.use(clinicalContinuityRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)

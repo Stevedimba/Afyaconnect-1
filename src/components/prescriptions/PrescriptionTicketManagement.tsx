@@ -56,6 +56,7 @@ import {
 import { api } from '../../services/api';
 import { useDebounce } from '../../hooks/useDebounce';
 import { SkeletonTable } from '../common/SkeletonLoader';
+import { PartnerDocumentQrVerifierCard } from '../clinical/ClinicalDocumentQrBadge';
 
 interface PrescriptionTicketManagementProps {
   currentUser: UserSession;
@@ -899,6 +900,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
 
   return (
     <div className="space-y-6">
+      {!isSuperAdmin && <PartnerDocumentQrVerifierCard />}
+
       {/* 1. TOP PROMINENT "NEW TICKET" ALERT BANNER */}
       {newUnreadTickets.length > 0 && (
         <div className="bg-gradient-to-r from-red-600 via-rose-600 to-red-700 rounded-2xl p-4 sm:p-5 text-white shadow-xl shadow-red-950/20 border border-red-500 animate-in fade-in slide-in-from-top-2 duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

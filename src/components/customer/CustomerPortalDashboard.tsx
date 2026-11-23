@@ -45,6 +45,7 @@ import { CustomerPaymentsView } from './CustomerPaymentsView';
 import { CustomerNotificationsView } from './CustomerNotificationsView';
 import { CustomerProfileView } from './CustomerProfileView';
 import { CustomerHelpView } from './CustomerHelpView';
+import { CustomerClinicalDocumentsView } from './CustomerClinicalDocumentsView';
 
 export interface CustomerNavOptions {
   rxMode?: 'upload' | 'history';
@@ -228,6 +229,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
       title: 'HEALTHCARE SERVICES',
       items: [
         { id: 'order-medicine', label: 'Order Medicine', icon: <Pill className="w-4 h-4 shrink-0" /> },
+        { id: 'clinical_documents', label: 'My Clinical Documents', icon: <FileText className="w-4 h-4 shrink-0" /> },
         { id: 'prescriptions', label: 'My Prescriptions', icon: <Upload className="w-4 h-4 shrink-0" /> },
         { id: 'appointments', label: 'Appointments', icon: <Calendar className="w-4 h-4 shrink-0" /> },
         { id: 'my-consultations', label: 'My Consultations', icon: <Stethoscope className="w-4 h-4 shrink-0" /> },
@@ -733,6 +735,14 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             allPharmacies={allPharmacies}
             onSelectPharmacy={setSelectedPharmacy}
             onNavigate={navigateCustomer}
+          />
+        )}
+
+        {activeTab === 'clinical_documents' && (
+          <CustomerClinicalDocumentsView
+            customerId={currentUser.id}
+            customerName={customer?.full_name || currentUser.name}
+            onBookFollowUpConsultation={() => navigateCustomer('consultations')}
           />
         )}
 

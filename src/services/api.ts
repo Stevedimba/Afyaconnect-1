@@ -225,6 +225,19 @@ import {
   CeoDepartmentBudget,
   CeoEnterpriseRiskItem,
   CeoAuditLog,
+  ClinicalDocumentType,
+  ClinicalDocumentStatus,
+  ClinicalResultsWorkflowStatus,
+  ClinicalDocumentRecord,
+  ClinicalPrescriptionRecord,
+  ClinicalLaboratoryRequestRecord,
+  ClinicalSpecialistReferralRecord,
+  ReferralSubmissionRecord,
+  ReferralFacilityResponseRecord,
+  ClinicalResultsUploadRecord,
+  PractitionerResultsReviewRecord,
+  ClinicalDocumentAccessLogRecord,
+  DocumentNotificationRecord,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -8725,6 +8738,311 @@ export const api = {
 
   async getCeoAuditLogs(): Promise<{ logs: CeoAuditLog[] }> {
     const res = await fetch('/api/ceo/audit-logs', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ============================================================================
+  // POST-CONSULTATION PRESCRIPTION, REFERRAL & RESULTS MANAGEMENT MODULE
+  // ============================================================================
+
+  async previewPostConsultationDocuments(
+    consultationId: string,
+    documents: any[]
+  ): Promise<{ success: boolean; previews: any[] }> {
+    const res = await fetch(`/api/clinical-continuity/consultations/${encodeURIComponent(consultationId)}/preview`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ documents }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async issuePostConsultationDocuments(
+    consultationId: string,
+    documents: any[]
+  ): Promise<{ success: boolean; issued_count: number; documents: any[] }> {
+    const res = await fetch(`/api/clinical-continuity/consultations/${encodeURIComponent(consultationId)}/issue`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ documents }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async amendClinicalDocument(docId: string, payload: any): Promise<{ success: boolean; amended_document: any; original_document_id: string }> {
+    const res = await fetch(`/api/clinical-continuity/documents/${encodeURIComponent(docId)}/amend`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getConsultationClinicalDocuments(consultationId: string): Promise<{ consultation: any; documents: any[] }> {
+    const res = await fetch(`/api/clinical-continuity/consultations/${encodeURIComponent(consultationId)}/documents`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getPatientClinicalDocuments(customerId?: string): Promise<{
+    documents: Array<
+      ClinicalDocumentRecord & {
+        signed_pdf_url: string;
+        signed_download_url: string;
+        prescription?: ClinicalPrescriptionRecord;
+        lab_request?: ClinicalLaboratoryRequestRecord;
+        referral?: ClinicalSpecialistReferralRecord;
+        submissions?: Array<ReferralSubmissionRecord & { ticket_status?: string; quotation_total_kes?: number; responses?: ReferralFacilityResponseRecord[] }>;
+        results_uploads?: Array<ClinicalResultsUploadRecord & { files: Array<{ id: string; file_name: string; mime_type: string; size_bytes: number; signed_url: string; signed_download_url: string }> }>;
+        reviews?: PractitionerResultsReviewRecord[];
+        access_logs?: ClinicalDocumentAccessLogRecord[];
+      }
+    >;
+    notifications: DocumentNotificationRecord[];
+  }> {
+    const res = await fetch('/api/clinical-continuity/patient/documents', {
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async trackClinicalDocumentEvent(
+    docId: string,
+    event: 'view' | 'download' | 'archive' | 'unarchive',
+    customerId?: string
+  ): Promise<{ success: boolean; status: ClinicalDocumentStatus; archived_by_patient: boolean }> {
+    const res = await fetch(`/api/clinical-continuity/documents/${encodeURIComponent(docId)}/track-event`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify({ event }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getClinicalPartnerDirectory(params: {
+    document_type: ClinicalDocumentType;
+    search?: string;
+    county?: string;
+    customerId?: string;
+  }): Promise<{ document_type: ClinicalDocumentType; eligible_categories: string[]; facilities: any[] }> {
+    const qs = new URLSearchParams();
+    qs.set('document_type', params.document_type);
+    if (params.search) qs.set('search', params.search);
+    if (params.county) qs.set('county', params.county);
+    const res = await fetch(`/api/clinical-continuity/partner-directory?${qs.toString()}`, {
+      headers: getHeaders(params.customerId ? { 'x-customer-id': params.customerId } : undefined),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitClinicalDocumentToPartner(
+    docId: string,
+    payload: {
+      target_facility_id: string;
+      target_practitioner_id?: string;
+      consent_granted: boolean;
+      fulfilment_mode?: 'delivery' | 'collection' | 'in_person' | 'virtual';
+      delivery_address?: string;
+      patient_notes?: string;
+    },
+    customerId?: string
+  ): Promise<{ success: boolean; submission: ReferralSubmissionRecord; linked_ticket_id?: string; linked_lab_request_id?: string; document_status: ClinicalDocumentStatus }> {
+    const res = await fetch(`/api/clinical-continuity/documents/${encodeURIComponent(docId)}/submit-partner`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async revokeClinicalSubmissionConsent(submissionId: string, customerId?: string): Promise<{ success: boolean; submission: ReferralSubmissionRecord }> {
+    const res = await fetch(`/api/clinical-continuity/submissions/${encodeURIComponent(submissionId)}/revoke-consent`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getPartnerFacilityIncomingReferrals(facilityId?: string): Promise<{ facility_id: string; incoming: any[] }> {
+    const qs = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
+    const res = await fetch(`/api/clinical-continuity/facility/incoming${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async respondToIncomingReferral(
+    submissionId: string,
+    payload: {
+      action: 'acknowledge' | 'update_status' | 'message_patient' | 'accept_referral' | 'decline_referral' | 'upload_report';
+      message?: string;
+      status_update?: 'Acknowledged by Facility' | 'In Progress' | 'Fulfilled' | 'Declined';
+      report_summary?: string;
+      report_files?: Array<{ file_name: string; mime_type: string; data_base64: string }>;
+    }
+  ): Promise<{ success: boolean; submission: ReferralSubmissionRecord; response: ReferralFacilityResponseRecord; document_status: ClinicalDocumentStatus }> {
+    const res = await fetch(`/api/clinical-continuity/facility/submissions/${encodeURIComponent(submissionId)}/respond`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async verifyClinicalDocumentQr(payload: {
+    qr_payload?: string;
+    document_reference?: string;
+    verification_code?: string;
+  }): Promise<{ verified: boolean; superseded?: boolean; superseded_by_document_id?: string; document_summary?: any; error?: string }> {
+    const res = await fetch('/api/clinical-continuity/verify-qr', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async uploadOfflineClinicalResults(
+    docId: string,
+    payload: {
+      result_document_type: string;
+      external_facility_name: string;
+      service_date: string;
+      external_practitioner_name?: string;
+      patient_comments?: string;
+      confirmed_submission: boolean;
+      files: Array<{ file_name: string; mime_type: string; data_base64: string }>;
+    },
+    customerId?: string
+  ): Promise<{ success: boolean; upload: any; document_results_status: ClinicalResultsWorkflowStatus }> {
+    const res = await fetch(`/api/clinical-continuity/documents/${encodeURIComponent(docId)}/upload-results`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async sendResultsToPractitioner(
+    uploadId: string,
+    payload: {
+      patient_question?: string;
+      follow_up_requested?: boolean;
+      interpretation_requested?: boolean;
+      notify_sms_whatsapp?: boolean;
+    },
+    customerId?: string
+  ): Promise<{ success: boolean; status_display: string; upload: any; document_results_status: ClinicalResultsWorkflowStatus }> {
+    const res = await fetch(`/api/clinical-continuity/results/${encodeURIComponent(uploadId)}/send-to-practitioner`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getPractitionerResultsInbox(facilityId?: string, mineOnly?: boolean): Promise<{
+    facility_id: string;
+    pending_review_count: number;
+    items: any[];
+  }> {
+    const qs = new URLSearchParams();
+    if (facilityId) qs.set('facility_id', facilityId);
+    if (mineOnly) qs.set('mine_only', 'true');
+    const query = qs.toString();
+    const res = await fetch(`/api/clinical-continuity/practitioner/inbox${query ? `?${query}` : ''}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitPractitionerResultsReview(
+    uploadId: string,
+    payload: {
+      review_status: 'Practitioner Reviewing' | 'Further Action Required' | 'Follow-up Recommended' | 'Review Completed';
+      clinical_notes: string;
+      interpretation_guidance: string;
+      next_step_guidance?: string;
+      abnormal_flag: 'normal' | 'abnormal' | 'critical_urgent';
+      escalation_triggered?: boolean;
+      escalation_reason?: string;
+      escalation_action_taken?: string;
+      follow_up_required_before_advice?: boolean;
+      follow_up_recommended_date?: string;
+      follow_up_document_ids?: string[];
+    }
+  ): Promise<{ success: boolean; review: PractitionerResultsReviewRecord; upload_status: ClinicalResultsWorkflowStatus; document_results_status: ClinicalResultsWorkflowStatus }> {
+    const res = await fetch(`/api/clinical-continuity/practitioner/results/${encodeURIComponent(uploadId)}/review`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminClinicalContinuityOverview(filters?: {
+    date_from?: string;
+    date_to?: string;
+    practitioner_id?: string;
+    facility_id?: string;
+    document_type?: string;
+    status?: string;
+    results_status?: string;
+    destination_type?: string;
+  }): Promise<{
+    kpis: any;
+    filter_options: { practitioners: any[]; facilities: any[] };
+    records: any[];
+    audit_logs: ClinicalDocumentAccessLogRecord[];
+  }> {
+    const qs = new URLSearchParams();
+    if (filters?.date_from) qs.set('date_from', filters.date_from);
+    if (filters?.date_to) qs.set('date_to', filters.date_to);
+    if (filters?.practitioner_id) qs.set('practitioner_id', filters.practitioner_id);
+    if (filters?.facility_id) qs.set('facility_id', filters.facility_id);
+    if (filters?.document_type) qs.set('document_type', filters.document_type);
+    if (filters?.status) qs.set('status', filters.status);
+    if (filters?.results_status) qs.set('results_status', filters.results_status);
+    if (filters?.destination_type) qs.set('destination_type', filters.destination_type);
+    const query = qs.toString();
+    const res = await fetch(`/api/clinical-continuity/superadmin/overview${query ? `?${query}` : ''}`, {
+      headers: getHeaders(),
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;

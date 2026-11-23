@@ -522,6 +522,10 @@ export const AppShell: React.FC<AppShellProps> = ({
         hasClinicalWorkspaceAccess
           ? { id: 'centre:clinical', label: 'Clinical Workspace', icon: <HeartPulse className="w-4 h-4" /> }
           : null,
+        hasClinicalWorkspaceAccess
+          ? { id: 'clinical_results_inbox', label: 'Clinical Results Inbox', icon: <FileCheck className="w-4 h-4" /> }
+          : null,
+        { id: 'referrals_receiving', label: 'Referrals & Partner Desk', icon: <Building2 className="w-4 h-4" /> },
       ].filter(Boolean) as NavSection['items'];
 
       const corporateItems = [
@@ -710,6 +714,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             { id: 'professionals_review', label: 'Practitioner Verification', icon: <Stethoscope className="w-4 h-4" /> },
             { id: 'facility_governance', label: 'Categories & Services', icon: <Layers className="w-4 h-4" /> },
             { id: 'corporate_consultations', label: 'Corporate & Consultations', icon: <CreditCard className="w-4 h-4" /> },
+            { id: 'clinical_documents_governance', label: 'Clinical Docs & Referrals', icon: <FileCheck className="w-4 h-4" /> },
             { id: 'fleets', label: 'Fleet Logistics & Couriers', icon: <Truck className="w-4 h-4" /> },
             { id: 'tickets:analytics', label: 'Prescription Tickets & SLAs', icon: <FileText className="w-4 h-4" /> },
             { id: 'onboarding', label: 'Onboarding Engine', icon: <Users className="w-4 h-4" /> },
@@ -968,6 +973,9 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'klinik_staff' && currentTab === 'klinik_staff') return true;
     if (itemId.startsWith('klinik:') && currentTab === itemId) return true;
     if (itemId === 'corporate_consultations' && currentTab === 'corporate_consultations') return true;
+    if (itemId === 'clinical_documents_governance' && currentTab === 'clinical_documents_governance') return true;
+    if (itemId === 'clinical_results_inbox' && currentTab === 'clinical_results_inbox') return true;
+    if (itemId === 'referrals_receiving' && currentTab === 'referrals_receiving') return true;
     if (itemId.startsWith('corporate:') && currentTab === itemId) return true;
     if (itemId.startsWith('centre:') && currentTab === itemId) return true;
     if (itemId.startsWith('finance:') && currentTab === itemId) return true;

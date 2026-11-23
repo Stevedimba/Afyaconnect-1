@@ -58,6 +58,7 @@ import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
 import { CreateUserModal } from '../users/CreateUserModal';
 import { PerformanceMetricsDashboard } from './PerformanceMetricsDashboard';
 import { DigitalHealthCertificationCentre } from '../regulatory/DigitalHealthCertificationCentre';
+import { SuperAdminClinicalDocumentsView } from './SuperAdminClinicalDocumentsView';
 import { PrivacyRegulatoryPosture } from './PrivacyRegulatoryPosture';
 import { ActionRequiredPanel } from './ActionRequiredPanel';
 import { ClickableHierarchyBreadcrumb } from './ClickableHierarchyBreadcrumb';
@@ -1412,6 +1413,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
         </div>
+      ) : effectiveTab === 'clinical_documents_governance' ? (
+        <SuperAdminClinicalDocumentsView />
       ) : effectiveTab === 'corporate_consultations' ? (
         /* CORPORATE BILLING & NON-CLINICAL CONSULTATIONS OVERSIGHT */
         <div className="space-y-6">

@@ -48,6 +48,11 @@ import { FacilityFinanceDashboard } from '../finance/FacilityFinanceDashboard';
 import { FacilitySubscriptionBillingView } from '../subscription/FacilitySubscriptionBillingView';
 import { CentreStaffRbacView } from './CentreStaffRbacView';
 import { CentreClinicalWorkspace } from './CentreClinicalWorkspace';
+import {
+  ConsultationPostIssuanceBuilder,
+  PartnerReferralReceivingDesk,
+  PractitionerClinicalResultsInbox,
+} from './PostConsultationDocumentsPanel';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -904,6 +909,14 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         corporateClients={corporateClients}
       />
     );
+  }
+
+  if (activeTab === 'clinical_results_inbox') {
+    return <PractitionerClinicalResultsInbox facilityId={facility.id} />;
+  }
+
+  if (activeTab === 'referrals_receiving') {
+    return <PartnerReferralReceivingDesk facilityId={facility.id} />;
   }
 
   return (
@@ -3245,6 +3258,17 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     </form>
                   )}
                 </div>
+              )}
+
+              {/* Post-Consultation Multi-Document Prescriptions, Labs & Referrals Builder */}
+              {activeEncounterAppt && (
+                <ConsultationPostIssuanceBuilder
+                  consultationId={activeEncounterAppt.id}
+                  appointmentNumber={activeEncounterAppt.appointment_number}
+                  patientName={activeEncounterAppt.customer_name}
+                  defaultDiagnosis={completionNotes.customer_summary || ''}
+                  sourceContext="consultation"
+                />
               )}
 
               {/* Clinical Documentation & Completion (Strictly Read-Only after Completion) */}

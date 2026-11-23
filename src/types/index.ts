@@ -247,6 +247,12 @@ export type NotificationType =
   | 'withdrawal_request'
   | 'ceo_report_submitted'
   | 'executive_escalation'
+  | 'clinical_document_issued'
+  | 'referral_submission_received'
+  | 'referral_acknowledged'
+  | 'clinical_results_submitted'
+  | 'clinical_results_reviewed'
+  | 'abnormal_result_escalated'
   | 'system_info';
 
 export type NotificationWorkflowType =
@@ -254,6 +260,7 @@ export type NotificationWorkflowType =
   | 'prescription_fulfillment'
   | 'consultation_request'
   | 'clinical_task'
+  | 'clinical_continuity'
   | 'facility_approval'
   | 'credential_verification'
   | 'payment_verification'
@@ -6255,6 +6262,388 @@ export interface CeoAuditLog {
   ip_address: string;
   integrity_hash: string;
 }
+
+// ============================================================================
+// POST-CONSULTATION PRESCRIPTION, REFERRAL & RESULTS MANAGEMENT MODULE
+// ============================================================================
+
+export type ClinicalDocumentType =
+  | 'medication_prescription'
+  | 'laboratory_request'
+  | 'specialist_referral'
+  | 'imaging_request'
+  | 'other_clinical_referral';
+
+export type ClinicalDocumentStatus =
+  | 'Draft'
+  | 'Issued'
+  | 'Viewed by Patient'
+  | 'Downloaded'
+  | 'Submitted to Partner Facility'
+  | 'Acknowledged by Facility'
+  | 'In Progress'
+  | 'Fulfilled'
+  | 'Cancelled'
+  | 'Expired';
+
+export type ClinicalResultsWorkflowStatus =
+  | 'Awaiting Results'
+  | 'Results Uploaded'
+  | 'Submitted for Practitioner Review'
+  | 'Awaiting Practitioner Review'
+  | 'Practitioner Reviewing'
+  | 'Further Action Required'
+  | 'Follow-up Recommended'
+  | 'Review Completed';
+
+export interface ClinicalDocumentVersionEntry {
+  version: number;
+  document_id: string;
+  document_reference: string;
+  reason?: string;
+  updated_by_id: string;
+  updated_by_name: string;
+  timestamp: string;
+}
+
+export interface ClinicalDocumentRecord {
+  id: string;
+  document_reference: string;
+  verification_code: string;
+  qr_payload: string;
+  document_type: ClinicalDocumentType;
+  title: string;
+  patient_id: string;
+  patient_name: string;
+  patient_phone?: string;
+  patient_dob?: string;
+  consultation_id: string;
+  appointment_number?: string;
+  consultation_date: string;
+  practitioner_id: string;
+  practitioner_user_id?: string;
+  practitioner_name: string;
+  practitioner_reg_number: string;
+  practitioner_category: string;
+  practitioner_qualifications?: string;
+  facility_id: string;
+  facility_name: string;
+  facility_phone?: string;
+  facility_address?: string;
+  status: ClinicalDocumentStatus;
+  results_status: ClinicalResultsWorkflowStatus;
+  linked_prescription_id?: string;
+  linked_lab_request_id?: string;
+  linked_referral_id?: string;
+  priority?: 'Routine' | 'Urgent';
+  expires_at?: string;
+  practitioner_signature: string;
+  signed_at: string;
+  issued_at: string;
+  viewed_at?: string;
+  downloaded_at?: string;
+  archived_by_patient?: boolean;
+  version: number;
+  amended_from_document_id?: string;
+  superseded_by_document_id?: string;
+  amendment_reason?: string;
+  version_history: ClinicalDocumentVersionEntry[];
+  pdf_base64: string;
+  pdf_file_name: string;
+  audit_metadata: {
+    created_by: string;
+    ip_address?: string;
+    source_context: 'consultation' | 'results_review' | 'amendment';
+  };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalPrescriptionMedicationEntry {
+  medicine_name: string;
+  strength: string;
+  dosage: string;
+  route: string;
+  frequency: string;
+  duration: string;
+  quantity: string;
+  refill_instructions?: string;
+  clinical_instructions?: string;
+  additional_instructions?: string;
+}
+
+export interface ClinicalPrescriptionRecord {
+  id: string;
+  document_id: string;
+  document_reference: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  facility_id: string;
+  diagnosis_indication: string;
+  general_instructions?: string;
+  practitioner_notes?: string;
+  medications: ClinicalPrescriptionMedicationEntry[];
+  status: ClinicalDocumentStatus;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalLabInvestigationItem {
+  test_name: string;
+  specimen_or_modality?: string;
+  notes?: string;
+}
+
+export interface ClinicalLaboratoryRequestRecord {
+  id: string;
+  document_id: string;
+  document_reference: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  facility_id: string;
+  request_subtype: 'laboratory' | 'imaging' | 'other_investigation';
+  investigations: ClinicalLabInvestigationItem[];
+  clinical_indication: string;
+  relevant_clinical_notes?: string;
+  priority: 'Routine' | 'Urgent';
+  additional_instructions?: string;
+  status: ClinicalDocumentStatus;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalReferralAttachment {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  data_base64: string;
+}
+
+export interface ClinicalSpecialistReferralRecord {
+  id: string;
+  document_id: string;
+  document_reference: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  facility_id: string;
+  specialty_required: string;
+  preferred_facility_or_specialist?: string;
+  reason_for_referral: string;
+  relevant_clinical_history: string;
+  working_diagnosis?: string;
+  requested_assessment_or_intervention: string;
+  priority: 'Routine' | 'Urgent';
+  attachments?: ClinicalReferralAttachment[];
+  status: ClinicalDocumentStatus;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReferralSubmissionRecord {
+  id: string;
+  tracking_id: string;
+  document_id: string;
+  document_reference: string;
+  document_type: ClinicalDocumentType;
+  patient_id: string;
+  patient_name: string;
+  patient_phone?: string;
+  consultation_id: string;
+  practitioner_id: string;
+  practitioner_name: string;
+  issuing_facility_id: string;
+  issuing_facility_name: string;
+  target_facility_id: string;
+  target_facility_name: string;
+  target_facility_category: 'pharmacy' | 'laboratory' | 'hospital_specialist' | 'imaging_centre' | 'clinical_partner';
+  target_practitioner_id?: string;
+  target_practitioner_name?: string;
+  consent_granted: boolean;
+  consent_timestamp: string;
+  consent_revoked?: boolean;
+  consent_revoked_at?: string;
+  fulfilment_mode?: 'delivery' | 'collection' | 'in_person' | 'virtual';
+  delivery_address?: string;
+  patient_notes?: string;
+  linked_ticket_id?: string;
+  linked_lab_request_id?: string;
+  status: 'Submitted to Partner Facility' | 'Acknowledged by Facility' | 'In Progress' | 'Fulfilled' | 'Declined' | 'Cancelled';
+  acknowledged_at?: string;
+  acknowledged_by?: string;
+  fulfilled_at?: string;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReferralFacilityResponseFile {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  data_base64: string;
+}
+
+export interface ReferralFacilityResponseRecord {
+  id: string;
+  submission_id: string;
+  document_id: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  facility_id: string;
+  facility_name: string;
+  responder_id: string;
+  responder_name: string;
+  responder_role: string;
+  response_type: 'acknowledgement' | 'status_update' | 'patient_message' | 'service_report' | 'specialist_decision' | 'quotation_linked';
+  decision?: 'accepted' | 'declined' | 'in_progress' | 'completed';
+  message: string;
+  report_files?: ReferralFacilityResponseFile[];
+  status: string;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalResultUploadedFile {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  data_base64: string;
+}
+
+export interface ClinicalResultsUploadRecord {
+  id: string;
+  document_id: string;
+  document_reference: string;
+  patient_id: string;
+  patient_name: string;
+  consultation_id: string;
+  practitioner_id: string;
+  practitioner_name: string;
+  facility_id: string;
+  source_type: 'patient_external' | 'partner_facility';
+  classification_label: 'PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT' | 'PARTNER FACILITY REPORT';
+  verified_clinically: boolean;
+  result_document_type: string;
+  external_facility_name: string;
+  service_date: string;
+  external_practitioner_name?: string;
+  patient_comments?: string;
+  files: ClinicalResultUploadedFile[];
+  sent_to_practitioner: boolean;
+  sent_to_practitioner_at?: string;
+  patient_question?: string;
+  follow_up_requested?: boolean;
+  interpretation_requested?: boolean;
+  status: ClinicalResultsWorkflowStatus;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PractitionerResultsReviewRecord {
+  id: string;
+  upload_id: string;
+  document_id: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  practitioner_name: string;
+  facility_id: string;
+  review_status: 'Practitioner Reviewing' | 'Further Action Required' | 'Follow-up Recommended' | 'Review Completed';
+  clinical_notes: string;
+  interpretation_guidance: string;
+  next_step_guidance?: string;
+  abnormal_flag: 'normal' | 'abnormal' | 'critical_urgent';
+  escalation_triggered: boolean;
+  escalation_reason?: string;
+  escalation_action_taken?: string;
+  follow_up_required_before_advice: boolean;
+  follow_up_recommended_date?: string;
+  follow_up_document_ids: string[];
+  reviewed_at: string;
+  status: ClinicalResultsWorkflowStatus;
+  audit_metadata?: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClinicalDocumentAccessLogRecord {
+  id: string;
+  document_id: string;
+  document_reference?: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  facility_id?: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  action:
+    | 'DOCUMENT_ISSUED'
+    | 'DOCUMENT_AMENDED'
+    | 'VIEWED_BY_PATIENT'
+    | 'VIEWED_BY_CLINICIAN'
+    | 'VIEWED_BY_PARTNER'
+    | 'DOWNLOADED_PDF'
+    | 'QR_VERIFIED'
+    | 'SHARED_WITH_PARTNER'
+    | 'CONSENT_REVOKED'
+    | 'FACILITY_ACKNOWLEDGED'
+    | 'FACILITY_RESPONDED'
+    | 'RESULTS_UPLOADED'
+    | 'RESULTS_SENT_TO_PRACTITIONER'
+    | 'PRACTITIONER_REVIEWED'
+    | 'ABNORMAL_RESULT_ESCALATED'
+    | 'ACCESS_DENIED';
+  outcome: 'allowed' | 'denied';
+  details: string;
+  ip_address: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentNotificationRecord {
+  id: string;
+  document_id: string;
+  patient_id: string;
+  consultation_id: string;
+  practitioner_id: string;
+  facility_id?: string;
+  recipient_user_id?: string;
+  recipient_role: string;
+  event_type:
+    | 'new_prescription_issued'
+    | 'new_referral_issued'
+    | 'partner_acknowledged'
+    | 'facility_responded'
+    | 'results_uploaded'
+    | 'results_sent_to_practitioner'
+    | 'practitioner_reviewed_results'
+    | 'further_action_required'
+    | 'abnormal_result_escalation'
+    | 'new_partner_submission';
+  title: string;
+  message: string;
+  channel_in_app: boolean;
+  channel_sms_whatsapp: boolean;
+  read: boolean;
+  status: 'sent' | 'read';
+  created_at: string;
+  updated_at: string;
+}
+
 
 
 
