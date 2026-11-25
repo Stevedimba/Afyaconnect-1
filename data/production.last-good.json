@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-23T05:23:13.922Z",
+  "last_updated_at": "2026-11-25T06:10:11.488Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2048,7 +2048,8 @@
         "slot_duration_minutes": 30
       },
       "created_at": "2026-11-23T05:20:08.671Z",
-      "updated_at": "2026-11-23T05:20:08.671Z"
+      "updated_at": "2026-11-23T05:20:08.671Z",
+      "subscription_plan": "professional_centre_plus"
     },
     {
       "id": "qa-lab-001",
@@ -2089,6 +2090,225 @@
       },
       "created_at": "2026-11-23T05:20:08.671Z",
       "updated_at": "2026-11-23T05:20:08.671Z"
+    },
+    {
+      "id": "centre-1795581070334-268",
+      "pharmacy_code": "AFPC-792",
+      "facility_type": "professional_centre",
+      "practice_mode": "individual",
+      "primary_category_id": "cat-doctor",
+      "licensing_body": "KMPDC / Regulatory Council",
+      "name": "QA Pona Verify Clinic",
+      "registration_number": "AFPC/2026/5830",
+      "phone": "+254701999888",
+      "email": "ponaverify@qa.test",
+      "address": "Westlands, Nairobi",
+      "county": "Nairobi",
+      "delivery_radius_km": 0,
+      "is_24_hours": false,
+      "delivery_available": false,
+      "delivery_fee": 0,
+      "status": "pending_approval",
+      "approval_status": "pending_approval",
+      "pasted_payment_confirmation": "QTEST999111",
+      "subscription_plan": "individual_professional",
+      "communication_profile_type": "PHARMACY_STANDARD",
+      "superintendent_name": "Dr. Dan Verify",
+      "superintendent_reg_number": "A25778",
+      "administrator_name": "Dr. Dan Verify",
+      "administrator_email": "danverify@qa.test",
+      "administrator_phone": "+254701999888",
+      "clinical_director_name": "Dr. Dan Verify",
+      "clinical_director_reg_number": "A25778",
+      "clinical_director_licensing_body": "KMPDC",
+      "clinical_director_category_id": "cat-doctor",
+      "clinical_director_email": "danverify@qa.test",
+      "clinical_director_phone": "+254701999888",
+      "kyc_status": "pending",
+      "kyc_documents": {
+        "incorporation_cert": {
+          "id": "kyc-incorporation_cert-1795581070334",
+          "name": "BRS",
+          "doc_type": "incorporation_cert",
+          "file_name": "brs.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/incorporation_cert/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        },
+        "kra_pin": {
+          "id": "kyc-kra_pin-1795581070334",
+          "name": "KRA",
+          "doc_type": "kra_pin",
+          "file_name": "kra.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/kra_pin/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        },
+        "ppb_license": {
+          "id": "kyc-ppb_license-1795581070334",
+          "name": "KMPDC",
+          "doc_type": "ppb_license",
+          "file_name": "kmpdc.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/ppb_license/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        },
+        "practitioner_license": {
+          "id": "kyc-practitioner_license-1795581070334",
+          "name": "License",
+          "doc_type": "practitioner_license",
+          "file_name": "lic.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/practitioner_license/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        }
+      },
+      "payment_record": {
+        "payment_id": "pay-1795581070334-614",
+        "reference": "QTEST999111",
+        "method": "mpesa",
+        "phone_number": "+254701999888",
+        "amount_kes": 999,
+        "plan": "individual_professional",
+        "billing_cycle": "monthly",
+        "status": "submitted_for_review",
+        "confirmation_notes": "QTEST999111",
+        "pasted_confirmation_raw": "QTEST999111",
+        "paid_at": "2026-11-25T04:31:10.334Z"
+      },
+      "consultation_config": {
+        "physical_enabled": true,
+        "phone_enabled": true,
+        "video_enabled": true,
+        "chat_enabled": true,
+        "operating_days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "start_time": "08:00",
+        "end_time": "18:00",
+        "default_slot_duration_minutes": 30,
+        "slot_interval_minutes": 30,
+        "reschedule_window_hours": 6,
+        "cancellation_window_hours": 12,
+        "reschedule_policy": "Patients may reschedule at least 6 hours prior to appointment time.",
+        "cancellation_policy": "Cancellations permitted up to 12 hours before consultation start.",
+        "break_periods": [],
+        "public_holidays": [],
+        "temporary_closures": [],
+        "max_appointments_per_day": 24,
+        "min_booking_notice_hours": 0,
+        "max_advance_booking_days": 90,
+        "payment_reservation_ttl_minutes": 120,
+        "video_provider": "Practitioner Managed (Teams / Meet / Zoom)",
+        "phone_telephony_mode": "rp_digital",
+        "updated_at": "2026-11-25T04:31:10.334Z"
+      },
+      "consultation_rooms": [
+        {
+          "id": "room-1795581070334-1",
+          "name": "Consultation Room 1",
+          "floor_or_wing": "Ground Floor",
+          "is_active": true
+        }
+      ],
+      "communications": {
+        "voice_enabled": true,
+        "did_number": "+254 20 873 4146",
+        "did_provider": "RP Digital Phone",
+        "did_provider_id": "RP-DID-AFPC-792",
+        "voice_mode": "dedicated",
+        "sms_enabled": true,
+        "sms_mode": "shared",
+        "sms_sender": "AFYACARE",
+        "whatsapp_enabled": true,
+        "whatsapp_number": "+254 700 000 111",
+        "whatsapp_business_account_id": "WABA-AFPC-792",
+        "whatsapp_phone_number_id": "WABA-PHONE-AFPC-792",
+        "whatsapp_mode": "shared",
+        "status": "active",
+        "last_test_at": "2026-11-25T04:31:10.334Z",
+        "last_test_status": "success",
+        "usage": {
+          "sms_count": 0,
+          "whatsapp_count": 0,
+          "voice_minutes": 0,
+          "calls_count": 0,
+          "failed_count": 0
+        }
+      },
+      "branches": [
+        {
+          "id": "branch-centre-1795581070334-268-main",
+          "tenant_id": "centre-1795581070334-268",
+          "branch_code": "AFPC-792-HQ",
+          "name": "QA Pona Verify Clinic (Main Clinic)",
+          "premise_license_number": "PENDING-VERIFICATION",
+          "supervising_pharmacist_name": "Dr. Dan Verify",
+          "county": "Nairobi",
+          "address": "Westlands, Nairobi",
+          "phone": "+254701999888",
+          "email": "ponaverify@qa.test",
+          "status": "pending_inspection",
+          "created_at": "2026-11-25T04:31:10.334Z"
+        }
+      ],
+      "created_at": "2026-11-25T04:31:10.334Z",
+      "updated_at": "2026-11-25T04:31:10.334Z",
+      "partner_acceptance": {
+        "acceptance_reference": "AFYA-ACP-AFPC-792-070334",
+        "facility_legal_name": "QA Pona Verify Clinic",
+        "facility_registration_number": "AFPC/2026/5830",
+        "schedule1_facility_category": "Independent Medical Practitioner",
+        "authorised_representative": "Dr. Dan Verify",
+        "designation": "Lead Practitioner",
+        "official_email": "danverify@qa.test",
+        "electronic_signature": "Dr. Dan Verify",
+        "terms_accepted": true,
+        "terms_version": "1.0",
+        "terms_effective_date": "2026-11-20",
+        "terms_pdf_url": "/assets/aistudio/FACILITY___PHARMACY_PARTNER_TERMS_OF_SERVICE_f2bc5ed2.pdf",
+        "privacy_accepted": true,
+        "privacy_version": "1.0",
+        "privacy_effective_date": "2026-11-20",
+        "privacy_pdf_url": "/assets/aistudio/FACILITY_PRIVACY_POLICY_AND_DATA_PROTECTION_NOTICE_3242d78a.pdf",
+        "declarations_confirmed": {
+          "authorised_to_represent": true,
+          "accurate_documents_supplied": true,
+          "licences_held_or_obtained_before_activation": true,
+          "read_understood_partner_terms": true,
+          "agrees_category_obligations": true,
+          "acknowledges_privacy_and_dpa": true
+        },
+        "schedule2_commercial_summary": {
+          "subscription_package": "INDIVIDUAL_PROFESSIONAL",
+          "billing_cycle": "monthly",
+          "amount_kes": 999,
+          "platform_commission_note": "Per approved commercial schedule & platform tariff",
+          "effective_date": "2026-11-25"
+        },
+        "accepted_at": "2026-11-25T04:31:10.334Z",
+        "accepted_ip": "127.0.0.1",
+        "accepted_user_agent": "node",
+        "klinik_countersignature": "Klinik Telehealth Limited (AfyaConnect Automated Execution Ledger)",
+        "integrity_hash": "7aa0d8d7434fc717f10a9d8fb46e54b478e2863e1b616d56dd68d0a4e6221233"
+      }
     }
   ],
   "users": [
@@ -2693,6 +2913,70 @@
       "role": "courier",
       "status": "active",
       "mfa_enabled": false
+    },
+    {
+      "id": "user-centre-1795581070334-442",
+      "pharmacy_id": "centre-1795581070334-268",
+      "name": "Dr. Dan Verify",
+      "email": "danverify@qa.test",
+      "phone": "+254701999888",
+      "role": "professional",
+      "status": "suspended",
+      "mfa_enabled": true,
+      "temp_password": "TestPassword123!",
+      "must_change_password": false,
+      "created_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
+      "id": "user-pc-1795587010459-601",
+      "pharmacy_id": "qa-clinic-001",
+      "name": "QA Centre Admin",
+      "email": "cadmin.010334@test.ke",
+      "role": "centre_admin",
+      "phone": "+254710010334",
+      "status": "active",
+      "mfa_enabled": true,
+      "temp_password": "Password123!",
+      "must_change_password": true,
+      "created_at": "2026-11-25T06:10:10.459Z",
+      "employee_id": "PC-7011",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": []
+    },
+    {
+      "id": "user-pc-1795587010556-556",
+      "pharmacy_id": "qa-clinic-001",
+      "name": "QA Intake Counsellor",
+      "email": "intake.010334@test.ke",
+      "role": "intake_counsellor",
+      "phone": "+254711010334",
+      "status": "active",
+      "mfa_enabled": false,
+      "temp_password": "Password123!",
+      "must_change_password": true,
+      "created_at": "2026-11-25T06:10:10.556Z",
+      "employee_id": "PC-1146",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": []
+    },
+    {
+      "id": "user-pc-1795587010632-571",
+      "pharmacy_id": "qa-clinic-001",
+      "name": "QA Clinical Manager",
+      "email": "clinmgr.010334@test.ke",
+      "role": "clinical_counselling_manager",
+      "phone": "+254712010334",
+      "status": "active",
+      "mfa_enabled": false,
+      "temp_password": "Password123!",
+      "must_change_password": true,
+      "created_at": "2026-11-25T06:10:10.631Z",
+      "employee_id": "PC-3409",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": []
     }
   ],
   "patients": [
@@ -3613,6 +3897,149 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-corp-1795587011418-400",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "medium",
+      "details": "Created corporate client \"Safaricom QA Wellness 010334\" with credit limit KES 100,000.",
+      "timestamp": "2026-11-25T06:10:11.418Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795587011124-986",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-pc-1795587010459-601",
+      "user_name": "QA Centre Admin",
+      "user_role": "centre_admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[counselling_therapy] READ (DENIED) scope=entire_facility ref=safeguarding_escalations",
+      "timestamp": "2026-11-25T06:10:11.124Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795587011121-251",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[counselling_therapy] READ (DENIED) scope=entire_facility ref=cbk-1795587011081-443",
+      "timestamp": "2026-11-25T06:10:11.121Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795587011118-780",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-pc-1795587010459-601",
+      "user_name": "QA Centre Admin",
+      "user_role": "centre_admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[counselling_therapy] READ (DENIED) scope=entire_facility ref=cbk-1795587011081-443",
+      "timestamp": "2026-11-25T06:10:11.118Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795587010665-676",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "info",
+      "details": "[staff_management] STAFF_CREATED (ALLOWED) scope=entire_facility ref=user-pc-1795587010632-571",
+      "timestamp": "2026-11-25T06:10:10.665Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795587010585-302",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "info",
+      "details": "[staff_management] STAFF_CREATED (ALLOWED) scope=entire_facility ref=user-pc-1795587010556-556",
+      "timestamp": "2026-11-25T06:10:10.584Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795587010502-326",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "info",
+      "details": "[staff_management] STAFF_CREATED (ALLOWED) scope=entire_facility ref=user-pc-1795587010459-601",
+      "timestamp": "2026-11-25T06:10:10.501Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795586573333-710",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin Steve Dimba executed administrative plan change from STANDARD to PREMIUM.",
+      "timestamp": "2026-11-25T06:02:53.333Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795586573061-774",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[counselling_therapy] READ (DENIED) scope=entire_facility ref=safeguarding_escalations",
+      "timestamp": "2026-11-25T06:02:53.060Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-fac-1795581070368-399",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_role": "professional",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Registered new professional_centre (individual) \"QA Pona Verify Clinic\" (AFPC-792). Pending SuperAdmin verification.",
+      "timestamp": "2026-11-25T04:31:10.368Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-partner-acp-1795581070335-710",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_role": "admin",
+      "event": "CONSENT_GRANTED",
+      "severity": "info",
+      "details": "Executed Schedule 3 Partner Acceptance (AFYA-ACP-AFPC-792-070334) for Facility Terms v1.0 & Facility Privacy Policy v1.0 [SHA-256: 7aa0d8d7434fc717...]",
+      "timestamp": "2026-11-25T04:31:10.334Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1795411393831-487",
       "pharmacy_id": "klinik_platform",
@@ -7173,6 +7600,38 @@
   ],
   "invoices": [
     {
+      "id": "inv-1795581070368-405",
+      "invoice_number": "INV-1003",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "customer_name": "Dr. Dan Verify",
+      "customer_phone": "+254701999888",
+      "customer_email": "ponaverify@qa.test",
+      "items": [
+        {
+          "id": "item-1795581070368",
+          "description": "AfyaConnect Professional Centre (INDIVIDUAL_PROFESSIONAL) Onboarding",
+          "quantity": 1,
+          "unit_price_kes": 999,
+          "total_kes": 999
+        }
+      ],
+      "subtotal_kes": 999,
+      "tax_kes": 0,
+      "discount_kes": 0,
+      "total_kes": 999,
+      "amount_paid_kes": 0,
+      "balance_due_kes": 999,
+      "currency": "KES",
+      "status": "ISSUED",
+      "due_date": "2026-11-25",
+      "notes": "Onboarding reference: QTEST999111",
+      "created_by_id": "user-centre-1795581070334-442",
+      "created_by_name": "Dr. Dan Verify",
+      "created_at": "2026-11-25T04:31:10.334Z",
+      "updated_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
       "id": "inv-1794852846882-621",
       "invoice_number": "INV-1002",
       "pharmacy_id": "pharmacy-1794852846871-547",
@@ -7274,6 +7733,31 @@
   "callbackProcessingRecords": [],
   "reconciliationExceptions": [],
   "paymentSubmissions": [
+    {
+      "id": "sub-pay-1795581070368-513",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "pharmacy_code": "AFPC-792",
+      "invoice_id": "inv-1795581070368-405",
+      "invoice_number": "INV-1003",
+      "submission_type": "UPGRADE",
+      "current_plan": "individual_professional",
+      "target_plan": "individual_professional",
+      "billing_cycle": "monthly",
+      "payment_method": "SASAPAY_MPESA",
+      "amount_expected": 999,
+      "amount_paid": 999,
+      "currency": "KES",
+      "transaction_reference": "QTEST999111",
+      "transaction_date": "2026-11-25",
+      "payer_name": "Dr. Dan Verify",
+      "payer_phone": "+254701999888",
+      "evidence_notes": "QTEST999111",
+      "status": "PENDING_REVIEW",
+      "submitted_by_id": "user-centre-1795581070334-442",
+      "submitted_by_name": "Dr. Dan Verify",
+      "submitted_at": "2026-11-25T04:31:10.334Z"
+    },
     {
       "id": "sub-pay-1794852846882-601",
       "pharmacy_id": "pharmacy-1794852846871-547",
@@ -7524,6 +8008,249 @@
   },
   "payment_submissions": [],
   "inAppNotifications": [
+    {
+      "id": "notif-1795587011278-593",
+      "recipient_role": "professional",
+      "recipient_user_id": "qa-doc-user-1",
+      "recipient_professional_id": "qa-prof-doc-1",
+      "pharmacy_id": "qa-clinic-001",
+      "category": "action_required",
+      "title": "Counselling Client Assigned: COUN-2026-0104",
+      "message": "Case COUN-2026-0104 (Individual Counselling (Per Hour)) has been assigned to you for 2026-12-04 at 10:00.",
+      "timestamp": "2026-11-25T06:10:11.278Z",
+      "read": false,
+      "action_label": "Open Counselling Cases",
+      "target_tab": "counselling:records",
+      "reference_id": "cbk-1795587011081-443",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0104",
+      "entity_name": "QA AfyaCare Medical Clinic",
+      "sla_due_at": "2026-11-25T08:10:11.278Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-25T06:10:11.278Z",
+          "details": "Counselling Client Assigned: COUN-2026-0104"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795587011200-881",
+      "recipient_role": "clinical_counselling_manager",
+      "recipient_roles": [
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-clinic-001",
+      "category": "urgent",
+      "title": "Urgent Clinical Review Flag: COUN-2026-0104",
+      "message": "Case COUN-2026-0104 (CL-AFY-0003) requires clinical review (safety review priority).",
+      "timestamp": "2026-11-25T06:10:11.200Z",
+      "read": false,
+      "action_label": "Review Intake",
+      "target_tab": "counselling:allocation",
+      "reference_id": "cbk-1795587011081-443",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "urgent",
+      "reference_number": "COUN-2026-0104",
+      "entity_name": "QA AfyaCare Medical Clinic",
+      "sla_due_at": "2026-11-25T06:40:11.200Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-25T06:10:11.200Z",
+          "details": "Urgent Clinical Review Flag: COUN-2026-0104"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795587011081-735",
+      "recipient_role": "intake_counsellor",
+      "recipient_roles": [
+        "intake_counsellor",
+        "intake_officer",
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-clinic-001",
+      "category": "action_required",
+      "title": "Counselling Intake Request: COUN-2026-0104",
+      "message": "New counselling booking (Individual Counselling (Per Hour)) received for CL-AFY-0003. Current status: Awaiting Intake.",
+      "timestamp": "2026-11-25T06:10:11.081Z",
+      "read": false,
+      "action_label": "Open Intake Queue",
+      "target_tab": "counselling:intake",
+      "reference_id": "cbk-1795587011081-443",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0104",
+      "entity_name": "QA AfyaCare Medical Clinic",
+      "sla_due_at": "2026-11-25T08:10:11.081Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-25T06:10:11.081Z",
+          "details": "Counselling Intake Request: COUN-2026-0104"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795587010969-250",
+      "recipient_role": "intake_counsellor",
+      "recipient_roles": [
+        "intake_counsellor",
+        "intake_officer",
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-clinic-001",
+      "category": "action_required",
+      "title": "Counselling Intake Request: COUN-2026-0103",
+      "message": "New counselling booking (Individual Counselling (Per Hour)) received for CL-AFY-0002. Current status: Awaiting Verification.",
+      "timestamp": "2026-11-25T06:10:10.969Z",
+      "read": false,
+      "action_label": "Open Intake Queue",
+      "target_tab": "counselling:intake",
+      "reference_id": "cbk-1795587010969-809",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0103",
+      "entity_name": "QA AfyaCare Medical Clinic",
+      "sla_due_at": "2026-11-25T08:10:10.969Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-25T06:10:10.969Z",
+          "details": "Counselling Intake Request: COUN-2026-0103"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795587010928-580",
+      "recipient_role": "intake_counsellor",
+      "recipient_roles": [
+        "intake_counsellor",
+        "intake_officer",
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-clinic-001",
+      "category": "action_required",
+      "title": "Counselling Intake Request: COUN-2026-0102",
+      "message": "New counselling booking (Individual Counselling (Per Hour)) received for CL-AFY-0001. Current status: Awaiting Intake.",
+      "timestamp": "2026-11-25T06:10:10.928Z",
+      "read": false,
+      "action_label": "Open Intake Queue",
+      "target_tab": "counselling:intake",
+      "reference_id": "cbk-1795587010928-939",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0102",
+      "entity_name": "QA AfyaCare Medical Clinic",
+      "sla_due_at": "2026-11-25T08:10:10.928Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-25T06:10:10.928Z",
+          "details": "Counselling Intake Request: COUN-2026-0102"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795587010850-493",
+      "recipient_role": "intake_counsellor",
+      "recipient_roles": [
+        "intake_counsellor",
+        "intake_officer",
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-clinic-001",
+      "category": "action_required",
+      "title": "Counselling Intake Request: COUN-2026-0101",
+      "message": "New counselling booking (Individual Counselling (Per Hour)) received for CL-AFY-0001. Current status: Awaiting Intake.",
+      "timestamp": "2026-11-25T06:10:10.850Z",
+      "read": false,
+      "action_label": "Open Intake Queue",
+      "target_tab": "counselling:intake",
+      "reference_id": "cbk-1795587010849-585",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0101",
+      "entity_name": "QA AfyaCare Medical Clinic",
+      "sla_due_at": "2026-11-25T08:10:10.850Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-25T06:10:10.850Z",
+          "details": "Counselling Intake Request: COUN-2026-0101"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795581070368-755",
+      "recipient_role": "superadmin",
+      "category": "action_required",
+      "title": "New Professional Centre Application",
+      "message": "QA Pona Verify Clinic (AFPC-792, Nairobi) submitted onboarding application & KYC for SuperAdmin review.",
+      "timestamp": "2026-11-25T04:31:10.368Z",
+      "read": false,
+      "action_label": "Review Facility Application →",
+      "target_tab": "tenants",
+      "reference_id": "centre-1795581070334-268",
+      "event_key": "facility_app:centre-1795581070334-268",
+      "notification_type": "facility_approval",
+      "workflow_type": "facility_approval",
+      "primary_owner_role": "Super Admin",
+      "escalation_role": "Super Admin Oversight",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "AFPC-792",
+      "entity_name": "QA Pona Verify Clinic",
+      "required_action": "Verify licence/registration, inspect submission & approve or reject",
+      "sla_due_at": "2026-11-25T06:31:10.368Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "user-centre-1795581070334-442",
+          "actor_name": "Dr. Dan Verify",
+          "actor_role": "professional",
+          "timestamp": "2026-11-25T04:31:10.368Z",
+          "details": "Verify licence/registration, inspect submission & approve or reject"
+        }
+      ]
+    },
     {
       "id": "notif-1795411393725-559",
       "recipient_role": "professional",
@@ -9329,6 +10056,66 @@
   "clinicalRecordShares": [],
   "customerReminders": [],
   "customerNotifications": [
+    {
+      "id": "cust-notif-1795587011278-730",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-clinic-001",
+      "type": "appointment",
+      "title": "Counsellor Assigned (COUN-2026-0104)",
+      "message": "Dr. Grace Wanjiku has been assigned to your counselling booking (Booking Confirmed).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795587011081-443",
+      "created_at": "2026-11-25T06:10:11.278Z"
+    },
+    {
+      "id": "cust-notif-1795587011081-716",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-clinic-001",
+      "type": "appointment",
+      "title": "Counselling Request Received (COUN-2026-0104)",
+      "message": "Your request for Individual Counselling (Per Hour) at QA AfyaCare Medical Clinic is logged (Awaiting Intake).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795587011081-443",
+      "created_at": "2026-11-25T06:10:11.081Z"
+    },
+    {
+      "id": "cust-notif-1795587010970-199",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-clinic-001",
+      "type": "appointment",
+      "title": "Counselling Request Received (COUN-2026-0103)",
+      "message": "Your request for Individual Counselling (Per Hour) at QA AfyaCare Medical Clinic is logged (Awaiting Verification).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795587010969-809",
+      "created_at": "2026-11-25T06:10:10.970Z"
+    },
+    {
+      "id": "cust-notif-1795587010928-155",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-clinic-001",
+      "type": "appointment",
+      "title": "Counselling Request Received (COUN-2026-0102)",
+      "message": "Your request for Individual Counselling (Per Hour) at QA AfyaCare Medical Clinic is logged (Awaiting Intake).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795587010928-939",
+      "created_at": "2026-11-25T06:10:10.928Z"
+    },
+    {
+      "id": "cust-notif-1795587010850-949",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-clinic-001",
+      "type": "appointment",
+      "title": "Counselling Request Received (COUN-2026-0101)",
+      "message": "Your request for Individual Counselling (Per Hour) at QA AfyaCare Medical Clinic is logged (Awaiting Intake).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795587010849-585",
+      "created_at": "2026-11-25T06:10:10.850Z"
+    },
     {
       "id": "notif-rev-1795411393759",
       "customer_id": "qa-cust-a",
@@ -12913,7 +13700,42 @@
       "created_at": "2026-11-20T00:00:00.000Z"
     }
   ],
-  "userConsents": [],
+  "userConsents": [
+    {
+      "id": "cons-fpt-1795581070335-925",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_email": "danverify@qa.test",
+      "user_phone": "+254701999888",
+      "policy_type": "facility_partner_terms",
+      "policy_version": "1.0",
+      "consent_purpose": "Schedule 3 Partner Acceptance (AFYA-ACP-AFPC-792-070334) — Independent Medical Practitioner · Signature: Dr. Dan Verify",
+      "consent_status": "granted",
+      "marketing_consent": false,
+      "source": "registration",
+      "order_or_ticket_id": "AFYA-ACP-AFPC-792-070334",
+      "ip_address": "127.0.0.1",
+      "user_agent": "node",
+      "accepted_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
+      "id": "cons-fpp-1795581070335-966",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_email": "danverify@qa.test",
+      "user_phone": "+254701999888",
+      "policy_type": "facility_privacy_policy",
+      "policy_version": "1.0",
+      "consent_purpose": "Facility Privacy Policy & DPA Acceptance (AFYA-ACP-AFPC-792-070334) — Independent Medical Practitioner",
+      "consent_status": "granted",
+      "marketing_consent": false,
+      "source": "registration",
+      "order_or_ticket_id": "AFYA-ACP-AFPC-792-070334",
+      "ip_address": "127.0.0.1",
+      "user_agent": "node",
+      "accepted_at": "2026-11-25T04:31:10.334Z"
+    }
+  ],
   "pharmacyComplianceProfiles": [],
   "complianceDocuments": [],
   "returnRequests": [],
@@ -24241,6 +25063,45 @@
   ],
   "professionals": [
     {
+      "id": "prof-1795581070367-237",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "branch_id": "branch-centre-1795581070334-268-main",
+      "branch_name": "QA Pona Verify Clinic (Main Clinic)",
+      "user_id": "user-centre-1795581070334-442",
+      "category_id": "cat-gp-doctor",
+      "category_name": "General Practitioner (Doctor)",
+      "category_slug": "general_practitioner",
+      "full_name": "Dr. Dan Verify",
+      "title": "General Practitioner (Doctor)",
+      "bio": "Licensed General Practitioner (Doctor) at QA Pona Verify Clinic.",
+      "qualifications": [
+        "MBChB / Registered Practitioner"
+      ],
+      "registration_number": "A25778",
+      "licensing_body": "KMPDC",
+      "years_experience": 5,
+      "specializations": [
+        "General Practitioner (Doctor)"
+      ],
+      "languages": [
+        "English",
+        "Swahili"
+      ],
+      "consultation_fee_kes": 1500,
+      "physical_enabled": true,
+      "phone_enabled": true,
+      "video_enabled": true,
+      "chat_enabled": true,
+      "is_clinical_director": true,
+      "verification_status": "pending_review",
+      "status": "active",
+      "email": "danverify@qa.test",
+      "phone": "+254701999888",
+      "created_at": "2026-11-25T04:31:10.334Z",
+      "updated_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
       "id": "prof-1794852846846-665",
       "facility_id": "centre-1794852846846-106",
       "facility_name": "QA Multi Wellness Centre",
@@ -24393,6 +25254,20 @@
   ],
   "professionalCredentials": [
     {
+      "id": "cred-1795581070368",
+      "professional_id": "prof-1795581070367-237",
+      "facility_id": "centre-1795581070334-268",
+      "credential_type": "practice_license",
+      "document_name": "License",
+      "license_number": "A25778",
+      "issuing_body": "KMPDC",
+      "file_name": "lic.pdf",
+      "mime_type": "application/pdf",
+      "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+      "review_status": "pending_review",
+      "uploaded_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
       "id": "cred-1794852846846",
       "professional_id": "prof-1794852846846-665",
       "facility_id": "centre-1794852846846-106",
@@ -24459,6 +25334,34 @@
   "professionalAvailability": [],
   "consultationAppointments": [
     {
+      "id": "APPT-COUN-1795587011278-112",
+      "appointment_number": "COUN-2026-0104",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "professional_id": "qa-prof-doc-1",
+      "professional_name": "Dr. Grace Wanjiku",
+      "professional_category": "Medical Doctor (GP)",
+      "professional_reg_number": "A88421",
+      "service_id": "crc-qa-clinic-001-02-1795587010722-1",
+      "service_name": "Individual Counselling (Per Hour)",
+      "customer_id": "user-new-patient",
+      "customer_name": "Zainab Minor",
+      "customer_phone": "+254700000001",
+      "consultation_mode": "video",
+      "scheduled_date": "2026-12-04",
+      "scheduled_time": "10:00",
+      "duration_minutes": 60,
+      "fee_kes": 4200,
+      "gross_fee_kes": 4200,
+      "payment_method": "personal_mpesa",
+      "payment_status": "pending_verification",
+      "corporate_covered_kes": 0,
+      "customer_copay_kes": 4200,
+      "status": "confirmed",
+      "created_at": "2026-11-25T06:10:11.278Z",
+      "updated_at": "2026-11-25T06:10:11.278Z"
+    },
+    {
       "id": "qa-appt-1",
       "appointment_number": "APT-QA-2026-001",
       "facility_id": "qa-clinic-001",
@@ -24512,9 +25415,45 @@
   ],
   "consultationSessions": [],
   "consultationMessages": [],
-  "corporateClients": [],
+  "corporateClients": [
+    {
+      "id": "corp-1795587011418-973",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "organization_name": "Safaricom QA Wellness 010334",
+      "registration_number": "",
+      "contact_person": "HR Wellness Lead",
+      "corporate_email": "hr.010334@safqa.co.ke",
+      "corporate_phone": "+254799010334",
+      "billing_address": "",
+      "billing_contact": "HR Wellness Lead",
+      "payment_terms": "Net 30",
+      "status": "active",
+      "credit_limit_kes": 100000,
+      "current_balance_kes": 0,
+      "total_billed_kes": 0,
+      "total_collected_kes": 0,
+      "effective_date": "2026-11-25",
+      "created_by_id": "user-superadmin-prod",
+      "created_by_name": "Platform SuperAdmin",
+      "created_at": "2026-11-25T06:10:11.418Z",
+      "updated_at": "2026-11-25T06:10:11.418Z"
+    }
+  ],
   "corporateMembers": [],
-  "corporateEntitlements": [],
+  "corporateEntitlements": [
+    {
+      "id": "ent-1795587011418-984",
+      "facility_id": "qa-clinic-001",
+      "corporate_client_id": "corp-1795587011418-973",
+      "service_category": "consultations",
+      "is_authorized": true,
+      "coverage_percentage": 100,
+      "copay_percentage": 0,
+      "created_at": "2026-11-25T06:10:11.418Z",
+      "updated_at": "2026-11-25T06:10:11.418Z"
+    }
+  ],
   "corporateTransactions": [],
   "corporateInvoices": [],
   "corporatePayments": [],
@@ -25930,22 +26869,22 @@
       "facility_id": "qa-clinic-001",
       "facility_name": "QA AfyaCare Medical Clinic",
       "facility_category": "professional_centre",
-      "plan_id": "plan-np-centre",
-      "plan_code": "professional_centre",
-      "plan_name": "Professional Centre",
+      "plan_id": "plan-np-centre-plus",
+      "plan_code": "professional_centre_plus",
+      "plan_name": "Professional Centre Plus",
       "status": "ACTIVE",
       "billing_cycle": "monthly",
       "currency": "KES",
-      "base_price_kes": 2999,
+      "base_price_kes": 5999,
       "grandfathered_price_locked": true,
       "grandfathered_snapshot": {
-        "plan_code": "professional_centre",
-        "plan_name": "Professional Centre",
-        "monthly_price_kes": 2999,
-        "quarterly_price_kes": 8397,
-        "annual_price_kes": 29990,
-        "included_practitioners": 5,
-        "included_branches": 1,
+        "plan_code": "professional_centre_plus",
+        "plan_name": "Professional Centre Plus",
+        "monthly_price_kes": 5999,
+        "quarterly_price_kes": 16797,
+        "annual_price_kes": 59990,
+        "included_practitioners": 15,
+        "included_branches": 2,
         "extra_practitioner_fee_kes": 500,
         "extra_branch_fee_kes": 1000,
         "features": {
@@ -25970,14 +26909,14 @@
           "invoice_management": true,
           "centre_level_analytics": true,
           "customer_communication_tools": true,
-          "advanced_scheduling": false,
-          "room_resource_allocation": false,
-          "advanced_revenue_analytics": false,
-          "practitioner_performance_reporting": false,
-          "corporate_management": false,
-          "automated_reminders": false,
-          "advanced_followup_workflows": false,
-          "priority_support": false,
+          "advanced_scheduling": true,
+          "room_resource_allocation": true,
+          "advanced_revenue_analytics": true,
+          "practitioner_performance_reporting": true,
+          "corporate_management": true,
+          "automated_reminders": true,
+          "advanced_followup_workflows": true,
+          "priority_support": true,
           "multi_branch_management": false,
           "centralised_admin": false,
           "consolidated_reporting": false,
@@ -25988,16 +26927,16 @@
           "dedicated_account_management": false,
           "custom_onboarding": false
         },
-        "locked_at": "2026-11-23T05:20:13.366Z"
+        "locked_at": "2026-11-25T06:10:11.380Z"
       },
       "promo_discount_pct": 0,
-      "included_practitioners": 5,
+      "included_practitioners": 15,
       "extra_practitioner_seats": 0,
       "extra_practitioner_unit_fee_kes": 500,
-      "included_branches": 1,
+      "included_branches": 2,
       "extra_branches": 0,
       "extra_branch_unit_fee_kes": 1000,
-      "total_recurring_kes": 2999,
+      "total_recurring_kes": 5999,
       "has_ever_activated": true,
       "start_date": "2026-11-23T05:20:08.671Z",
       "renewal_date": "2026-12-23T05:20:13.366Z",
@@ -26006,7 +26945,10 @@
       "is_read_only_restricted": false,
       "marketplace_visible": true,
       "created_at": "2026-11-23T05:20:13.366Z",
-      "updated_at": "2026-11-23T05:20:13.366Z"
+      "updated_at": "2026-11-25T06:10:11.380Z",
+      "override_features": {
+        "corporate_management": true
+      }
     },
     {
       "id": "npsub-1795411213367-455",
@@ -26173,6 +27115,90 @@
       "marketplace_visible": true,
       "created_at": "2026-11-23T05:20:13.367Z",
       "updated_at": "2026-11-23T05:20:13.367Z"
+    },
+    {
+      "id": "npsub-1795581070367-320",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "facility_code": "AFPC-792",
+      "facility_category": "individual",
+      "plan_id": "plan-np-individual",
+      "plan_code": "individual_professional",
+      "plan_name": "Individual Professional",
+      "status": "PAYMENT VERIFICATION PENDING",
+      "billing_cycle": "monthly",
+      "currency": "KES",
+      "base_price_kes": 999,
+      "grandfathered_price_locked": true,
+      "grandfathered_snapshot": {
+        "plan_code": "individual_professional",
+        "plan_name": "Individual Professional",
+        "monthly_price_kes": 999,
+        "quarterly_price_kes": 2797,
+        "annual_price_kes": 9990,
+        "included_practitioners": 1,
+        "included_branches": 1,
+        "extra_practitioner_fee_kes": 500,
+        "extra_branch_fee_kes": 1000,
+        "features": {
+          "verified_professional_profile": true,
+          "marketplace_listing": true,
+          "appointment_scheduling": true,
+          "physical_consultation_booking": true,
+          "phone_consultation_booking": true,
+          "video_consultation_booking": true,
+          "chat_consultation_booking": true,
+          "patient_directory": true,
+          "basic_consultation_management": true,
+          "payment_collection": true,
+          "basic_revenue_reports": true,
+          "appointment_notifications": true,
+          "centralised_reception": false,
+          "staff_role_management": false,
+          "shared_calendar": false,
+          "multiple_service_categories": false,
+          "followup_management": false,
+          "payment_tracking": false,
+          "invoice_management": false,
+          "centre_level_analytics": false,
+          "customer_communication_tools": false,
+          "advanced_scheduling": false,
+          "room_resource_allocation": false,
+          "advanced_revenue_analytics": false,
+          "practitioner_performance_reporting": false,
+          "corporate_management": false,
+          "automated_reminders": false,
+          "advanced_followup_workflows": false,
+          "priority_support": false,
+          "multi_branch_management": false,
+          "centralised_admin": false,
+          "consolidated_reporting": false,
+          "advanced_role_permissions": false,
+          "corporate_institutional_billing": false,
+          "api_integrations": false,
+          "custom_configurations": false,
+          "dedicated_account_management": false,
+          "custom_onboarding": false
+        },
+        "locked_at": "2026-11-25T04:31:10.367Z"
+      },
+      "promo_discount_pct": 0,
+      "included_practitioners": 1,
+      "extra_practitioner_seats": 0,
+      "extra_practitioner_unit_fee_kes": 500,
+      "included_branches": 1,
+      "extra_branches": 0,
+      "extra_branch_unit_fee_kes": 1000,
+      "total_recurring_kes": 999,
+      "has_ever_activated": false,
+      "start_date": "2026-11-25T04:31:10.367Z",
+      "renewal_date": "2026-12-25T04:31:10.367Z",
+      "grace_period_days": 7,
+      "grace_ends_at": "2027-01-01T04:31:10.367Z",
+      "is_read_only_restricted": true,
+      "marketplace_visible": false,
+      "created_at": "2026-11-25T04:31:10.367Z",
+      "updated_at": "2026-11-25T04:31:10.367Z"
     }
   ],
   "facilitySubscriptionEntitlements": [
@@ -26232,7 +27258,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:09:41.078Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -26290,24 +27316,24 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:09:41.078Z"
     },
     {
       "facility_id": "qa-clinic-001",
       "subscription_id": "npsub-1795411213366-985",
-      "plan_code": "professional_centre",
-      "plan_name": "Professional Centre",
+      "plan_code": "professional_centre_plus",
+      "plan_name": "Professional Centre Plus",
       "status": "ACTIVE",
       "is_read_only_restricted": false,
       "in_grace_period": false,
       "grace_days_remaining": 0,
       "marketplace_visible": true,
       "practitioners_used": 1,
-      "practitioners_limit": 5,
-      "practitioners_remaining": 4,
+      "practitioners_limit": 15,
+      "practitioners_remaining": 14,
       "branches_used": 1,
-      "branches_limit": 1,
-      "branches_remaining": 0,
+      "branches_limit": 2,
+      "branches_remaining": 1,
       "features": {
         "verified_professional_profile": true,
         "marketplace_listing": true,
@@ -26330,14 +27356,14 @@
         "invoice_management": true,
         "centre_level_analytics": true,
         "customer_communication_tools": true,
-        "advanced_scheduling": false,
-        "room_resource_allocation": false,
-        "advanced_revenue_analytics": false,
-        "practitioner_performance_reporting": false,
-        "corporate_management": false,
-        "automated_reminders": false,
-        "advanced_followup_workflows": false,
-        "priority_support": false,
+        "advanced_scheduling": true,
+        "room_resource_allocation": true,
+        "advanced_revenue_analytics": true,
+        "practitioner_performance_reporting": true,
+        "corporate_management": true,
+        "automated_reminders": true,
+        "advanced_followup_workflows": true,
+        "priority_support": true,
         "multi_branch_management": false,
         "centralised_admin": false,
         "consolidated_reporting": false,
@@ -26348,7 +27374,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:10:11.418Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -26406,7 +27432,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:09:41.078Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -26464,14 +27490,154 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:09:41.078Z"
+    },
+    {
+      "facility_id": "centre-1795581070334-268",
+      "subscription_id": "npsub-1795581070367-320",
+      "plan_code": "individual_professional",
+      "plan_name": "Individual Professional",
+      "status": "PAYMENT VERIFICATION PENDING",
+      "is_read_only_restricted": true,
+      "in_grace_period": false,
+      "grace_days_remaining": 0,
+      "marketplace_visible": false,
+      "practitioners_used": 1,
+      "practitioners_limit": 1,
+      "practitioners_remaining": 0,
+      "branches_used": 1,
+      "branches_limit": 1,
+      "branches_remaining": 0,
+      "features": {
+        "verified_professional_profile": true,
+        "marketplace_listing": true,
+        "appointment_scheduling": true,
+        "physical_consultation_booking": true,
+        "phone_consultation_booking": true,
+        "video_consultation_booking": true,
+        "chat_consultation_booking": true,
+        "patient_directory": true,
+        "basic_consultation_management": true,
+        "payment_collection": true,
+        "basic_revenue_reports": true,
+        "appointment_notifications": true,
+        "centralised_reception": false,
+        "staff_role_management": false,
+        "shared_calendar": false,
+        "multiple_service_categories": false,
+        "followup_management": false,
+        "payment_tracking": false,
+        "invoice_management": false,
+        "centre_level_analytics": false,
+        "customer_communication_tools": false,
+        "advanced_scheduling": false,
+        "room_resource_allocation": false,
+        "advanced_revenue_analytics": false,
+        "practitioner_performance_reporting": false,
+        "corporate_management": false,
+        "automated_reminders": false,
+        "advanced_followup_workflows": false,
+        "priority_support": false,
+        "multi_branch_management": false,
+        "centralised_admin": false,
+        "consolidated_reporting": false,
+        "advanced_role_permissions": false,
+        "corporate_institutional_billing": false,
+        "api_integrations": false,
+        "custom_configurations": false,
+        "dedicated_account_management": false,
+        "custom_onboarding": false
+      },
+      "updated_at": "2026-11-25T06:09:41.078Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
-  "nonPharmacySubscriptionPayments": [],
-  "nonPharmacySubscriptionInvoices": [],
+  "nonPharmacySubscriptionPayments": [
+    {
+      "id": "nppay-1795581070367-706",
+      "subscription_id": "npsub-1795581070367-320",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "invoice_id": "npinv-1795581070367-321",
+      "payment_method": "mpesa",
+      "transaction_reference": "QTEST999111",
+      "amount_expected_kes": 999,
+      "amount_paid_kes": 999,
+      "currency": "KES",
+      "payer_name": "Dr. Dan Verify",
+      "payer_phone": "+254701999888",
+      "evidence_notes": "QTEST999111",
+      "status": "pending_verification",
+      "submitted_by_id": "user-centre-1795581070334-442",
+      "submitted_by_name": "Dr. Dan Verify",
+      "submitted_at": "2026-11-25T04:31:10.367Z"
+    }
+  ],
+  "nonPharmacySubscriptionInvoices": [
+    {
+      "id": "npinv-1795581070367-321",
+      "invoice_number": "NP-INV-2026-1001",
+      "subscription_id": "npsub-1795581070367-320",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "facility_code": "AFPC-792",
+      "billing_cycle": "monthly",
+      "period_start": "2026-11-25",
+      "period_end": "2026-12-25",
+      "due_date": "2026-12-02",
+      "items": [
+        {
+          "description": "Individual Professional (monthly) — Initial Subscription",
+          "quantity": 1,
+          "unit_price_kes": 999,
+          "total_kes": 999
+        }
+      ],
+      "subtotal_kes": 999,
+      "discount_kes": 0,
+      "tax_kes": 0,
+      "total_kes": 999,
+      "amount_paid_kes": 0,
+      "balance_due_kes": 999,
+      "currency": "KES",
+      "status": "PENDING_VERIFICATION",
+      "notes": "Manual onboarding reference submitted: QTEST999111",
+      "created_at": "2026-11-25T04:31:10.367Z",
+      "updated_at": "2026-11-25T04:31:10.367Z"
+    }
+  ],
   "subscriptionChangeRequests": [],
-  "subscriptionAuditLogs": [],
+  "subscriptionAuditLogs": [
+    {
+      "id": "sub-audit-1795587011380-968",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "subscription_id": "npsub-1795411213366-985",
+      "actor_id": "user-superadmin-prod",
+      "actor_name": "Platform SuperAdmin",
+      "actor_role": "superadmin",
+      "action": "AUTHORIZED_SUBSCRIPTION_MIGRATION",
+      "details": "SuperAdmin updated subscription configuration for QA AfyaCare Medical Clinic (Professional Centre Plus).",
+      "created_at": "2026-11-25T06:10:11.380Z"
+    },
+    {
+      "id": "sub-audit-1795581070367-179",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "subscription_id": "npsub-1795581070367-320",
+      "actor_id": "user-centre-1795581070334-442",
+      "actor_name": "Dr. Dan Verify",
+      "actor_role": "professional",
+      "action": "SUBSCRIPTION_INITIALIZED",
+      "details": "Initialized Individual Professional (monthly) in status PAYMENT VERIFICATION PENDING.",
+      "after_state": {
+        "plan_code": "individual_professional",
+        "status": "PAYMENT VERIFICATION PENDING",
+        "renewal_date": "2026-12-25T04:31:10.367Z"
+      },
+      "created_at": "2026-11-25T04:31:10.367Z"
+    }
+  ],
   "subscriptionNotifications": [],
   "marketplaceFeeConfig": {
     "id": "mp-fee-config-v1",
@@ -27609,6 +28775,158 @@
           "clinical_restricted": false
         }
       ]
+    },
+    {
+      "id": "role-def-intake-counsellor",
+      "role_code": "intake_counsellor",
+      "display_name": "Intake Counsellor",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Administers the 12-section Client Intake & Consent Form, schedules intake interviews, verifies client/guardian consent, and flags safeguarding concerns for clinical review. Cannot modify rate cards, approve payments, or alter submitted records.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "intake_vitals",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false,
+          "notes": "Intake scheduling & pipeline status updates only"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false,
+          "notes": "12-section intake administration & consent collection prior to submission"
+        }
+      ]
+    },
+    {
+      "id": "role-def-clinical-counselling-manager",
+      "role_code": "clinical_counselling_manager",
+      "display_name": "Clinical Counselling Manager",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Reviews completed counselling intake forms, manages clinical safety & safeguarding escalations, assigns licensed counsellors, and oversees clinical documentation governance.",
+      "is_system_role": true,
+      "is_clinical_role": true,
+      "requires_owner_approval_to_assign": true,
+      "sensitive_data_clearance": "clinical_governance",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "practitioner_management",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true,
+          "notes": "Clinical counselling intake & safeguarding governance"
+        },
+        {
+          "category": "clinical_consultations",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "counselling_therapy",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "audit_logs",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
     }
   ],
   "centreDepartments": [],
@@ -28202,6 +29520,66 @@
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-11-23T05:20:13.367Z",
       "updated_at": "2026-11-23T05:20:13.367Z"
+    },
+    {
+      "id": "fua-1795581070335-659",
+      "user_id": "user-centre-1795581070334-442",
+      "facility_id": "centre-1795581070334-268",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "professional",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "suspended",
+      "assigned_by_id": "user-centre-1795581070334-442",
+      "assigned_by_name": "Dr. Dan Verify",
+      "created_at": "2026-11-25T04:31:10.335Z",
+      "updated_at": "2026-11-25T04:31:10.335Z"
+    },
+    {
+      "id": "fua-1795587010459-442",
+      "user_id": "user-pc-1795587010459-601",
+      "facility_id": "qa-clinic-001",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "centre_admin",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "user-superadmin-prod",
+      "assigned_by_name": "Platform SuperAdmin",
+      "created_at": "2026-11-25T06:10:10.459Z",
+      "updated_at": "2026-11-25T06:10:10.459Z"
+    },
+    {
+      "id": "fua-1795587010556-281",
+      "user_id": "user-pc-1795587010556-556",
+      "facility_id": "qa-clinic-001",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "intake_counsellor",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "user-superadmin-prod",
+      "assigned_by_name": "Platform SuperAdmin",
+      "created_at": "2026-11-25T06:10:10.556Z",
+      "updated_at": "2026-11-25T06:10:10.556Z"
+    },
+    {
+      "id": "fua-1795587010632-892",
+      "user_id": "user-pc-1795587010632-571",
+      "facility_id": "qa-clinic-001",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "clinical_counselling_manager",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "active",
+      "assigned_by_id": "user-superadmin-prod",
+      "assigned_by_name": "Platform SuperAdmin",
+      "created_at": "2026-11-25T06:10:10.632Z",
+      "updated_at": "2026-11-25T06:10:10.632Z"
     }
   ],
   "sensitiveRoleChangeRequests": [],
@@ -28304,6 +29682,145 @@
   "centreCounsellingRecords": [],
   "corporateWellnessPackages": [],
   "centreRbacAuditLogs": [
+    {
+      "id": "crbac-audit-1795587011124-986",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-pc-1795587010459-601",
+      "user_name": "QA Centre Admin",
+      "user_role": "centre_admin",
+      "action": "READ",
+      "resource": "counselling_therapy",
+      "resource_id": "safeguarding_escalations",
+      "outcome": "denied",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "reason": "Role \"centre_admin\" blocked from clinical safety & safeguarding escalations."
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:10:11.124Z",
+      "integrity_hash": "8b280d2802fe4fdfe3defe397d15cb8434f568cb71752c492e5a179c6509f457"
+    },
+    {
+      "id": "crbac-audit-1795587011121-251",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "action": "READ",
+      "resource": "counselling_therapy",
+      "resource_id": "cbk-1795587011081-443",
+      "outcome": "denied",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "reason": "Non-clinical role blocked from clinical counselling intake form"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:10:11.121Z",
+      "integrity_hash": "6dfb75151dab209a116d846d2517c23e1ccd26871f881885f08dc13b36efad60"
+    },
+    {
+      "id": "crbac-audit-1795587011118-780",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-pc-1795587010459-601",
+      "user_name": "QA Centre Admin",
+      "user_role": "centre_admin",
+      "action": "READ",
+      "resource": "counselling_therapy",
+      "resource_id": "cbk-1795587011081-443",
+      "outcome": "denied",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "reason": "Non-clinical role blocked from clinical counselling intake form"
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:10:11.118Z",
+      "integrity_hash": "62025c8a175bfe0234c9a14b8c6d57270c6c0e3e55592ea48e44f4a20bada8a2"
+    },
+    {
+      "id": "crbac-audit-1795587010665-676",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "action": "STAFF_CREATED",
+      "resource": "staff_management",
+      "resource_id": "user-pc-1795587010632-571",
+      "outcome": "allowed",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "email": "clinmgr.010334@test.ke",
+        "role_code": "clinical_counselling_manager",
+        "department_ids": []
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:10:10.665Z",
+      "integrity_hash": "506c7e2a672fc8404d6be92fa4736df96fc366d3bd1f150ce086e354f9a263fd"
+    },
+    {
+      "id": "crbac-audit-1795587010585-302",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "action": "STAFF_CREATED",
+      "resource": "staff_management",
+      "resource_id": "user-pc-1795587010556-556",
+      "outcome": "allowed",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "email": "intake.010334@test.ke",
+        "role_code": "intake_counsellor",
+        "department_ids": []
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:10:10.584Z",
+      "integrity_hash": "fc1bf9dc61baf2096df89302ba94625a79bc0423eb09e5926844f72c9a72434e"
+    },
+    {
+      "id": "crbac-audit-1795587010502-326",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "action": "STAFF_CREATED",
+      "resource": "staff_management",
+      "resource_id": "user-pc-1795587010459-601",
+      "outcome": "allowed",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "email": "cadmin.010334@test.ke",
+        "role_code": "centre_admin",
+        "department_ids": []
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:10:10.501Z",
+      "integrity_hash": "c3154357e88aa33f8fb4ecf9ef7f2a558d8e3294d3c38f562ef3cc3bf51173ec"
+    },
+    {
+      "id": "crbac-audit-1795586573061-774",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "action": "READ",
+      "resource": "counselling_therapy",
+      "resource_id": "safeguarding_escalations",
+      "outcome": "denied",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "reason": "Role \"superadmin\" blocked from clinical safety & safeguarding escalations."
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:02:53.060Z",
+      "integrity_hash": "7c1371b7417aa52f33dfe2e16d1f80ef1716a5b5c9cf1343c874d3d04646e292"
+    },
     {
       "id": "crbac-audit-1795411393759-919",
       "facility_id": "qa-clinic-001",
@@ -40784,6 +42301,1410 @@
       "status": "sent",
       "created_at": "2026-11-23T05:20:43.735Z",
       "updated_at": "2026-11-23T05:20:43.735Z"
+    }
+  ],
+  "counsellingRateCards": [
+    {
+      "service_code": "COUN-01",
+      "service_name": "Intake Sessions (One-off charge)",
+      "description": "Initial structured 12-section psychosocial intake assessment, consent orientation, and clinical suitability screening.",
+      "service_category": "intake",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 600,
+      "session_duration_label": "45 mins",
+      "duration_minutes": 45,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "One-off intake charge payable upon booking/intake scheduling.",
+      "supported_modes": [
+        "physical",
+        "phone",
+        "video",
+        "chat"
+      ],
+      "id": "crc-qa-clinic-001-01-1795587010722-0",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-02",
+      "service_name": "Individual Counselling (Per Hour)",
+      "description": "One-on-one therapeutic counselling session with a licensed psychologist or counsellor.",
+      "service_category": "individual",
+      "client_type_scope": "both",
+      "unit_of_measurement": "hour",
+      "unit_price_kes": 4200,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Corporate: Monthly billing for services rendered. Individual: Configured booking terms.",
+      "supported_modes": [
+        "physical",
+        "video",
+        "phone"
+      ],
+      "id": "crc-qa-clinic-001-02-1795587010722-1",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": true,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.892Z"
+    },
+    {
+      "service_code": "COUN-03",
+      "service_name": "Tele Counselling",
+      "description": "Confidential remote telephone, video, or secure digital counselling session with a licensed practitioner.",
+      "service_category": "tele_counselling",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 3100,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Corporate: Monthly billing for services rendered. Individual: Configured booking terms.",
+      "supported_modes": [
+        "phone",
+        "video",
+        "chat"
+      ],
+      "id": "crc-qa-clinic-001-03-1795587010722-2",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-04",
+      "service_name": "Provision of a counsellor (1) per day at your premises",
+      "description": "Dedicated on-site placement of one licensed counsellor at a corporate or partner institution for a full working day.",
+      "service_category": "onsite_provision",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "day",
+      "unit_price_kes": 35000,
+      "session_duration_label": "Full Day (8 hours)",
+      "duration_minutes": 480,
+      "min_participants": 1,
+      "max_participants": 12,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true,
+        "billing_note": "Transport and accommodation outside Nairobi billed separately."
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Counselling services: Monthly billing for services rendered.",
+      "supported_modes": [
+        "physical"
+      ],
+      "id": "crc-qa-clinic-001-04-1795587010722-3",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-05",
+      "service_name": "Couple Counselling",
+      "description": "Structured therapeutic session for couples focusing on communication, conflict resolution, and relational wellbeing.",
+      "service_category": "couple",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 5000,
+      "session_duration_label": "1 hour 15 mins",
+      "duration_minutes": 75,
+      "min_participants": 2,
+      "max_participants": 2,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured booking payment terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-05-1795587010722-4",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-06",
+      "service_name": "Home Visits (Per Hour)",
+      "description": "In-home psychological support or crisis counselling visit within Nairobi (transport outside Nairobi excluded).",
+      "service_category": "home_visit",
+      "client_type_scope": "both",
+      "unit_of_measurement": "hour",
+      "unit_price_kes": 5000,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 4,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true,
+        "billing_note": "Transport within Nairobi included; outside Nairobi billed separately."
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured booking payment terms.",
+      "supported_modes": [
+        "physical"
+      ],
+      "id": "crc-qa-clinic-001-06-1795587010722-5",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-07",
+      "service_name": "Family Counselling",
+      "description": "Systemic family therapy session addressing family dynamics, adolescent transitions, grief, or shared stressors.",
+      "service_category": "family",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 6500,
+      "session_duration_label": "1 hour 30 mins",
+      "duration_minutes": 90,
+      "min_participants": 2,
+      "max_participants": 8,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured booking payment terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-07-1795587010722-6",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-08",
+      "service_name": "Group Debriefing (maximum 15 clients per group, 2 hours)",
+      "description": "Facilitated critical incident stress debriefing or workplace trauma support group (max 15 participants, 2 hours).",
+      "service_category": "group",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "group",
+      "unit_price_kes": 30000,
+      "session_duration_label": "2 hours",
+      "duration_minutes": 120,
+      "min_participants": 2,
+      "max_participants": 15,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Counselling services: Monthly billing for services rendered.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-08-1795587010722-7",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-09",
+      "service_name": "Group Counselling (maximum 12 clients per group, 1.5–2 hours)",
+      "description": "Guided therapeutic group counselling session for shared psychosocial challenges (max 12 participants, 1.5–2 hours).",
+      "service_category": "group",
+      "client_type_scope": "both",
+      "unit_of_measurement": "group",
+      "unit_price_kes": 30000,
+      "session_duration_label": "1.5–2 hours",
+      "duration_minutes": 120,
+      "min_participants": 2,
+      "max_participants": 12,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Counselling services: Monthly billing for services rendered.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-09-1795587010722-8",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-10",
+      "service_name": "Training (up to 30 participants, whole day)",
+      "description": "Comprehensive full-day workplace mental health, stress resilience, or psychological first aid training (up to 30 participants).",
+      "service_category": "training",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "programme",
+      "unit_price_kes": 60000,
+      "session_duration_label": "Whole day (7–8 hours)",
+      "duration_minutes": 480,
+      "min_participants": 5,
+      "max_participants": 30,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Training services: Billing immediately after completion.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-10-1795587010722-9",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-11",
+      "service_name": "Training (up to 30 participants, half day)",
+      "description": "Half-day mental health awareness, burnout prevention, or leadership wellbeing workshop (up to 30 participants).",
+      "service_category": "training",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "programme",
+      "unit_price_kes": 45000,
+      "session_duration_label": "Half day (4 hours)",
+      "duration_minutes": 240,
+      "min_participants": 5,
+      "max_participants": 30,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Training services: Billing immediately after completion.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-11-1795587010722-10",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-12",
+      "service_name": "Training (up to 30 participants, two hours)",
+      "description": "Focused two-hour psychoeducation or wellness briefing session (up to 30 participants).",
+      "service_category": "training",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "programme",
+      "unit_price_kes": 35000,
+      "session_duration_label": "2 hours",
+      "duration_minutes": 120,
+      "min_participants": 5,
+      "max_participants": 30,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Training services: Billing immediately after completion.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-12-1795587010722-11",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-13",
+      "service_name": "Personal Development Groups (up to 20 participants, 2 hours)",
+      "description": "Interactive group coaching and emotional intelligence workshop for personal and team growth (up to 20 participants, 2 hours).",
+      "service_category": "personal_development",
+      "client_type_scope": "both",
+      "unit_of_measurement": "group",
+      "unit_price_kes": 30000,
+      "session_duration_label": "2 hours",
+      "duration_minutes": 120,
+      "min_participants": 4,
+      "max_participants": 20,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Applies configured programme billing terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-13-1795587010722-12",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-14",
+      "service_name": "Mental Health Assessment (per individual)",
+      "description": "Comprehensive clinical psychological & mental health evaluation per individual by a licensed psychologist.",
+      "service_category": "assessment",
+      "client_type_scope": "both",
+      "unit_of_measurement": "individual",
+      "unit_price_kes": 3000,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured assessment billing terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-clinic-001-14-1795587010722-13",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    },
+    {
+      "service_code": "COUN-15",
+      "service_name": "Periodic Psychosocial Assessment (per individual)",
+      "description": "Scheduled follow-up psychosocial wellbeing check and risk/resilience screening per individual.",
+      "service_category": "assessment",
+      "client_type_scope": "both",
+      "unit_of_measurement": "individual",
+      "unit_price_kes": 2500,
+      "session_duration_label": "45 mins",
+      "duration_minutes": 45,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Corporate: Monthly billing for services rendered. Individual: Configured terms.",
+      "supported_modes": [
+        "physical",
+        "video",
+        "phone"
+      ],
+      "id": "crc-qa-clinic-001-15-1795587010722-14",
+      "facility_id": "qa-clinic-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-25",
+      "last_updated_by_id": "user-pc-1795587010459-601",
+      "last_updated_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:10.722Z",
+      "updated_at": "2026-11-25T06:10:10.722Z"
+    }
+  ],
+  "counsellingRateCardSettings": [
+    {
+      "facility_id": "qa-clinic-001",
+      "included_items": [
+        "Facilitation fee",
+        "Transport within Nairobi"
+      ],
+      "excluded_items": [
+        "Transport outside Nairobi",
+        "Accommodation outside Nairobi",
+        "VAT"
+      ],
+      "billing_arrangements": [
+        {
+          "category_label": "Counselling services",
+          "billing_term": "monthly_invoice",
+          "description": "Monthly billing for services rendered."
+        },
+        {
+          "category_label": "Training services",
+          "billing_term": "upon_completion",
+          "description": "Billing immediately after completion."
+        },
+        {
+          "category_label": "Individual bookings",
+          "billing_term": "immediate",
+          "description": "Apply the configured payment terms for the relevant service."
+        }
+      ],
+      "require_payment_before_confirmation": true,
+      "allow_client_pre_intake_completion": true,
+      "default_currency": "KES",
+      "updated_by_name": "System Seed",
+      "updated_at": "2026-11-25T06:10:10.723Z"
+    },
+    {
+      "facility_id": "qa-lab-001",
+      "included_items": [
+        "Facilitation fee",
+        "Transport within Nairobi"
+      ],
+      "excluded_items": [
+        "Transport outside Nairobi",
+        "Accommodation outside Nairobi",
+        "VAT"
+      ],
+      "billing_arrangements": [
+        {
+          "category_label": "Counselling services",
+          "billing_term": "monthly_invoice",
+          "description": "Monthly billing for services rendered."
+        },
+        {
+          "category_label": "Training services",
+          "billing_term": "upon_completion",
+          "description": "Billing immediately after completion."
+        },
+        {
+          "category_label": "Individual bookings",
+          "billing_term": "immediate",
+          "description": "Apply the configured payment terms for the relevant service."
+        }
+      ],
+      "require_payment_before_confirmation": true,
+      "allow_client_pre_intake_completion": true,
+      "default_currency": "KES",
+      "updated_by_name": "System Seed",
+      "updated_at": "2026-11-25T06:10:10.766Z"
+    }
+  ],
+  "counsellingNegotiatedRates": [],
+  "counsellingRateCardAuditLogs": [
+    {
+      "facility_id": "qa-clinic-001",
+      "rate_card_entry_id": "crc-qa-clinic-001-02-1795587010722-1",
+      "service_name": "Individual Counselling (Per Hour)",
+      "action": "PRICE_UPDATED",
+      "previous_price_kes": 3500,
+      "new_price_kes": 4200,
+      "changes_summary": "Updated \"Individual Counselling (Per Hour)\" unit price from KES 3,500 to KES 4,200 (applies to future bookings only).",
+      "actor_id": "user-pc-1795587010459-601",
+      "actor_name": "QA Centre Admin",
+      "actor_role": "centre_admin",
+      "id": "crc-audit-1795587010892-307",
+      "timestamp": "2026-11-25T06:10:10.892Z"
+    },
+    {
+      "facility_id": "qa-clinic-001",
+      "rate_card_entry_id": "crc-qa-clinic-001-1795587010770-786",
+      "service_name": "Temporary Sandplay Session",
+      "action": "DELETED",
+      "changes_summary": "Deleted unused service \"Temporary Sandplay Session\".",
+      "actor_id": "user-pc-1795587010459-601",
+      "actor_name": "QA Centre Admin",
+      "actor_role": "centre_admin",
+      "id": "crc-audit-1795587010812-742",
+      "timestamp": "2026-11-25T06:10:10.812Z"
+    },
+    {
+      "facility_id": "qa-clinic-001",
+      "rate_card_entry_id": "crc-qa-clinic-001-1795587010770-786",
+      "service_name": "Temporary Sandplay Session",
+      "action": "CREATED",
+      "new_price_kes": 4000,
+      "changes_summary": "Created service \"Temporary Sandplay Session\" at KES 4,000 per session.",
+      "actor_id": "user-pc-1795587010459-601",
+      "actor_name": "QA Centre Admin",
+      "actor_role": "centre_admin",
+      "id": "crc-audit-1795587010776-168",
+      "timestamp": "2026-11-25T06:10:10.776Z"
+    },
+    {
+      "facility_id": "qa-clinic-001",
+      "action": "INITIAL_IMPORT",
+      "changes_summary": "Imported 15 initial counselling corporate rate card services for QA AfyaCare Medical Clinic.",
+      "actor_id": "user-pc-1795587010459-601",
+      "actor_name": "QA Centre Admin",
+      "actor_role": "centre_admin",
+      "id": "crc-audit-1795587010723-877",
+      "timestamp": "2026-11-25T06:10:10.723Z"
+    }
+  ],
+  "counsellingEapPackages": [
+    {
+      "id": "eap-1795587011454-417",
+      "facility_id": "qa-clinic-001",
+      "corporate_client_id": "corp-1795587011418-973",
+      "corporate_client_name": "Safaricom QA Wellness 010334",
+      "package_name": "Q4 Employee EAP Block",
+      "total_sessions_purchased": 20,
+      "sessions_used": 3,
+      "sessions_remaining": 17,
+      "unit_price_kes": 3000,
+      "total_value_kes": 60000,
+      "billing_arrangement": "Monthly corporate invoice",
+      "start_date": "2026-11-25",
+      "status": "active",
+      "utilization_by_category": {
+        "individual": 3
+      },
+      "created_by_name": "QA Centre Admin",
+      "created_at": "2026-11-25T06:10:11.454Z",
+      "updated_at": "2026-11-25T06:10:11.488Z"
+    }
+  ],
+  "counsellingClientProfiles": [
+    {
+      "id": "cprof-1795587010849-786",
+      "client_code": "CL-AFY-0001",
+      "facility_id": "qa-clinic-001",
+      "linked_user_id": "user-new-patient",
+      "recipient_type": "self",
+      "full_name": "Amina Hassan",
+      "phone": "+254 711 222 333",
+      "email": "new.patient@afyacare.co.ke",
+      "nationality": "Kenyan",
+      "preferred_contact_method": "Phone",
+      "booked_by": {
+        "user_id": "user-new-patient",
+        "name": "Amina Hassan",
+        "phone": "+254 711 222 333",
+        "email": "new.patient@afyacare.co.ke",
+        "relationship_to_client": "Self"
+      },
+      "adult_verification": {
+        "status": "not_applicable"
+      },
+      "safeguarding_restricted_access": false,
+      "created_at": "2026-11-25T06:10:10.849Z",
+      "updated_at": "2026-11-25T06:10:10.928Z"
+    },
+    {
+      "id": "cprof-1795587010969-990",
+      "client_code": "CL-AFY-0002",
+      "facility_id": "qa-clinic-001",
+      "linked_user_id": "user-cust-1793767847520",
+      "recipient_type": "another_adult",
+      "full_name": "Faith Wanjiru",
+      "phone": "+254722111222",
+      "email": "faith.patient2026@gmail.com",
+      "nationality": "Kenyan",
+      "preferred_contact_method": "Phone",
+      "booked_by": {
+        "user_id": "user-new-patient",
+        "name": "Amina Hassan",
+        "phone": "+254 711 222 333",
+        "email": "new.patient@afyacare.co.ke",
+        "relationship_to_client": "Sister"
+      },
+      "adult_verification": {
+        "status": "verified",
+        "verification_token": "AVF-770732",
+        "confirmed_at": "2026-11-25T06:10:11.006Z"
+      },
+      "safeguarding_restricted_access": false,
+      "created_at": "2026-11-25T06:10:10.969Z",
+      "updated_at": "2026-11-25T06:10:11.006Z"
+    },
+    {
+      "id": "cprof-1795587011081-817",
+      "client_code": "CL-AFY-0003",
+      "facility_id": "qa-clinic-001",
+      "recipient_type": "minor",
+      "full_name": "Zainab Minor",
+      "phone": "+254700000001",
+      "date_of_birth": "2013-05-10",
+      "age": 13,
+      "nationality": "Kenyan",
+      "school": "Nairobi Primary",
+      "preferred_contact_method": "Phone",
+      "booked_by": {
+        "user_id": "user-new-patient",
+        "name": "Amina Hassan",
+        "phone": "+254 711 222 333",
+        "email": "new.patient@afyacare.co.ke",
+        "relationship_to_client": "Mother"
+      },
+      "adult_verification": {
+        "status": "not_applicable"
+      },
+      "guardian_details": {
+        "full_name": "Amina Hassan",
+        "phone": "+254700000001",
+        "relationship_to_minor": "Mother",
+        "verification_status": "verified",
+        "emergency_contact_name": "Ali Hassan",
+        "emergency_contact_phone": "+254700000002"
+      },
+      "safeguarding_restricted_access": false,
+      "created_at": "2026-11-25T06:10:11.081Z",
+      "updated_at": "2026-11-25T06:10:11.081Z"
+    }
+  ],
+  "counsellingBookingCases": [
+    {
+      "id": "cbk-1795587011081-443",
+      "booking_reference": "COUN-2026-0104",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "client_profile_id": "cprof-1795587011081-817",
+      "client_code": "CL-AFY-0003",
+      "client_display_name": "Zainab Minor",
+      "recipient_type": "minor",
+      "booked_by_user_id": "user-new-patient",
+      "booked_by_name": "Amina Hassan",
+      "booked_by_relationship": "Mother",
+      "rate_card_entry_id": "crc-qa-clinic-001-02-1795587010722-1",
+      "service_name": "Individual Counselling (Per Hour)",
+      "service_category": "individual",
+      "unit_of_measurement": "hour",
+      "locked_unit_price_kes": 4200,
+      "locked_tax_kes": 0,
+      "locked_total_kes": 4200,
+      "pricing_snapshot_at": "2026-11-25T06:10:11.081Z",
+      "payment_terms": "monthly_invoice",
+      "payment_status": "monthly_invoiced",
+      "payment_reference": "MPESA0103343",
+      "requested_date": "2026-12-04",
+      "requested_time": "10:00",
+      "consultation_mode": "video",
+      "workflow_status": "Booking Confirmed",
+      "assigned_counsellor_id": "qa-prof-doc-1",
+      "assigned_counsellor_name": "Dr. Grace Wanjiku",
+      "safeguarding_flagged": true,
+      "status_history": [
+        {
+          "status": "Awaiting Intake",
+          "actor_name": "Amina Hassan",
+          "notes": "Booking created under minor classification with locked price KES 4,200.",
+          "timestamp": "2026-11-25T06:10:11.081Z"
+        },
+        {
+          "status": "Intake In Progress",
+          "actor_name": "QA Intake Counsellor",
+          "notes": "Intake assessment draft saved.",
+          "timestamp": "2026-11-25T06:10:11.164Z"
+        },
+        {
+          "status": "Clinical Review Required",
+          "actor_name": "QA Intake Counsellor",
+          "notes": "Submitted with Section 6 clinical review flag.",
+          "timestamp": "2026-11-25T06:10:11.200Z"
+        },
+        {
+          "status": "Intake Completed",
+          "actor_name": "QA Clinical Manager",
+          "notes": "Clinical review recorded (cleared).",
+          "timestamp": "2026-11-25T06:10:11.245Z"
+        },
+        {
+          "status": "Booking Confirmed",
+          "actor_name": "QA Clinical Manager",
+          "notes": "Allocated counsellor Dr. Grace Wanjiku.",
+          "timestamp": "2026-11-25T06:10:11.278Z"
+        }
+      ],
+      "created_at": "2026-11-25T06:10:11.081Z",
+      "updated_at": "2026-11-25T06:10:11.278Z",
+      "guardian_consent_id": "ccon-g-1795587011081-277",
+      "minor_assent_id": "ccon-m-1795587011081-887",
+      "intake_record_id": "cint-1795587011126-675",
+      "assigned_intake_counsellor_id": "user-pc-1795587010556-556",
+      "assigned_intake_counsellor_name": "QA Intake Counsellor",
+      "intake_completed_at": "2026-11-25T06:10:11.200Z",
+      "clinical_reviewed_at": "2026-11-25T06:10:11.245Z",
+      "clinical_reviewed_by_name": "QA Clinical Manager",
+      "counsellor_assigned_at": "2026-11-25T06:10:11.278Z",
+      "confirmed_at": "2026-11-25T06:10:11.278Z",
+      "appointment_id": "APPT-COUN-1795587011278-112"
+    },
+    {
+      "id": "cbk-1795587010969-809",
+      "booking_reference": "COUN-2026-0103",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "client_profile_id": "cprof-1795587010969-990",
+      "client_code": "CL-AFY-0002",
+      "client_display_name": "Faith Wanjiru",
+      "recipient_type": "another_adult",
+      "booked_by_user_id": "user-new-patient",
+      "booked_by_name": "Amina Hassan",
+      "booked_by_relationship": "Sister",
+      "rate_card_entry_id": "crc-qa-clinic-001-02-1795587010722-1",
+      "service_name": "Individual Counselling (Per Hour)",
+      "service_category": "individual",
+      "unit_of_measurement": "hour",
+      "locked_unit_price_kes": 4200,
+      "locked_tax_kes": 0,
+      "locked_total_kes": 4200,
+      "pricing_snapshot_at": "2026-11-25T06:10:10.969Z",
+      "payment_terms": "monthly_invoice",
+      "payment_status": "monthly_invoiced",
+      "requested_date": "2026-12-03",
+      "requested_time": "10:00",
+      "consultation_mode": "video",
+      "workflow_status": "Awaiting Consent",
+      "safeguarding_flagged": false,
+      "status_history": [
+        {
+          "status": "Awaiting Verification",
+          "actor_name": "Amina Hassan",
+          "notes": "Booking created under another_adult classification with locked price KES 4,200.",
+          "timestamp": "2026-11-25T06:10:10.969Z"
+        },
+        {
+          "status": "Awaiting Consent",
+          "actor_name": "Faith Wanjiru",
+          "notes": "Adult client verified participation.",
+          "timestamp": "2026-11-25T06:10:11.006Z"
+        },
+        {
+          "status": "Awaiting Intake",
+          "actor_name": "Faith Wanjiru",
+          "notes": "therapy_consent signed.",
+          "timestamp": "2026-11-25T06:10:11.041Z"
+        },
+        {
+          "status": "Awaiting Consent",
+          "actor_name": "Faith Wanjiru",
+          "notes": "Consent revoked: Withdrawing consent under Kenya DPA 2019",
+          "timestamp": "2026-11-25T06:10:11.313Z"
+        }
+      ],
+      "created_at": "2026-11-25T06:10:10.969Z",
+      "updated_at": "2026-11-25T06:10:11.313Z",
+      "therapy_consent_id": "ccon-1795587011041-271"
+    },
+    {
+      "id": "cbk-1795587010928-939",
+      "booking_reference": "COUN-2026-0102",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "client_profile_id": "cprof-1795587010849-786",
+      "client_code": "CL-AFY-0001",
+      "client_display_name": "Amina Hassan",
+      "recipient_type": "self",
+      "booked_by_user_id": "user-new-patient",
+      "booked_by_name": "Amina Hassan",
+      "booked_by_relationship": "Self",
+      "rate_card_entry_id": "crc-qa-clinic-001-02-1795587010722-1",
+      "service_name": "Individual Counselling (Per Hour)",
+      "service_category": "individual",
+      "unit_of_measurement": "hour",
+      "locked_unit_price_kes": 4200,
+      "locked_tax_kes": 0,
+      "locked_total_kes": 4200,
+      "pricing_snapshot_at": "2026-11-25T06:10:10.928Z",
+      "payment_terms": "monthly_invoice",
+      "payment_status": "monthly_invoiced",
+      "payment_reference": "MPESA0103342",
+      "requested_date": "2026-12-05",
+      "requested_time": "14:00",
+      "consultation_mode": "video",
+      "workflow_status": "Awaiting Intake",
+      "safeguarding_flagged": false,
+      "status_history": [
+        {
+          "status": "Awaiting Intake",
+          "actor_name": "Amina Hassan",
+          "notes": "Booking created under self classification with locked price KES 4,200.",
+          "timestamp": "2026-11-25T06:10:10.928Z"
+        }
+      ],
+      "created_at": "2026-11-25T06:10:10.928Z",
+      "updated_at": "2026-11-25T06:10:10.928Z",
+      "therapy_consent_id": "ccon-1795587010928-553"
+    },
+    {
+      "id": "cbk-1795587010849-585",
+      "booking_reference": "COUN-2026-0101",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "client_profile_id": "cprof-1795587010849-786",
+      "client_code": "CL-AFY-0001",
+      "client_display_name": "Amina Hassan",
+      "recipient_type": "self",
+      "booked_by_user_id": "user-new-patient",
+      "booked_by_name": "Amina Hassan",
+      "booked_by_relationship": "Self",
+      "rate_card_entry_id": "crc-qa-clinic-001-02-1795587010722-1",
+      "service_name": "Individual Counselling (Per Hour)",
+      "service_category": "individual",
+      "unit_of_measurement": "hour",
+      "locked_unit_price_kes": 3500,
+      "locked_tax_kes": 0,
+      "locked_total_kes": 3500,
+      "pricing_snapshot_at": "2026-11-25T06:10:10.849Z",
+      "payment_terms": "monthly_invoice",
+      "payment_status": "monthly_invoiced",
+      "payment_reference": "MPESA0103341",
+      "requested_date": "2026-12-01",
+      "requested_time": "10:00",
+      "consultation_mode": "video",
+      "workflow_status": "Awaiting Intake",
+      "safeguarding_flagged": false,
+      "status_history": [
+        {
+          "status": "Awaiting Intake",
+          "actor_name": "Amina Hassan",
+          "notes": "Booking created under self classification with locked price KES 3,500.",
+          "timestamp": "2026-11-25T06:10:10.849Z"
+        }
+      ],
+      "created_at": "2026-11-25T06:10:10.849Z",
+      "updated_at": "2026-11-25T06:10:10.849Z",
+      "therapy_consent_id": "ccon-1795587010850-122"
+    }
+  ],
+  "counsellingIntakeRecords": [
+    {
+      "id": "cint-1795587011126-675",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587011081-443",
+      "client_profile_id": "cprof-1795587011081-817",
+      "client_code": "CL-AFY-0003",
+      "form_version": "v1.0",
+      "status": "reviewed",
+      "section_1_interview": {
+        "client_code": "CL-AFY-0003",
+        "date_of_interview": "2026-11-25",
+        "time_of_interview": "06:10",
+        "interviewer_id": "user-pc-1795587010556-556",
+        "interviewer_name": "QA Intake Counsellor"
+      },
+      "section_2_personal": {
+        "full_name": "Zainab Minor",
+        "phone_number": "+254700000001",
+        "email_address": "",
+        "preferred_callback_time": "",
+        "preferred_contact_mode": "Phone",
+        "residence": "",
+        "age": "13",
+        "nationality": "Kenyan",
+        "gender": "",
+        "religion": "",
+        "marital_status": "",
+        "has_children": false,
+        "number_of_children": "",
+        "children_ages_and_gender": ""
+      },
+      "section_3_family": {
+        "number_of_siblings": "",
+        "birth_order_position": "",
+        "parents_status_or_relationship": ""
+      },
+      "section_4_education_work": {
+        "highest_qualification": "",
+        "occupation": "",
+        "employer_place_of_work": "",
+        "referral_source": "Self"
+      },
+      "section_5_health_history": {
+        "previous_counselling": false,
+        "previous_counselling_details": "",
+        "seen_doctor_last_12_months": false,
+        "doctor_or_hospital_name": "",
+        "currently_on_medication": false,
+        "medication_description": "",
+        "brief_medical_history": "",
+        "psychological_medication": false,
+        "psychological_medication_details": "",
+        "consumes_alcohol_or_drugs": false,
+        "alcohol_or_drugs_details": ""
+      },
+      "section_6_mental_health_safety": {
+        "experiencing_suicidal_thoughts": true,
+        "self_harm_history_or_urge": false,
+        "harm_to_others_concern": false,
+        "experiencing_abuse_or_violence": false,
+        "minor_safeguarding_concern": true,
+        "immediate_safety_risk_level": "immediate_concern",
+        "safety_notes": "Immediate clinical safeguarding assessment needed",
+        "flagged_for_clinical_review": true,
+        "escalation_status": "resolved",
+        "escalation_timestamp": "2026-11-25T06:10:11.164Z",
+        "reviewed_by_clinical_manager_id": "user-pc-1795587010632-571",
+        "reviewed_by_clinical_manager_name": "QA Clinical Manager",
+        "clinical_review_notes": "Safety plan established with guardian; cleared for therapy allocation."
+      },
+      "section_7_presenting_issues": {
+        "selected_issues": [],
+        "other_issue_text": "",
+        "brief_explanation": "",
+        "presenting_issues_narrative": "School bullying & anxiety"
+      },
+      "section_8_onset_goals": {
+        "issues_begin_when": "",
+        "major_disruptive_symptoms": "",
+        "therapy_goals": "",
+        "available_days": [],
+        "preferred_time": "",
+        "fluent_languages": "English, Swahili"
+      },
+      "section_9_emergency_contact": {
+        "name": "Ali Hassan",
+        "phone_number": "+254700000002",
+        "relationship": "Mother"
+      },
+      "section_10_declaration": {
+        "declarant_name": "",
+        "declarant_role": "guardian",
+        "digital_signature": "",
+        "declaration_date": "2026-11-25"
+      },
+      "section_11_counsellor_details": {
+        "counselling_begins_date": "2026-12-04",
+        "counsellor_name": "Dr. Grace Wanjiku",
+        "counsellor_id": "qa-prof-doc-1"
+      },
+      "section_12_official_use": {
+        "additional_counsellor_comments": ""
+      },
+      "interview_notes": "",
+      "supporting_documents": [],
+      "created_at": "2026-11-25T06:10:11.126Z",
+      "updated_at": "2026-11-25T06:10:11.278Z",
+      "submitted_at": "2026-11-25T06:10:11.200Z"
+    }
+  ],
+  "counsellingConsentRecords": [
+    {
+      "id": "cnda-1795587011346-338",
+      "facility_id": "qa-clinic-001",
+      "consent_type": "counsellor_nda",
+      "consent_version": "v1.0",
+      "status": "signed",
+      "signer_role": "counsellor",
+      "signer_name": "QA Clinical Manager",
+      "digital_signature": "QA Clinical Manager Sig",
+      "signed_at": "2026-11-25T06:10:11.346Z",
+      "provisions_acknowledged": [
+        "Strict non-disclosure of client identities, session records, intake disclosures, and safeguarding notes.",
+        "Compliance with Kenya Data Protection Act 2019 and Centre Confidentiality Policy."
+      ],
+      "nda_details": {
+        "counsellor_name": "QA Clinical Manager",
+        "centre_official_email": "clinmgr.010334@test.ke",
+        "signed_date": "2026-11-25"
+      },
+      "audit_trail": [
+        {
+          "action": "NDA_SIGNED",
+          "actor_name": "QA Clinical Manager",
+          "timestamp": "2026-11-25T06:10:11.346Z",
+          "details": "Counsellor Non-Disclosure Statement executed for clinmgr.010334@test.ke."
+        }
+      ],
+      "created_at": "2026-11-25T06:10:11.346Z",
+      "updated_at": "2026-11-25T06:10:11.346Z"
+    },
+    {
+      "id": "ccon-1795587010850-122",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587010849-585",
+      "client_profile_id": "cprof-1795587010849-786",
+      "client_code": "CL-AFY-0001",
+      "consent_type": "therapy_consent",
+      "consent_version": "v1.0",
+      "status": "signed",
+      "signer_role": "client",
+      "signer_name": "Amina Hassan",
+      "digital_signature": "Amina Hassan",
+      "signed_at": "2026-11-25T06:10:10.849Z",
+      "provisions_acknowledged": [
+        "Confidentiality & Legal Exceptions: All counselling sessions are strictly confidential under Kenya DPA 2019 and professional ethics.",
+        "Exception — Danger to Self or Others: Disclosure may occur if there is serious, imminent risk of harm to self or others.",
+        "Exception — Court Subpoena: Disclosure may occur if compelled by a valid Kenyan court subpoena.",
+        "Exception — Abuse or Neglect: Suspected child, elder, or dependent abuse/neglect requires statutory safeguarding reporting.",
+        "Continuity & Peer Consultation: Limited clinical supervision or continuity referrals with client knowledge where clinically necessary.",
+        "Cancellation Policy: Cancellations or rescheduling require at least 24 hours notice to avoid session charges.",
+        "Counsellor Commitment: Counsellor commits to respect client autonomy, privacy, and best ethical care.",
+        "Active Client Participation: Client commits to honest and active engagement in the therapeutic process."
+      ],
+      "audit_trail": [
+        {
+          "action": "SIGNED",
+          "actor_name": "Amina Hassan",
+          "timestamp": "2026-11-25T06:10:10.849Z",
+          "details": "Therapy consent v1.0 signed during client self-booking."
+        }
+      ],
+      "created_at": "2026-11-25T06:10:10.849Z",
+      "updated_at": "2026-11-25T06:10:10.849Z"
+    },
+    {
+      "id": "ccon-1795587010928-553",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587010928-939",
+      "client_profile_id": "cprof-1795587010849-786",
+      "client_code": "CL-AFY-0001",
+      "consent_type": "therapy_consent",
+      "consent_version": "v1.0",
+      "status": "signed",
+      "signer_role": "client",
+      "signer_name": "Amina Hassan",
+      "digital_signature": "Amina Hassan",
+      "signed_at": "2026-11-25T06:10:10.928Z",
+      "provisions_acknowledged": [
+        "Confidentiality & Legal Exceptions: All counselling sessions are strictly confidential under Kenya DPA 2019 and professional ethics.",
+        "Exception — Danger to Self or Others: Disclosure may occur if there is serious, imminent risk of harm to self or others.",
+        "Exception — Court Subpoena: Disclosure may occur if compelled by a valid Kenyan court subpoena.",
+        "Exception — Abuse or Neglect: Suspected child, elder, or dependent abuse/neglect requires statutory safeguarding reporting.",
+        "Continuity & Peer Consultation: Limited clinical supervision or continuity referrals with client knowledge where clinically necessary.",
+        "Cancellation Policy: Cancellations or rescheduling require at least 24 hours notice to avoid session charges.",
+        "Counsellor Commitment: Counsellor commits to respect client autonomy, privacy, and best ethical care.",
+        "Active Client Participation: Client commits to honest and active engagement in the therapeutic process."
+      ],
+      "audit_trail": [
+        {
+          "action": "SIGNED",
+          "actor_name": "Amina Hassan",
+          "timestamp": "2026-11-25T06:10:10.928Z",
+          "details": "Therapy consent v1.0 signed during client self-booking."
+        }
+      ],
+      "created_at": "2026-11-25T06:10:10.928Z",
+      "updated_at": "2026-11-25T06:10:10.928Z"
+    },
+    {
+      "id": "ccon-1795587011041-271",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587010969-809",
+      "client_profile_id": "cprof-1795587010969-990",
+      "client_code": "CL-AFY-0002",
+      "consent_type": "therapy_consent",
+      "consent_version": "v1.0",
+      "status": "revoked",
+      "signer_role": "client",
+      "signer_name": "Faith Wanjiru",
+      "digital_signature": "Faith Wanjiru",
+      "signed_at": "2026-11-25T06:10:11.041Z",
+      "provisions_acknowledged": [
+        "Confidentiality & Legal Exceptions: All counselling sessions are strictly confidential under Kenya DPA 2019 and professional ethics.",
+        "Exception — Danger to Self or Others: Disclosure may occur if there is serious, imminent risk of harm to self or others.",
+        "Exception — Court Subpoena: Disclosure may occur if compelled by a valid Kenyan court subpoena.",
+        "Exception — Abuse or Neglect: Suspected child, elder, or dependent abuse/neglect requires statutory safeguarding reporting.",
+        "Continuity & Peer Consultation: Limited clinical supervision or continuity referrals with client knowledge where clinically necessary.",
+        "Cancellation Policy: Cancellations or rescheduling require at least 24 hours notice to avoid session charges.",
+        "Counsellor Commitment: Counsellor commits to respect client autonomy, privacy, and best ethical care.",
+        "Active Client Participation: Client commits to honest and active engagement in the therapeutic process."
+      ],
+      "audit_trail": [
+        {
+          "action": "SIGNED",
+          "actor_name": "Faith Wanjiru",
+          "timestamp": "2026-11-25T06:10:11.041Z",
+          "details": "therapy_consent (v1.0) digitally signed."
+        },
+        {
+          "action": "REVOKED",
+          "actor_name": "Faith Wanjiru",
+          "timestamp": "2026-11-25T06:10:11.313Z",
+          "details": "Withdrawing consent under Kenya DPA 2019"
+        }
+      ],
+      "created_at": "2026-11-25T06:10:11.041Z",
+      "updated_at": "2026-11-25T06:10:11.313Z",
+      "revoked_at": "2026-11-25T06:10:11.313Z",
+      "revocation_reason": "Withdrawing consent under Kenya DPA 2019"
+    },
+    {
+      "id": "ccon-g-1795587011081-277",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587011081-443",
+      "client_profile_id": "cprof-1795587011081-817",
+      "client_code": "CL-AFY-0003",
+      "consent_type": "guardian_consent",
+      "consent_version": "v1.0",
+      "status": "signed",
+      "signer_role": "guardian",
+      "signer_name": "Amina Hassan",
+      "digital_signature": "Amina Hassan (Guardian)",
+      "signed_at": "2026-11-25T06:10:11.081Z",
+      "provisions_acknowledged": [
+        "Confidentiality & Legal Exceptions: All counselling sessions are strictly confidential under Kenya DPA 2019 and professional ethics.",
+        "Exception — Danger to Self or Others: Disclosure may occur if there is serious, imminent risk of harm to self or others.",
+        "Exception — Court Subpoena: Disclosure may occur if compelled by a valid Kenyan court subpoena.",
+        "Exception — Abuse or Neglect: Suspected child, elder, or dependent abuse/neglect requires statutory safeguarding reporting.",
+        "Continuity & Peer Consultation: Limited clinical supervision or continuity referrals with client knowledge where clinically necessary.",
+        "Cancellation Policy: Cancellations or rescheduling require at least 24 hours notice to avoid session charges.",
+        "Counsellor Commitment: Counsellor commits to respect client autonomy, privacy, and best ethical care.",
+        "Active Client Participation: Client commits to honest and active engagement in the therapeutic process."
+      ],
+      "audit_trail": [
+        {
+          "action": "SIGNED",
+          "actor_name": "Amina Hassan",
+          "timestamp": "2026-11-25T06:10:11.081Z",
+          "details": "Parent / Legal Guardian consent signed (Mother)."
+        }
+      ],
+      "created_at": "2026-11-25T06:10:11.081Z",
+      "updated_at": "2026-11-25T06:10:11.081Z"
+    },
+    {
+      "id": "ccon-m-1795587011081-887",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587011081-443",
+      "client_profile_id": "cprof-1795587011081-817",
+      "client_code": "CL-AFY-0003",
+      "consent_type": "minor_assent",
+      "consent_version": "v1.0",
+      "status": "signed",
+      "signer_role": "minor",
+      "signer_name": "Zainab Minor",
+      "digital_signature": "Zainab Minor",
+      "signed_at": "2026-11-25T06:10:11.081Z",
+      "provisions_acknowledged": [
+        "Age-appropriate minor counselling assent acknowledged."
+      ],
+      "audit_trail": [
+        {
+          "action": "SIGNED",
+          "actor_name": "Zainab Minor",
+          "timestamp": "2026-11-25T06:10:11.081Z",
+          "details": "Minor age-appropriate assent recorded."
+        }
+      ],
+      "created_at": "2026-11-25T06:10:11.081Z",
+      "updated_at": "2026-11-25T06:10:11.081Z"
+    }
+  ],
+  "counsellingSafeguardingAlerts": [
+    {
+      "id": "csaf-1795587011164-540",
+      "facility_id": "qa-clinic-001",
+      "booking_case_id": "cbk-1795587011081-443",
+      "intake_record_id": "cint-1795587011126-675",
+      "client_code": "CL-AFY-0003",
+      "alert_source": "minor_safeguarding",
+      "severity": "critical",
+      "flagged_by_id": "user-pc-1795587010556-556",
+      "flagged_by_name": "QA Intake Counsellor",
+      "reason_summary": "Immediate clinical safeguarding assessment needed",
+      "status": "actioned",
+      "created_at": "2026-11-25T06:10:11.164Z",
+      "updated_at": "2026-11-25T06:10:11.245Z",
+      "clinical_reviewer_id": "user-pc-1795587010632-571",
+      "clinical_reviewer_name": "QA Clinical Manager",
+      "clinical_action_notes": "Safety plan established with guardian; cleared for therapy allocation."
     }
   ]
 }

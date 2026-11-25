@@ -253,6 +253,8 @@ export class ProfessionalSubscriptionEngine {
               params.notification_type === 'payment_submitted'
             ? 'action_required'
             : 'info',
+      workflow_type: params.notification_type === 'payment_submitted' ? 'payment_verification' : 'governance_info',
+      action_label: params.recipient_role === 'superadmin' ? 'Review Subscription Billing →' : 'View Subscription →',
       title: params.title,
       message: params.message,
       target_tab: params.recipient_role === 'superadmin' ? 'subscriptions' : 'settings',
@@ -366,6 +368,7 @@ export class ProfessionalSubscriptionEngine {
     payer_name?: string;
     payer_phone?: string;
     evidence_notes?: string;
+    suppress_superadmin_popup?: boolean;
     actor: { id: string; name: string; role: string };
   }): {
     subscription: FacilitySubscription;
@@ -489,15 +492,17 @@ export class ProfessionalSubscriptionEngine {
         };
         db.nonPharmacySubscriptionPayments!.unshift(payment);
 
-        this.emitNotification({
-          facility_id: facility.id,
-          facility_name: facility.name,
-          subscription_id: sub.id,
-          recipient_role: 'superadmin',
-          notification_type: 'payment_submitted',
-          title: `New Facility Subscription Payment: ${facility.name}`,
-          message: `${facility.name} submitted ${payment.payment_method.toUpperCase()} ref ${payment.transaction_reference} (KES ${payment.amount_paid_kes.toLocaleString()}) for ${plan.name}.`,
-        });
+        if (!params.suppress_superadmin_popup) {
+          this.emitNotification({
+            facility_id: facility.id,
+            facility_name: facility.name,
+            subscription_id: sub.id,
+            recipient_role: 'superadmin',
+            notification_type: 'payment_submitted',
+            title: `New Facility Subscription Payment: ${facility.name}`,
+            message: `${facility.name} submitted ${payment.payment_method.toUpperCase()} ref ${payment.transaction_reference} (KES ${payment.amount_paid_kes.toLocaleString()}) for ${plan.name}.`,
+          });
+        }
       }
     } else {
       this.emitNotification({

@@ -92,6 +92,9 @@ function getCategoryLabel(notif: InAppNotification): string {
     case 'withdrawal_request':
       return 'WITHDRAWAL APPROVAL REQUEST';
     default:
+      if (notif.workflow_type === 'payment_verification' || notif.target_tab === 'subscriptions') {
+        return 'SUBSCRIPTION & BILLING';
+      }
       if (notif.target_tab === 'pharmacies' || notif.target_tab === 'tenants' || /facility|pharmacy|centre/i.test(notif.title || '')) {
         return 'FACILITY / PHARMACY APPLICATION';
       }

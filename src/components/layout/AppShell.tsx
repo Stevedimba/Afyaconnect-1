@@ -567,6 +567,43 @@ export const AppShell: React.FC<AppShellProps> = ({
         { id: 'help', label: 'Help & Support', icon: <HelpCircle className="w-4 h-4" /> },
       ].filter(Boolean) as NavSection['items'];
 
+      const resolvedCentreRole = centreRbacCtx?.role_code || (currentRole === 'admin' ? 'centre_admin' : currentRole);
+      const isCentreOwnerOrAdmin = ['centre_owner', 'centre_admin', 'admin'].includes(resolvedCentreRole);
+      const isIntakeStaff = ['intake_counsellor', 'intake_officer'].includes(resolvedCentreRole);
+      const isClinicalLead = ['clinical_counselling_manager', 'clinical_director'].includes(resolvedCentreRole);
+      const isPractitionerStaff = resolvedCentreRole === 'professional';
+      const isFinanceOrReports = ['centre_finance_officer', 'reports_officer'].includes(resolvedCentreRole);
+      const isReceptionist = resolvedCentreRole === 'receptionist';
+      const isCorpMgr = resolvedCentreRole === 'corporate_account_manager';
+
+      const counsellingItems = [
+        { id: 'counselling:overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+        isCentreOwnerOrAdmin || isFinanceOrReports || isClinicalLead || isCorpMgr || isIntakeStaff
+          ? { id: 'counselling:rate_card', label: 'Rate Card Management', icon: <FileSpreadsheet className="w-4 h-4" /> }
+          : null,
+        isCentreOwnerOrAdmin || isReceptionist || isIntakeStaff || isClinicalLead || isPractitionerStaff
+          ? { id: 'counselling:bookings', label: 'Client Bookings', icon: <Calendar className="w-4 h-4" /> }
+          : null,
+        isIntakeStaff || isClinicalLead || isPractitionerStaff
+          ? { id: 'counselling:intake', label: 'Intake Management', icon: <FileText className="w-4 h-4" /> }
+          : null,
+        isIntakeStaff || isClinicalLead || isPractitionerStaff || isCentreOwnerOrAdmin
+          ? { id: 'counselling:records', label: 'Client Records', icon: <Users className="w-4 h-4" /> }
+          : null,
+        isIntakeStaff || isClinicalLead || isPractitionerStaff || isCentreOwnerOrAdmin
+          ? { id: 'counselling:consents', label: 'Consent Management', icon: <ShieldCheck className="w-4 h-4" /> }
+          : null,
+        isClinicalLead || isCentreOwnerOrAdmin
+          ? { id: 'counselling:allocation', label: 'Counsellor Allocation', icon: <UserCheck className="w-4 h-4" /> }
+          : null,
+        isCentreOwnerOrAdmin || isFinanceOrReports || isClinicalLead || isCorpMgr
+          ? { id: 'counselling:reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> }
+          : null,
+        isCentreOwnerOrAdmin
+          ? { id: 'counselling:settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> }
+          : null,
+      ].filter(Boolean) as NavSection['items'];
+
       const sections: NavSection[] = [
         {
           title: 'HOME',
@@ -578,6 +615,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       }
       if (practiceItems.length > 0) {
         sections.push({ title: 'PRACTICE & CARE', items: practiceItems });
+      }
+      if (counsellingItems.length > 0) {
+        sections.push({ title: 'COUNSELLING MANAGEMENT', items: counsellingItems });
       }
       if (corporateItems.length > 0) {
         sections.push({ title: 'CORPORATE WELLNESS', items: corporateItems });
@@ -978,6 +1018,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     if (itemId === 'referrals_receiving' && currentTab === 'referrals_receiving') return true;
     if (itemId.startsWith('corporate:') && currentTab === itemId) return true;
     if (itemId.startsWith('centre:') && currentTab === itemId) return true;
+    if (itemId.startsWith('counselling:') && currentTab === itemId) return true;
     if (itemId.startsWith('finance:') && currentTab === itemId) return true;
     if (itemId === 'corporate_portal' && currentTab === 'corporate_portal') return true;
     return false;

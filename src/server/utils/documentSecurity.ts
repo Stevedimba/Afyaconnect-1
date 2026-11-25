@@ -252,6 +252,19 @@ export function generatePrescriptionPdfBuffer(rx: ConsultationPrescriptionPdfRec
     lines.push(`(${pdfEscape(text)}) Tj`);
     lines.push('ET');
   };
+  const drawStyledSegments = (
+    x: number,
+    y: number,
+    segments: Array<{ text: string; size?: number; bold?: boolean }>
+  ) => {
+    lines.push('BT');
+    lines.push(`${x} ${y} Td`);
+    for (const seg of segments) {
+      lines.push(`/${seg.bold ? 'F2' : 'F1'} ${seg.size ?? 8} Tf`);
+      lines.push(`(${pdfEscape(seg.text)}) Tj`);
+    }
+    lines.push('ET');
+  };
   const drawRule = (x1: number, y1: number, x2: number) => {
     lines.push('0.75 w');
     lines.push('0.82 0.85 0.88 RG');
@@ -259,12 +272,14 @@ export function generatePrescriptionPdfBuffer(rx: ConsultationPrescriptionPdfRec
   };
 
   // Header band
+  const facilityHeading = (rx.facility_name || 'Issuing Healthcare Facility').trim();
+  const headingSize = facilityHeading.length > 46 ? 13 : 15;
   lines.push('0.03 0.25 0.18 rg');
   lines.push('40 740 515 62 re f');
   lines.push('1 1 1 rg');
-  drawText(54, 778, 'AFYACONNECT DIGITAL PRESCRIPTION', 15, true);
-  drawText(54, 760, `${rx.facility_name}  |  Ref: ${rx.prescription_reference}  |  Code: ${rx.verification_code}`, 9, false);
-  drawText(54, 747, `Facility Contact: ${rx.facility_phone || 'AfyaConnect Clinical Desk'}  |  ${rx.facility_address || 'Kenya Healthcare Network'}`, 8, false);
+  drawText(54, 778, facilityHeading, headingSize, true);
+  drawText(54, 761, `Ref: ${rx.prescription_reference}  |  Code: ${rx.verification_code}`, 9.5, false);
+  drawText(54, 747, `Facility Contact: ${rx.facility_phone || 'AfyaConnect Clinical Desk'}  |  ${rx.facility_address || 'Kenya Healthcare Network'}`, 8.5, false);
 
   // Dark text for body
   lines.push('0.09 0.12 0.16 rg');
@@ -308,7 +323,7 @@ export function generatePrescriptionPdfBuffer(rx: ConsultationPrescriptionPdfRec
   y -= 16;
 
   rx.medications.forEach((med, idx) => {
-    if (y < 140) return; // keep cleanly above footer on A4 page
+    if (y < 142) return; // keep cleanly above footer on A4 page
     drawText(44, y, `${idx + 1}. ${med.medicine_name} (${med.strength}) - ${med.dosage}`, 10, true);
     y -= 13;
     drawText(
@@ -335,12 +350,17 @@ export function generatePrescriptionPdfBuffer(rx: ConsultationPrescriptionPdfRec
   });
 
   // Electronic signature & verification footer
-  drawRule(44, 118, 551);
+  drawRule(44, 122, 551);
   lines.push('0.09 0.12 0.16 rg');
-  drawText(44, 102, `Practitioner Digital Authorisation: ${rx.practitioner_signature}`, 9.5, true);
-  drawText(44, 88, `Verification ID: ${rx.verification_code}  |  Document ID: ${rx.id}`, 8.5, false);
-  drawText(44, 74, 'Generated securely by AfyaConnect Healthcare Platform. Verify authenticity via Pharmacy Portal using Verification ID.', 8, false);
-  drawText(44, 61, 'Comply with Kenya Pharmacy & Poisons Board (PPB) & Kenya Data Protection Act 2019 dispensing guidelines.', 8, false);
+  drawText(44, 106, `Practitioner Digital Authorisation: ${rx.practitioner_signature}`, 9.5, true);
+  drawText(44, 92, `Verification ID: ${rx.verification_code}  |  Document ID: ${rx.id}`, 8.5, false);
+  drawText(44, 78, 'Generated securely by AfyaConnect Healthcare Platform. Verify authenticity via Pharmacy Portal using Verification ID.', 8, false);
+  drawText(44, 65, 'Comply with Kenya Pharmacy & Poisons Board (PPB) & Kenya Data Protection Act 2019 dispensing guidelines.', 8, false);
+  lines.push('0.28 0.33 0.40 rg');
+  drawStyledSegments(44, 42, [
+    { text: 'DIGITAL PRESCRIPTION ', size: 8, bold: true },
+    { text: 'powered by Afyaconnect', size: 8, bold: false },
+  ]);
 
   const streamContent = lines.join('\n');
   const objects: string[] = [

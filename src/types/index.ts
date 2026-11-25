@@ -5,8 +5,10 @@ export type Role =
   | 'centre_owner'
   | 'centre_admin'
   | 'clinical_director'
+  | 'clinical_counselling_manager'
   | 'receptionist'
   | 'intake_officer'
+  | 'intake_counsellor'
   | 'professional'
   | 'clinical_support_assistant'
   | 'centre_finance_officer'
@@ -295,6 +297,8 @@ export interface InAppNotification {
     | 'pharmTech'
     | 'professional'
     | 'clinical_director'
+    | 'clinical_counselling_manager'
+    | 'intake_counsellor'
     | 'centre_owner'
     | 'centre_admin'
     | 'finance_officer'
@@ -5368,8 +5372,10 @@ export type CentreRoleCode =
   | 'centre_owner'
   | 'centre_admin'
   | 'clinical_director'
+  | 'clinical_counselling_manager'
   | 'receptionist'
   | 'intake_officer'
+  | 'intake_counsellor'
   | 'professional'
   | 'clinical_support_assistant'
   | 'centre_finance_officer'
@@ -6643,6 +6649,461 @@ export interface DocumentNotificationRecord {
   created_at: string;
   updated_at: string;
 }
+
+// ==========================================
+// COUNSELLING / PSYCHOLOGY RATE CARD & CLIENT INTAKE MODULE
+// ==========================================
+
+export type CounsellingRateUnit = 'session' | 'hour' | 'day' | 'individual' | 'group' | 'programme';
+
+export type CounsellingServiceCategory =
+  | 'intake'
+  | 'individual'
+  | 'tele_counselling'
+  | 'onsite_provision'
+  | 'couple'
+  | 'home_visit'
+  | 'family'
+  | 'group'
+  | 'training'
+  | 'personal_development'
+  | 'assessment'
+  | 'eap_corporate';
+
+export type CounsellingBillingTerm =
+  | 'immediate'
+  | 'monthly_invoice'
+  | 'upon_completion'
+  | 'prepaid'
+  | 'custom';
+
+export interface CounsellingRateCardEntry {
+  id: string;
+  facility_id: string;
+  service_code: string;
+  service_name: string;
+  description: string;
+  service_category: CounsellingServiceCategory;
+  client_type_scope: 'individual' | 'corporate' | 'both';
+  unit_of_measurement: CounsellingRateUnit;
+  unit_price_kes: number;
+  corporate_unit_price_kes?: number;
+  promotional_price_kes?: number;
+  promotional_label?: string;
+  session_duration_label: string;
+  duration_minutes: number;
+  min_participants?: number;
+  max_participants?: number;
+  tax_config: {
+    vat_applicable: boolean;
+    vat_rate_percent: number;
+    tax_label: string;
+    price_is_vat_inclusive: boolean;
+  };
+  transport_accommodation_config: {
+    facilitation_fee_included: boolean;
+    transport_within_nairobi_included: boolean;
+    transport_outside_nairobi_excluded: boolean;
+    accommodation_outside_nairobi_excluded: boolean;
+    billing_note?: string;
+  };
+  payment_terms: CounsellingBillingTerm;
+  payment_terms_note?: string;
+  supported_modes: ConsultationMode[];
+  is_active: boolean;
+  is_archived: boolean;
+  has_transactions: boolean;
+  effective_date: string;
+  last_updated_by_id: string;
+  last_updated_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CounsellingRateCardSettings {
+  facility_id: string;
+  included_items: string[];
+  excluded_items: string[];
+  billing_arrangements: Array<{
+    category_label: string;
+    billing_term: CounsellingBillingTerm;
+    description: string;
+  }>;
+  require_payment_before_confirmation: boolean;
+  allow_client_pre_intake_completion: boolean;
+  default_currency: 'KES';
+  updated_by_name: string;
+  updated_at: string;
+}
+
+export interface CounsellingCorporateNegotiatedRate {
+  id: string;
+  facility_id: string;
+  corporate_client_id: string;
+  corporate_client_name: string;
+  rate_card_entry_id: string;
+  service_name: string;
+  standard_price_kes: number;
+  negotiated_price_kes: number;
+  effective_date: string;
+  expiry_date?: string;
+  notes?: string;
+  is_active: boolean;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CounsellingRateCardAuditLog {
+  id: string;
+  facility_id: string;
+  rate_card_entry_id?: string;
+  service_name?: string;
+  action:
+    | 'INITIAL_IMPORT'
+    | 'CREATED'
+    | 'PRICE_UPDATED'
+    | 'ACTIVATED'
+    | 'DEACTIVATED'
+    | 'ARCHIVED'
+    | 'DELETED'
+    | 'NEGOTIATED_RATE_SET'
+    | 'SETTINGS_UPDATED';
+  previous_price_kes?: number;
+  new_price_kes?: number;
+  changes_summary: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  timestamp: string;
+}
+
+export interface CounsellingEapPackage {
+  id: string;
+  facility_id: string;
+  corporate_client_id: string;
+  corporate_client_name: string;
+  package_name: string;
+  total_sessions_purchased: number;
+  sessions_used: number;
+  sessions_remaining: number;
+  unit_price_kes: number;
+  total_value_kes: number;
+  billing_arrangement: string;
+  start_date: string;
+  end_date?: string;
+  status: 'active' | 'exhausted' | 'expired';
+  utilization_by_category?: Record<string, number>;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CounsellingRecipientType = 'self' | 'another_adult' | 'minor';
+
+export type CounsellingWorkflowStatus =
+  | 'New Request'
+  | 'Awaiting Verification'
+  | 'Awaiting Intake'
+  | 'Intake In Progress'
+  | 'Awaiting Consent'
+  | 'Awaiting Guardian Consent'
+  | 'Intake Completed'
+  | 'Clinical Review Required'
+  | 'Counsellor Assigned'
+  | 'Booking Confirmed'
+  | 'Completed'
+  | 'Cancelled';
+
+export interface CounsellingClientProfile {
+  id: string;
+  client_code: string;
+  facility_id: string;
+  linked_user_id?: string;
+  recipient_type: CounsellingRecipientType;
+  full_name: string;
+  phone: string;
+  email?: string;
+  date_of_birth?: string;
+  age?: number;
+  gender?: string;
+  residence?: string;
+  nationality?: string;
+  religion?: string;
+  marital_status?: string;
+  school?: string;
+  preferred_contact_method?: 'Phone' | 'SMS' | 'Email' | 'WhatsApp' | 'Other';
+  preferred_callback_time?: string;
+  booked_by: {
+    user_id: string;
+    name: string;
+    phone: string;
+    email?: string;
+    relationship_to_client: string;
+  };
+  adult_verification: {
+    status: 'not_applicable' | 'pending_client_confirmation' | 'verified';
+    verification_token?: string;
+    confirmed_at?: string;
+    notes?: string;
+  };
+  guardian_details?: {
+    full_name: string;
+    phone: string;
+    email?: string;
+    relationship_to_minor: string;
+    id_number_masked?: string;
+    verification_status: 'pending' | 'verified' | 'flagged';
+    emergency_contact_name: string;
+    emergency_contact_phone: string;
+    supporting_doc_name?: string;
+    supporting_doc_data_url?: string;
+  };
+  safeguarding_restricted_access: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CounsellingBookingCase {
+  id: string;
+  booking_reference: string;
+  appointment_id?: string;
+  facility_id: string;
+  facility_name: string;
+  client_profile_id: string;
+  client_code: string;
+  client_display_name: string;
+  recipient_type: CounsellingRecipientType;
+  booked_by_user_id: string;
+  booked_by_name: string;
+  booked_by_relationship: string;
+  rate_card_entry_id: string;
+  service_name: string;
+  service_category: CounsellingServiceCategory;
+  unit_of_measurement: CounsellingRateUnit;
+  locked_unit_price_kes: number;
+  locked_tax_kes: number;
+  locked_total_kes: number;
+  pricing_snapshot_at: string;
+  corporate_client_id?: string;
+  corporate_client_name?: string;
+  eap_package_id?: string;
+  payment_terms: CounsellingBillingTerm;
+  payment_status: 'pending' | 'pending_verification' | 'paid' | 'corporate_billed' | 'monthly_invoiced' | 'rejected';
+  payment_reference?: string;
+  requested_date: string;
+  requested_time: string;
+  consultation_mode: ConsultationMode;
+  workflow_status: CounsellingWorkflowStatus;
+  assigned_intake_counsellor_id?: string;
+  assigned_intake_counsellor_name?: string;
+  assigned_counsellor_id?: string;
+  assigned_counsellor_name?: string;
+  intake_record_id?: string;
+  therapy_consent_id?: string;
+  guardian_consent_id?: string;
+  minor_assent_id?: string;
+  intake_scheduled_at?: string;
+  intake_completed_at?: string;
+  clinical_reviewed_at?: string;
+  clinical_reviewed_by_name?: string;
+  counsellor_assigned_at?: string;
+  confirmed_at?: string;
+  clinical_exception_override?: {
+    approved_by_id: string;
+    approved_by_name: string;
+    reason: string;
+    approved_at: string;
+  };
+  safeguarding_flagged: boolean;
+  status_history: Array<{
+    status: CounsellingWorkflowStatus;
+    actor_name: string;
+    notes?: string;
+    timestamp: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CounsellingIntakeRecord {
+  id: string;
+  facility_id: string;
+  booking_case_id: string;
+  client_profile_id: string;
+  client_code: string;
+  form_version: 'v1.0';
+  status: 'draft' | 'in_progress' | 'submitted_for_review' | 'reviewed';
+  section_1_interview: {
+    client_code: string;
+    date_of_interview: string;
+    time_of_interview: string;
+    interviewer_id: string;
+    interviewer_name: string;
+  };
+  section_2_personal: {
+    full_name: string;
+    phone_number: string;
+    email_address: string;
+    preferred_callback_time: string;
+    preferred_contact_mode: 'Phone' | 'SMS' | 'Email' | 'WhatsApp' | 'Other';
+    residence: string;
+    age: string;
+    nationality: string;
+    gender: 'Male' | 'Female' | 'Non-binary' | 'Prefer not to say' | '';
+    religion: string;
+    marital_status: 'Single' | 'Married' | 'Divorced' | 'Widowed' | 'Separated' | 'Other' | '';
+    has_children: boolean;
+    number_of_children?: string;
+    children_ages_and_gender?: string;
+  };
+  section_3_family: {
+    number_of_siblings: string;
+    birth_order_position: string;
+    parents_status_or_relationship: string;
+  };
+  section_4_education_work: {
+    highest_qualification: string;
+    occupation: string;
+    employer_place_of_work: string;
+    referral_source: 'Friend' | 'Family' | 'Doctor' | 'Social Media' | 'Self' | 'Other' | '';
+  };
+  section_5_health_history: {
+    previous_counselling: boolean;
+    previous_counselling_details?: string;
+    seen_doctor_last_12_months: boolean;
+    doctor_or_hospital_name?: string;
+    currently_on_medication: boolean;
+    medication_description?: string;
+    brief_medical_history: string;
+    psychological_medication: boolean;
+    psychological_medication_details?: string;
+    consumes_alcohol_or_drugs: boolean;
+    alcohol_or_drugs_details?: string;
+  };
+  section_6_mental_health_safety: {
+    experiencing_suicidal_thoughts: boolean;
+    self_harm_history_or_urge: boolean;
+    harm_to_others_concern: boolean;
+    experiencing_abuse_or_violence: boolean;
+    minor_safeguarding_concern: boolean;
+    immediate_safety_risk_level: 'none' | 'low' | 'moderate' | 'immediate_concern';
+    safety_notes: string;
+    flagged_for_clinical_review: boolean;
+    escalation_status: 'none' | 'flagged_pending_review' | 'clinical_reviewing' | 'escalated_safeguarding' | 'resolved';
+    escalation_timestamp?: string;
+    reviewed_by_clinical_manager_id?: string;
+    reviewed_by_clinical_manager_name?: string;
+    clinical_review_notes?: string;
+  };
+  section_7_presenting_issues: {
+    selected_issues: string[];
+    other_issue_text?: string;
+    brief_explanation: string;
+  };
+  section_8_onset_goals: {
+    issues_begin_when: string;
+    major_disruptive_symptoms: string;
+    therapy_goals: string;
+    available_days: string[];
+    preferred_time: string;
+    fluent_languages: string;
+  };
+  section_9_emergency_contact: {
+    name: string;
+    phone_number: string;
+    relationship: string;
+  };
+  section_10_declaration: {
+    declarant_name: string;
+    declarant_role: 'client' | 'guardian';
+    digital_signature: string;
+    declaration_date: string;
+    minor_assent_name?: string;
+    minor_assent_signature?: string;
+    minor_assent_date?: string;
+  };
+  section_11_counsellor_details: {
+    counselling_begins_date: string;
+    counsellor_name: string;
+    counsellor_id?: string;
+  };
+  section_12_official_use: {
+    sessions_contracted?: number;
+    additional_counsellor_comments?: string;
+  };
+  interview_notes?: string;
+  supporting_documents: Array<{
+    id: string;
+    file_name: string;
+    mime_type: string;
+    data_base64: string;
+    uploaded_by_name: string;
+    uploaded_at: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+  submitted_at?: string;
+}
+
+export interface CounsellingConsentRecord {
+  id: string;
+  facility_id: string;
+  booking_case_id?: string;
+  client_profile_id?: string;
+  client_code?: string;
+  consent_type: 'therapy_consent' | 'guardian_consent' | 'minor_assent' | 'counsellor_nda' | 'release_of_information';
+  consent_version: string;
+  status: 'pending' | 'signed' | 'revoked' | 'expired';
+  signer_role: 'client' | 'guardian' | 'minor' | 'counsellor';
+  signer_name: string;
+  digital_signature: string;
+  signed_at?: string;
+  revoked_at?: string;
+  revocation_reason?: string;
+  provisions_acknowledged: string[];
+  nda_details?: {
+    counsellor_name: string;
+    centre_official_email: string;
+    signed_date: string;
+  };
+  roi_details?: {
+    authorising_person: string;
+    recipient: string;
+    information_authorized: string;
+    purpose: string;
+    date: string;
+    expiry_date?: string;
+  };
+  audit_trail: Array<{
+    action: string;
+    actor_name: string;
+    timestamp: string;
+    details: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CounsellingSafeguardingAlert {
+  id: string;
+  facility_id: string;
+  booking_case_id: string;
+  intake_record_id: string;
+  client_code: string;
+  alert_source: 'intake_safety_section' | 'minor_safeguarding' | 'conflict_of_interest';
+  severity: 'moderate' | 'high' | 'critical';
+  flagged_by_id: string;
+  flagged_by_name: string;
+  reason_summary: string;
+  status: 'open' | 'under_clinical_review' | 'actioned' | 'closed';
+  clinical_reviewer_id?: string;
+  clinical_reviewer_name?: string;
+  clinical_action_notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 
 
 

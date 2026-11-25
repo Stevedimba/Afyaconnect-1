@@ -33,7 +33,7 @@ function wrapText(text: string, maxChars: number): string[] {
 function getDocumentHeading(doc: ClinicalDocumentRecord): string {
   switch (doc.document_type) {
     case 'medication_prescription':
-      return 'AFYACONNECT DIGITAL PRESCRIPTION';
+      return (doc.facility_name || 'Issuing Healthcare Facility').trim();
     case 'laboratory_request':
       return 'AFYACONNECT LABORATORY INVESTIGATION REQUEST';
     case 'imaging_request':
@@ -99,31 +99,67 @@ export function generateClinicalDocumentPdfBuffer(input: ClinicalPdfBuildInput):
     lines.push('ET');
   };
 
+  const drawStyledSegments = (
+    x: number,
+    y: number,
+    segments: Array<{ text: string; size?: number; bold?: boolean }>
+  ) => {
+    lines.push('BT');
+    lines.push(`${x} ${y} Td`);
+    for (const seg of segments) {
+      lines.push(`/${seg.bold ? 'F2' : 'F1'} ${seg.size ?? 8} Tf`);
+      lines.push(`(${pdfEscape(seg.text)}) Tj`);
+    }
+    lines.push('ET');
+  };
+
   const drawRule = (x1: number, y1: number, x2: number) => {
     lines.push('0.75 w');
     lines.push('0.82 0.85 0.88 RG');
     lines.push(`${x1} ${y1} m ${x2} ${y1} l S`);
   };
 
+  const isPrescription = doc.document_type === 'medication_prescription';
+
   // Top Header Banner (Deep Teal #073F2D)
   lines.push('0.03 0.25 0.18 rg');
   lines.push('40 732 515 70 re f');
   lines.push('1 1 1 rg');
-  drawText(54, 778, getDocumentHeading(doc), 13.5, true);
-  drawText(
-    54,
-    760,
-    `${doc.facility_name}  |  Ref: ${doc.document_reference}  |  Verify Code: ${doc.verification_code}`,
-    9,
-    false
-  );
-  drawText(
-    54,
-    745,
-    `Tel: ${doc.facility_phone || 'AfyaConnect Network'}  |  ${doc.facility_address || 'Kenya Healthcare Ecosystem'}  |  v${doc.version}`,
-    8,
-    false
-  );
+  if (isPrescription) {
+    const facilityHeading = (doc.facility_name || 'Issuing Healthcare Facility').trim();
+    const headingSize = facilityHeading.length > 46 ? 13 : 15;
+    drawText(54, 778, facilityHeading, headingSize, true);
+    drawText(
+      54,
+      760,
+      `Ref: ${doc.document_reference}  |  Verify Code: ${doc.verification_code}`,
+      9.5,
+      false
+    );
+    drawText(
+      54,
+      745,
+      `Tel: ${doc.facility_phone || 'AfyaConnect Network'}  |  ${doc.facility_address || 'Kenya Healthcare Ecosystem'}  |  v${doc.version}`,
+      8.5,
+      false
+    );
+  } else {
+    drawText(54, 778, getDocumentHeading(doc), 13.5, true);
+    drawText(
+      54,
+      760,
+      `${doc.facility_name}  |  Ref: ${doc.document_reference}  |  Verify Code: ${doc.verification_code}`,
+      9,
+      false
+    );
+    drawText(
+      54,
+      745,
+      `Tel: ${doc.facility_phone || 'AfyaConnect Network'}  |  ${doc.facility_address || 'Kenya Healthcare Ecosystem'}  |  v${doc.version}`,
+      8,
+      false
+    );
+  }
 
   // Patient & Practitioner Metadata Grid
   lines.push('0.09 0.12 0.16 rg');
@@ -185,7 +221,7 @@ export function generateClinicalDocumentPdfBuffer(input: ClinicalPdfBuildInput):
     y -= 16;
 
     prescription.medications.forEach((med, idx) => {
-      if (y < 145) return;
+      if (y < 152) return;
       drawText(44, y, `${idx + 1}. ${med.medicine_name} (${med.strength}) - Dosage: ${med.dosage}`, 10, true);
       y -= 13;
       drawText(
@@ -318,16 +354,23 @@ export function generateClinicalDocumentPdfBuffer(input: ClinicalPdfBuildInput):
   }
 
   // Electronic Signature, QR Code Verification Block & Compliance Footer
-  drawRule(44, 134, 551);
+  drawRule(44, 136, 551);
   // Render real vector QR Code on the bottom-right corner
   lines.push(...renderQrVectorOps(doc.qr_payload, 468, 46, 78));
 
   lines.push('0.09 0.12 0.16 rg');
-  drawText(44, 114, `Electronic Signature: ${doc.practitioner_signature}`, 9.5, true);
-  drawText(44, 99, `Document Ref: ${doc.document_reference}  |  Verification Code: ${doc.verification_code}`, 8.5, false);
-  drawText(44, 85, `Signed At: ${new Date(doc.signed_at).toLocaleString('en-KE')}  |  Document ID: ${doc.id}`, 8, false);
-  drawText(44, 70, 'Scan QR code or verify Verification Code inside AfyaConnect Partner Portal to confirm authenticity.', 8, false);
-  drawText(44, 57, 'Issued under Kenya Data Protection Act 2019 & MOH Clinical Governance Standards. Non-editable patient copy.', 7.5, false);
+  drawText(44, 120, `Electronic Signature: ${doc.practitioner_signature}`, 9.5, true);
+  drawText(44, 106, `Document Ref: ${doc.document_reference}  |  Verification Code: ${doc.verification_code}`, 8.5, false);
+  drawText(44, 93, `Signed At: ${new Date(doc.signed_at).toLocaleString('en-KE')}  |  Document ID: ${doc.id}`, 8, false);
+  drawText(44, 80, 'Scan QR code or verify Verification Code inside AfyaConnect Partner Portal to confirm authenticity.', 8, false);
+  drawText(44, 67, 'Issued under Kenya Data Protection Act 2019 & MOH Clinical Governance Standards. Non-editable patient copy.', 7.5, false);
+  if (isPrescription) {
+    lines.push('0.28 0.33 0.40 rg');
+    drawStyledSegments(44, 38, [
+      { text: 'DIGITAL PRESCRIPTION ', size: 8, bold: true },
+      { text: 'powered by Afyaconnect', size: 8, bold: false },
+    ]);
+  }
   lines.push('0.28 0.33 0.40 rg');
   drawText(478, 36, 'SCAN QR TO VERIFY', 6.5, true);
 

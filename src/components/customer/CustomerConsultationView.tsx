@@ -34,6 +34,7 @@ import {
   CorporateEligibilityCheckResult,
 } from '../../types';
 import { api } from '../../services/api';
+import { CustomerCounsellingPortalPanel } from '../counselling/CustomerCounsellingPortalPanel';
 
 interface EnrichedPublicProfessional extends ProfessionalProfile {
   facility_county: string;
@@ -724,10 +725,27 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               })}
             </div>
           )}
+
+          {/* Counselling Rate Card Discovery & 3-Way Classification Intake Booking */}
+          <CustomerCounsellingPortalPanel
+            mode="rate_card_banner"
+            customer={customer}
+            currentUser={currentUser}
+            facilities={uniqueFacilities}
+            selectedFacilityId={facilityFilter}
+            onBookingCreated={loadInitialData}
+          />
         </>
       ) : (
         /* MY CONSULTATIONS & ACTIVE SESSIONS VIEW */
         <div className="space-y-4">
+          <CustomerCounsellingPortalPanel
+            mode="my_cases"
+            customer={customer}
+            currentUser={currentUser}
+            facilities={uniqueFacilities}
+            selectedFacilityId={facilityFilter}
+          />
           {appointments.length === 0 ? (
             <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3">
               <Calendar className="w-8 h-8 text-slate-300 mx-auto" />

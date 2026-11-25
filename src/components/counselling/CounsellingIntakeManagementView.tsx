@@ -1,0 +1,533 @@
+import React, { useState } from 'react';
+import {
+  ClipboardList,
+  PhoneCall,
+  UserCheck,
+  ShieldAlert,
+  CheckCircle2,
+  FileText,
+  X,
+} from 'lucide-react';
+import {
+  CounsellingSafeguardingAlert,
+  ProfessionalProfile,
+} from '../../types';
+import { api } from '../../services/api';
+import { ClientIntakeFormModal } from './ClientIntakeFormModal';
+
+interface CounsellingIntakeManagementViewProps {
+  facilityId: string;
+  bookings: any[];
+  professionals: ProfessionalProfile[];
+  escalations: CounsellingSafeguardingAlert[];
+  isIntakeRole: boolean;
+  isClinicalManager: boolean;
+  canAssignCounsellor: boolean;
+  canViewIntakeClinical: boolean;
+  initialMode?: 'bookings' | 'intake' | 'allocation';
+  onRefresh: () => void;
+}
+
+const INTAKE_BUCKETS = [
+  'All',
+  'New Intake Requests',
+  'Awaiting Client Contact',
+  'Intake In Progress',
+  'Awaiting Client Consent',
+  'Awaiting Guardian Consent',
+  'Intake Completed',
+  'Awaiting Counsellor Review',
+  'Referred for Clinical/Safeguarding Review',
+];
+
+export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManagementViewProps> = ({
+  facilityId,
+  bookings,
+  professionals,
+  escalations,
+  isIntakeRole,
+  isClinicalManager,
+  canAssignCounsellor,
+  canViewIntakeClinical,
+  initialMode = 'intake',
+  onRefresh,
+}) => {
+  const [bucket, setBucket] = useState<string>(
+    initialMode === 'allocation' ? 'Intake Completed' : 'All'
+  );
+  const [recipientFilter, setRecipientFilter] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Active modals
+  const [intakeModalBooking, setIntakeModalBooking] = useState<any | null>(null);
+  const [contactBooking, setContactBooking] = useState<any | null>(null);
+  const [contactForm, setContactForm] = useState({ intake_scheduled_at: '', contact_notes: '' });
+  const [reviewBooking, setReviewBooking] = useState<any | null>(null);
+  const [reviewForm, setReviewForm] = useState({
+    decision: 'cleared' as 'cleared' | 'escalated',
+    clinical_review_notes: '',
+    safeguarding_restricted_access: false,
+  });
+  const [allocBooking, setAllocBooking] = useState<any | null>(null);
+  const [allocForm, setAllocForm] = useState({
+    professional_id: professionals[0]?.id || '',
+    confirm_booking: true,
+    clinical_exception_override_reason: '',
+  });
+  const [busy, setBusy] = useState(false);
+
+  const notify = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(null), 4000);
+  };
+
+  const filtered = bookings.filter((b) => {
+    if (bucket !== 'All' && b.intake_bucket !== bucket) return false;
+    if (recipientFilter !== 'all' && b.recipient_type !== recipientFilter) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      return (
+        String(b.booking_reference || '').toLowerCase().includes(q) ||
+        String(b.client_code || '').toLowerCase().includes(q) ||
+        String(b.client_display_name || '').toLowerCase().includes(q) ||
+        String(b.service_name || '').toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const handleLogContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactBooking) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await api.logCounsellingIntakeContact(facilityId, contactBooking.id, contactForm);
+      notify(`Intake interview / contact logged for ${contactBooking.booking_reference}.`);
+      setContactBooking(null);
+      onRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to log intake contact.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClinicalReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewBooking) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await api.submitCounsellingClinicalReview(facilityId, reviewBooking.id, reviewForm);
+      notify(`Clinical review recorded for ${reviewBooking.booking_reference}.`);
+      setReviewBooking(null);
+      onRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to submit clinical review.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAssignCounsellor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!allocBooking || !allocForm.professional_id) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await api.assignCounsellorToBooking(facilityId, allocBooking.id, {
+        professional_id: allocForm.professional_id,
+        confirm_booking: allocForm.confirm_booking,
+        clinical_exception_override_reason: allocForm.clinical_exception_override_reason.trim() || undefined,
+      });
+      notify(`Counsellor allocated to ${allocBooking.booking_reference}.`);
+      setAllocBooking(null);
+      onRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Counsellor allocation blocked by workflow gate.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5 text-xs">
+      {/* Restricted Clinical Escalations Queue — ONLY visible to Clinical Counselling Manager / Director */}
+      {isClinicalManager && escalations.length > 0 && (
+        <div className="bg-white border border-rose-200 rounded-xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-rose-900 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-600" />
+              <span>Clinical Safety &amp; Safeguarding Escalations ({escalations.filter((e) => e.status === 'open').length} Open)</span>
+            </h3>
+            <span className="text-[11px] font-semibold text-rose-700">Restricted to Clinical Leadership</span>
+          </div>
+          <div className="divide-y divide-rose-100">
+            {escalations.slice(0, 5).map((esc) => (
+              <div key={esc.id} className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-slate-900">
+                    {esc.client_code} · Severity: <span className="uppercase text-rose-700">{esc.severity}</span> · Status: {esc.status}
+                  </div>
+                  <div className="text-slate-700">{esc.reason_summary}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = bookings.find((x) => x.id === esc.booking_case_id);
+                    if (b) setReviewBooking(b);
+                  }}
+                  className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Open Clinical Review
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Pipeline Status Filter Tabs */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {INTAKE_BUCKETS.map((bLabel) => {
+            const count =
+              bLabel === 'All'
+                ? bookings.length
+                : bookings.filter((b) => b.intake_bucket === bLabel).length;
+            return (
+              <button
+                key={bLabel}
+                type="button"
+                onClick={() => setBucket(bLabel)}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  bucket === bLabel ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {bLabel} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search booking ref, client code, client name, service..."
+            className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+          />
+          <select
+            value={recipientFilter}
+            onChange={(e) => setRecipientFilter(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="all">All Client Classifications</option>
+            <option value="self">Myself (Self)</option>
+            <option value="another_adult">Another Adult</option>
+            <option value="minor">A Minor</option>
+          </select>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center justify-between gap-2">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {successMsg && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2 font-medium">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Bookings / Intake Cases Table */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="p-10 text-center text-slate-500">
+            <ClipboardList className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+            No counselling requests match the selected queue filter.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filtered.map((b) => (
+              <div key={b.id} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-slate-900">{b.booking_reference}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold text-slate-900">{b.client_display_name}</span>
+                    <span className="font-mono text-[11px] text-slate-500">({b.client_code})</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="capitalize font-semibold text-slate-700">{b.recipient_type.replace('_', ' ')}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-bold uppercase text-[11px] text-emerald-700">{b.workflow_status}</span>
+                  </div>
+                  <div className="text-slate-600">
+                    {b.service_name} · {b.requested_date} at {b.requested_time} ({String(b.consultation_mode).toUpperCase()}) · Locked Rate:{' '}
+                    <strong className="font-mono tabular-nums text-slate-900">
+                      KES {Number(b.locked_total_kes || 0).toLocaleString()}
+                    </strong>
+                    {b.assigned_counsellor_name ? ` · Counsellor: ${b.assigned_counsellor_name}` : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Intake Form: <span className="font-semibold uppercase">{String(b.intake_status || 'not_started').replace(/_/g, ' ')}</span>
+                    {b.recipient_type === 'another_adult' && (
+                      <> · Adult Verification: <span className="font-semibold uppercase">{String(b.adult_verification_status).replace(/_/g, ' ')}</span></>
+                    )}
+                    {b.recipient_type === 'minor' && (
+                      <> · Guardian Verification: <span className="font-semibold uppercase">{String(b.guardian_verification_status)}</span></>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {(isIntakeRole || isClinicalManager) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContactBooking(b);
+                        setContactForm({ intake_scheduled_at: b.intake_scheduled_at || '', contact_notes: '' });
+                      }}
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <PhoneCall className="w-3.5 h-3.5" />
+                      <span>Schedule / Contact</span>
+                    </button>
+                  )}
+
+                  {canViewIntakeClinical && (
+                    <button
+                      type="button"
+                      onClick={() => setIntakeModalBooking(b)}
+                      className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>12-Section Intake Form</span>
+                    </button>
+                  )}
+
+                  {isClinicalManager && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReviewBooking(b);
+                        setReviewForm({
+                          decision: 'cleared',
+                          clinical_review_notes: '',
+                          safeguarding_restricted_access: false,
+                        });
+                      }}
+                      className="px-3 py-1.5 border border-emerald-300 text-emerald-800 hover:bg-emerald-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Clinical Review
+                    </button>
+                  )}
+
+                  {canAssignCounsellor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllocBooking(b);
+                        setAllocForm({
+                          professional_id: b.assigned_counsellor_id || professionals[0]?.id || '',
+                          confirm_booking: true,
+                          clinical_exception_override_reason: '',
+                        });
+                      }}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      <span>Allocate Counsellor</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 12-SECTION INTAKE FORM MODAL */}
+      {intakeModalBooking && (
+        <ClientIntakeFormModal
+          facilityId={facilityId}
+          bookingId={intakeModalBooking.id}
+          bookingReference={intakeModalBooking.booking_reference}
+          canEditOfficialSection12={isClinicalManager}
+          isIntakeCounsellor={isIntakeRole}
+          isMinor={intakeModalBooking.recipient_type === 'minor'}
+          onClose={() => setIntakeModalBooking(null)}
+          onSaved={onRefresh}
+        />
+      )}
+
+      {/* LOG CONTACT / INTERVIEW MODAL */}
+      {contactBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form onSubmit={handleLogContact} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h4 className="text-sm font-bold text-slate-900">Schedule Intake Contact · {contactBooking.booking_reference}</h4>
+              <button type="button" onClick={() => setContactBooking(null)} className="text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Intake Interview Date &amp; Time</label>
+              <input
+                type="datetime-local"
+                value={contactForm.intake_scheduled_at}
+                onChange={(e) => setContactForm((p) => ({ ...p, intake_scheduled_at: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Contact &amp; Scheduling Notes</label>
+              <textarea
+                rows={3}
+                value={contactForm.contact_notes}
+                onChange={(e) => setContactForm((p) => ({ ...p, contact_notes: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                placeholder="Client contacted via phone; intake interview confirmed..."
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onClick={() => setContactBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                Save Contact Log
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* CLINICAL MANAGER REVIEW MODAL */}
+      {reviewBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form onSubmit={handleClinicalReview} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h4 className="text-sm font-bold text-slate-900">Clinical &amp; Safeguarding Review · {reviewBooking.booking_reference}</h4>
+              <button type="button" onClick={() => setReviewBooking(null)} className="text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Clinical Review Decision</label>
+              <select
+                value={reviewForm.decision}
+                onChange={(e) => setReviewForm((p) => ({ ...p, decision: e.target.value as any }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="cleared">Cleared for Counsellor Assignment</option>
+                <option value="escalated">Hold — Active Safeguarding Escalation</option>
+              </select>
+            </div>
+            {reviewBooking.recipient_type === 'minor' && (
+              <label className="flex items-start gap-2 p-3 border border-slate-200 rounded-lg cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reviewForm.safeguarding_restricted_access}
+                  onChange={(e) =>
+                    setReviewForm((p) => ({ ...p, safeguarding_restricted_access: e.target.checked }))
+                  }
+                  className="mt-0.5"
+                />
+                <span>Restrict Guardian Access to Minor Confidential Notes (Safeguarding / Conflict of Interest)</span>
+              </label>
+            )}
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Clinical Review Notes</label>
+              <textarea
+                rows={3}
+                value={reviewForm.clinical_review_notes}
+                onChange={(e) => setReviewForm((p) => ({ ...p, clinical_review_notes: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onClick={() => setReviewBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
+                Record Clinical Decision
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* COUNSELLOR ALLOCATION MODAL */}
+      {allocBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form onSubmit={handleAssignCounsellor} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h4 className="text-sm font-bold text-slate-900">Allocate Counsellor · {allocBooking.booking_reference}</h4>
+              <button type="button" onClick={() => setAllocBooking(null)} className="text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Licensed Counsellor / Psychologist</label>
+              <select
+                value={allocForm.professional_id}
+                onChange={(e) => setAllocForm((p) => ({ ...p, professional_id: e.target.value }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                required
+              >
+                <option value="">Select practitioner...</option>
+                {professionals.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.full_name} ({p.category_name})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
+              <input
+                type="checkbox"
+                checked={allocForm.confirm_booking}
+                onChange={(e) => setAllocForm((p) => ({ ...p, confirm_booking: e.target.checked }))}
+              />
+              <span>Confirm Booking Immediately</span>
+            </label>
+            {isClinicalManager && (
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Clinical Exception Override Reason (Clinical Manager Only, Optional)
+                </label>
+                <input
+                  type="text"
+                  value={allocForm.clinical_exception_override_reason}
+                  onChange={(e) =>
+                    setAllocForm((p) => ({ ...p, clinical_exception_override_reason: e.target.value }))
+                  }
+                  placeholder="Only required for emergency clinical crisis bypass"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onClick={() => setAllocBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
+                Assign &amp; Confirm
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-23T05:23:13.922Z",
+  "last_updated_at": "2026-11-25T06:02:53.534Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2048,7 +2048,8 @@
         "slot_duration_minutes": 30
       },
       "created_at": "2026-11-23T05:20:08.671Z",
-      "updated_at": "2026-11-23T05:20:08.671Z"
+      "updated_at": "2026-11-23T05:20:08.671Z",
+      "subscription_plan": "premium"
     },
     {
       "id": "qa-lab-001",
@@ -2089,6 +2090,225 @@
       },
       "created_at": "2026-11-23T05:20:08.671Z",
       "updated_at": "2026-11-23T05:20:08.671Z"
+    },
+    {
+      "id": "centre-1795581070334-268",
+      "pharmacy_code": "AFPC-792",
+      "facility_type": "professional_centre",
+      "practice_mode": "individual",
+      "primary_category_id": "cat-doctor",
+      "licensing_body": "KMPDC / Regulatory Council",
+      "name": "QA Pona Verify Clinic",
+      "registration_number": "AFPC/2026/5830",
+      "phone": "+254701999888",
+      "email": "ponaverify@qa.test",
+      "address": "Westlands, Nairobi",
+      "county": "Nairobi",
+      "delivery_radius_km": 0,
+      "is_24_hours": false,
+      "delivery_available": false,
+      "delivery_fee": 0,
+      "status": "pending_approval",
+      "approval_status": "pending_approval",
+      "pasted_payment_confirmation": "QTEST999111",
+      "subscription_plan": "individual_professional",
+      "communication_profile_type": "PHARMACY_STANDARD",
+      "superintendent_name": "Dr. Dan Verify",
+      "superintendent_reg_number": "A25778",
+      "administrator_name": "Dr. Dan Verify",
+      "administrator_email": "danverify@qa.test",
+      "administrator_phone": "+254701999888",
+      "clinical_director_name": "Dr. Dan Verify",
+      "clinical_director_reg_number": "A25778",
+      "clinical_director_licensing_body": "KMPDC",
+      "clinical_director_category_id": "cat-doctor",
+      "clinical_director_email": "danverify@qa.test",
+      "clinical_director_phone": "+254701999888",
+      "kyc_status": "pending",
+      "kyc_documents": {
+        "incorporation_cert": {
+          "id": "kyc-incorporation_cert-1795581070334",
+          "name": "BRS",
+          "doc_type": "incorporation_cert",
+          "file_name": "brs.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/incorporation_cert/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        },
+        "kra_pin": {
+          "id": "kyc-kra_pin-1795581070334",
+          "name": "KRA",
+          "doc_type": "kra_pin",
+          "file_name": "kra.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/kra_pin/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        },
+        "ppb_license": {
+          "id": "kyc-ppb_license-1795581070334",
+          "name": "KMPDC",
+          "doc_type": "ppb_license",
+          "file_name": "kmpdc.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/ppb_license/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        },
+        "practitioner_license": {
+          "id": "kyc-practitioner_license-1795581070334",
+          "name": "License",
+          "doc_type": "practitioner_license",
+          "file_name": "lic.pdf",
+          "file_size_kb": 300,
+          "uploaded_at": "2026-11-25T04:31:10.334Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795581070334-268/kyc/practitioner_license/download",
+          "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+          "mime_type": "application/pdf"
+        }
+      },
+      "payment_record": {
+        "payment_id": "pay-1795581070334-614",
+        "reference": "QTEST999111",
+        "method": "mpesa",
+        "phone_number": "+254701999888",
+        "amount_kes": 999,
+        "plan": "individual_professional",
+        "billing_cycle": "monthly",
+        "status": "submitted_for_review",
+        "confirmation_notes": "QTEST999111",
+        "pasted_confirmation_raw": "QTEST999111",
+        "paid_at": "2026-11-25T04:31:10.334Z"
+      },
+      "consultation_config": {
+        "physical_enabled": true,
+        "phone_enabled": true,
+        "video_enabled": true,
+        "chat_enabled": true,
+        "operating_days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "start_time": "08:00",
+        "end_time": "18:00",
+        "default_slot_duration_minutes": 30,
+        "slot_interval_minutes": 30,
+        "reschedule_window_hours": 6,
+        "cancellation_window_hours": 12,
+        "reschedule_policy": "Patients may reschedule at least 6 hours prior to appointment time.",
+        "cancellation_policy": "Cancellations permitted up to 12 hours before consultation start.",
+        "break_periods": [],
+        "public_holidays": [],
+        "temporary_closures": [],
+        "max_appointments_per_day": 24,
+        "min_booking_notice_hours": 0,
+        "max_advance_booking_days": 90,
+        "payment_reservation_ttl_minutes": 120,
+        "video_provider": "Practitioner Managed (Teams / Meet / Zoom)",
+        "phone_telephony_mode": "rp_digital",
+        "updated_at": "2026-11-25T04:31:10.334Z"
+      },
+      "consultation_rooms": [
+        {
+          "id": "room-1795581070334-1",
+          "name": "Consultation Room 1",
+          "floor_or_wing": "Ground Floor",
+          "is_active": true
+        }
+      ],
+      "communications": {
+        "voice_enabled": true,
+        "did_number": "+254 20 873 4146",
+        "did_provider": "RP Digital Phone",
+        "did_provider_id": "RP-DID-AFPC-792",
+        "voice_mode": "dedicated",
+        "sms_enabled": true,
+        "sms_mode": "shared",
+        "sms_sender": "AFYACARE",
+        "whatsapp_enabled": true,
+        "whatsapp_number": "+254 700 000 111",
+        "whatsapp_business_account_id": "WABA-AFPC-792",
+        "whatsapp_phone_number_id": "WABA-PHONE-AFPC-792",
+        "whatsapp_mode": "shared",
+        "status": "active",
+        "last_test_at": "2026-11-25T04:31:10.334Z",
+        "last_test_status": "success",
+        "usage": {
+          "sms_count": 0,
+          "whatsapp_count": 0,
+          "voice_minutes": 0,
+          "calls_count": 0,
+          "failed_count": 0
+        }
+      },
+      "branches": [
+        {
+          "id": "branch-centre-1795581070334-268-main",
+          "tenant_id": "centre-1795581070334-268",
+          "branch_code": "AFPC-792-HQ",
+          "name": "QA Pona Verify Clinic (Main Clinic)",
+          "premise_license_number": "PENDING-VERIFICATION",
+          "supervising_pharmacist_name": "Dr. Dan Verify",
+          "county": "Nairobi",
+          "address": "Westlands, Nairobi",
+          "phone": "+254701999888",
+          "email": "ponaverify@qa.test",
+          "status": "pending_inspection",
+          "created_at": "2026-11-25T04:31:10.334Z"
+        }
+      ],
+      "created_at": "2026-11-25T04:31:10.334Z",
+      "updated_at": "2026-11-25T04:31:10.334Z",
+      "partner_acceptance": {
+        "acceptance_reference": "AFYA-ACP-AFPC-792-070334",
+        "facility_legal_name": "QA Pona Verify Clinic",
+        "facility_registration_number": "AFPC/2026/5830",
+        "schedule1_facility_category": "Independent Medical Practitioner",
+        "authorised_representative": "Dr. Dan Verify",
+        "designation": "Lead Practitioner",
+        "official_email": "danverify@qa.test",
+        "electronic_signature": "Dr. Dan Verify",
+        "terms_accepted": true,
+        "terms_version": "1.0",
+        "terms_effective_date": "2026-11-20",
+        "terms_pdf_url": "/assets/aistudio/FACILITY___PHARMACY_PARTNER_TERMS_OF_SERVICE_f2bc5ed2.pdf",
+        "privacy_accepted": true,
+        "privacy_version": "1.0",
+        "privacy_effective_date": "2026-11-20",
+        "privacy_pdf_url": "/assets/aistudio/FACILITY_PRIVACY_POLICY_AND_DATA_PROTECTION_NOTICE_3242d78a.pdf",
+        "declarations_confirmed": {
+          "authorised_to_represent": true,
+          "accurate_documents_supplied": true,
+          "licences_held_or_obtained_before_activation": true,
+          "read_understood_partner_terms": true,
+          "agrees_category_obligations": true,
+          "acknowledges_privacy_and_dpa": true
+        },
+        "schedule2_commercial_summary": {
+          "subscription_package": "INDIVIDUAL_PROFESSIONAL",
+          "billing_cycle": "monthly",
+          "amount_kes": 999,
+          "platform_commission_note": "Per approved commercial schedule & platform tariff",
+          "effective_date": "2026-11-25"
+        },
+        "accepted_at": "2026-11-25T04:31:10.334Z",
+        "accepted_ip": "127.0.0.1",
+        "accepted_user_agent": "node",
+        "klinik_countersignature": "Klinik Telehealth Limited (AfyaConnect Automated Execution Ledger)",
+        "integrity_hash": "7aa0d8d7434fc717f10a9d8fb46e54b478e2863e1b616d56dd68d0a4e6221233"
+      }
     }
   ],
   "users": [
@@ -2693,6 +2913,19 @@
       "role": "courier",
       "status": "active",
       "mfa_enabled": false
+    },
+    {
+      "id": "user-centre-1795581070334-442",
+      "pharmacy_id": "centre-1795581070334-268",
+      "name": "Dr. Dan Verify",
+      "email": "danverify@qa.test",
+      "phone": "+254701999888",
+      "role": "professional",
+      "status": "suspended",
+      "mfa_enabled": true,
+      "temp_password": "TestPassword123!",
+      "must_change_password": false,
+      "created_at": "2026-11-25T04:31:10.334Z"
     }
   ],
   "patients": [
@@ -3613,6 +3846,58 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-1795586573333-710",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "SuperAdmin Steve Dimba executed administrative plan change from STANDARD to PREMIUM.",
+      "timestamp": "2026-11-25T06:02:53.333Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-crbac-audit-1795586573061-774",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[counselling_therapy] READ (DENIED) scope=entire_facility ref=safeguarding_escalations",
+      "timestamp": "2026-11-25T06:02:53.060Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-fac-1795581070368-399",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_role": "professional",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Registered new professional_centre (individual) \"QA Pona Verify Clinic\" (AFPC-792). Pending SuperAdmin verification.",
+      "timestamp": "2026-11-25T04:31:10.368Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-partner-acp-1795581070335-710",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_role": "admin",
+      "event": "CONSENT_GRANTED",
+      "severity": "info",
+      "details": "Executed Schedule 3 Partner Acceptance (AFYA-ACP-AFPC-792-070334) for Facility Terms v1.0 & Facility Privacy Policy v1.0 [SHA-256: 7aa0d8d7434fc717...]",
+      "timestamp": "2026-11-25T04:31:10.334Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1795411393831-487",
       "pharmacy_id": "klinik_platform",
@@ -7173,6 +7458,38 @@
   ],
   "invoices": [
     {
+      "id": "inv-1795581070368-405",
+      "invoice_number": "INV-1003",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "customer_name": "Dr. Dan Verify",
+      "customer_phone": "+254701999888",
+      "customer_email": "ponaverify@qa.test",
+      "items": [
+        {
+          "id": "item-1795581070368",
+          "description": "AfyaConnect Professional Centre (INDIVIDUAL_PROFESSIONAL) Onboarding",
+          "quantity": 1,
+          "unit_price_kes": 999,
+          "total_kes": 999
+        }
+      ],
+      "subtotal_kes": 999,
+      "tax_kes": 0,
+      "discount_kes": 0,
+      "total_kes": 999,
+      "amount_paid_kes": 0,
+      "balance_due_kes": 999,
+      "currency": "KES",
+      "status": "ISSUED",
+      "due_date": "2026-11-25",
+      "notes": "Onboarding reference: QTEST999111",
+      "created_by_id": "user-centre-1795581070334-442",
+      "created_by_name": "Dr. Dan Verify",
+      "created_at": "2026-11-25T04:31:10.334Z",
+      "updated_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
       "id": "inv-1794852846882-621",
       "invoice_number": "INV-1002",
       "pharmacy_id": "pharmacy-1794852846871-547",
@@ -7274,6 +7591,31 @@
   "callbackProcessingRecords": [],
   "reconciliationExceptions": [],
   "paymentSubmissions": [
+    {
+      "id": "sub-pay-1795581070368-513",
+      "pharmacy_id": "centre-1795581070334-268",
+      "pharmacy_name": "QA Pona Verify Clinic",
+      "pharmacy_code": "AFPC-792",
+      "invoice_id": "inv-1795581070368-405",
+      "invoice_number": "INV-1003",
+      "submission_type": "UPGRADE",
+      "current_plan": "individual_professional",
+      "target_plan": "individual_professional",
+      "billing_cycle": "monthly",
+      "payment_method": "SASAPAY_MPESA",
+      "amount_expected": 999,
+      "amount_paid": 999,
+      "currency": "KES",
+      "transaction_reference": "QTEST999111",
+      "transaction_date": "2026-11-25",
+      "payer_name": "Dr. Dan Verify",
+      "payer_phone": "+254701999888",
+      "evidence_notes": "QTEST999111",
+      "status": "PENDING_REVIEW",
+      "submitted_by_id": "user-centre-1795581070334-442",
+      "submitted_by_name": "Dr. Dan Verify",
+      "submitted_at": "2026-11-25T04:31:10.334Z"
+    },
     {
       "id": "sub-pay-1794852846882-601",
       "pharmacy_id": "pharmacy-1794852846871-547",
@@ -7524,6 +7866,39 @@
   },
   "payment_submissions": [],
   "inAppNotifications": [
+    {
+      "id": "notif-1795581070368-755",
+      "recipient_role": "superadmin",
+      "category": "action_required",
+      "title": "New Professional Centre Application",
+      "message": "QA Pona Verify Clinic (AFPC-792, Nairobi) submitted onboarding application & KYC for SuperAdmin review.",
+      "timestamp": "2026-11-25T04:31:10.368Z",
+      "read": false,
+      "action_label": "Review Facility Application →",
+      "target_tab": "tenants",
+      "reference_id": "centre-1795581070334-268",
+      "event_key": "facility_app:centre-1795581070334-268",
+      "notification_type": "facility_approval",
+      "workflow_type": "facility_approval",
+      "primary_owner_role": "Super Admin",
+      "escalation_role": "Super Admin Oversight",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "AFPC-792",
+      "entity_name": "QA Pona Verify Clinic",
+      "required_action": "Verify licence/registration, inspect submission & approve or reject",
+      "sla_due_at": "2026-11-25T06:31:10.368Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "user-centre-1795581070334-442",
+          "actor_name": "Dr. Dan Verify",
+          "actor_role": "professional",
+          "timestamp": "2026-11-25T04:31:10.368Z",
+          "details": "Verify licence/registration, inspect submission & approve or reject"
+        }
+      ]
+    },
     {
       "id": "notif-1795411393725-559",
       "recipient_role": "professional",
@@ -12913,7 +13288,42 @@
       "created_at": "2026-11-20T00:00:00.000Z"
     }
   ],
-  "userConsents": [],
+  "userConsents": [
+    {
+      "id": "cons-fpt-1795581070335-925",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_email": "danverify@qa.test",
+      "user_phone": "+254701999888",
+      "policy_type": "facility_partner_terms",
+      "policy_version": "1.0",
+      "consent_purpose": "Schedule 3 Partner Acceptance (AFYA-ACP-AFPC-792-070334) — Independent Medical Practitioner · Signature: Dr. Dan Verify",
+      "consent_status": "granted",
+      "marketing_consent": false,
+      "source": "registration",
+      "order_or_ticket_id": "AFYA-ACP-AFPC-792-070334",
+      "ip_address": "127.0.0.1",
+      "user_agent": "node",
+      "accepted_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
+      "id": "cons-fpp-1795581070335-966",
+      "user_id": "user-centre-1795581070334-442",
+      "user_name": "Dr. Dan Verify",
+      "user_email": "danverify@qa.test",
+      "user_phone": "+254701999888",
+      "policy_type": "facility_privacy_policy",
+      "policy_version": "1.0",
+      "consent_purpose": "Facility Privacy Policy & DPA Acceptance (AFYA-ACP-AFPC-792-070334) — Independent Medical Practitioner",
+      "consent_status": "granted",
+      "marketing_consent": false,
+      "source": "registration",
+      "order_or_ticket_id": "AFYA-ACP-AFPC-792-070334",
+      "ip_address": "127.0.0.1",
+      "user_agent": "node",
+      "accepted_at": "2026-11-25T04:31:10.334Z"
+    }
+  ],
   "pharmacyComplianceProfiles": [],
   "complianceDocuments": [],
   "returnRequests": [],
@@ -24241,6 +24651,45 @@
   ],
   "professionals": [
     {
+      "id": "prof-1795581070367-237",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "branch_id": "branch-centre-1795581070334-268-main",
+      "branch_name": "QA Pona Verify Clinic (Main Clinic)",
+      "user_id": "user-centre-1795581070334-442",
+      "category_id": "cat-gp-doctor",
+      "category_name": "General Practitioner (Doctor)",
+      "category_slug": "general_practitioner",
+      "full_name": "Dr. Dan Verify",
+      "title": "General Practitioner (Doctor)",
+      "bio": "Licensed General Practitioner (Doctor) at QA Pona Verify Clinic.",
+      "qualifications": [
+        "MBChB / Registered Practitioner"
+      ],
+      "registration_number": "A25778",
+      "licensing_body": "KMPDC",
+      "years_experience": 5,
+      "specializations": [
+        "General Practitioner (Doctor)"
+      ],
+      "languages": [
+        "English",
+        "Swahili"
+      ],
+      "consultation_fee_kes": 1500,
+      "physical_enabled": true,
+      "phone_enabled": true,
+      "video_enabled": true,
+      "chat_enabled": true,
+      "is_clinical_director": true,
+      "verification_status": "pending_review",
+      "status": "active",
+      "email": "danverify@qa.test",
+      "phone": "+254701999888",
+      "created_at": "2026-11-25T04:31:10.334Z",
+      "updated_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
       "id": "prof-1794852846846-665",
       "facility_id": "centre-1794852846846-106",
       "facility_name": "QA Multi Wellness Centre",
@@ -24392,6 +24841,20 @@
     }
   ],
   "professionalCredentials": [
+    {
+      "id": "cred-1795581070368",
+      "professional_id": "prof-1795581070367-237",
+      "facility_id": "centre-1795581070334-268",
+      "credential_type": "practice_license",
+      "document_name": "License",
+      "license_number": "A25778",
+      "issuing_body": "KMPDC",
+      "file_name": "lic.pdf",
+      "mime_type": "application/pdf",
+      "data_url": "data:application/pdf;base64,JVBERi0xLjQ=",
+      "review_status": "pending_review",
+      "uploaded_at": "2026-11-25T04:31:10.334Z"
+    },
     {
       "id": "cred-1794852846846",
       "professional_id": "prof-1794852846846-665",
@@ -26173,6 +26636,90 @@
       "marketplace_visible": true,
       "created_at": "2026-11-23T05:20:13.367Z",
       "updated_at": "2026-11-23T05:20:13.367Z"
+    },
+    {
+      "id": "npsub-1795581070367-320",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "facility_code": "AFPC-792",
+      "facility_category": "individual",
+      "plan_id": "plan-np-individual",
+      "plan_code": "individual_professional",
+      "plan_name": "Individual Professional",
+      "status": "PAYMENT VERIFICATION PENDING",
+      "billing_cycle": "monthly",
+      "currency": "KES",
+      "base_price_kes": 999,
+      "grandfathered_price_locked": true,
+      "grandfathered_snapshot": {
+        "plan_code": "individual_professional",
+        "plan_name": "Individual Professional",
+        "monthly_price_kes": 999,
+        "quarterly_price_kes": 2797,
+        "annual_price_kes": 9990,
+        "included_practitioners": 1,
+        "included_branches": 1,
+        "extra_practitioner_fee_kes": 500,
+        "extra_branch_fee_kes": 1000,
+        "features": {
+          "verified_professional_profile": true,
+          "marketplace_listing": true,
+          "appointment_scheduling": true,
+          "physical_consultation_booking": true,
+          "phone_consultation_booking": true,
+          "video_consultation_booking": true,
+          "chat_consultation_booking": true,
+          "patient_directory": true,
+          "basic_consultation_management": true,
+          "payment_collection": true,
+          "basic_revenue_reports": true,
+          "appointment_notifications": true,
+          "centralised_reception": false,
+          "staff_role_management": false,
+          "shared_calendar": false,
+          "multiple_service_categories": false,
+          "followup_management": false,
+          "payment_tracking": false,
+          "invoice_management": false,
+          "centre_level_analytics": false,
+          "customer_communication_tools": false,
+          "advanced_scheduling": false,
+          "room_resource_allocation": false,
+          "advanced_revenue_analytics": false,
+          "practitioner_performance_reporting": false,
+          "corporate_management": false,
+          "automated_reminders": false,
+          "advanced_followup_workflows": false,
+          "priority_support": false,
+          "multi_branch_management": false,
+          "centralised_admin": false,
+          "consolidated_reporting": false,
+          "advanced_role_permissions": false,
+          "corporate_institutional_billing": false,
+          "api_integrations": false,
+          "custom_configurations": false,
+          "dedicated_account_management": false,
+          "custom_onboarding": false
+        },
+        "locked_at": "2026-11-25T04:31:10.367Z"
+      },
+      "promo_discount_pct": 0,
+      "included_practitioners": 1,
+      "extra_practitioner_seats": 0,
+      "extra_practitioner_unit_fee_kes": 500,
+      "included_branches": 1,
+      "extra_branches": 0,
+      "extra_branch_unit_fee_kes": 1000,
+      "total_recurring_kes": 999,
+      "has_ever_activated": false,
+      "start_date": "2026-11-25T04:31:10.367Z",
+      "renewal_date": "2026-12-25T04:31:10.367Z",
+      "grace_period_days": 7,
+      "grace_ends_at": "2027-01-01T04:31:10.367Z",
+      "is_read_only_restricted": true,
+      "marketplace_visible": false,
+      "created_at": "2026-11-25T04:31:10.367Z",
+      "updated_at": "2026-11-25T04:31:10.367Z"
     }
   ],
   "facilitySubscriptionEntitlements": [
@@ -26232,7 +26779,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:02:31.990Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -26290,7 +26837,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:02:31.990Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -26348,7 +26895,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:02:53.342Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -26406,7 +26953,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:02:31.990Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -26464,14 +27011,142 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-23T05:23:00.303Z"
+      "updated_at": "2026-11-25T06:02:31.990Z"
+    },
+    {
+      "facility_id": "centre-1795581070334-268",
+      "subscription_id": "npsub-1795581070367-320",
+      "plan_code": "individual_professional",
+      "plan_name": "Individual Professional",
+      "status": "PAYMENT VERIFICATION PENDING",
+      "is_read_only_restricted": true,
+      "in_grace_period": false,
+      "grace_days_remaining": 0,
+      "marketplace_visible": false,
+      "practitioners_used": 1,
+      "practitioners_limit": 1,
+      "practitioners_remaining": 0,
+      "branches_used": 1,
+      "branches_limit": 1,
+      "branches_remaining": 0,
+      "features": {
+        "verified_professional_profile": true,
+        "marketplace_listing": true,
+        "appointment_scheduling": true,
+        "physical_consultation_booking": true,
+        "phone_consultation_booking": true,
+        "video_consultation_booking": true,
+        "chat_consultation_booking": true,
+        "patient_directory": true,
+        "basic_consultation_management": true,
+        "payment_collection": true,
+        "basic_revenue_reports": true,
+        "appointment_notifications": true,
+        "centralised_reception": false,
+        "staff_role_management": false,
+        "shared_calendar": false,
+        "multiple_service_categories": false,
+        "followup_management": false,
+        "payment_tracking": false,
+        "invoice_management": false,
+        "centre_level_analytics": false,
+        "customer_communication_tools": false,
+        "advanced_scheduling": false,
+        "room_resource_allocation": false,
+        "advanced_revenue_analytics": false,
+        "practitioner_performance_reporting": false,
+        "corporate_management": false,
+        "automated_reminders": false,
+        "advanced_followup_workflows": false,
+        "priority_support": false,
+        "multi_branch_management": false,
+        "centralised_admin": false,
+        "consolidated_reporting": false,
+        "advanced_role_permissions": false,
+        "corporate_institutional_billing": false,
+        "api_integrations": false,
+        "custom_configurations": false,
+        "dedicated_account_management": false,
+        "custom_onboarding": false
+      },
+      "updated_at": "2026-11-25T06:02:31.990Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
-  "nonPharmacySubscriptionPayments": [],
-  "nonPharmacySubscriptionInvoices": [],
+  "nonPharmacySubscriptionPayments": [
+    {
+      "id": "nppay-1795581070367-706",
+      "subscription_id": "npsub-1795581070367-320",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "invoice_id": "npinv-1795581070367-321",
+      "payment_method": "mpesa",
+      "transaction_reference": "QTEST999111",
+      "amount_expected_kes": 999,
+      "amount_paid_kes": 999,
+      "currency": "KES",
+      "payer_name": "Dr. Dan Verify",
+      "payer_phone": "+254701999888",
+      "evidence_notes": "QTEST999111",
+      "status": "pending_verification",
+      "submitted_by_id": "user-centre-1795581070334-442",
+      "submitted_by_name": "Dr. Dan Verify",
+      "submitted_at": "2026-11-25T04:31:10.367Z"
+    }
+  ],
+  "nonPharmacySubscriptionInvoices": [
+    {
+      "id": "npinv-1795581070367-321",
+      "invoice_number": "NP-INV-2026-1001",
+      "subscription_id": "npsub-1795581070367-320",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "facility_code": "AFPC-792",
+      "billing_cycle": "monthly",
+      "period_start": "2026-11-25",
+      "period_end": "2026-12-25",
+      "due_date": "2026-12-02",
+      "items": [
+        {
+          "description": "Individual Professional (monthly) — Initial Subscription",
+          "quantity": 1,
+          "unit_price_kes": 999,
+          "total_kes": 999
+        }
+      ],
+      "subtotal_kes": 999,
+      "discount_kes": 0,
+      "tax_kes": 0,
+      "total_kes": 999,
+      "amount_paid_kes": 0,
+      "balance_due_kes": 999,
+      "currency": "KES",
+      "status": "PENDING_VERIFICATION",
+      "notes": "Manual onboarding reference submitted: QTEST999111",
+      "created_at": "2026-11-25T04:31:10.367Z",
+      "updated_at": "2026-11-25T04:31:10.367Z"
+    }
+  ],
   "subscriptionChangeRequests": [],
-  "subscriptionAuditLogs": [],
+  "subscriptionAuditLogs": [
+    {
+      "id": "sub-audit-1795581070367-179",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "subscription_id": "npsub-1795581070367-320",
+      "actor_id": "user-centre-1795581070334-442",
+      "actor_name": "Dr. Dan Verify",
+      "actor_role": "professional",
+      "action": "SUBSCRIPTION_INITIALIZED",
+      "details": "Initialized Individual Professional (monthly) in status PAYMENT VERIFICATION PENDING.",
+      "after_state": {
+        "plan_code": "individual_professional",
+        "status": "PAYMENT VERIFICATION PENDING",
+        "renewal_date": "2026-12-25T04:31:10.367Z"
+      },
+      "created_at": "2026-11-25T04:31:10.367Z"
+    }
+  ],
   "subscriptionNotifications": [],
   "marketplaceFeeConfig": {
     "id": "mp-fee-config-v1",
@@ -27609,6 +28284,158 @@
           "clinical_restricted": false
         }
       ]
+    },
+    {
+      "id": "role-def-intake-counsellor",
+      "role_code": "intake_counsellor",
+      "display_name": "Intake Counsellor",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Administers the 12-section Client Intake & Consent Form, schedules intake interviews, verifies client/guardian consent, and flags safeguarding concerns for clinical review. Cannot modify rate cards, approve payments, or alter submitted records.",
+      "is_system_role": true,
+      "is_clinical_role": false,
+      "requires_owner_approval_to_assign": false,
+      "sensitive_data_clearance": "intake_vitals",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false,
+          "notes": "Intake scheduling & pipeline status updates only"
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "assigned_patients",
+          "clinical_restricted": false,
+          "notes": "12-section intake administration & consent collection prior to submission"
+        }
+      ]
+    },
+    {
+      "id": "role-def-clinical-counselling-manager",
+      "role_code": "clinical_counselling_manager",
+      "display_name": "Clinical Counselling Manager",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "description": "Reviews completed counselling intake forms, manages clinical safety & safeguarding escalations, assigns licensed counsellors, and oversees clinical documentation governance.",
+      "is_system_role": true,
+      "is_clinical_role": true,
+      "requires_owner_approval_to_assign": true,
+      "sensitive_data_clearance": "clinical_governance",
+      "updated_at": "2026-01-01T00:00:00.000Z",
+      "default_permissions": [
+        {
+          "category": "dashboard",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "practitioner_management",
+          "actions": [
+            "READ",
+            "UPDATE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "appointments",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_registration",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "patient_records",
+          "actions": [
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true,
+          "notes": "Clinical counselling intake & safeguarding governance"
+        },
+        {
+          "category": "clinical_consultations",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "counselling_therapy",
+          "actions": [
+            "CREATE",
+            "READ",
+            "UPDATE",
+            "APPROVE"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": true
+        },
+        {
+          "category": "reports",
+          "actions": [
+            "READ",
+            "EXPORT"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        },
+        {
+          "category": "audit_logs",
+          "actions": [
+            "READ"
+          ],
+          "scope": "entire_facility",
+          "clinical_restricted": false
+        }
+      ]
     }
   ],
   "centreDepartments": [],
@@ -28202,6 +29029,21 @@
       "assigned_by_name": "AfyaConnect RBAC Migration",
       "created_at": "2026-11-23T05:20:13.367Z",
       "updated_at": "2026-11-23T05:20:13.367Z"
+    },
+    {
+      "id": "fua-1795581070335-659",
+      "user_id": "user-centre-1795581070334-442",
+      "facility_id": "centre-1795581070334-268",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "professional",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "suspended",
+      "assigned_by_id": "user-centre-1795581070334-442",
+      "assigned_by_name": "Dr. Dan Verify",
+      "created_at": "2026-11-25T04:31:10.335Z",
+      "updated_at": "2026-11-25T04:31:10.335Z"
     }
   ],
   "sensitiveRoleChangeRequests": [],
@@ -28304,6 +29146,25 @@
   "centreCounsellingRecords": [],
   "corporateWellnessPackages": [],
   "centreRbacAuditLogs": [
+    {
+      "id": "crbac-audit-1795586573061-774",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-steve",
+      "user_name": "Steve Dimba",
+      "user_role": "superadmin",
+      "action": "READ",
+      "resource": "counselling_therapy",
+      "resource_id": "safeguarding_escalations",
+      "outcome": "denied",
+      "access_scope": "entire_facility",
+      "after_state": {
+        "reason": "Role \"superadmin\" blocked from clinical safety & safeguarding escalations."
+      },
+      "ip_address": "127.0.0.1",
+      "timestamp": "2026-11-25T06:02:53.060Z",
+      "integrity_hash": "7c1371b7417aa52f33dfe2e16d1f80ef1716a5b5c9cf1343c874d3d04646e292"
+    },
     {
       "id": "crbac-audit-1795411393759-919",
       "facility_id": "qa-clinic-001",
@@ -40785,5 +41646,15 @@
       "created_at": "2026-11-23T05:20:43.735Z",
       "updated_at": "2026-11-23T05:20:43.735Z"
     }
-  ]
+  ],
+  "counsellingRateCards": [],
+  "counsellingRateCardSettings": [],
+  "counsellingNegotiatedRates": [],
+  "counsellingRateCardAuditLogs": [],
+  "counsellingEapPackages": [],
+  "counsellingClientProfiles": [],
+  "counsellingBookingCases": [],
+  "counsellingIntakeRecords": [],
+  "counsellingConsentRecords": [],
+  "counsellingSafeguardingAlerts": []
 }

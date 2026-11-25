@@ -603,7 +603,7 @@ facilityRouter.get('/api/documents/signed/:token', (req: Request, res: Response)
   if (docType === 'prescription_pdf') {
     const rx = db.consultationPrescriptions.find((r) => r.id === docId);
     if (!rx) return res.status(404).json({ error: 'Digital prescription not found.' });
-    const pdfBuf = rx.pdf_base64 ? Buffer.from(rx.pdf_base64, 'base64') : generatePrescriptionPdfBuffer(rx);
+    const pdfBuf = generatePrescriptionPdfBuffer(rx);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
@@ -1161,6 +1161,7 @@ facilityRouter.post('/api/facilities/register', (req: Request, res: Response) =>
         payer_name: String(admin_name).trim(),
         payer_phone: (admin_phone || phone).trim(),
         evidence_notes: pastedConfirmation,
+        suppress_superadmin_popup: true,
         actor: { id: newAdminId, name: newAdmin.name, role: adminRole },
       });
     }
@@ -3990,7 +3991,7 @@ facilityRouter.get('/api/consultations/prescriptions/:rxId/pdf', (req: AuthedReq
     });
   }
 
-  const pdfBuf = rx.pdf_base64 ? Buffer.from(rx.pdf_base64, 'base64') : generatePrescriptionPdfBuffer(rx);
+  const pdfBuf = generatePrescriptionPdfBuffer(rx);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${rx.pdf_file_name.replace(/"/g, '')}"`);
   res.send(pdfBuf);
@@ -4034,7 +4035,9 @@ facilityRouter.post('/api/customer/prescriptions/:rxId/share-with-pharmacy', (re
   const ticketId = `TKT-DRX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   // Create Pharmacy Ticket containing ONLY the digital prescription PDF & medication summary (NEVER consultation notes or mental health records)
-  const pdfDataUrl = `data:application/pdf;base64,${rx.pdf_base64}`;
+  const freshPdfBase64 = generatePrescriptionPdfBuffer(rx).toString('base64');
+  rx.pdf_base64 = freshPdfBase64;
+  const pdfDataUrl = `data:application/pdf;base64,${freshPdfBase64}`;
   const medsSummaryText = rx.medications
     .map((m, idx) => `${idx + 1}. ${m.medicine_name} ${m.strength} (${m.dosage}, ${m.frequency} x ${m.duration}, Qty ${m.quantity})`)
     .join('; ');

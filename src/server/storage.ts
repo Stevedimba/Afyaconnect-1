@@ -186,6 +186,16 @@ import {
   PractitionerResultsReviewRecord,
   ClinicalDocumentAccessLogRecord,
   DocumentNotificationRecord,
+  CounsellingRateCardEntry,
+  CounsellingRateCardSettings,
+  CounsellingCorporateNegotiatedRate,
+  CounsellingRateCardAuditLog,
+  CounsellingEapPackage,
+  CounsellingClientProfile,
+  CounsellingBookingCase,
+  CounsellingIntakeRecord,
+  CounsellingConsentRecord,
+  CounsellingSafeguardingAlert,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -446,6 +456,16 @@ export interface DatabaseState {
   practitionerResultsReviews?: PractitionerResultsReviewRecord[];
   clinicalDocumentAccessLogs?: ClinicalDocumentAccessLogRecord[];
   documentNotifications?: DocumentNotificationRecord[];
+  counsellingRateCards?: CounsellingRateCardEntry[];
+  counsellingRateCardSettings?: CounsellingRateCardSettings[];
+  counsellingNegotiatedRates?: CounsellingCorporateNegotiatedRate[];
+  counsellingRateCardAuditLogs?: CounsellingRateCardAuditLog[];
+  counsellingEapPackages?: CounsellingEapPackage[];
+  counsellingClientProfiles?: CounsellingClientProfile[];
+  counsellingBookingCases?: CounsellingBookingCase[];
+  counsellingIntakeRecords?: CounsellingIntakeRecord[];
+  counsellingConsentRecords?: CounsellingConsentRecord[];
+  counsellingSafeguardingAlerts?: CounsellingSafeguardingAlert[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -713,6 +733,16 @@ class StorageManager {
       practitionerResultsReviews: [],
       clinicalDocumentAccessLogs: [],
       documentNotifications: [],
+      counsellingRateCards: [],
+      counsellingRateCardSettings: [],
+      counsellingNegotiatedRates: [],
+      counsellingRateCardAuditLogs: [],
+      counsellingEapPackages: [],
+      counsellingClientProfiles: [],
+      counsellingBookingCases: [],
+      counsellingIntakeRecords: [],
+      counsellingConsentRecords: [],
+      counsellingSafeguardingAlerts: [],
     };
   }
 
@@ -891,6 +921,16 @@ class StorageManager {
       practitionerResultsReviews: [],
       clinicalDocumentAccessLogs: [],
       documentNotifications: [],
+      counsellingRateCards: [],
+      counsellingRateCardSettings: [],
+      counsellingNegotiatedRates: [],
+      counsellingRateCardAuditLogs: [],
+      counsellingEapPackages: [],
+      counsellingClientProfiles: [],
+      counsellingBookingCases: [],
+      counsellingIntakeRecords: [],
+      counsellingConsentRecords: [],
+      counsellingSafeguardingAlerts: [],
     };
   }
 
@@ -1189,6 +1229,16 @@ class StorageManager {
         if (!this.state.practitionerResultsReviews) this.state.practitionerResultsReviews = [];
         if (!this.state.clinicalDocumentAccessLogs) this.state.clinicalDocumentAccessLogs = [];
         if (!this.state.documentNotifications) this.state.documentNotifications = [];
+        if (!this.state.counsellingRateCards) this.state.counsellingRateCards = [];
+        if (!this.state.counsellingRateCardSettings) this.state.counsellingRateCardSettings = [];
+        if (!this.state.counsellingNegotiatedRates) this.state.counsellingNegotiatedRates = [];
+        if (!this.state.counsellingRateCardAuditLogs) this.state.counsellingRateCardAuditLogs = [];
+        if (!this.state.counsellingEapPackages) this.state.counsellingEapPackages = [];
+        if (!this.state.counsellingClientProfiles) this.state.counsellingClientProfiles = [];
+        if (!this.state.counsellingBookingCases) this.state.counsellingBookingCases = [];
+        if (!this.state.counsellingIntakeRecords) this.state.counsellingIntakeRecords = [];
+        if (!this.state.counsellingConsentRecords) this.state.counsellingConsentRecords = [];
+        if (!this.state.counsellingSafeguardingAlerts) this.state.counsellingSafeguardingAlerts = [];
 
         // Idempotent migration: preserve existing departments and add missing defaults (Technology & Product, HR & Admin)
         const depts = (this.state.klinikDepartments ??= []);

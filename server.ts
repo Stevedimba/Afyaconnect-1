@@ -126,6 +126,7 @@ import { klinikInternalEngine } from './src/server/rbac/KlinikInternalEngine.ts'
 import { groupCeoRouter } from './src/server/rbac/groupCeoRouter.ts';
 import { groupCeoEngine } from './src/server/rbac/GroupCeoEngine.ts';
 import { clinicalContinuityRouter } from './src/server/clinicalContinuityRouter.ts';
+import { counsellingRouter } from './src/server/counsellingRouter.ts';
 import { validateStrongPassword } from './src/data/defaultKlinikInternal.ts';
 import {
   allocateVerifiedPaymentToWallet,
@@ -651,6 +652,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     req.path.startsWith('/api/tickets') ||
     req.path.startsWith('/api/consultations') ||
     req.path.startsWith('/api/clinical-continuity') ||
+    req.path.startsWith('/api/counselling') ||
     req.path.startsWith('/api/centre/') ||
     req.path.startsWith('/api/system/backups') ||
     req.path === '/api/system/vulnerability-register' ||
@@ -739,6 +741,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     req.path.startsWith('/api/documents/signed/') ||
     req.path.startsWith('/api/clinical-continuity/signed/') ||
     req.path.startsWith('/api/public/professionals/') ||
+    req.path.startsWith('/api/public/counselling/') ||
     /^\/api\/customer\/pharmacies\/[^/]+\/inventory$/.test(req.path) ||
     (req.path === '/api/delivery-pricing' && req.method === 'GET') ||
     (req.method === 'GET' && /^\/api\/tickets\/[^/]+\/attachment$/.test(req.path)) ||
@@ -759,6 +762,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
 
 app.use(customerRouter);
 app.use(clinicalContinuityRouter);
+app.use(counsellingRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
@@ -2856,6 +2860,22 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     details: `Facility application approved by ${user.name}.`,
   });
 
+  // Also close any legacy/onboarding subscription payment popup for this facility
+  const approveNow = new Date().toISOString();
+  (liveDb.inAppNotifications || []).forEach((n) => {
+    if (
+      n.recipient_role === 'superadmin' &&
+      !n.read &&
+      (n.title === `New Facility Subscription Payment: ${pharmacy.name}` ||
+        (n.target_tab === 'subscriptions' && n.message?.includes(pharmacy.name)))
+    ) {
+      n.read = true;
+      n.lifecycle_status = 'COMPLETED';
+      n.acknowledged_at = approveNow;
+      n.acknowledged_by_id = user.id;
+    }
+  });
+
   try {
     storageManager.saveImmediate();
   } catch (err) {
@@ -3134,6 +3154,22 @@ app.post('/api/pharmacies/:id/verify-payment', (req: AuthenticatedRequest, res: 
     }
   }
 
+  if (action === 'confirm') {
+    (liveDb.inAppNotifications || []).forEach((n) => {
+      if (
+        n.recipient_role === 'superadmin' &&
+        !n.read &&
+        (n.title === `New Facility Subscription Payment: ${pharmacy.name}` ||
+          (n.target_tab === 'subscriptions' && n.message?.includes(pharmacy.name)))
+      ) {
+        n.read = true;
+        n.lifecycle_status = 'COMPLETED';
+        n.acknowledged_at = now;
+        n.acknowledged_by_id = user.id;
+      }
+    });
+  }
+
   logAuditEvent(
     pharmacy.id,
     user.id,
@@ -3261,6 +3297,21 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
     lifecycle_status: 'REJECTED',
     actor: { id: user.id, name: user.name, role: user.role },
     details: `Facility application rejected: ${trimmedReason}`,
+  });
+
+  const rejectNow = new Date().toISOString();
+  (liveDb.inAppNotifications || []).forEach((n) => {
+    if (
+      n.recipient_role === 'superadmin' &&
+      !n.read &&
+      (n.title === `New Facility Subscription Payment: ${pharmacy.name}` ||
+        (n.target_tab === 'subscriptions' && n.message?.includes(pharmacy.name)))
+    ) {
+      n.read = true;
+      n.lifecycle_status = 'COMPLETED';
+      n.acknowledged_at = rejectNow;
+      n.acknowledged_by_id = user.id;
+    }
   });
 
   try {
@@ -4910,8 +4961,10 @@ export function evaluateAuthorizationPipeline(
     centre_owner: ['READ_OPERATIONAL'], // Owner has NO implicit access to clinical notes
     centre_admin: ['READ_OPERATIONAL'], // Facility Admin has NO implicit access to clinical notes
     clinical_director: ['READ_OPERATIONAL', 'READ_CLINICAL', 'TRIAGE_ESCALATION'],
+    clinical_counselling_manager: ['READ_OPERATIONAL', 'READ_CLINICAL', 'TRIAGE_ESCALATION'],
     receptionist: ['READ_OPERATIONAL'],
     intake_officer: ['READ_OPERATIONAL', 'RECORD_VITALS'],
+    intake_counsellor: ['READ_OPERATIONAL', 'RECORD_VITALS'],
     professional: ['READ_OPERATIONAL', 'READ_CLINICAL', 'RECORD_VITALS', 'TRIAGE_ESCALATION'],
     clinical_support_assistant: ['READ_OPERATIONAL', 'RECORD_VITALS'],
     centre_finance_officer: ['READ_OPERATIONAL'],
@@ -4948,6 +5001,7 @@ export function evaluateAuthorizationPipeline(
     user.role === 'pharmacist' ||
     user.role === 'pharmTech' ||
     user.role === 'clinical_director' ||
+    user.role === 'clinical_counselling_manager' ||
     user.role === 'professional' ||
     isSuperAdmin;
   const user_permissions_verified = action !== 'READ_CLINICAL' || clinicalAccessAllowed;

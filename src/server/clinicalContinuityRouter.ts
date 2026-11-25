@@ -448,9 +448,10 @@ clinicalContinuityRouter.get('/api/clinical-continuity/signed/:token', (req: Aut
       ? db.clinicalSpecialistReferrals.find((r) => r.id === doc.linked_referral_id)
       : undefined;
 
-    const pdfBuf = doc.pdf_base64
-      ? Buffer.from(doc.pdf_base64, 'base64')
-      : generateClinicalDocumentPdfBuffer({ document: doc, prescription, labRequest, referral });
+    const pdfBuf =
+      doc.document_type === 'medication_prescription' || !doc.pdf_base64
+        ? generateClinicalDocumentPdfBuffer({ document: doc, prescription, labRequest, referral })
+        : Buffer.from(doc.pdf_base64, 'base64');
 
     if (download) {
       const now = new Date().toISOString();
@@ -1523,6 +1524,12 @@ clinicalContinuityRouter.post('/api/clinical-continuity/documents/:docId/submit-
       .map((m, idx) => `${idx + 1}. ${m.medicine_name} ${m.strength} (${m.dosage}, ${m.frequency} x ${m.duration}, Qty ${m.quantity})`)
       .join('; ');
 
+    const freshPdfBase64 = generateClinicalDocumentPdfBuffer({
+      document: doc,
+      prescription: rxDetail,
+    }).toString('base64');
+    doc.pdf_base64 = freshPdfBase64;
+
     const newTicket: PrescriptionTicket = {
       id: ticketId,
       ticket_number: ticketId,
@@ -1532,7 +1539,7 @@ clinicalContinuityRouter.post('/api/clinical-continuity/documents/:docId/submit-
       customer_email: user.email || 'patient@afyaconnect.co.ke',
       pharmacy_id: targetFacility.id,
       pharmacy_name: targetFacility.name,
-      file_url: `data:application/pdf;base64,${doc.pdf_base64}`,
+      file_url: `data:application/pdf;base64,${freshPdfBase64}`,
       file_name: doc.pdf_file_name,
       file_type: 'pdf',
       submission_date: now,

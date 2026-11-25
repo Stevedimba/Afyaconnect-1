@@ -152,6 +152,10 @@ export default function App() {
   const handleAutoLogout = () => {
     api.clearSession();
     setIsLoggedOut(true);
+    setActivePharmacy(null);
+    setPharmacies([]);
+    setPatients([]);
+    setImpersonatedTenant(null);
     setInactivityLoggedOut(true);
     setInactivityWarningSeconds(null);
     setIsUserProfileModalOpen(false);
@@ -166,6 +170,10 @@ export default function App() {
   const handleLogout = () => {
     api.clearSession();
     setIsLoggedOut(true);
+    setActivePharmacy(null);
+    setPharmacies([]);
+    setPatients([]);
+    setImpersonatedTenant(null);
     setInactivityLoggedOut(false);
     setInactivityWarningSeconds(null);
     setIsUserProfileModalOpen(false);
@@ -174,10 +182,15 @@ export default function App() {
   };
 
   const handleLogin = async (user: UserSession) => {
+    // Clear any previous session's tenant selection BEFORE mounting the next user's workspace
+    setActivePharmacy(null);
+    setPharmacies([]);
+    setPatients([]);
+    setImpersonatedTenant(null);
+
     setSession(user);
     setCurrentUser(user);
     setCurrentRole(user.role);
-    setIsLoggedOut(false);
     setInactivityLoggedOut(false);
     setInactivityWarningSeconds(null);
     lastActivityRef.current = Date.now();
@@ -187,21 +200,22 @@ export default function App() {
       setIsFirstLoginModalOpen(true);
     }
 
-    // Refresh scoped data for this user
+    // Refresh scoped data for this user before switching out of login screen
     try {
       const phList = await api.getPharmacies();
       setPharmacies(phList);
       if (user.role !== 'superadmin') {
         const match = phList.find((p) => p.id === user.pharmacy_id) || phList[0] || null;
-        if (match) setActivePharmacy(match);
+        setActivePharmacy(match);
       } else {
-        if (phList.length > 0) {
-          setActivePharmacy((prev: PharmacyTenant | null) => prev || phList[0]);
-        }
+        setActivePharmacy(phList[0] || null);
       }
     } catch (err) {
       console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
+      setActivePharmacy(null);
     }
+
+    setIsLoggedOut(false);
 
     if (
       user.role !== 'superadmin' &&
@@ -702,11 +716,13 @@ export default function App() {
           {(isCentreStaffRole(currentRole) ||
             (currentRole === 'admin' && activePharmacy?.facility_type === 'professional_centre')) && activePharmacy && (
             <CentreRbacProvider
+              key={`rbac-${currentUser.id}-${activePharmacy.id}`}
               facilityId={activePharmacy.id}
               currentRole={currentRole}
               userId={currentUser.id}
             >
               <ProfessionalCentreDashboard
+                key={`centre-${currentUser.id}-${activePharmacy.id}`}
                 facility={activePharmacy}
                 currentUser={currentUser}
                 activeTab={activeTab}

@@ -34,6 +34,24 @@ export const CorporateClientPortalView: React.FC<CorporateClientPortalViewProps>
     };
   } | null>(null);
 
+  const [eapSummary, setEapSummary] = useState<{
+    total_sessions_purchased: number;
+    sessions_used: number;
+    sessions_remaining: number;
+    total_booked_counselling_sessions: number;
+    privacy_guarantee: string;
+    packages: Array<{
+      id: string;
+      package_name: string;
+      total_sessions_purchased: number;
+      sessions_used: number;
+      sessions_remaining: number;
+      total_value_kes: number;
+      billing_arrangement: string;
+      status: string;
+    }>;
+  } | null>(null);
+
   const loadData = async (clientId?: string) => {
     setLoading(true);
     setErrorMsg(null);
@@ -42,6 +60,14 @@ export const CorporateClientPortalView: React.FC<CorporateClientPortalViewProps>
       setData(res);
       if (res.selected_client && !selectedClientId) {
         setSelectedClientId(res.selected_client.id);
+      }
+      if (res.selected_client?.id) {
+        api
+          .getCorporateCounsellingEapUtilization(res.selected_client.id)
+          .then((u) => setEapSummary(u))
+          .catch(() => setEapSummary(null));
+      } else {
+        setEapSummary(null);
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Unable to load corporate client financial portal.');
@@ -214,39 +240,73 @@ export const CorporateClientPortalView: React.FC<CorporateClientPortalViewProps>
           </div>
 
           {subTab === 'overview' && (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200">
-                <h3 className="text-sm font-bold text-slate-900">Healthcare Services Utilization Breakdown</h3>
-              </div>
-              {data.services_used_breakdown.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  No corporate healthcare services utilized under this account yet.
+            <div className="space-y-4">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-200">
+                  <h3 className="text-sm font-bold text-slate-900">Healthcare Services Utilization Breakdown</h3>
                 </div>
-              ) : (
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <tr>
-                      <th className="py-2.5 px-4 font-semibold">Service Category</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Encounters / Orders</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Gross Service Value</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Corporate Covered</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {data.services_used_breakdown.map((row) => (
-                      <tr key={row.category}>
-                        <td className="py-3 px-4 font-semibold text-slate-900">
-                          {row.category.replace(/_/g, ' ').toUpperCase()}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums">{row.count}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums">{fmtKes(row.gross_kes)}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
-                          {fmtKes(row.covered_kes)}
-                        </td>
+                {data.services_used_breakdown.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    No corporate healthcare services utilized under this account yet.
+                  </div>
+                ) : (
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-4 font-semibold">Service Category</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">Encounters / Orders</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">Gross Service Value</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">Corporate Covered</th>
                       </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {data.services_used_breakdown.map((row) => (
+                        <tr key={row.category}>
+                          <td className="py-3 px-4 font-semibold text-slate-900">
+                            {row.category.replace(/_/g, ' ').toUpperCase()}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">{row.count}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">{fmtKes(row.gross_kes)}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
+                            {fmtKes(row.covered_kes)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {eapSummary && eapSummary.packages.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Counselling EAP Session Block Utilization (Aggregate Only)
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{eapSummary.privacy_guarantee}</p>
+                    </div>
+                    <div className="flex items-center gap-4 font-mono tabular-nums">
+                      <span>Purchased: <strong>{eapSummary.total_sessions_purchased}</strong></span>
+                      <span>Used: <strong>{eapSummary.sessions_used}</strong></span>
+                      <span className="text-emerald-700">Remaining: <strong>{eapSummary.sessions_remaining}</strong></span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {eapSummary.packages.map((pkg) => (
+                      <div key={pkg.id} className="border border-slate-200 rounded-lg p-3 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-slate-900">{pkg.package_name}</div>
+                          <div className="text-[11px] text-slate-500">{pkg.billing_arrangement}</div>
+                        </div>
+                        <div className="text-right font-mono tabular-nums">
+                          <div className="font-bold text-slate-900">{pkg.sessions_used} / {pkg.total_sessions_purchased}</div>
+                          <div className="text-[11px] text-slate-500">{pkg.sessions_remaining} remaining</div>
+                        </div>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
               )}
             </div>
           )}

@@ -166,6 +166,14 @@ class CentreRbacEngine {
       }
     }
 
+    // Backfill newly introduced role templates (e.g. intake_counsellor, clinical_counselling_manager)
+    for (const defRole of DEFAULT_CENTRE_ROLE_DEFINITIONS) {
+      if (!(db.centreRoleDefinitions || []).some((r) => r.role_code === defRole.role_code)) {
+        db.centreRoleDefinitions.push(JSON.parse(JSON.stringify(defRole)));
+        created += 1;
+      }
+    }
+
     // Backfill newly introduced granular practitioner categories into persisted role templates
     // and ensure 'professional' never retains broad 'practitioner_management' UPDATE permission.
     for (const storedRole of db.centreRoleDefinitions || []) {

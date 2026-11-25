@@ -53,6 +53,7 @@ import {
   PartnerReferralReceivingDesk,
   PractitionerClinicalResultsInbox,
 } from './PostConsultationDocumentsPanel';
+import { CounsellingManagementWorkspace } from '../counselling/CounsellingManagementWorkspace';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -305,15 +306,20 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
+  const loadSeqRef = React.useRef(0);
+
   const loadDashboard = async () => {
     if (!facility?.id) return;
+    const reqSeq = ++loadSeqRef.current;
+    const targetFacilityId = facility.id;
     setLoading(true);
     setErrorMsg(null);
     try {
       const [dash, catRes] = await Promise.all([
-        api.getFacilityDashboard(facility.id),
+        api.getFacilityDashboard(targetFacilityId),
         api.getPublicFacilityCategories(),
       ]);
+      if (loadSeqRef.current !== reqSeq) return;
       setProfessionals(dash.professionals || []);
       setCredentials(dash.credentials || []);
       setServices(dash.services || []);
@@ -356,19 +362,27 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       }
       if (can('corporate_clients', 'READ') || can('patient_registration', 'CREATE')) {
         api
-          .getCorporateClients(facility.id)
-          .then((res) => setCorporateClients(res.clients || []))
+          .getCorporateClients(targetFacilityId)
+          .then((res) => {
+            if (loadSeqRef.current === reqSeq) setCorporateClients(res.clients || []);
+          })
           .catch(() => {});
       }
     } catch (err: any) {
+      if (loadSeqRef.current !== reqSeq) return;
       setErrorMsg(err.message || 'Failed to load Professional Centre dashboard.');
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === reqSeq) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     loadDashboard();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [facility.id]);
 
   // Keep per-practitioner schedule editor synchronized when switching practitioners
@@ -917,6 +931,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
   if (activeTab === 'referrals_receiving') {
     return <PartnerReferralReceivingDesk facilityId={facility.id} />;
+  }
+
+  if (activeTab.startsWith('counselling:')) {
+    return (
+      <CounsellingManagementWorkspace
+        facility={facility}
+        currentUser={currentUser}
+        activeTab={activeTab}
+        onTabChange={onTabChange}
+        professionals={professionals}
+        corporateClients={corporateClients}
+      />
+    );
   }
 
   return (

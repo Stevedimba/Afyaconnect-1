@@ -238,6 +238,17 @@ import {
   PractitionerResultsReviewRecord,
   ClinicalDocumentAccessLogRecord,
   DocumentNotificationRecord,
+  CounsellingRateCardEntry,
+  CounsellingRateCardSettings,
+  CounsellingCorporateNegotiatedRate,
+  CounsellingRateCardAuditLog,
+  CounsellingEapPackage,
+  CounsellingRecipientType,
+  CounsellingClientProfile,
+  CounsellingBookingCase,
+  CounsellingIntakeRecord,
+  CounsellingConsentRecord,
+  CounsellingSafeguardingAlert,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -9041,6 +9052,512 @@ export const api = {
     if (filters?.destination_type) qs.set('destination_type', filters.destination_type);
     const query = qs.toString();
     const res = await fetch(`/api/clinical-continuity/superadmin/overview${query ? `?${query}` : ''}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // COUNSELLING / PSYCHOLOGY RATE CARD & INTAKE MANAGEMENT
+  // ==========================================
+
+  async getPublicCentreRateCard(facilityId: string): Promise<{
+    facility: { id: string; name: string; county: string; address: string; phone: string };
+    rate_card: CounsellingRateCardEntry[];
+    settings: CounsellingRateCardSettings;
+    verified_professionals: any[];
+  }> {
+    const res = await fetch(`/api/public/counselling/centres/${encodeURIComponent(facilityId)}/rate-card`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingRateCard(facilityId: string): Promise<{
+    facility_id: string;
+    facility_name: string;
+    entries: CounsellingRateCardEntry[];
+    settings: CounsellingRateCardSettings;
+    negotiated_rates: CounsellingCorporateNegotiatedRate[];
+  }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async importDefaultCounsellingRateCard(facilityId: string): Promise<{
+    imported_count: number;
+    entries: CounsellingRateCardEntry[];
+    settings: CounsellingRateCardSettings;
+  }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/import-defaults`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCounsellingRateCardEntry(
+    facilityId: string,
+    payload: Partial<CounsellingRateCardEntry>
+  ): Promise<{ entry: CounsellingRateCardEntry }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCounsellingRateCardEntry(
+    facilityId: string,
+    entryId: string,
+    payload: Partial<CounsellingRateCardEntry> & { price_change_confirmed?: boolean }
+  ): Promise<{ entry: CounsellingRateCardEntry }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/${encodeURIComponent(entryId)}`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async archiveCounsellingRateCardEntry(
+    facilityId: string,
+    entryId: string
+  ): Promise<{ entry: CounsellingRateCardEntry }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/${encodeURIComponent(entryId)}/archive`,
+      { method: 'POST', headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async deleteCounsellingRateCardEntry(
+    facilityId: string,
+    entryId: string
+  ): Promise<{ deleted: boolean; id: string }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/${encodeURIComponent(entryId)}`,
+      { method: 'DELETE', headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCounsellingRateCardSettings(
+    facilityId: string,
+    payload: Partial<CounsellingRateCardSettings>
+  ): Promise<{ settings: CounsellingRateCardSettings }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/settings`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async upsertCounsellingNegotiatedRate(
+    facilityId: string,
+    payload: {
+      corporate_client_id: string;
+      rate_card_entry_id: string;
+      negotiated_price_kes: number;
+      effective_date?: string;
+      expiry_date?: string;
+      notes?: string;
+    }
+  ): Promise<{ negotiated_rates: CounsellingCorporateNegotiatedRate[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/negotiated`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingRateCardAuditLogs(
+    facilityId: string
+  ): Promise<{ audit_logs: CounsellingRateCardAuditLog[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/rate-card/audit-logs`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingEapPackages(facilityId: string): Promise<{ packages: CounsellingEapPackage[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/eap-packages`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCounsellingEapPackage(
+    facilityId: string,
+    payload: {
+      corporate_client_id: string;
+      package_name: string;
+      total_sessions_purchased: number;
+      unit_price_kes: number;
+      billing_arrangement?: string;
+      start_date?: string;
+      end_date?: string;
+    }
+  ): Promise<{ package: CounsellingEapPackage }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/eap-packages`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async recordCounsellingEapUsage(
+    facilityId: string,
+    packageId: string,
+    payload: { sessions_count?: number; service_category?: string }
+  ): Promise<{ package: CounsellingEapPackage }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/eap-packages/${encodeURIComponent(packageId)}/record-usage`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCorporateCounsellingEapUtilization(corporateClientId: string): Promise<{
+    corporate_client_id: string;
+    organization_name: string;
+    privacy_guarantee: string;
+    total_sessions_purchased: number;
+    sessions_used: number;
+    sessions_remaining: number;
+    total_booked_counselling_sessions: number;
+    packages: Array<{
+      id: string;
+      package_name: string;
+      total_sessions_purchased: number;
+      sessions_used: number;
+      sessions_remaining: number;
+      total_value_kes: number;
+      billing_arrangement: string;
+      status: string;
+      utilization_by_category: Record<string, number>;
+    }>;
+  }> {
+    const res = await fetch(`/api/counselling/corporate/${encodeURIComponent(corporateClientId)}/eap-utilization`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createCounsellingBooking(
+    payload: {
+      facility_id: string;
+      rate_card_entry_id: string;
+      recipient_type: CounsellingRecipientType;
+      consultation_mode?: string;
+      requested_date: string;
+      requested_time?: string;
+      professional_id?: string;
+      corporate_client_id?: string;
+      eap_package_id?: string;
+      payment_reference?: string;
+      client_details?: Record<string, any>;
+      guardian_details?: Record<string, any>;
+      therapy_consent_signed?: boolean;
+      therapy_consent_signature?: string;
+      guardian_consent_signed?: boolean;
+      guardian_consent_signature?: string;
+      minor_assent_signed?: boolean;
+      minor_assent_signature?: string;
+      safeguarding_concern_on_booking?: boolean;
+      safeguarding_concern_note?: string;
+    },
+    customerId?: string
+  ): Promise<{ booking: CounsellingBookingCase; client_profile: CounsellingClientProfile }> {
+    const res = await fetch('/api/counselling/bookings', {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getMyCounsellingCases(customerId?: string): Promise<{
+    cases: Array<CounsellingBookingCase & { client_profile?: CounsellingClientProfile; intake_status?: string; consents?: CounsellingConsentRecord[] }>;
+    consents: CounsellingConsentRecord[];
+  }> {
+    const res = await fetch('/api/counselling/customer/my-cases', {
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async verifyAdultCounsellingClient(
+    bookingId: string,
+    payload: { verification_token?: string; confirm_participation?: boolean },
+    customerId?: string
+  ): Promise<{ booking: CounsellingBookingCase; client_profile: CounsellingClientProfile }> {
+    const res = await fetch(`/api/counselling/customer/bookings/${encodeURIComponent(bookingId)}/verify-adult`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async signCounsellingConsent(
+    bookingId: string,
+    payload: {
+      consent_type: CounsellingConsentRecord['consent_type'];
+      digital_signature: string;
+      signer_name?: string;
+      roi_details?: CounsellingConsentRecord['roi_details'];
+    },
+    customerId?: string
+  ): Promise<{ consent: CounsellingConsentRecord; booking: CounsellingBookingCase }> {
+    const res = await fetch(`/api/counselling/bookings/${encodeURIComponent(bookingId)}/consents`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async revokeCounsellingConsent(
+    consentId: string,
+    reason: string,
+    customerId?: string
+  ): Promise<{ consent: CounsellingConsentRecord; booking?: CounsellingBookingCase }> {
+    const res = await fetch(`/api/counselling/consents/${encodeURIComponent(consentId)}/revoke`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify({ reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingBookings(
+    facilityId: string,
+    filters?: { bucket?: string; workflow_status?: string; recipient_type?: string; search?: string }
+  ): Promise<{ bookings: Array<any> }> {
+    const qs = new URLSearchParams();
+    if (filters?.bucket && filters.bucket !== 'all') qs.set('bucket', filters.bucket);
+    if (filters?.workflow_status && filters.workflow_status !== 'all') qs.set('workflow_status', filters.workflow_status);
+    if (filters?.recipient_type && filters.recipient_type !== 'all') qs.set('recipient_type', filters.recipient_type);
+    if (filters?.search) qs.set('search', filters.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings${suffix}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async logCounsellingIntakeContact(
+    facilityId: string,
+    bookingId: string,
+    payload: { intake_scheduled_at?: string; contact_notes?: string }
+  ): Promise<{ booking: any }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/intake-contact`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingIntakeForm(
+    facilityId: string,
+    bookingId: string,
+    customerId?: string
+  ): Promise<{ intake: CounsellingIntakeRecord; client_profile: CounsellingClientProfile }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/intake`,
+      { headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined) }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async saveCounsellingIntakeForm(
+    facilityId: string,
+    bookingId: string,
+    payload: Partial<CounsellingIntakeRecord>,
+    customerId?: string
+  ): Promise<{ intake: CounsellingIntakeRecord; booking: any }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/intake`,
+      {
+        method: 'PUT',
+        headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitCounsellingIntakeForm(
+    facilityId: string,
+    bookingId: string
+  ): Promise<{ intake: CounsellingIntakeRecord; booking: any }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/intake/submit`,
+      { method: 'POST', headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingEscalations(
+    facilityId: string
+  ): Promise<{ escalations: CounsellingSafeguardingAlert[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/escalations`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitCounsellingClinicalReview(
+    facilityId: string,
+    bookingId: string,
+    payload: {
+      decision: 'cleared' | 'escalated';
+      clinical_review_notes: string;
+      safeguarding_restricted_access?: boolean;
+    }
+  ): Promise<{ booking: CounsellingBookingCase; intake?: CounsellingIntakeRecord }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/clinical-review`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async assignCounsellorToBooking(
+    facilityId: string,
+    bookingId: string,
+    payload: {
+      professional_id: string;
+      confirm_booking?: boolean;
+      clinical_exception_override_reason?: string;
+    }
+  ): Promise<{ booking: any }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/assign-counsellor`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingConsents(facilityId: string): Promise<{ consents: CounsellingConsentRecord[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/consents`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async signCounsellorNda(
+    facilityId: string,
+    payload: {
+      counsellor_name: string;
+      digital_signature: string;
+      centre_official_email: string;
+      signed_date?: string;
+    }
+  ): Promise<{ nda: CounsellingConsentRecord }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/nda`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingClientRecords(facilityId: string): Promise<{ client_records: any[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/client-records`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingReports(facilityId: string): Promise<{ metrics: any }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/reports`, {
       headers: getHeaders(),
     });
     const data = await res.json().catch(() => ({}));
