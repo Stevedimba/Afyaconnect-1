@@ -790,7 +790,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   RP Digital Phone &amp; Telecom Integration Test Bench
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Active Tenant Scope: <strong className="text-slate-800">{selectedPharmacy?.name}</strong> ({selectedPharmacy?.communications.did_number})
+                  Active Tenant Scope: <strong className="text-slate-800">{selectedPharmacy?.name}</strong> ({selectedPharmacy?.communications?.did_number || selectedPharmacy?.phone || 'Not Assigned'})
                 </p>
               </div>
             </div>
@@ -2008,15 +2008,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           </button>
                         </td>
                         <td className="px-4 py-3 font-mono text-slate-700">
-                          {pharmacy.communications.did_number}
+                          {pharmacy.communications?.did_number || pharmacy.phone || 'Not Assigned'}
                           <span className="block text-[10px] text-slate-400 capitalize font-sans">
-                            {pharmacy.communications.voice_mode}
+                            {pharmacy.communications?.voice_mode || 'shared'}
                           </span>
                         </td>
                         <td className="px-4 py-3 font-mono text-slate-700">
-                          {pharmacy.communications.sms_sender}
+                          {pharmacy.communications?.sms_sender || 'AFYACONNECT'}
                           <span className="block text-[10px] text-slate-400 capitalize font-sans">
-                            {pharmacy.communications.sms_mode}
+                            {pharmacy.communications?.sms_mode || 'shared'}
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -2151,19 +2151,19 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 <div className="flex items-center justify-between py-1 border-b border-slate-50">
                   <span className="text-slate-500">Voice DID Line:</span>
                   <span className="font-mono font-medium text-slate-800">
-                    {selectedPharmacy.communications.did_number} ({selectedPharmacy.communications.voice_mode})
+                    {selectedPharmacy.communications?.did_number || selectedPharmacy.phone || 'Not Assigned'} ({selectedPharmacy.communications?.voice_mode || 'shared'})
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-slate-50">
                   <span className="text-slate-500">SMS Alphanumeric:</span>
                   <span className="font-mono font-medium text-slate-800">
-                    {selectedPharmacy.communications.sms_sender} ({selectedPharmacy.communications.sms_mode})
+                    {selectedPharmacy.communications?.sms_sender || 'AFYACONNECT'} ({selectedPharmacy.communications?.sms_mode || 'shared'})
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-slate-50">
                   <span className="text-slate-500">WhatsApp WABA:</span>
                   <span className="font-mono font-medium text-slate-800">
-                    {selectedPharmacy.communications.whatsapp_number}
+                    {selectedPharmacy.communications?.whatsapp_number || 'Not Assigned'}
                   </span>
                 </div>
               </div>
@@ -2172,10 +2172,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-2">Usage Telemetry (Month)</div>
                 <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                  <div>SMS Sent: <span className="font-semibold text-slate-900">{selectedPharmacy.communications.usage.sms_count}</span></div>
-                  <div>WhatsApp: <span className="font-semibold text-slate-900">{selectedPharmacy.communications.usage.whatsapp_count}</span></div>
-                  <div>Calls: <span className="font-semibold text-slate-900">{selectedPharmacy.communications.usage.calls_count}</span></div>
-                  <div>Voice Mins: <span className="font-semibold text-slate-900">{selectedPharmacy.communications.usage.voice_minutes}m</span></div>
+                  <div>SMS Sent: <span className="font-semibold text-slate-900">{selectedPharmacy.communications?.usage?.sms_count ?? 0}</span></div>
+                  <div>WhatsApp: <span className="font-semibold text-slate-900">{selectedPharmacy.communications?.usage?.whatsapp_count ?? 0}</span></div>
+                  <div>Calls: <span className="font-semibold text-slate-900">{selectedPharmacy.communications?.usage?.calls_count ?? 0}</span></div>
+                  <div>Voice Mins: <span className="font-semibold text-slate-900">{selectedPharmacy.communications?.usage?.voice_minutes ?? 0}m</span></div>
                 </div>
               </div>
 
@@ -2291,7 +2291,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           if (onPharmacyUpdated) onPharmacyUpdated(newPharm);
           setSelectedPharmacy(newPharm);
           onRefresh();
-          alert(`Pharmacy "${newPharm.name}" (${newPharm.pharmacy_code}) activated successfully with ${newPharm.communications.bouquet || 'STANDARD'} communication bouquet.`);
+          alert(`Pharmacy "${newPharm.name}" (${newPharm.pharmacy_code}) activated successfully with ${newPharm.communications?.bouquet || 'STANDARD'} communication bouquet.`);
         }}
       />
 

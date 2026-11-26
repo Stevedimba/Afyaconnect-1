@@ -434,17 +434,17 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
                         <span className="text-[10px] text-slate-400 uppercase font-semibold">RP Digital Voice DID</span>
-                        <div className="font-mono font-bold text-slate-900 mt-0.5">{data.communications.did_number}</div>
-                        <span className="text-[10px] text-emerald-600 font-medium capitalize">{data.communications.voice_mode} Voice Line</span>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">{data.communications?.did_number || 'Not Assigned'}</div>
+                        <span className="text-[10px] text-emerald-600 font-medium capitalize">{data.communications?.voice_mode || 'shared'} Voice Line</span>
                       </div>
                       <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
                         <span className="text-[10px] text-slate-400 uppercase font-semibold">SMS Alphanumeric Sender</span>
-                        <div className="font-mono font-bold text-slate-900 mt-0.5">{data.communications.sms_sender}</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">{data.communications?.sms_sender || 'AFYACONNECT'}</div>
                         <span className="text-[10px] text-emerald-600 font-medium">CAK Whitelisted</span>
                       </div>
                       <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
                         <span className="text-[10px] text-slate-400 uppercase font-semibold">WhatsApp Cloud WABA</span>
-                        <div className="font-mono font-bold text-slate-900 mt-0.5">{data.communications.whatsapp_number}</div>
+                        <div className="font-mono font-bold text-slate-900 mt-0.5">{data.communications?.whatsapp_number || 'Not Assigned'}</div>
                         <span className="text-[10px] text-emerald-600 font-medium">Meta Verified Templates</span>
                       </div>
                     </div>
