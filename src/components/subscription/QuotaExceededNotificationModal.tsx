@@ -317,7 +317,7 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
                       : 'bg-emerald-100/40 border-emerald-200 text-slate-700'
                   }`}
                 >
-                  <div className="text-[10px] uppercase font-bold text-emerald-700">Mobile Money</div>
+                  <div className="text-[10px] uppercase font-bold text-emerald-700">Mobile Money · SasaPay</div>
                   <div>M-Pesa Paybill</div>
                 </button>
                 <button
@@ -337,6 +337,7 @@ export const QuotaExceededNotificationModal: React.FC<QuotaExceededNotificationM
               {/* Payment Details */}
               {paymentMethod === 'SASAPAY_MPESA' ? (
                 <div className="p-2.5 bg-white rounded-lg border border-emerald-200 space-y-1 text-[11px]">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Powered by SasaPay · Klinik Telehealth Limited</div>
                   <div className="flex items-center justify-between text-slate-600">
                     <span>Paybill (Business No):</span>
                     <span className="font-mono font-bold text-slate-900 flex items-center gap-1">

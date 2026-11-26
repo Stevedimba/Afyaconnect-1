@@ -12,6 +12,11 @@ import {
   ClipboardList,
   Share2,
   XCircle,
+  Copy,
+  Check,
+  CreditCard,
+  Smartphone,
+  Building2,
 } from 'lucide-react';
 import {
   CounsellingBookingCase,
@@ -85,7 +90,10 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
     return d.toISOString().slice(0, 10);
   });
   const [requestedTime, setRequestedTime] = useState('10:00');
+  const [paymentChannel, setPaymentChannel] = useState<'mpesa_paybill' | 'bank_transfer'>('mpesa_paybill');
   const [paymentRef, setPaymentRef] = useState('');
+  const [paymentPhone, setPaymentPhone] = useState(customer?.phone || currentUser.phone || '');
+  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Client Details
   const [clientName, setClientName] = useState(customer?.full_name || currentUser.name || '');
@@ -147,6 +155,22 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
   const [revokeReason, setRevokeReason] = useState('');
   const [intakeModalCase, setIntakeModalCase] = useState<CounsellingBookingCase | null>(null);
   const [caseFeedback, setCaseFeedback] = useState<string | null>(null);
+  const [payModalCase, setPayModalCase] = useState<CounsellingBookingCase | null>(null);
+  const [payModalChannel, setPayModalChannel] = useState<'mpesa_paybill' | 'bank_transfer'>('mpesa_paybill');
+  const [payModalRef, setPayModalRef] = useState('');
+  const [payModalPhone, setPayModalPhone] = useState(customer?.phone || currentUser.phone || '');
+  const [payModalBusy, setPayModalBusy] = useState(false);
+  const [payModalError, setPayModalError] = useState<string | null>(null);
+
+  const copyText = (value: string, key: string) => {
+    try {
+      navigator?.clipboard?.writeText(value);
+      setCopiedField(key);
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   useEffect(() => {
     if (selectedFacilityId && selectedFacilityId !== 'all') {
@@ -215,7 +239,9 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
     setMinorAssentSignature('');
     setSafeguardingConcern(false);
     setSafeguardingNote('');
+    setPaymentChannel('mpesa_paybill');
     setPaymentRef('');
+    setPaymentPhone(customer?.phone || currentUser.phone || '');
     setBookingError(null);
   };
 
@@ -285,6 +311,11 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
         consultation_mode: consultationMode,
         requested_date: requestedDate,
         requested_time: requestedTime,
+        payment_channel: paymentChannel,
+        payment_provider: paymentChannel === 'mpesa_paybill' ? 'SasaPay' : undefined,
+        paybill_number: paymentChannel === 'mpesa_paybill' ? '756756' : undefined,
+        paybill_account: paymentChannel === 'mpesa_paybill' ? '500467' : undefined,
+        payment_phone: paymentPhone.trim() || undefined,
         payment_reference: paymentRef.trim() || undefined,
         client_details: {
           full_name: clientName.trim(),
@@ -875,17 +906,119 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                   </div>
                 </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    M-Pesa / Bank Payment Reference (Paybill 756756 · Optional if invoiced)
-                  </label>
-                  <input
-                    type="text"
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value.toUpperCase())}
-                    placeholder="e.g. UCD78KLM90"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  />
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <CreditCard className="w-4 h-4 text-emerald-600" />
+                      <span>Payment Settlement · M-Pesa Paybill (Powered by SasaPay)</span>
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 tabular-nums">
+                      KES {computeEffectivePrice(bookingService).total.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentChannel('mpesa_paybill')}
+                      className={`py-2 px-3 rounded-lg border font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        paymentChannel === 'mpesa_paybill'
+                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>M-Pesa Paybill · SasaPay</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentChannel('bank_transfer')}
+                      className={`py-2 px-3 rounded-lg border font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        paymentChannel === 'bank_transfer'
+                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                          : 'bg-white border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                      <span>DTB Bank (0982834001)</span>
+                    </button>
+                  </div>
+
+                  {paymentChannel === 'mpesa_paybill' ? (
+                    <div className="p-3 bg-white border border-emerald-200 rounded-lg space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-emerald-900">M-Pesa Paybill · Powered by SasaPay</span>
+                        <span className="text-slate-500">Klinik Telehealth Limited</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
+                          <div>
+                            <span className="text-[10px] text-slate-500 block">Paybill Number</span>
+                            <strong className="font-mono text-sm text-slate-900">756756</strong>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyText('756756', 'couns-book-paybill')}
+                            className="px-2 py-1 border border-slate-200 bg-white rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedField === 'couns-book-paybill' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedField === 'couns-book-paybill' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+                        <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
+                          <div>
+                            <span className="text-[10px] text-slate-500 block">Account Number</span>
+                            <strong className="font-mono text-sm text-slate-900">500467</strong>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyText('500467', 'couns-book-account')}
+                            className="px-2 py-1 border border-slate-200 bg-white rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedField === 'couns-book-account' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedField === 'couns-book-account' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-slate-600">
+                        Go to <strong>M-Pesa ➔ Lipa na M-Pesa ➔ Paybill</strong>, enter Business No <strong>756756</strong> and Account No <strong>500467</strong>, pay{' '}
+                        <strong>KES {computeEffectivePrice(bookingService).total.toLocaleString()}</strong>, then enter your M-Pesa confirmation code below (or pay from My Cases).
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-700">
+                      Transfer <strong>KES {computeEffectivePrice(bookingService).total.toLocaleString()}</strong> to{' '}
+                      <strong>Diamond Trust Bank (DTB) · Greenspan</strong>, Account Name <strong>Klinik Telehealth Limited</strong>, Account No{' '}
+                      <strong className="font-mono">0982834001</strong>.
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        {paymentChannel === 'mpesa_paybill' ? 'M-Pesa Transaction Code (Optional if invoiced)' : 'Bank Reference (Optional if invoiced)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentRef}
+                        onChange={(e) => setPaymentRef(e.target.value.toUpperCase())}
+                        placeholder={paymentChannel === 'mpesa_paybill' ? 'e.g. UCD78KLM90' : 'e.g. DTB99281022'}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        {paymentChannel === 'mpesa_paybill' ? 'M-Pesa Phone Number' : 'Contact Phone Number'}
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentPhone}
+                        onChange={(e) => setPaymentPhone(e.target.value)}
+                        placeholder="+2547..."
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {bookingError && (
@@ -985,6 +1118,25 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                       <span aria-hidden="true">·</span>
                       <span>Requested: {c.requested_date} {c.requested_time}</span>
                     </div>
+                    <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2">
+                      <span>
+                        Payment:{' '}
+                        <strong className={c.payment_status === 'paid' ? 'text-emerald-700 uppercase' : c.payment_status === 'rejected' ? 'text-rose-700 uppercase' : 'text-amber-700 uppercase'}>
+                          {c.payment_status.replace(/_/g, ' ')}
+                        </strong>
+                      </span>
+                      {(c.payment_channel === 'mpesa_paybill' || c.paybill_number) && (
+                        <span>
+                          · M-Pesa Paybill <strong className="font-mono">{c.paybill_number || '756756'}</strong> · Acc{' '}
+                          <strong className="font-mono">{c.paybill_account || '500467'}</strong> · Powered by {c.payment_provider || 'SasaPay'}
+                        </span>
+                      )}
+                      {c.payment_reference && (
+                        <span>
+                          · Ref <strong className="font-mono text-slate-900">{c.payment_reference}</strong>
+                        </span>
+                      )}
+                    </div>
                     {c.recipient_type === 'another_adult' &&
                       c.client_profile?.adult_verification?.status !== 'verified' &&
                       c.client_profile?.adult_verification?.verification_token && (
@@ -997,6 +1149,23 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(c.payment_status === 'pending' || c.payment_status === 'rejected') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayModalCase(c);
+                          setPayModalChannel('mpesa_paybill');
+                          setPayModalRef('');
+                          setPayModalPhone(customer?.phone || currentUser.phone || '');
+                          setPayModalError(null);
+                        }}
+                        className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>{c.payment_status === 'rejected' ? 'Resubmit M-Pesa Payment' : 'Pay via M-Pesa (756756)'}</span>
+                      </button>
+                    )}
+
                     {c.recipient_type === 'another_adult' && !isVerifiedAdult && (
                       <button
                         type="button"
@@ -1269,6 +1438,145 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
           onClose={() => setIntakeModalCase(null)}
           onSaved={() => loadMyCases()}
         />
+      )}
+
+      {/* SUBMIT M-PESA PAYBILL PAYMENT MODAL */}
+      {payModalCase && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPayModalError(null);
+              if (!payModalRef.trim() || payModalRef.trim().length < 6) {
+                setPayModalError('Enter a valid transaction reference (min 6 characters).');
+                return;
+              }
+              if (payModalChannel === 'mpesa_paybill' && !payModalPhone.trim()) {
+                setPayModalError('Enter the M-Pesa phone number used for payment.');
+                return;
+              }
+              setPayModalBusy(true);
+              try {
+                const res = await api.submitCounsellingBookingPayment(
+                  payModalCase.id,
+                  {
+                    payment_channel: payModalChannel,
+                    payment_reference: payModalRef.trim().toUpperCase(),
+                    payment_phone: payModalPhone.trim() || undefined,
+                    payment_provider: payModalChannel === 'mpesa_paybill' ? 'SasaPay' : undefined,
+                    paybill_number: payModalChannel === 'mpesa_paybill' ? '756756' : undefined,
+                    paybill_account: payModalChannel === 'mpesa_paybill' ? '500467' : undefined,
+                  },
+                  currentUser.id
+                );
+                setCaseFeedback(res.message);
+                setPayModalCase(null);
+                await loadMyCases();
+              } catch (err: any) {
+                setPayModalError(err.message || 'Failed to submit payment reference.');
+              } finally {
+                setPayModalBusy(false);
+              }
+            }}
+            className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+              <h4 className="font-bold text-slate-900">
+                Pay Counselling Fee · {payModalCase.booking_reference}
+              </h4>
+              <button type="button" onClick={() => setPayModalCase(null)} className="text-slate-400 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between font-bold text-slate-900">
+              <span>Amount Due:</span>
+              <span className="font-mono tabular-nums">KES {payModalCase.locked_total_kes.toLocaleString()}</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPayModalChannel('mpesa_paybill')}
+                className={`py-2 px-3 rounded-lg border font-semibold cursor-pointer ${
+                  payModalChannel === 'mpesa_paybill' ? 'bg-emerald-50 border-emerald-600 text-emerald-950' : 'border-slate-200'
+                }`}
+              >
+                M-Pesa Paybill · SasaPay
+              </button>
+              <button
+                type="button"
+                onClick={() => setPayModalChannel('bank_transfer')}
+                className={`py-2 px-3 rounded-lg border font-semibold cursor-pointer ${
+                  payModalChannel === 'bank_transfer' ? 'bg-emerald-50 border-emerald-600 text-emerald-950' : 'border-slate-200'
+                }`}
+              >
+                DTB Bank (0982834001)
+              </button>
+            </div>
+
+            {payModalChannel === 'mpesa_paybill' ? (
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg space-y-1.5 text-[11px]">
+                <div className="font-bold text-emerald-950">M-Pesa Paybill · Powered by SasaPay</div>
+                <div className="flex items-center justify-between">
+                  <span>Paybill (Business No):</span>
+                  <span className="font-mono font-bold text-slate-900 flex items-center gap-1">
+                    756756
+                    <button type="button" onClick={() => copyText('756756', 'case-paybill')} className="text-emerald-700 cursor-pointer">
+                      {copiedField === 'case-paybill' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    </button>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Account Number:</span>
+                  <span className="font-mono font-bold text-slate-900 flex items-center gap-1">
+                    500467
+                    <button type="button" onClick={() => copyText('500467', 'case-account')} className="text-emerald-700 cursor-pointer">
+                      {copiedField === 'case-account' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    </button>
+                  </span>
+                </div>
+                <div className="text-slate-600">Account Name: Klinik Telehealth Limited</div>
+              </div>
+            ) : (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-700">
+                Diamond Trust Bank (DTB) · Greenspan · Account Name: Klinik Telehealth Limited · A/C: <strong className="font-mono">0982834001</strong>
+              </div>
+            )}
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Transaction Code *</label>
+              <input
+                type="text"
+                required
+                value={payModalRef}
+                onChange={(e) => setPayModalRef(e.target.value.toUpperCase())}
+                placeholder={payModalChannel === 'mpesa_paybill' ? 'e.g. UCD78KLM90' : 'e.g. DTB99281022'}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">M-Pesa / Contact Phone *</label>
+              <input
+                type="text"
+                required={payModalChannel === 'mpesa_paybill'}
+                value={payModalPhone}
+                onChange={(e) => setPayModalPhone(e.target.value)}
+                placeholder="+2547..."
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              />
+            </div>
+            {payModalError && <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{payModalError}</div>}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setPayModalCase(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={payModalBusy} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer">
+                {payModalBusy ? 'Submitting...' : 'Submit Payment Reference'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

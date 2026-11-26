@@ -300,7 +300,7 @@ export const SasaPayCheckoutModal: React.FC<SasaPayCheckoutModalProps> = ({
                   A prompt for <strong>KES {amountToPay.toLocaleString()}</strong> has been dispatched to the customer's handset. Please enter your mobile money PIN to authorize payment.
                 </p>
                 <div className="text-[11px] text-amber-800 flex items-center justify-between pt-1 border-t border-amber-200">
-                  <span>Merchant: SasaPay Paybill (600980)</span>
+                  <span>M-Pesa Paybill 756756 · Account 500467 · Powered by SasaPay</span>
                   <span className="font-mono font-bold">Auto-check: {countdown}s</span>
                 </div>
               </div>

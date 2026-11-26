@@ -36,7 +36,7 @@ export const KLINIK_PAYMENT_DETAILS = {
     businessName: 'Klinik Telehealth Limited',
     paybillNumber: '756756',
     defaultAccount: '500467',
-    provider: 'SasaPay & Safaricom M-Pesa Interconnect',
+    provider: 'Powered by SasaPay',
   },
   bank: {
     bankName: 'Diamond Trust Bank (DTB)',
@@ -97,7 +97,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
     }
   };
 
-  const accountRef = referenceId || KLINIK_PAYMENT_DETAILS.mpesa.defaultAccount;
+  const accountRef = KLINIK_PAYMENT_DETAILS.mpesa.defaultAccount;
 
   const handleCopy = (text: string, fieldName: string) => {
     try {
@@ -174,7 +174,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
                 <div className="text-[11px] text-emerald-200">
                   {mpesaReceipt
                     ? `Receipt / Ref: ${mpesaReceipt}`
-                    : `Verified via SasaPay Interconnect (A/c: ${accountRef})`}
+                    : `Verified via M-Pesa Paybill 756756 · Acc ${accountRef} · Powered by SasaPay`}
                 </div>
               </div>
             </div>
@@ -190,7 +190,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
             <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-1.5 font-mono text-[11px]">
               <div className="flex items-center justify-between text-slate-300">
                 <span className="font-bold flex items-center gap-1 text-emerald-400">
-                  <CreditCard className="w-3.5 h-3.5" /> M-Pesa Paybill
+                  <CreditCard className="w-3.5 h-3.5" /> M-Pesa Paybill · Powered by SasaPay
                 </span>
                 <button
                   type="button"
@@ -206,6 +206,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
               </div>
               <div className="text-slate-300 text-[10px]">
                 Account No: <strong className="text-white">{accountRef}</strong>
+                {referenceId ? ` · Order/Booking Ref: ${referenceId}` : ''}
               </div>
             </div>
 
@@ -271,10 +272,10 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
                 <div className="flex items-center justify-between pb-2 border-b border-white/10">
                   <span className="font-bold text-emerald-400 text-xs flex items-center gap-1.5">
                     <CreditCard className="w-4 h-4" />
-                    Klinik Telehealth M-Pesa Paybill
+                    M-Pesa Paybill · Powered by SasaPay
                   </span>
                   <span className="text-[10px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded border border-emerald-800">
-                    Instant STK / Manual
+                    Paybill 756756 · Acc 500467
                   </span>
                 </div>
 
@@ -319,9 +320,14 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
                 <div className="text-[11px] text-slate-300 space-y-1">
                   <div>
                     Account Name: <strong className="text-white">{KLINIK_PAYMENT_DETAILS.mpesa.businessName}</strong>
+                    {referenceId ? (
+                      <span className="ml-2 text-slate-400">
+                        · Ref: <span className="font-mono text-slate-200">{referenceId}</span>
+                      </span>
+                    ) : null}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    Instructions: Go to M-Pesa ➔ Lipa na M-Pesa ➔ Paybill ➔ Enter <strong>756756</strong> ➔ Account <strong>{accountRef}</strong> ➔ Enter Amount KES {amount.toLocaleString()} ➔ Enter PIN.
+                    Instructions (Powered by SasaPay): Go to M-Pesa ➔ Lipa na M-Pesa ➔ Paybill ➔ Enter <strong>756756</strong> ➔ Account <strong>500467</strong> ➔ Enter Amount KES {amount.toLocaleString()} ➔ Enter PIN.
                   </div>
                 </div>
               </div>

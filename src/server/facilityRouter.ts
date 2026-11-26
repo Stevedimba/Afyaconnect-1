@@ -3031,6 +3031,9 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
       customer_id: resolvedCustomerId,
       customer_name: resolvedCustomerName,
       payment_method: effectivePaymentMethod === 'personal_dtb' ? 'personal_dtb' : 'personal_mpesa',
+      payment_provider: effectivePaymentMethod === 'personal_dtb' ? undefined : 'SasaPay',
+      paybill_number: effectivePaymentMethod === 'personal_dtb' ? undefined : '756756',
+      paybill_account: effectivePaymentMethod === 'personal_dtb' ? undefined : '500467',
       transaction_reference: resolvedPayRef,
       normalized_reference: normRef,
       account_holder_name: String(account_holder_name || resolvedCustomerName).trim(),
@@ -3100,6 +3103,18 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     customer_copay_kes: customerCopayKes,
     payment_status: paymentStatus,
     payment_reference: resolvedPayRef,
+    payment_provider:
+      effectivePaymentMethod === 'personal_mpesa' || effectivePaymentMethod === 'corporate_split'
+        ? 'SasaPay'
+        : undefined,
+    paybill_number:
+      effectivePaymentMethod === 'personal_mpesa' || effectivePaymentMethod === 'corporate_split'
+        ? '756756'
+        : undefined,
+    paybill_account:
+      effectivePaymentMethod === 'personal_mpesa' || effectivePaymentMethod === 'corporate_split'
+        ? '500467'
+        : undefined,
     payment_submission_id: createdSubmission?.id,
     reservation_expires_at: reservationExpiresAt,
     status: apptStatus,
@@ -3323,6 +3338,9 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
     customer_id: appt.customer_id,
     customer_name: appt.customer_name,
     payment_method: payment_method === 'personal_dtb' ? 'personal_dtb' : 'personal_mpesa',
+    payment_provider: payment_method === 'personal_dtb' ? undefined : 'SasaPay',
+    paybill_number: payment_method === 'personal_dtb' ? undefined : '756756',
+    paybill_account: payment_method === 'personal_dtb' ? undefined : '500467',
     transaction_reference: cleanRef,
     normalized_reference: normRef,
     account_holder_name: String(account_holder_name || appt.customer_name).trim(),
@@ -3342,7 +3360,7 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
         actor_id: user.id,
         actor_name: user.name,
         actor_role: user.role,
-        details: `Submitted ${payment_method} ref ${cleanRef} for KES ${expectedAmount.toLocaleString()}. Awaiting SuperAdmin verification.`,
+        details: `Submitted ${payment_method} ref ${cleanRef} for KES ${expectedAmount.toLocaleString()}${payment_method === 'personal_dtb' ? '' : ' via M-Pesa Paybill 756756 · Account 500467 (Powered by SasaPay)'}. Awaiting SuperAdmin verification.`,
         timestamp: now,
       },
     ],
@@ -3353,6 +3371,9 @@ facilityRouter.post('/api/consultations/appointments/:id/pay', (req: AuthedReq, 
   db.consultationPaymentSubmissions.unshift(sub);
   appt.payment_status = 'pending_verification';
   appt.payment_reference = cleanRef;
+  appt.payment_provider = payment_method === 'personal_dtb' ? undefined : 'SasaPay';
+  appt.paybill_number = payment_method === 'personal_dtb' ? undefined : '756756';
+  appt.paybill_account = payment_method === 'personal_dtb' ? undefined : '500467';
   appt.payment_submission_id = sub.id;
   appt.status = 'pending_payment_verification';
   appt.reservation_expires_at = new Date(Date.now() + 120 * 60 * 1000).toISOString();

@@ -3971,6 +3971,9 @@ app.post('/api/payments/sasapay/initiate', async (req: AuthenticatedRequest, res
       currency: 'KES',
       payment_channel: channel,
       payment_status: 'PENDING',
+      payment_provider: 'SasaPay',
+      paybill_number: '756756',
+      paybill_account: '500467',
       provider_response_code: sasapayResponse.response_code,
       provider_message: sasapayResponse.response_description,
       customer_mobile: normalizedPhone,
@@ -3989,7 +3992,7 @@ app.post('/api/payments/sasapay/initiate', async (req: AuthenticatedRequest, res
       user.role,
       'COMMUNICATION_TRIGGERED',
       'info',
-      `SasaPay STK payment initiated for ${invoice.invoice_number} (KES ${payableAmount}) to ${normalizedPhone}. CheckoutID: ${sasapayResponse.CheckoutRequestID}`
+      `SasaPay STK payment initiated for ${invoice.invoice_number} (KES ${payableAmount}) to ${normalizedPhone} via M-Pesa Paybill 756756 (Acc 500467). CheckoutID: ${sasapayResponse.CheckoutRequestID}`
     );
 
     res.json({
@@ -3997,6 +4000,9 @@ app.post('/api/payments/sasapay/initiate', async (req: AuthenticatedRequest, res
       transaction: newTransaction,
       checkout_request_id: sasapayResponse.CheckoutRequestID,
       merchant_transaction_reference: merchantTxnRef,
+      paybill_number: '756756',
+      account_number: '500467',
+      powered_by: 'SasaPay',
       message: `SasaPay payment prompt dispatched to ${normalizedPhone}. Please authorize payment on your mobile handset.`,
     });
   } catch (err: any) {
@@ -13548,6 +13554,9 @@ app.put('/api/subscription/payment-config', (req: AuthenticatedRequest, res: Res
     platformPaymentConfig.mpesa_paybill = {
       ...platformPaymentConfig.mpesa_paybill,
       ...mpesa_paybill,
+      paybill_number: String(mpesa_paybill.paybill_number || platformPaymentConfig.mpesa_paybill.paybill_number || '756756').trim(),
+      account_number: String(mpesa_paybill.account_number || platformPaymentConfig.mpesa_paybill.account_number || '500467').trim(),
+      provider: String(mpesa_paybill.provider || platformPaymentConfig.mpesa_paybill.provider || 'Powered by SasaPay').trim(),
     };
   }
   if (bank_transfer) {

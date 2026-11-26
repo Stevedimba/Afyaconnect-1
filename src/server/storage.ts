@@ -473,6 +473,8 @@ export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
     enabled: true,
     business_name: 'Klinik Telehealth Limited',
     paybill_number: '756756',
+    account_number: '500467',
+    provider: 'Powered by SasaPay',
     account_reference_instructions: 'Enter Account No: 500467',
   },
   bank_transfer: {
@@ -1042,7 +1044,17 @@ class StorageManager {
         if (!this.state.callbackProcessingRecords) this.state.callbackProcessingRecords = [];
         if (!this.state.reconciliationExceptions) this.state.reconciliationExceptions = [];
         if (!this.state.paymentSubmissions) this.state.paymentSubmissions = [];
-        if (!this.state.platformPaymentConfig) this.state.platformPaymentConfig = { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
+        if (!this.state.platformPaymentConfig) {
+          this.state.platformPaymentConfig = { ...DEFAULT_PLATFORM_PAYMENT_CONFIG };
+        } else {
+          this.state.platformPaymentConfig.mpesa_paybill = {
+            ...DEFAULT_PLATFORM_PAYMENT_CONFIG.mpesa_paybill,
+            ...this.state.platformPaymentConfig.mpesa_paybill,
+            paybill_number: this.state.platformPaymentConfig.mpesa_paybill?.paybill_number || '756756',
+            account_number: this.state.platformPaymentConfig.mpesa_paybill?.account_number || '500467',
+            provider: this.state.platformPaymentConfig.mpesa_paybill?.provider || 'Powered by SasaPay',
+          };
+        }
         if (!this.state.subscriptionNotificationLogs) this.state.subscriptionNotificationLogs = [];
         if (!this.state.inAppNotifications) this.state.inAppNotifications = [];
         if (!this.state.couriers) this.state.couriers = [];

@@ -302,7 +302,7 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
 <tr><td colspan="3">Balance Due</td><td class="right">KES ${inv.balance_due_kes.toLocaleString()}</td></tr>
 </tbody>
 </table>
-<p class="muted" style="margin-top:24px">Paybill: ${paymentConfig?.mpesa_paybill?.paybill_number || '756756'} · Bank: ${paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} (${paymentConfig?.bank_transfer?.account_number || '0982834001'})</p>
+<p class="muted" style="margin-top:24px">M-Pesa Paybill: ${paymentConfig?.mpesa_paybill?.paybill_number || '756756'} · Account: ${paymentConfig?.mpesa_paybill?.account_number || '500467'} (Powered by SasaPay) · Bank: ${paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} (${paymentConfig?.bank_transfer?.account_number || '0982834001'})</p>
 </body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -697,7 +697,7 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
           <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Payment Submissions &amp; Verification</h3>
             <span className="text-xs text-slate-500">
-              Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'}
+              Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'} · Account {paymentConfig?.mpesa_paybill?.account_number || '500467'} · Powered by SasaPay
             </span>
           </div>
           {payments.length === 0 ? (
@@ -883,7 +883,7 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               {/* Payment Reference Submission */}
               <div className="border border-slate-200 rounded-xl p-4 space-y-3">
                 <p className="font-bold text-slate-900">
-                  M-Pesa Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'} (Account: {facilityId}) ·{' '}
+                  M-Pesa Paybill {paymentConfig?.mpesa_paybill?.paybill_number || '756756'} · Account {paymentConfig?.mpesa_paybill?.account_number || '500467'} (Powered by SasaPay) ·{' '}
                   {paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} ({paymentConfig?.bank_transfer?.account_number || '0982834001'})
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1004,6 +1004,12 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
                     (subscription.billing_cycle === 'annual' ? 12 : subscription.billing_cycle === 'quarterly' ? 3 : 1)
                   ).toLocaleString()}
                 </span>
+              </div>
+
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-950">
+                M-Pesa Paybill <strong>{paymentConfig?.mpesa_paybill?.paybill_number || '756756'}</strong> · Account{' '}
+                <strong>{paymentConfig?.mpesa_paybill?.account_number || '500467'}</strong> (Powered by SasaPay) ·{' '}
+                {paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} ({paymentConfig?.bank_transfer?.account_number || '0982834001'})
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1134,6 +1140,11 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               </button>
             </div>
             <form onSubmit={handleSubmitInvoicePayment} className="space-y-3">
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-950">
+                M-Pesa Paybill <strong>{paymentConfig?.mpesa_paybill?.paybill_number || '756756'}</strong> · Account{' '}
+                <strong>{paymentConfig?.mpesa_paybill?.account_number || '500467'}</strong> (Powered by SasaPay) ·{' '}
+                {paymentConfig?.bank_transfer?.bank_name || 'DTB Bank'} ({paymentConfig?.bank_transfer?.account_number || '0982834001'})
+              </div>
               <div>
                 <label className="block font-semibold mb-1">Payment Method</label>
                 <select

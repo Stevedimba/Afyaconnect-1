@@ -76,6 +76,8 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
     confirm_booking: true,
     clinical_exception_override_reason: '',
   });
+  const [payVerifyBooking, setPayVerifyBooking] = useState<any | null>(null);
+  const [payVerifyForm, setPayVerifyForm] = useState({ decision: 'paid' as 'paid' | 'rejected', notes: '' });
   const [busy, setBusy] = useState(false);
 
   const notify = (msg: string) => {
@@ -148,6 +150,23 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
       onRefresh();
     } catch (err: any) {
       setErrorMsg(err.message || 'Counsellor allocation blocked by workflow gate.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payVerifyBooking) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      await api.verifyCounsellingBookingPayment(facilityId, payVerifyBooking.id, payVerifyForm);
+      notify(`Payment ${payVerifyForm.decision === 'paid' ? 'confirmed' : 'rejected'} for ${payVerifyBooking.booking_reference}.`);
+      setPayVerifyBooking(null);
+      onRefresh();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update payment verification status.');
     } finally {
       setBusy(false);
     }
@@ -287,9 +306,33 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
                       <> · Guardian Verification: <span className="font-semibold uppercase">{String(b.guardian_verification_status)}</span></>
                     )}
                   </div>
+                  <div className="text-[11px] text-slate-600">
+                    Payment: <span className="font-semibold uppercase">{String(b.payment_status || 'pending').replace(/_/g, ' ')}</span>
+                    {(b.payment_channel === 'mpesa_paybill' || b.paybill_number) && (
+                      <>
+                        {' '}· M-Pesa Paybill <strong className="font-mono">{b.paybill_number || '756756'}</strong> · Acc{' '}
+                        <strong className="font-mono">{b.paybill_account || '500467'}</strong> · Powered by {b.payment_provider || 'SasaPay'}
+                      </>
+                    )}
+                    {b.payment_reference && (
+                      <> · Ref <strong className="font-mono text-slate-900">{b.payment_reference}</strong></>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {b.payment_status === 'pending_verification' && (isClinicalManager || canAssignCounsellor) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayVerifyBooking(b);
+                        setPayVerifyForm({ decision: 'paid', notes: '' });
+                      }}
+                      className="px-3 py-1.5 border border-slate-300 text-slate-800 hover:bg-slate-50 rounded-lg font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Verify Payment
+                    </button>
+                  )}
                   {(isIntakeRole || isClinicalManager) && (
                     <button
                       type="button"
@@ -523,6 +566,58 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
               </button>
               <button type="submit" disabled={busy} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
                 Assign &amp; Confirm
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* PAYMENT VERIFICATION MODAL */}
+      {payVerifyBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+          <form onSubmit={handleVerifyPayment} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h4 className="text-sm font-bold text-slate-900">Verify Payment · {payVerifyBooking.booking_reference}</h4>
+              <button type="button" onClick={() => setPayVerifyBooking(null)} className="text-slate-500 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1 text-[11px] text-slate-700">
+              <div>
+                Channel: <strong>M-Pesa Paybill {payVerifyBooking.paybill_number || '756756'} · Account {payVerifyBooking.paybill_account || '500467'} · Powered by {payVerifyBooking.payment_provider || 'SasaPay'}</strong>
+              </div>
+              <div>
+                Reference: <strong className="font-mono text-slate-900">{payVerifyBooking.payment_reference || 'N/A'}</strong> · Amount:{' '}
+                <strong className="font-mono">KES {Number(payVerifyBooking.locked_total_kes || 0).toLocaleString()}</strong>
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Verification Decision</label>
+              <select
+                value={payVerifyForm.decision}
+                onChange={(e) => setPayVerifyForm((p) => ({ ...p, decision: e.target.value as any }))}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="paid">Confirm Payment Received</option>
+                <option value="rejected">Reject Reference (Request Resubmission)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Billing Notes (Optional)</label>
+              <input
+                type="text"
+                value={payVerifyForm.notes}
+                onChange={(e) => setPayVerifyForm((p) => ({ ...p, notes: e.target.value }))}
+                placeholder="SasaPay / M-Pesa statement reconciliation note..."
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button type="button" onClick={() => setPayVerifyBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" disabled={busy} className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
+                Save Verification
               </button>
             </div>
           </form>

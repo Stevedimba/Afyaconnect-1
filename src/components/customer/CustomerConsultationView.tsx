@@ -339,9 +339,19 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         payload.corporate_client_id = corpEligibility.corporate_client_id;
         payload.payment_reference =
           corpEligibility.customer_copay_kes > 0 ? copayRefInput.trim().toUpperCase() : undefined;
+        if (corpEligibility.customer_copay_kes > 0) {
+          payload.payment_provider = 'SasaPay';
+          payload.paybill_number = '756756';
+          payload.paybill_account = '500467';
+        }
       } else {
         payload.payment_method = personalChannel;
         payload.payment_reference = paymentRefInput.trim().toUpperCase();
+        if (personalChannel === 'personal_mpesa') {
+          payload.payment_provider = 'SasaPay';
+          payload.paybill_number = '756756';
+          payload.paybill_account = '500467';
+        }
         if (personalChannel === 'personal_dtb') {
           payload.account_holder_name = accountHolderName.trim();
         }
@@ -429,6 +439,9 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         {
           payment_reference: pendingPayRef.trim().toUpperCase(),
           payment_method: pendingPayMethod,
+          payment_provider: pendingPayMethod === 'personal_mpesa' ? 'SasaPay' : undefined,
+          paybill_number: pendingPayMethod === 'personal_mpesa' ? '756756' : undefined,
+          paybill_account: pendingPayMethod === 'personal_mpesa' ? '500467' : undefined,
           payment_phone: pendingPayPhone.trim() || customer?.phone || currentUser.phone,
         },
         currentUser.id
@@ -1098,7 +1111,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                             : 'bg-white border-slate-200 text-slate-600'
                         }`}
                       >
-                        M-Pesa Paybill (756756)
+                        M-Pesa Paybill (756756 · SasaPay)
                       </button>
                       <button
                         type="button"
@@ -1116,7 +1129,8 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                     <div className="p-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
                       {personalChannel === 'personal_mpesa' ? (
                         <div>
-                          Pay <strong>KES {currentFeeKes.toLocaleString()}</strong> to <strong>Paybill 756756</strong> (Account: <strong>500467</strong>), then enter your M-Pesa confirmation code below. Your booking will be verified by AfyaConnect Billing or automated M-Pesa callback.
+                          <span className="font-bold text-emerald-800 block mb-0.5">M-Pesa Paybill · Powered by SasaPay</span>
+                          Pay <strong>KES {currentFeeKes.toLocaleString()}</strong> to <strong>Paybill 756756</strong> (Account: <strong>500467</strong> · Klinik Telehealth Limited), then enter your M-Pesa confirmation code below. Your booking will be verified by AfyaConnect Billing or automated SasaPay/M-Pesa callback.
                         </div>
                       ) : (
                         <div>
@@ -1353,7 +1367,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
             <form onSubmit={handlePayPendingAppointment} className="space-y-3 text-xs">
               <p className="text-slate-600">
                 Booking <strong>{pendingPayTarget.appointment_number}</strong> with{' '}
-                {pendingPayTarget.professional_name}. Paybill <strong>756756</strong> (A/C 500467) or DTB{' '}
+                {pendingPayTarget.professional_name}. M-Pesa Paybill <strong>756756</strong> · Account <strong>500467</strong> (<strong>Powered by SasaPay</strong>) or DTB{' '}
                 <strong>0982834001</strong>.
               </p>
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex justify-between font-bold tabular-nums">
@@ -1368,7 +1382,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                     pendingPayMethod === 'personal_mpesa' ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'border-slate-200'
                   }`}
                 >
-                  M-Pesa
+                  M-Pesa (756756 · SasaPay)
                 </button>
                 <button
                   type="button"

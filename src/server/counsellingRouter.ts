@@ -305,7 +305,16 @@ function sanitizeBookingForNonClinical(booking: CounsellingBookingCase, db: Retu
     eap_package_id: booking.eap_package_id,
     payment_terms: booking.payment_terms,
     payment_status: booking.payment_status,
+    payment_channel: booking.payment_channel,
+    payment_provider: booking.payment_provider,
+    paybill_number: booking.paybill_number,
+    paybill_account: booking.paybill_account,
+    payment_phone: booking.payment_phone,
     payment_reference: booking.payment_reference,
+    payment_submitted_at: booking.payment_submitted_at,
+    payment_verified_at: booking.payment_verified_at,
+    payment_verified_by_name: booking.payment_verified_by_name,
+    payment_verification_notes: booking.payment_verification_notes,
     requested_date: booking.requested_date,
     requested_time: booking.requested_time,
     consultation_mode: booking.consultation_mode,
@@ -1064,6 +1073,8 @@ counsellingRouter.post('/api/counselling/bookings', (req: AuthedReq, res: Respon
     corporate_client_id,
     eap_package_id,
     payment_terms: requestedPaymentTerms,
+    payment_channel: requestedPaymentChannel,
+    payment_phone,
     payment_reference,
     client_details = {},
     guardian_details,
@@ -1322,14 +1333,38 @@ counsellingRouter.post('/api/counselling/bookings', (req: AuthedReq, res: Respon
     ? db.professionals.find((p) => p.id === professional_id && p.facility_id === facility_id)
     : undefined;
 
-  // Payment status calculation
+  // Payment status & M-Pesa Paybill (756756 / Account 500467 · Powered by SasaPay) capture
   const effectiveTerms: CounsellingBillingTerm = requestedPaymentTerms || rateEntry.payment_terms;
+  const resolvedPayChannel: NonNullable<CounsellingBookingCase['payment_channel']> =
+    corporate_client_id && eap_package_id
+      ? 'corporate_eap'
+      : effectiveTerms === 'monthly_invoice' && !payment_reference
+        ? 'monthly_invoice'
+        : requestedPaymentChannel === 'bank_transfer'
+          ? 'bank_transfer'
+          : 'mpesa_paybill';
+
+  const cleanPaymentRef = payment_reference ? String(payment_reference).trim().toUpperCase() : '';
+  if (cleanPaymentRef) {
+    if (cleanPaymentRef.length < 6) {
+      return res.status(400).json({ error: 'Payment transaction reference must be at least 6 characters.' });
+    }
+    const dupBooking = db.counsellingBookingCases!.find(
+      (b) => b.payment_reference && b.payment_reference.toUpperCase() === cleanPaymentRef && b.payment_status !== 'rejected'
+    );
+    if (dupBooking) {
+      return res.status(409).json({
+        error: `Duplicate payment reference "${cleanPaymentRef}" has already been submitted on ${dupBooking.booking_reference}.`,
+      });
+    }
+  }
+
   let paymentStatus: CounsellingBookingCase['payment_status'] = 'pending';
   if (corporate_client_id && eap_package_id) {
     paymentStatus = 'corporate_billed';
-  } else if (effectiveTerms === 'monthly_invoice') {
+  } else if (resolvedPayChannel === 'monthly_invoice') {
     paymentStatus = 'monthly_invoiced';
-  } else if (payment_reference && String(payment_reference).trim().length >= 4) {
+  } else if (cleanPaymentRef.length >= 6) {
     paymentStatus = 'pending_verification';
   }
 
@@ -1373,7 +1408,13 @@ counsellingRouter.post('/api/counselling/bookings', (req: AuthedReq, res: Respon
     eap_package_id: eap_package_id || undefined,
     payment_terms: effectiveTerms,
     payment_status: paymentStatus,
-    payment_reference: payment_reference ? String(payment_reference).trim().toUpperCase() : undefined,
+    payment_channel: resolvedPayChannel,
+    payment_provider: resolvedPayChannel === 'mpesa_paybill' ? 'SasaPay' : undefined,
+    paybill_number: resolvedPayChannel === 'mpesa_paybill' ? '756756' : undefined,
+    paybill_account: resolvedPayChannel === 'mpesa_paybill' ? '500467' : undefined,
+    payment_phone: payment_phone ? String(payment_phone).trim() : undefined,
+    payment_reference: cleanPaymentRef || undefined,
+    payment_submitted_at: cleanPaymentRef ? now : undefined,
     requested_date,
     requested_time,
     consultation_mode: consultation_mode as any,
@@ -1385,7 +1426,13 @@ counsellingRouter.post('/api/counselling/bookings', (req: AuthedReq, res: Respon
       {
         status: initialStatus,
         actor_name: user.name,
-        notes: `Booking created under ${recipient_type} classification with locked price KES ${totalKes.toLocaleString()}.`,
+        notes: `Booking created under ${recipient_type} classification with locked price KES ${totalKes.toLocaleString()}${
+          cleanPaymentRef
+            ? resolvedPayChannel === 'mpesa_paybill'
+              ? ` · M-Pesa Paybill 756756 (Acc 500467 · Powered by SasaPay) Ref ${cleanPaymentRef}`
+              : ` · Payment Ref ${cleanPaymentRef}`
+            : ''
+        }.`,
         timestamp: now,
       },
     ],
@@ -1838,6 +1885,158 @@ counsellingRouter.get('/api/counselling/facilities/:facilityId/bookings', (req: 
   }));
 
   res.json({ bookings: items });
+});
+
+counsellingRouter.post('/api/counselling/bookings/:bookingId/submit-payment', (req: AuthedReq, res: Response) => {
+  const user = resolveReqUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+
+  const db = ensureCounsellingCollections();
+  const booking = db.counsellingBookingCases!.find((b) => b.id === req.params.bookingId);
+  if (!booking) return res.status(404).json({ error: 'Counselling booking not found.' });
+
+  const clientProfile = db.counsellingClientProfiles!.find((c) => c.id === booking.client_profile_id);
+  const isOwner = booking.booked_by_user_id === user.id || clientProfile?.linked_user_id === user.id;
+  const isStaff = user.role === 'superadmin' || centreRbacEngine.resolveUserFacilityContext(user, booking.facility_id).ok;
+  if (!isOwner && !isStaff) {
+    return res.status(403).json({ error: 'Forbidden: Only the booking owner or authorized centre staff can submit payment.' });
+  }
+  if (booking.payment_status === 'paid') {
+    return res.status(400).json({ error: 'This counselling booking is already marked paid.' });
+  }
+
+  const {
+    payment_channel = 'mpesa_paybill',
+    payment_reference,
+    payment_phone,
+  } = req.body || {};
+
+  const channel: NonNullable<CounsellingBookingCase['payment_channel']> =
+    payment_channel === 'bank_transfer' ? 'bank_transfer' : 'mpesa_paybill';
+  const cleanRef = String(payment_reference || '').trim().toUpperCase();
+  if (!cleanRef || cleanRef.length < 6) {
+    return res.status(400).json({
+      error:
+        channel === 'mpesa_paybill'
+          ? 'Valid M-Pesa Transaction Code (minimum 6 characters) is required.'
+          : 'Valid Bank Transfer Reference (minimum 6 characters) is required.',
+    });
+  }
+  if (channel === 'mpesa_paybill' && !String(payment_phone || '').trim()) {
+    return res.status(400).json({ error: 'M-Pesa payment phone number is required.' });
+  }
+
+  const dup = db.counsellingBookingCases!.find(
+    (b) => b.id !== booking.id && b.payment_reference && b.payment_reference.toUpperCase() === cleanRef && b.payment_status !== 'rejected'
+  );
+  if (dup) {
+    return res.status(409).json({
+      error: `Duplicate transaction reference "${cleanRef}" has already been submitted on ${dup.booking_reference}.`,
+    });
+  }
+
+  const now = new Date().toISOString();
+  booking.payment_channel = channel;
+  booking.payment_provider = channel === 'mpesa_paybill' ? 'SasaPay' : undefined;
+  booking.paybill_number = channel === 'mpesa_paybill' ? '756756' : undefined;
+  booking.paybill_account = channel === 'mpesa_paybill' ? '500467' : undefined;
+  booking.payment_phone = payment_phone ? String(payment_phone).trim() : booking.payment_phone;
+  booking.payment_reference = cleanRef;
+  booking.payment_status = 'pending_verification';
+  booking.payment_submitted_at = now;
+  booking.updated_at = now;
+  booking.status_history.push({
+    status: booking.workflow_status,
+    actor_name: user.name,
+    notes:
+      channel === 'mpesa_paybill'
+        ? `Submitted M-Pesa Paybill 756756 (Acc 500467 · Powered by SasaPay) Ref ${cleanRef} for KES ${booking.locked_total_kes.toLocaleString()}.`
+        : `Submitted Bank Transfer Ref ${cleanRef} for KES ${booking.locked_total_kes.toLocaleString()}.`,
+    timestamp: now,
+  });
+
+  if (!db.customerNotifications) db.customerNotifications = [];
+  db.customerNotifications.unshift({
+    id: `notif-couns-pay-${Date.now()}`,
+    customer_id: booking.booked_by_user_id,
+    category: 'payment',
+    title: `Counselling Payment Submitted: ${booking.booking_reference}`,
+    message:
+      channel === 'mpesa_paybill'
+        ? `M-Pesa Paybill 756756 (Account 500467 · Powered by SasaPay) reference ${cleanRef} recorded for verification.`
+        : `Bank transfer reference ${cleanRef} recorded for verification.`,
+    timestamp: now,
+    read: false,
+    reference_id: booking.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({
+    success: true,
+    booking: sanitizeBookingForNonClinical(booking, db),
+    message:
+      channel === 'mpesa_paybill'
+        ? 'M-Pesa Paybill 756756 (Account 500467 · Powered by SasaPay) reference submitted for verification.'
+        : 'Payment reference submitted for verification.',
+  });
+});
+
+counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookingId/verify-payment', (req: AuthedReq, res: Response) => {
+  const user = resolveReqUser(req);
+  const { facilityId, bookingId } = req.params;
+  const resolved = centreRbacEngine.resolveUserFacilityContext(user, facilityId);
+  if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error });
+  const role = resolved.context.role_code;
+  const allowedRoles = ['superadmin', 'facility_admin', 'centre_admin', 'finance_officer', 'accountant', 'billing_officer', 'clinical_manager', 'counselling_director'];
+  if (!allowedRoles.includes(role) && !isClinicalManagerRole(role)) {
+    return res.status(403).json({ error: 'Only authorized facility billing/admin staff or SuperAdmin can verify counselling payments.' });
+  }
+
+  const db = ensureCounsellingCollections();
+  const booking = db.counsellingBookingCases!.find((b) => b.id === bookingId && b.facility_id === facilityId);
+  if (!booking) return res.status(404).json({ error: 'Counselling booking not found.' });
+
+  const { decision, notes } = req.body || {};
+  if (!['paid', 'rejected'].includes(decision)) {
+    return res.status(400).json({ error: 'decision must be "paid" or "rejected".' });
+  }
+
+  const now = new Date().toISOString();
+  booking.payment_status = decision;
+  booking.payment_verified_at = now;
+  booking.payment_verified_by_name = user!.name;
+  booking.payment_verification_notes = notes ? String(notes).trim() : undefined;
+  booking.updated_at = now;
+  booking.status_history.push({
+    status: booking.workflow_status,
+    actor_name: user!.name,
+    notes:
+      decision === 'paid'
+        ? `Payment confirmed (${booking.paybill_number ? `M-Pesa Paybill ${booking.paybill_number} · Acc ${booking.paybill_account || '500467'} · Powered by ${booking.payment_provider || 'SasaPay'} · ` : ''}Ref ${booking.payment_reference || 'N/A'}).`
+        : `Payment rejected${notes ? `: ${String(notes).trim()}` : '.'}`,
+    timestamp: now,
+  });
+
+  if (!db.customerNotifications) db.customerNotifications = [];
+  db.customerNotifications.unshift({
+    id: `notif-couns-ver-${Date.now()}`,
+    customer_id: booking.booked_by_user_id,
+    category: 'payment',
+    title:
+      decision === 'paid'
+        ? `Payment Verified: ${booking.booking_reference}`
+        : `Payment Verification Action Required: ${booking.booking_reference}`,
+    message:
+      decision === 'paid'
+        ? `Your payment (Ref ${booking.payment_reference || 'N/A'}) for ${booking.service_name} has been confirmed.`
+        : `Payment reference ${booking.payment_reference || ''} could not be verified${notes ? `: ${String(notes).trim()}` : '. Please resubmit.'}`,
+    timestamp: now,
+    read: false,
+    reference_id: booking.id,
+  });
+
+  storageManager.saveImmediate();
+  res.json({ success: true, booking: sanitizeBookingForNonClinical(booking, db) });
 });
 
 counsellingRouter.post('/api/counselling/facilities/:facilityId/bookings/:bookingId/intake-contact', (req: AuthedReq, res: Response) => {

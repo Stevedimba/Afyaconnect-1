@@ -333,19 +333,35 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900"
                 />
               </div>
-              <div>
-                <label className="block text-slate-600 font-medium mb-1">Paybill Business Number</label>
-                <input
-                  type="text"
-                  value={paymentConfig.mpesa_paybill.paybill_number}
-                  onChange={(e) =>
-                    setPaymentConfig({
-                      ...paymentConfig,
-                      mpesa_paybill: { ...paymentConfig.mpesa_paybill, paybill_number: e.target.value },
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-mono font-bold"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-slate-600 font-medium mb-1">Paybill Business Number</label>
+                  <input
+                    type="text"
+                    value={paymentConfig.mpesa_paybill.paybill_number}
+                    onChange={(e) =>
+                      setPaymentConfig({
+                        ...paymentConfig,
+                        mpesa_paybill: { ...paymentConfig.mpesa_paybill, paybill_number: e.target.value },
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-medium mb-1">Account Number</label>
+                  <input
+                    type="text"
+                    value={paymentConfig.mpesa_paybill.account_number || '500467'}
+                    onChange={(e) =>
+                      setPaymentConfig({
+                        ...paymentConfig,
+                        mpesa_paybill: { ...paymentConfig.mpesa_paybill, account_number: e.target.value },
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 font-mono font-bold"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-slate-600 font-medium mb-1">Account Reference Instructions</label>

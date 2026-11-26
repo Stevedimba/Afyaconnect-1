@@ -1808,6 +1808,12 @@ export function submitFacilityInvoicePayment(params: {
     facility_name: inv.facility_name,
     submitted_amount_kes: fromCents(amountCents),
     payment_channel: params.payment_channel,
+    payment_provider:
+      params.payment_channel === 'mpesa_paybill' || params.payment_channel === 'sasapay' ? 'SasaPay' : undefined,
+    paybill_number:
+      params.payment_channel === 'mpesa_paybill' || params.payment_channel === 'sasapay' ? '756756' : undefined,
+    paybill_account:
+      params.payment_channel === 'mpesa_paybill' || params.payment_channel === 'sasapay' ? '500467' : undefined,
     external_payment_ref: cleanRef,
     evidence_url: params.evidence_url,
     evidence_filename: params.evidence_filename,

@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-25T06:02:53.534Z",
+  "last_updated_at": "2026-11-26T03:55:11.772Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -7722,6 +7722,8 @@
       "enabled": true,
       "business_name": "Klinik Telehealth Limited",
       "paybill_number": "756756",
+      "account_number": "500467",
+      "provider": "Powered by SasaPay",
       "account_reference_instructions": "Enter Account No: 500467"
     },
     "bank_transfer": {
@@ -7866,6 +7868,115 @@
   },
   "payment_submissions": [],
   "inAppNotifications": [
+    {
+      "id": "notif-1795665311530-489",
+      "recipient_role": "superadmin",
+      "recipient_roles": [
+        "superadmin",
+        "finance_officer"
+      ],
+      "category": "action_required",
+      "title": "Consultation Payment Awaiting Verification (AC-2026-0102)",
+      "message": "Amina Hassan submitted personal_mpesa ref CONP311525 (KES 2,000) for Dr. Grace Wanjiku at QA AfyaCare Medical Clinic.",
+      "timestamp": "2026-11-26T03:55:11.530Z",
+      "read": false,
+      "action_label": "Review Pending Payments →",
+      "target_tab": "consultation_payments",
+      "reference_id": "cpay-1795665311530-189",
+      "event_key": "pay_verify:cpay-1795665311530-189",
+      "notification_type": "consultation_payment_verification",
+      "workflow_type": "payment_verification",
+      "primary_owner_role": "Finance / Super Admin",
+      "escalation_role": "Finance Oversight",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "AC-2026-0102",
+      "entity_name": "QA AfyaCare Medical Clinic · Dr. Grace Wanjiku",
+      "required_action": "Verify transaction code against payment confirmation & confirm or reject",
+      "sla_due_at": "2026-11-26T05:55:11.530Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "user-new-patient",
+          "actor_name": "Amina Hassan",
+          "actor_role": "patient",
+          "timestamp": "2026-11-26T03:55:11.530Z",
+          "details": "Verify transaction code against payment confirmation & confirm or reject"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795665311428-643",
+      "recipient_role": "intake_counsellor",
+      "recipient_roles": [
+        "intake_counsellor",
+        "intake_officer",
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-lab-001",
+      "category": "action_required",
+      "title": "Counselling Intake Request: COUN-2026-0102",
+      "message": "New counselling booking (Intake Sessions (One-off charge)) received for CL-AFY-0001. Current status: Awaiting Consent.",
+      "timestamp": "2026-11-26T03:55:11.428Z",
+      "read": false,
+      "action_label": "Open Intake Queue",
+      "target_tab": "counselling:intake",
+      "reference_id": "cbk-1795665311428-524",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0102",
+      "entity_name": "QA Nairobi Diagnostic Laboratory",
+      "sla_due_at": "2026-11-26T05:55:11.428Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-26T03:55:11.428Z",
+          "details": "Counselling Intake Request: COUN-2026-0102"
+        }
+      ]
+    },
+    {
+      "id": "notif-1795665311393-618",
+      "recipient_role": "intake_counsellor",
+      "recipient_roles": [
+        "intake_counsellor",
+        "intake_officer",
+        "clinical_counselling_manager",
+        "clinical_director"
+      ],
+      "pharmacy_id": "qa-lab-001",
+      "category": "action_required",
+      "title": "Counselling Intake Request: COUN-2026-0101",
+      "message": "New counselling booking (Intake Sessions (One-off charge)) received for CL-AFY-0001. Current status: Awaiting Intake.",
+      "timestamp": "2026-11-26T03:55:11.393Z",
+      "read": false,
+      "action_label": "Open Intake Queue",
+      "target_tab": "counselling:intake",
+      "reference_id": "cbk-1795665311386-147",
+      "notification_type": "new_clinical_task",
+      "workflow_type": "clinical_task",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "COUN-2026-0101",
+      "entity_name": "QA Nairobi Diagnostic Laboratory",
+      "sla_due_at": "2026-11-26T05:55:11.393Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "system",
+          "actor_name": "AfyaConnect Workflow",
+          "actor_role": "system",
+          "timestamp": "2026-11-26T03:55:11.393Z",
+          "details": "Counselling Intake Request: COUN-2026-0101"
+        }
+      ]
+    },
     {
       "id": "notif-1795581070368-755",
       "recipient_role": "superadmin",
@@ -9704,6 +9815,60 @@
   "clinicalRecordShares": [],
   "customerReminders": [],
   "customerNotifications": [
+    {
+      "id": "notif-appt-1795665311530",
+      "customer_id": "user-new-patient",
+      "category": "appointment",
+      "title": "Payment Verification Pending: AC-2026-0102",
+      "message": "Your booking (AC-2026-0102) with Dr. Grace Wanjiku on 2026-12-18 at 10:00 is awaiting SuperAdmin verification of payment ref CONP311525.",
+      "timestamp": "2026-11-26T03:55:11.530Z",
+      "read": false,
+      "reference_id": "APPT-1795665311530-177"
+    },
+    {
+      "id": "notif-couns-ver-1795665311492",
+      "customer_id": "user-new-patient",
+      "category": "payment",
+      "title": "Payment Verified: COUN-2026-0102",
+      "message": "Your payment (Ref SASA311460) for Intake Sessions (One-off charge) has been confirmed.",
+      "timestamp": "2026-11-26T03:55:11.492Z",
+      "read": false,
+      "reference_id": "cbk-1795665311428-524"
+    },
+    {
+      "id": "notif-couns-pay-1795665311463",
+      "customer_id": "user-new-patient",
+      "category": "payment",
+      "title": "Counselling Payment Submitted: COUN-2026-0102",
+      "message": "M-Pesa Paybill 756756 (Account 500467 · Powered by SasaPay) reference SASA311460 recorded for verification.",
+      "timestamp": "2026-11-26T03:55:11.463Z",
+      "read": false,
+      "reference_id": "cbk-1795665311428-524"
+    },
+    {
+      "id": "cust-notif-1795665311428-412",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-lab-001",
+      "type": "appointment",
+      "title": "Counselling Request Received (COUN-2026-0102)",
+      "message": "Your request for Intake Sessions (One-off charge) at QA Nairobi Diagnostic Laboratory is logged (Awaiting Consent).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795665311428-524",
+      "created_at": "2026-11-26T03:55:11.428Z"
+    },
+    {
+      "id": "cust-notif-1795665311393-652",
+      "customer_id": "user-new-patient",
+      "pharmacy_id": "qa-lab-001",
+      "type": "appointment",
+      "title": "Counselling Request Received (COUN-2026-0101)",
+      "message": "Your request for Intake Sessions (One-off charge) at QA Nairobi Diagnostic Laboratory is logged (Awaiting Intake).",
+      "is_read": false,
+      "action_tab": "consultations",
+      "related_id": "cbk-1795665311386-147",
+      "created_at": "2026-11-26T03:55:11.393Z"
+    },
     {
       "id": "notif-rev-1795411393759",
       "customer_id": "qa-cust-a",
@@ -14640,7 +14805,7 @@
       "is_activated": true,
       "completed_milestones_count": 6,
       "total_milestones_count": 16,
-      "overdue_milestones_count": 2,
+      "overdue_milestones_count": 4,
       "milestone_states": {
         "CUST_ACCOUNT_CREATED": {
           "stage_key": "CUST_ACCOUNT_CREATED",
@@ -14720,14 +14885,14 @@
           "stage_key": "CUST_POST_DELIVERY_FEEDBACK",
           "stage_order": 9,
           "title": "Post-Service CSAT / Feedback Captured",
-          "status": "pending",
+          "status": "overdue",
           "due_at": "2026-11-19T08:08:26.945Z"
         },
         "CUST_DAY7_CHECKIN": {
           "stage_key": "CUST_DAY7_CHECKIN",
           "stage_order": 10,
           "title": "Day 7 Onboarding Check-in",
-          "status": "pending",
+          "status": "overdue",
           "due_at": "2026-11-21T08:08:26.945Z"
         },
         "CUST_SECOND_ORDER_OR_CONS": {
@@ -14775,7 +14940,7 @@
       },
       "assigned_owner_team": "Customer Success",
       "created_at": "2026-11-14T08:08:26.946Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-14T08:44:42.087Z"
@@ -14790,7 +14955,7 @@
       "enrolled_at": "2026-11-04T04:50:47.519Z",
       "cohort_month": "2026-11",
       "current_stage_key": "CUST_SECOND_ORDER_OR_CONS",
-      "current_day": 12,
+      "current_day": 21,
       "journey_status": "at_risk",
       "is_activated": true,
       "completed_milestones_count": 9,
@@ -14939,7 +15104,7 @@
       },
       "assigned_owner_team": "Customer Success",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-16T09:25:38.143Z",
@@ -14956,7 +15121,7 @@
       "enrolled_at": "2026-10-14T07:13:47.267Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_FIRST_ORDER_FULFILLED",
-      "current_day": 33,
+      "current_day": 42,
       "journey_status": "at_risk",
       "is_activated": true,
       "completed_milestones_count": 10,
@@ -15142,7 +15307,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-14T08:44:42.092Z"
@@ -15158,7 +15323,7 @@
       "enrolled_at": "2026-10-15T08:19:42.244Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 32,
+      "current_day": 41,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15338,7 +15503,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15353,7 +15518,7 @@
       "enrolled_at": "2026-10-15T08:22:16.326Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 32,
+      "current_day": 41,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15533,7 +15698,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15548,7 +15713,7 @@
       "enrolled_at": "2026-10-15T08:22:20.522Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 32,
+      "current_day": 41,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15728,7 +15893,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15743,7 +15908,7 @@
       "enrolled_at": "2026-10-15T08:22:24.712Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 32,
+      "current_day": 41,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15923,7 +16088,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15938,7 +16103,7 @@
       "enrolled_at": "2026-10-15T08:23:21.230Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 32,
+      "current_day": 41,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16118,7 +16283,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.569Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16133,7 +16298,7 @@
       "enrolled_at": "2026-10-18T07:49:43.766Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 29,
+      "current_day": 38,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16314,7 +16479,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16329,7 +16494,7 @@
       "enrolled_at": "2026-10-18T07:58:57.304Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 29,
+      "current_day": 38,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16510,7 +16675,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16525,7 +16690,7 @@
       "enrolled_at": "2026-10-18T08:14:57.854Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 29,
+      "current_day": 38,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16706,7 +16871,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16721,7 +16886,7 @@
       "enrolled_at": "2026-10-18T08:21:00.433Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 29,
+      "current_day": 38,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16902,7 +17067,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16917,7 +17082,7 @@
       "enrolled_at": "2026-10-22T10:44:34.298Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 24,
+      "current_day": 34,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17098,7 +17263,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17113,7 +17278,7 @@
       "enrolled_at": "2026-10-23T09:12:26.008Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 24,
+      "current_day": 33,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17294,7 +17459,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.284Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17308,7 +17473,7 @@
       "enrolled_at": "2026-02-01T08:00:00Z",
       "cohort_month": "2026-02",
       "current_stage_key": "COUR_FIRST_DELIVERY_COMPLETED",
-      "current_day": 288,
+      "current_day": 297,
       "journey_status": "at_risk",
       "is_activated": true,
       "completed_milestones_count": 9,
@@ -17450,7 +17615,7 @@
       },
       "assigned_owner_team": "Logistics Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.285Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-16T09:25:38.143Z",
@@ -17466,7 +17631,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 46,
+      "current_day": 55,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17591,7 +17756,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.285Z",
+      "updated_at": "2026-11-26T03:55:11.571Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17605,7 +17770,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 46,
+      "current_day": 55,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17730,7 +17895,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.285Z",
+      "updated_at": "2026-11-26T03:55:11.571Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17744,7 +17909,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 46,
+      "current_day": 55,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17869,7 +18034,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.285Z",
+      "updated_at": "2026-11-26T03:55:11.571Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17883,7 +18048,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 46,
+      "current_day": 55,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -18008,7 +18173,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-16T09:26:11.285Z",
+      "updated_at": "2026-11-26T03:55:11.571Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -18022,7 +18187,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 46,
+      "current_day": 55,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -18147,7 +18312,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.950Z",
-      "updated_at": "2026-11-16T09:26:11.285Z",
+      "updated_at": "2026-11-26T03:55:11.571Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -19374,9 +19539,1326 @@
       "updated_at": "2026-11-14T08:46:30.662Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-16T18:14:06.821Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+      "current_day": 9,
+      "journey_status": "at_risk",
+      "is_activated": false,
+      "completed_milestones_count": 3,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 9,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-16T18:14:06.821Z",
+          "completed_at": "2026-11-16T18:14:06.821Z",
+          "evidence_ref": "AFPC-130",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-16T18:14:06.821Z",
+          "completed_at": "2026-11-16T18:14:06.821Z",
+          "evidence_ref": "centre-1794852846821-458",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "overdue",
+          "due_at": "2026-11-17T18:14:06.821Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "overdue",
+          "due_at": "2026-11-18T18:14:06.821Z"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "overdue",
+          "due_at": "2026-11-18T18:14:06.821Z"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "overdue",
+          "due_at": "2026-11-19T18:14:06.821Z"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-19T18:14:06.821Z",
+          "completed_at": "2026-11-16T18:14:06.821Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "overdue",
+          "due_at": "2026-11-20T18:14:06.821Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "overdue",
+          "due_at": "2026-11-21T18:14:06.821Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "overdue",
+          "due_at": "2026-11-21T18:14:06.821Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "overdue",
+          "due_at": "2026-11-22T18:14:06.821Z"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "overdue",
+          "due_at": "2026-11-23T18:14:06.821Z"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-11-26T18:14:06.821Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-11-28T18:14:06.821Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-11-30T18:14:06.821Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-16T18:14:06.821Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2026-12-31T18:14:06.821Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-15T18:14:06.821Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-01-30T18:14:06.821Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-14T18:14:06.821Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-14T18:14:06.821Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-16T18:14:06.846Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+      "current_day": 9,
+      "journey_status": "at_risk",
+      "is_activated": false,
+      "completed_milestones_count": 3,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 9,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-16T18:14:06.846Z",
+          "completed_at": "2026-11-16T18:14:06.846Z",
+          "evidence_ref": "AFPC-872",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-16T18:14:06.846Z",
+          "completed_at": "2026-11-16T18:14:06.846Z",
+          "evidence_ref": "centre-1794852846846-106",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "overdue",
+          "due_at": "2026-11-17T18:14:06.846Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "overdue",
+          "due_at": "2026-11-18T18:14:06.846Z"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "overdue",
+          "due_at": "2026-11-18T18:14:06.846Z"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "overdue",
+          "due_at": "2026-11-19T18:14:06.846Z"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-19T18:14:06.846Z",
+          "completed_at": "2026-11-16T18:14:06.846Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "overdue",
+          "due_at": "2026-11-20T18:14:06.846Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "overdue",
+          "due_at": "2026-11-21T18:14:06.846Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "overdue",
+          "due_at": "2026-11-21T18:14:06.846Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "overdue",
+          "due_at": "2026-11-22T18:14:06.846Z"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "overdue",
+          "due_at": "2026-11-23T18:14:06.846Z"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-11-26T18:14:06.846Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-11-28T18:14:06.846Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-11-30T18:14:06.846Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-16T18:14:06.846Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2026-12-31T18:14:06.846Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-15T18:14:06.846Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-01-30T18:14:06.846Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-14T18:14:06.846Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-14T18:14:06.846Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-16T18:14:06.871Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+      "current_day": 9,
+      "journey_status": "at_risk",
+      "is_activated": false,
+      "completed_milestones_count": 3,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 9,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-16T18:14:06.871Z",
+          "completed_at": "2026-11-16T18:14:06.871Z",
+          "evidence_ref": "AFYA-295",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-16T18:14:06.871Z",
+          "completed_at": "2026-11-16T18:14:06.871Z",
+          "evidence_ref": "pharmacy-1794852846871-547",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "overdue",
+          "due_at": "2026-11-17T18:14:06.871Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "overdue",
+          "due_at": "2026-11-18T18:14:06.871Z"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "overdue",
+          "due_at": "2026-11-18T18:14:06.871Z"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "overdue",
+          "due_at": "2026-11-19T18:14:06.871Z"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-19T18:14:06.871Z",
+          "completed_at": "2026-11-16T18:14:06.871Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "overdue",
+          "due_at": "2026-11-20T18:14:06.871Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "overdue",
+          "due_at": "2026-11-21T18:14:06.871Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "overdue",
+          "due_at": "2026-11-21T18:14:06.871Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "overdue",
+          "due_at": "2026-11-22T18:14:06.871Z"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "overdue",
+          "due_at": "2026-11-23T18:14:06.871Z"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-11-26T18:14:06.871Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-11-28T18:14:06.871Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-11-30T18:14:06.871Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-16T18:14:06.871Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2026-12-31T18:14:06.871Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-15T18:14:06.871Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-01-30T18:14:06.871Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-14T18:14:06.871Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-14T18:14:06.871Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-qa-clinic-001",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-clinic-001",
+      "participant_name": "QA AfyaCare Medical Clinic",
+      "pharmacy_id": "qa-clinic-001",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-23T05:20:08.671Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_APPROVED_LIVE",
+      "current_day": 2,
+      "journey_status": "at_risk",
+      "is_activated": false,
+      "completed_milestones_count": 8,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 1,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-23T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-23T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "qa-clinic-001",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "overdue",
+          "due_at": "2026-11-24T05:20:08.671Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "completed",
+          "due_at": "2026-11-25T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "completed",
+          "due_at": "2026-11-25T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "completed",
+          "due_at": "2026-11-26T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "Platform Merchant Terms",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-26T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "pending",
+          "due_at": "2026-11-27T05:20:08.671Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "pending",
+          "due_at": "2026-11-28T05:20:08.671Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "pending",
+          "due_at": "2026-11-28T05:20:08.671Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "completed",
+          "due_at": "2026-11-29T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "Operational readiness",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "completed",
+          "due_at": "2026-11-30T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-12-03T05:20:08.671Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-12-05T05:20:08.671Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-12-07T05:20:08.671Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-23T05:20:08.671Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2027-01-07T05:20:08.671Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-22T05:20:08.671Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-02-06T05:20:08.671Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-21T05:20:08.671Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-21T05:20:08.671Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-qa-lab-001",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-lab-001",
+      "participant_name": "QA Nairobi Diagnostic Laboratory",
+      "pharmacy_id": "qa-lab-001",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-23T05:20:08.671Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_APPROVED_LIVE",
+      "current_day": 2,
+      "journey_status": "at_risk",
+      "is_activated": false,
+      "completed_milestones_count": 8,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 1,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-23T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-23T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "qa-lab-001",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "overdue",
+          "due_at": "2026-11-24T05:20:08.671Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "completed",
+          "due_at": "2026-11-25T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "completed",
+          "due_at": "2026-11-25T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "completed",
+          "due_at": "2026-11-26T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "Platform Merchant Terms",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-26T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "pending",
+          "due_at": "2026-11-27T05:20:08.671Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "pending",
+          "due_at": "2026-11-28T05:20:08.671Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "pending",
+          "due_at": "2026-11-28T05:20:08.671Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "completed",
+          "due_at": "2026-11-29T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "Operational readiness",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "completed",
+          "due_at": "2026-11-30T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-12-03T05:20:08.671Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-12-05T05:20:08.671Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-12-07T05:20:08.671Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-23T05:20:08.671Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2027-01-07T05:20:08.671Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-22T05:20:08.671Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-02-06T05:20:08.671Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-21T05:20:08.671Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-21T05:20:08.671Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-qa-spec-001",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-spec-001",
+      "participant_name": "QA Karen Cardiology Specialist Hospital",
+      "pharmacy_id": "qa-spec-001",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-23T05:20:08.671Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_APPROVED_LIVE",
+      "current_day": 2,
+      "journey_status": "at_risk",
+      "is_activated": false,
+      "completed_milestones_count": 8,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 1,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-23T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-23T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "qa-spec-001",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "overdue",
+          "due_at": "2026-11-24T05:20:08.671Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "completed",
+          "due_at": "2026-11-25T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "completed",
+          "due_at": "2026-11-25T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "completed",
+          "due_at": "2026-11-26T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "Platform Merchant Terms",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-26T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "pending",
+          "due_at": "2026-11-27T05:20:08.671Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "pending",
+          "due_at": "2026-11-28T05:20:08.671Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "pending",
+          "due_at": "2026-11-28T05:20:08.671Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "completed",
+          "due_at": "2026-11-29T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "evidence_ref": "Operational readiness",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "completed",
+          "due_at": "2026-11-30T05:20:08.671Z",
+          "completed_at": "2026-11-23T05:20:08.671Z",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-12-03T05:20:08.671Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-12-05T05:20:08.671Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-12-07T05:20:08.671Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-23T05:20:08.671Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2027-01-07T05:20:08.671Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-22T05:20:08.671Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-02-06T05:20:08.671Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-21T05:20:08.671Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-21T05:20:08.671Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-pharmacy-centre-1795581070334-268",
+      "journey_id": "jdef-pharmacy-90d",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1795581070334-268",
+      "participant_name": "QA Pona Verify Clinic",
+      "pharmacy_id": "centre-1795581070334-268",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-25T04:31:10.334Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+      "current_day": 0,
+      "journey_status": "in_progress",
+      "is_activated": false,
+      "completed_milestones_count": 3,
+      "total_milestones_count": 21,
+      "overdue_milestones_count": 0,
+      "milestone_states": {
+        "PHARM_LEAD_CAPTURED": {
+          "stage_key": "PHARM_LEAD_CAPTURED",
+          "stage_order": 1,
+          "title": "Merchant Lead / Inquiry Captured",
+          "status": "completed",
+          "due_at": "2026-11-25T04:31:10.334Z",
+          "completed_at": "2026-11-25T04:31:10.334Z",
+          "evidence_ref": "AFPC-792",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_ACCOUNT_CREATED": {
+          "stage_key": "PHARM_ACCOUNT_CREATED",
+          "stage_order": 2,
+          "title": "Facility Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-25T04:31:10.334Z",
+          "completed_at": "2026-11-25T04:31:10.334Z",
+          "evidence_ref": "centre-1795581070334-268",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_COMPLIANCE_SUBMITTED": {
+          "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
+          "stage_order": 3,
+          "title": "Compliance & KYC Dossier Submitted",
+          "status": "pending",
+          "due_at": "2026-11-26T04:31:10.334Z"
+        },
+        "PHARM_PPB_LICENSE_VERIFIED": {
+          "stage_key": "PHARM_PPB_LICENSE_VERIFIED",
+          "stage_order": 4,
+          "title": "PPB Premise License Verified",
+          "status": "pending",
+          "due_at": "2026-11-27T04:31:10.334Z"
+        },
+        "PHARM_SUPERINTENDENT_VERIFIED": {
+          "stage_key": "PHARM_SUPERINTENDENT_VERIFIED",
+          "stage_order": 5,
+          "title": "Superintendent Pharmacist Verified",
+          "status": "pending",
+          "due_at": "2026-11-27T04:31:10.334Z"
+        },
+        "PHARM_AGREEMENT_ACCEPTED": {
+          "stage_key": "PHARM_AGREEMENT_ACCEPTED",
+          "stage_order": 6,
+          "title": "Commercial & Legal Agreement Accepted",
+          "status": "pending",
+          "due_at": "2026-11-28T04:31:10.334Z"
+        },
+        "PHARM_BRANCH_PROFILE_SETUP": {
+          "stage_key": "PHARM_BRANCH_PROFILE_SETUP",
+          "stage_order": 7,
+          "title": "Branch Locations & Hours Configured",
+          "status": "completed",
+          "due_at": "2026-11-28T04:31:10.334Z",
+          "completed_at": "2026-11-25T04:31:10.334Z",
+          "evidence_ref": "1 branch(es)",
+          "completed_by": "System Evidence Engine"
+        },
+        "PHARM_PAYMENT_SETTLEMENT_CONFIGURED": {
+          "stage_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+          "stage_order": 8,
+          "title": "M-Pesa / SasaPay Settlement Verified",
+          "status": "pending",
+          "due_at": "2026-11-29T04:31:10.334Z"
+        },
+        "PHARM_CATALOGUE_UPLOADED": {
+          "stage_key": "PHARM_CATALOGUE_UPLOADED",
+          "stage_order": 9,
+          "title": "Inventory & Pricing Catalogue Uploaded",
+          "status": "pending",
+          "due_at": "2026-11-30T04:31:10.334Z"
+        },
+        "PHARM_DELIVERY_ZONE_SET": {
+          "stage_key": "PHARM_DELIVERY_ZONE_SET",
+          "stage_order": 10,
+          "title": "Delivery Radius & Fees Configured",
+          "status": "pending",
+          "due_at": "2026-11-30T04:31:10.334Z"
+        },
+        "PHARM_TEST_ORDER_PASSED": {
+          "stage_key": "PHARM_TEST_ORDER_PASSED",
+          "stage_order": 11,
+          "title": "Operational Readiness & Quotation Drill",
+          "status": "pending",
+          "due_at": "2026-12-01T04:31:10.334Z"
+        },
+        "PHARM_APPROVED_LIVE": {
+          "stage_key": "PHARM_APPROVED_LIVE",
+          "stage_order": 12,
+          "title": "SuperAdmin Approved & Storefront Live",
+          "status": "pending",
+          "due_at": "2026-12-02T04:31:10.334Z"
+        },
+        "PHARM_FIRST_ORDER_RECEIVED": {
+          "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
+          "stage_order": 13,
+          "title": "First Live Order / Ticket Received",
+          "status": "pending",
+          "due_at": "2026-12-05T04:31:10.334Z"
+        },
+        "PHARM_FIRST_ORDER_FULFILLED": {
+          "stage_key": "PHARM_FIRST_ORDER_FULFILLED",
+          "stage_order": 14,
+          "title": "First Order Fulfilled (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-12-07T04:31:10.334Z"
+        },
+        "PHARM_WEEK2_SLA_REVIEW": {
+          "stage_key": "PHARM_WEEK2_SLA_REVIEW",
+          "stage_order": 15,
+          "title": "Week 2 Quotation & Turnaround SLA Check",
+          "status": "pending",
+          "due_at": "2026-12-09T04:31:10.334Z"
+        },
+        "PHARM_DAY30_GROWTH_REVIEW": {
+          "stage_key": "PHARM_DAY30_GROWTH_REVIEW",
+          "stage_order": 16,
+          "title": "Day 30 Commercial Growth Check-in",
+          "status": "pending",
+          "due_at": "2026-12-25T04:31:10.334Z"
+        },
+        "PHARM_DAY45_CATALOGUE_OPT": {
+          "stage_key": "PHARM_DAY45_CATALOGUE_OPT",
+          "stage_order": 17,
+          "title": "Day 45 Stock & Return Quality Audit",
+          "status": "pending",
+          "due_at": "2027-01-09T04:31:10.334Z"
+        },
+        "PHARM_DAY60_RETENTION_REVIEW": {
+          "stage_key": "PHARM_DAY60_RETENTION_REVIEW",
+          "stage_order": 18,
+          "title": "Day 60 Repeat Customer & GMV Review",
+          "status": "pending",
+          "due_at": "2027-01-24T04:31:10.334Z"
+        },
+        "PHARM_DAY75_EXPANSION_CHECK": {
+          "stage_key": "PHARM_DAY75_EXPANSION_CHECK",
+          "stage_order": 19,
+          "title": "Day 75 Multi-Branch / Upgrade Assessment",
+          "status": "pending",
+          "due_at": "2027-02-08T04:31:10.334Z"
+        },
+        "PHARM_DAY90_QBR": {
+          "stage_key": "PHARM_DAY90_QBR",
+          "stage_order": 20,
+          "title": "Day 90 Executive Quarterly Business Review",
+          "status": "pending",
+          "due_at": "2027-02-23T04:31:10.334Z"
+        },
+        "PHARM_RENEWAL_ADVOCACY": {
+          "stage_key": "PHARM_RENEWAL_ADVOCACY",
+          "stage_order": 21,
+          "title": "Subscription Renewal & Partner Referral",
+          "status": "pending",
+          "due_at": "2027-02-23T04:31:10.334Z"
+        }
+      },
+      "assigned_owner_team": "Pharmacy Operations",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.570Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null
     }
   ],
   "journeyEvents": [
+    {
+      "id": "jevt-1795665311568-7383",
+      "event_key": "hcp-appt-APPT-1795665311530-177",
+      "participant_type": "healthcare_professional",
+      "participant_id": "qa-prof-doc-1",
+      "event_type": "hcp.first_consultation_booked",
+      "source_system": "multi_facility_booking",
+      "source_record_id": "APPT-1795665311530-177",
+      "milestone_key_matched": "HCP_FIRST_CONSULTATION_BOOKED",
+      "metadata": {
+        "mode": "video",
+        "fee_kes": 2000,
+        "facility_id": "qa-clinic-001"
+      },
+      "occurred_at": "2026-11-26T03:55:11.567Z",
+      "processed_at": "2026-11-26T03:55:11.567Z"
+    },
     {
       "id": "jevt-1794821171284-6833",
       "event_key": "cust-pay-ORD-2026-124639",
@@ -19610,6 +21092,708 @@
     }
   ],
   "onboardingTasks": [
+    {
+      "id": "task-auto-pharmacy-qa-spec-001-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-11566-457",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-spec-001",
+      "participant_name": "QA Karen Cardiology Specialist Hospital",
+      "pharmacy_id": "qa-spec-001",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA Karen Cardiology Specialist Hospital (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-qa-lab-001-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-11566-167",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-lab-001",
+      "participant_name": "QA Nairobi Diagnostic Laboratory",
+      "pharmacy_id": "qa-lab-001",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA Nairobi Diagnostic Laboratory (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-qa-clinic-001-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-11566-589",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-clinic-001",
+      "participant_name": "QA AfyaCare Medical Clinic",
+      "pharmacy_id": "qa-clinic-001",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA AfyaCare Medical Clinic (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_APPROVED_LIVE",
+      "task_code": "TSK-11566-459",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_APPROVED_LIVE",
+      "title": "Overdue Milestone: SuperAdmin Approved & Storefront Live",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 7 target for \"SuperAdmin Approved & Storefront Live\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "SuperAdmin",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_TEST_ORDER_PASSED",
+      "task_code": "TSK-11566-893",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_TEST_ORDER_PASSED",
+      "title": "Overdue Milestone: Operational Readiness & Quotation Drill",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 6 target for \"Operational Readiness & Quotation Drill\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_DELIVERY_ZONE_SET",
+      "task_code": "TSK-11566-376",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_DELIVERY_ZONE_SET",
+      "title": "Overdue Milestone: Delivery Radius & Fees Configured",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 5 target for \"Delivery Radius & Fees Configured\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Logistics Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_CATALOGUE_UPLOADED",
+      "task_code": "TSK-11566-245",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_CATALOGUE_UPLOADED",
+      "title": "Overdue Milestone: Inventory & Pricing Catalogue Uploaded",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 5 target for \"Inventory & Pricing Catalogue Uploaded\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+      "task_code": "TSK-11566-302",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+      "title": "Overdue Milestone: M-Pesa / SasaPay Settlement Verified",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 4 target for \"M-Pesa / SasaPay Settlement Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Finance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_AGREEMENT_ACCEPTED",
+      "task_code": "TSK-11566-240",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_AGREEMENT_ACCEPTED",
+      "title": "Overdue Milestone: Commercial & Legal Agreement Accepted",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 3 target for \"Commercial & Legal Agreement Accepted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Business Development",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_SUPERINTENDENT_VERIFIED",
+      "task_code": "TSK-11566-237",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_SUPERINTENDENT_VERIFIED",
+      "title": "Overdue Milestone: Superintendent Pharmacist Verified",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 2 target for \"Superintendent Pharmacist Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Clinical Governance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_PPB_LICENSE_VERIFIED",
+      "task_code": "TSK-11566-572",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_PPB_LICENSE_VERIFIED",
+      "title": "Overdue Milestone: PPB Premise License Verified",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 2 target for \"PPB Premise License Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Clinical Governance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-11566-670",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.566Z",
+      "updated_at": "2026-11-26T03:55:11.566Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_APPROVED_LIVE",
+      "task_code": "TSK-11566-527",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_APPROVED_LIVE",
+      "title": "Overdue Milestone: SuperAdmin Approved & Storefront Live",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 7 target for \"SuperAdmin Approved & Storefront Live\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "SuperAdmin",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_TEST_ORDER_PASSED",
+      "task_code": "TSK-11566-868",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_TEST_ORDER_PASSED",
+      "title": "Overdue Milestone: Operational Readiness & Quotation Drill",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 6 target for \"Operational Readiness & Quotation Drill\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.566Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_DELIVERY_ZONE_SET",
+      "task_code": "TSK-11565-374",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_DELIVERY_ZONE_SET",
+      "title": "Overdue Milestone: Delivery Radius & Fees Configured",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 5 target for \"Delivery Radius & Fees Configured\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Logistics Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_CATALOGUE_UPLOADED",
+      "task_code": "TSK-11565-411",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_CATALOGUE_UPLOADED",
+      "title": "Overdue Milestone: Inventory & Pricing Catalogue Uploaded",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 5 target for \"Inventory & Pricing Catalogue Uploaded\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+      "task_code": "TSK-11565-838",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+      "title": "Overdue Milestone: M-Pesa / SasaPay Settlement Verified",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 4 target for \"M-Pesa / SasaPay Settlement Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Finance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_AGREEMENT_ACCEPTED",
+      "task_code": "TSK-11565-974",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_AGREEMENT_ACCEPTED",
+      "title": "Overdue Milestone: Commercial & Legal Agreement Accepted",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 3 target for \"Commercial & Legal Agreement Accepted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Business Development",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_SUPERINTENDENT_VERIFIED",
+      "task_code": "TSK-11565-402",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_SUPERINTENDENT_VERIFIED",
+      "title": "Overdue Milestone: Superintendent Pharmacist Verified",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 2 target for \"Superintendent Pharmacist Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Clinical Governance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_PPB_LICENSE_VERIFIED",
+      "task_code": "TSK-11565-943",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_PPB_LICENSE_VERIFIED",
+      "title": "Overdue Milestone: PPB Premise License Verified",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 2 target for \"PPB Premise License Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Clinical Governance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-11565-674",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_APPROVED_LIVE",
+      "task_code": "TSK-11565-472",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_APPROVED_LIVE",
+      "title": "Overdue Milestone: SuperAdmin Approved & Storefront Live",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 7 target for \"SuperAdmin Approved & Storefront Live\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "SuperAdmin",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_TEST_ORDER_PASSED",
+      "task_code": "TSK-11565-357",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_TEST_ORDER_PASSED",
+      "title": "Overdue Milestone: Operational Readiness & Quotation Drill",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 6 target for \"Operational Readiness & Quotation Drill\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_DELIVERY_ZONE_SET",
+      "task_code": "TSK-11565-297",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_DELIVERY_ZONE_SET",
+      "title": "Overdue Milestone: Delivery Radius & Fees Configured",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 5 target for \"Delivery Radius & Fees Configured\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Logistics Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_CATALOGUE_UPLOADED",
+      "task_code": "TSK-11565-613",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_CATALOGUE_UPLOADED",
+      "title": "Overdue Milestone: Inventory & Pricing Catalogue Uploaded",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 5 target for \"Inventory & Pricing Catalogue Uploaded\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+      "task_code": "TSK-11565-615",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_PAYMENT_SETTLEMENT_CONFIGURED",
+      "title": "Overdue Milestone: M-Pesa / SasaPay Settlement Verified",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 4 target for \"M-Pesa / SasaPay Settlement Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Finance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_AGREEMENT_ACCEPTED",
+      "task_code": "TSK-11565-801",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_AGREEMENT_ACCEPTED",
+      "title": "Overdue Milestone: Commercial & Legal Agreement Accepted",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 3 target for \"Commercial & Legal Agreement Accepted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Business Development",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_SUPERINTENDENT_VERIFIED",
+      "task_code": "TSK-11565-678",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_SUPERINTENDENT_VERIFIED",
+      "title": "Overdue Milestone: Superintendent Pharmacist Verified",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 2 target for \"Superintendent Pharmacist Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Clinical Governance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_PPB_LICENSE_VERIFIED",
+      "task_code": "TSK-11565-662",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_PPB_LICENSE_VERIFIED",
+      "title": "Overdue Milestone: PPB Premise License Verified",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 2 target for \"PPB Premise License Verified\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Clinical Governance",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-11565-208",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.565Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.565Z",
+      "updated_at": "2026-11-26T03:55:11.565Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-customer-patient-001-CUST_DAY7_CHECKIN",
+      "task_code": "TSK-11561-586",
+      "participant_type": "customer",
+      "participant_id": "patient-001",
+      "participant_name": "Amina Hassan",
+      "journey_id": "jdef-customer-90d",
+      "milestone_key": "CUST_DAY7_CHECKIN",
+      "title": "Overdue Milestone: Day 7 Onboarding Check-in",
+      "description": "Amina Hassan (customer) exceeded Day 7 target for \"Day 7 Onboarding Check-in\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Customer Success",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.561Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.561Z",
+      "updated_at": "2026-11-26T03:55:11.561Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-customer-patient-001-CUST_POST_DELIVERY_FEEDBACK",
+      "task_code": "TSK-11561-561",
+      "participant_type": "customer",
+      "participant_id": "patient-001",
+      "participant_name": "Amina Hassan",
+      "journey_id": "jdef-customer-90d",
+      "milestone_key": "CUST_POST_DELIVERY_FEEDBACK",
+      "title": "Overdue Milestone: Post-Service CSAT / Feedback Captured",
+      "description": "Amina Hassan (customer) exceeded Day 5 target for \"Post-Service CSAT / Feedback Captured\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Customer Success",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-28T03:55:11.561Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-26T03:55:11.561Z",
+      "updated_at": "2026-11-26T03:55:11.561Z",
+      "deleted_at": null
+    },
     {
       "id": "task-auto-customer-patient-001-CUST_PROFILE_COMPLETED",
       "task_code": "TSK-38158-312",
@@ -22602,8 +24786,8 @@
       "participant_type": "customer",
       "participant_id": "patient-001",
       "participant_name": "Amina Hassan",
-      "score": 59.3,
-      "previous_score": 59.3,
+      "score": 53.8,
+      "previous_score": 53.8,
       "score_delta": 0,
       "band": "At Risk",
       "dimensions": [
@@ -22635,9 +24819,9 @@
           "key": "responsiveness",
           "label": "Responsiveness & SLA Compliance",
           "weight_pct": 15,
-          "score": 54,
+          "score": 25,
           "available": true,
-          "rationale": "2 overdue onboarding milestone(s)."
+          "rationale": "4 overdue onboarding milestone(s)."
         },
         {
           "key": "retention",
@@ -22645,31 +24829,31 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 32 day(s) ago."
+          "rationale": "Last real platform activity 41 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "2 overdue milestone(s)",
-        "Inactive for 32 days"
+        "4 overdue milestone(s)",
+        "Inactive for 41 days"
       ],
       "recommended_actions": [
         "Resolve overdue onboarding checklist items via assigned owner team.",
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Customer Success",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-customer-CUST-2026-6763",
       "participant_type": "customer",
       "participant_id": "CUST-2026-6763",
       "participant_name": "Faith Wanjiru",
-      "score": 82.6,
-      "previous_score": 82.6,
+      "score": 80.1,
+      "previous_score": 80.1,
       "score_delta": 0,
       "band": "Healthy",
       "dimensions": [
@@ -22679,7 +24863,7 @@
           "weight_pct": 30,
           "score": 95,
           "available": true,
-          "rationale": "3 completed service(s) across 7 total activity record(s)."
+          "rationale": "6 completed service(s) across 8 total activity record(s)."
         },
         {
           "key": "engagement",
@@ -22709,9 +24893,9 @@
           "key": "retention",
           "label": "Recency & Cohort Retention",
           "weight_pct": 15,
-          "score": 95,
+          "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 0 day(s) ago."
+          "rationale": "Last real platform activity 9 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -22724,8 +24908,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Customer Success",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1791962027266-876",
@@ -22743,7 +24927,7 @@
           "weight_pct": 30,
           "score": 95,
           "available": true,
-          "rationale": "3 completed service(s) across 7 total activity record(s)."
+          "rationale": "6 completed service(s) across 14 total activity record(s)."
         },
         {
           "key": "engagement",
@@ -22775,7 +24959,7 @@
           "weight_pct": 15,
           "score": 95,
           "available": true,
-          "rationale": "Last real platform activity 0 day(s) ago."
+          "rationale": "Last real platform activity 2 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -22788,8 +24972,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052382244-166",
@@ -22839,16 +25023,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 32 day(s) ago."
+          "rationale": "Last real platform activity 41 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 32",
+        "Not yet activated at Day 41",
         "7 overdue milestone(s)",
-        "Inactive for 32 days"
+        "Inactive for 41 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -22856,8 +25040,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052536325-925",
@@ -22907,16 +25091,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 32 day(s) ago."
+          "rationale": "Last real platform activity 41 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 32",
+        "Not yet activated at Day 41",
         "7 overdue milestone(s)",
-        "Inactive for 32 days"
+        "Inactive for 41 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -22924,8 +25108,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052540522-726",
@@ -22975,16 +25159,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 32 day(s) ago."
+          "rationale": "Last real platform activity 41 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 32",
+        "Not yet activated at Day 41",
         "7 overdue milestone(s)",
-        "Inactive for 32 days"
+        "Inactive for 41 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -22992,8 +25176,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052544712-941",
@@ -23043,16 +25227,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 32 day(s) ago."
+          "rationale": "Last real platform activity 41 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 32",
+        "Not yet activated at Day 41",
         "7 overdue milestone(s)",
-        "Inactive for 32 days"
+        "Inactive for 41 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -23060,8 +25244,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-26T03:55:11.569Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052601229-290",
@@ -23111,16 +25295,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 32 day(s) ago."
+          "rationale": "Last real platform activity 41 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 32",
+        "Not yet activated at Day 41",
         "7 overdue milestone(s)",
-        "Inactive for 32 days"
+        "Inactive for 41 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -23128,8 +25312,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792309783765-804",
@@ -23179,23 +25363,25 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 29 day(s) ago."
+          "rationale": "Last real platform activity 38 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 29",
-        "7 overdue milestone(s)"
+        "Not yet activated at Day 38",
+        "7 overdue milestone(s)",
+        "Inactive for 38 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
-        "Resolve overdue onboarding checklist items via assigned owner team."
+        "Resolve overdue onboarding checklist items via assigned owner team.",
+        "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792310337303-173",
@@ -23245,23 +25431,25 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 29 day(s) ago."
+          "rationale": "Last real platform activity 38 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 29",
-        "7 overdue milestone(s)"
+        "Not yet activated at Day 38",
+        "7 overdue milestone(s)",
+        "Inactive for 38 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
-        "Resolve overdue onboarding checklist items via assigned owner team."
+        "Resolve overdue onboarding checklist items via assigned owner team.",
+        "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792311297854-704",
@@ -23311,23 +25499,25 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 29 day(s) ago."
+          "rationale": "Last real platform activity 38 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 29",
-        "7 overdue milestone(s)"
+        "Not yet activated at Day 38",
+        "7 overdue milestone(s)",
+        "Inactive for 38 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
-        "Resolve overdue onboarding checklist items via assigned owner team."
+        "Resolve overdue onboarding checklist items via assigned owner team.",
+        "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792311660432-792",
@@ -23377,23 +25567,25 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 29 day(s) ago."
+          "rationale": "Last real platform activity 38 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 29",
-        "7 overdue milestone(s)"
+        "Not yet activated at Day 38",
+        "7 overdue milestone(s)",
+        "Inactive for 38 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
-        "Resolve overdue onboarding checklist items via assigned owner team."
+        "Resolve overdue onboarding checklist items via assigned owner team.",
+        "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792665874298-256",
@@ -23443,31 +25635,33 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 24 day(s) ago."
+          "rationale": "Last real platform activity 34 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 24",
-        "7 overdue milestone(s)"
+        "Not yet activated at Day 34",
+        "7 overdue milestone(s)",
+        "Inactive for 34 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
-        "Resolve overdue onboarding checklist items via assigned owner team."
+        "Resolve overdue onboarding checklist items via assigned owner team.",
+        "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.284Z",
-      "updated_at": "2026-11-16T09:26:11.284Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792746746008-932",
       "participant_type": "pharmacy",
       "participant_id": "pharmacy-1792746746008-932",
       "participant_name": "Nature pharmacy",
-      "score": 59.6,
-      "previous_score": 59.6,
+      "score": 57.2,
+      "previous_score": 57.2,
       "score_delta": 0,
       "band": "At Risk",
       "dimensions": [
@@ -23507,16 +25701,16 @@
           "key": "retention",
           "label": "Recency & Cohort Retention",
           "weight_pct": 15,
-          "score": 95,
+          "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 5 day(s) ago."
+          "rationale": "Last real platform activity 14 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 24",
+        "Not yet activated at Day 33",
         "7 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -23524,8 +25718,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     },
     {
       "id": "hs-courier-CR-1048",
@@ -23575,7 +25769,7 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 8 day(s) ago."
+          "rationale": "Last real platform activity 17 day(s) ago."
         }
       ],
       "missing_dimensions": [],
@@ -23586,8 +25780,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Logistics Operations",
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-26T03:55:11.571Z"
     },
     {
       "id": "hs-healthcare_professional-prof-dr-kamau",
@@ -23644,7 +25838,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 46",
+        "Not yet activated at Day 55",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -23659,8 +25853,8 @@
         "patient_rating": 4.9,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-26T03:55:11.571Z"
     },
     {
       "id": "hs-healthcare_professional-prof-pharm-amina",
@@ -23717,7 +25911,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 46",
+        "Not yet activated at Day 55",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -23732,8 +25926,8 @@
         "patient_rating": 4.95,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-26T03:55:11.571Z"
     },
     {
       "id": "hs-healthcare_professional-prof-co-otieno",
@@ -23790,7 +25984,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 46",
+        "Not yet activated at Day 55",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -23805,8 +25999,8 @@
         "patient_rating": 4.8,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-26T03:55:11.571Z"
     },
     {
       "id": "hs-healthcare_professional-prof-psy-wanjiku",
@@ -23863,7 +26057,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 46",
+        "Not yet activated at Day 55",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -23878,8 +26072,8 @@
         "patient_rating": 4.9,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-26T03:55:11.571Z"
     },
     {
       "id": "hs-healthcare_professional-prof-nutr-hassan",
@@ -23936,7 +26130,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 46",
+        "Not yet activated at Day 55",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -23951,8 +26145,8 @@
         "patient_rating": 4.88,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-16T09:26:11.285Z",
-      "updated_at": "2026-11-16T09:26:11.285Z"
+      "calculated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-26T03:55:11.571Z"
     },
     {
       "id": "hs-courier-CR-7075",
@@ -24433,6 +26627,463 @@
       "assigned_owner_team": "Logistics Operations",
       "calculated_at": "2026-11-14T08:46:30.662Z",
       "updated_at": "2026-11-14T08:46:30.662Z"
+    },
+    {
+      "id": "hs-pharmacy-centre-1794852846821-458",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "score": 53.3,
+      "previous_score": 53.3,
+      "score_delta": 0,
+      "band": "At Risk",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": null,
+          "available": false,
+          "rationale": "No activity recorded yet — treated neutrally."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 53,
+          "available": true,
+          "rationale": "3/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": 25,
+          "available": true,
+          "rationale": "9 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 82,
+          "available": true,
+          "rationale": "Last real platform activity 9 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Core Activity & Activation",
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "Not yet activated at Day 9",
+        "9 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Trigger guided activation outreach or check verification blockers.",
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
+    },
+    {
+      "id": "hs-pharmacy-centre-1794852846846-106",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "score": 53.3,
+      "previous_score": 53.3,
+      "score_delta": 0,
+      "band": "At Risk",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": null,
+          "available": false,
+          "rationale": "No activity recorded yet — treated neutrally."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 53,
+          "available": true,
+          "rationale": "3/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": 25,
+          "available": true,
+          "rationale": "9 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 82,
+          "available": true,
+          "rationale": "Last real platform activity 9 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Core Activity & Activation",
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "Not yet activated at Day 9",
+        "9 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Trigger guided activation outreach or check verification blockers.",
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
+    },
+    {
+      "id": "hs-pharmacy-pharmacy-1794852846871-547",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "score": 53.3,
+      "previous_score": 53.3,
+      "score_delta": 0,
+      "band": "At Risk",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": null,
+          "available": false,
+          "rationale": "No activity recorded yet — treated neutrally."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 53,
+          "available": true,
+          "rationale": "3/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": 25,
+          "available": true,
+          "rationale": "9 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 82,
+          "available": true,
+          "rationale": "Last real platform activity 9 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Core Activity & Activation",
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "Not yet activated at Day 9",
+        "9 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Trigger guided activation outreach or check verification blockers.",
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
+    },
+    {
+      "id": "hs-pharmacy-qa-clinic-001",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-clinic-001",
+      "participant_name": "QA AfyaCare Medical Clinic",
+      "score": 68.4,
+      "previous_score": 68.4,
+      "score_delta": 0,
+      "band": "Watch",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": 55,
+          "available": true,
+          "rationale": "0 completed service(s) across 0 total activity record(s)."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 66,
+          "available": true,
+          "rationale": "8/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": 72,
+          "available": true,
+          "rationale": "1 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 95,
+          "available": true,
+          "rationale": "Last real platform activity 2 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "1 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
+    },
+    {
+      "id": "hs-pharmacy-qa-lab-001",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-lab-001",
+      "participant_name": "QA Nairobi Diagnostic Laboratory",
+      "score": 68.4,
+      "previous_score": 68.4,
+      "score_delta": 0,
+      "band": "Watch",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": 55,
+          "available": true,
+          "rationale": "0 completed service(s) across 0 total activity record(s)."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 66,
+          "available": true,
+          "rationale": "8/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": 72,
+          "available": true,
+          "rationale": "1 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 95,
+          "available": true,
+          "rationale": "Last real platform activity 2 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "1 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
+    },
+    {
+      "id": "hs-pharmacy-qa-spec-001",
+      "participant_type": "pharmacy",
+      "participant_id": "qa-spec-001",
+      "participant_name": "QA Karen Cardiology Specialist Hospital",
+      "score": 68.4,
+      "previous_score": 68.4,
+      "score_delta": 0,
+      "band": "Watch",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": 55,
+          "available": true,
+          "rationale": "0 completed service(s) across 0 total activity record(s)."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 66,
+          "available": true,
+          "rationale": "8/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": 72,
+          "available": true,
+          "rationale": "1 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 95,
+          "available": true,
+          "rationale": "Last real platform activity 2 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "1 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
+    },
+    {
+      "id": "hs-pharmacy-centre-1795581070334-268",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1795581070334-268",
+      "participant_name": "QA Pona Verify Clinic",
+      "score": 71,
+      "previous_score": 71,
+      "score_delta": 0,
+      "band": "Watch",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": null,
+          "available": false,
+          "rationale": "No activity recorded yet — treated neutrally."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 53,
+          "available": true,
+          "rationale": "3/21 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
+          "score": null,
+          "available": false,
+          "rationale": "No SLA breaches recorded — treated neutrally."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 95,
+          "available": true,
+          "rationale": "Last real platform activity 0 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Core Activity & Activation",
+        "Service Quality & Complaints",
+        "Responsiveness & SLA Compliance"
+      ],
+      "risk_flags": [],
+      "recommended_actions": [
+        "Continue scheduled Day-30/60/90 lifecycle progression."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-26T03:55:11.570Z"
     }
   ],
   "growthHealthWeightConfigs": [
@@ -24922,6 +27573,44 @@
   "professionalAvailability": [],
   "consultationAppointments": [
     {
+      "id": "APPT-1795665311530-177",
+      "appointment_number": "AC-2026-0102",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "facility_address": "Upper Hill Medical Suites, Nairobi",
+      "facility_county": "Nairobi",
+      "professional_id": "qa-prof-doc-1",
+      "professional_name": "Dr. Grace Wanjiku",
+      "professional_category": "Medical Doctor (GP)",
+      "professional_reg_number": "A88421",
+      "service_name": "Medical Doctor (GP) Consultation",
+      "customer_id": "user-new-patient",
+      "customer_name": "Amina Hassan",
+      "customer_phone": "+254 711 222 333",
+      "customer_email": "new.patient@afyacare.co.ke",
+      "consultation_mode": "video",
+      "scheduled_date": "2026-12-18",
+      "scheduled_time": "10:00",
+      "duration_minutes": 30,
+      "fee_kes": 2000,
+      "gross_fee_kes": 2000,
+      "payment_method": "personal_mpesa",
+      "corporate_covered_kes": 0,
+      "customer_copay_kes": 2000,
+      "payment_status": "pending_verification",
+      "payment_reference": "CONP311525",
+      "payment_provider": "SasaPay",
+      "paybill_number": "756756",
+      "paybill_account": "500467",
+      "payment_submission_id": "cpay-1795665311530-189",
+      "reservation_expires_at": "2026-11-26T05:55:11.530Z",
+      "status": "pending_payment_verification",
+      "reason_notes": "",
+      "video_link_history": [],
+      "created_at": "2026-11-26T03:55:11.530Z",
+      "updated_at": "2026-11-26T03:55:11.530Z"
+    },
+    {
       "id": "qa-appt-1",
       "appointment_number": "APT-QA-2026-001",
       "facility_id": "qa-clinic-001",
@@ -24973,8 +27662,37 @@
       ]
     }
   ],
-  "consultationSessions": [],
-  "consultationMessages": [],
+  "consultationSessions": [
+    {
+      "id": "SESS-1795665311530",
+      "appointment_id": "APPT-1795665311530-177",
+      "facility_id": "qa-clinic-001",
+      "professional_id": "qa-prof-doc-1",
+      "professional_name": "Dr. Grace Wanjiku",
+      "professional_reg_number": "A88421",
+      "customer_id": "user-new-patient",
+      "channel": "video",
+      "recommendations": [],
+      "prescribed_medications": [],
+      "session_status": "scheduled",
+      "is_locked": false,
+      "addenda": [],
+      "created_at": "2026-11-26T03:55:11.530Z",
+      "updated_at": "2026-11-26T03:55:11.530Z"
+    }
+  ],
+  "consultationMessages": [
+    {
+      "id": "cmsg-1795665311530",
+      "appointment_id": "APPT-1795665311530-177",
+      "facility_id": "qa-clinic-001",
+      "sender_type": "system",
+      "sender_id": "system",
+      "sender_name": "QA AfyaCare Medical Clinic",
+      "message_text": "Booking AC-2026-0102 received. Payment reference CONP311525 is pending SuperAdmin verification; your slot is temporarily reserved.",
+      "sent_at": "2026-11-26T03:55:11.530Z"
+    }
+  ],
   "corporateClients": [],
   "corporateMembers": [],
   "corporateEntitlements": [],
@@ -25038,6 +27756,25 @@
       "status": "active",
       "created_at": "2026-11-16T09:25:38.273Z",
       "updated_at": "2026-11-16T09:26:11.276Z"
+    },
+    {
+      "id": "WAL-FACILITY-qa-lab-001",
+      "wallet_code": "WLT-FAC-AB-001",
+      "owner_type": "facility",
+      "owner_id": "qa-lab-001",
+      "owner_name": "QA Nairobi Diagnostic Laboratory",
+      "facility_type": "professional_centre",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-26T03:55:11.521Z",
+      "updated_at": "2026-11-26T03:55:11.522Z"
     }
   ],
   "walletLedgerEntries": [
@@ -25472,6 +28209,35 @@
       "updated_by_name": "AfyaConnect Finance Policy",
       "created_at": "2026-11-16T09:25:38.272Z",
       "updated_at": "2026-11-16T09:25:38.272Z"
+    },
+    {
+      "id": "FBP-qa-lab-001",
+      "facility_id": "qa-lab-001",
+      "facility_name": "QA Nairobi Diagnostic Laboratory",
+      "facility_type": "professional_centre",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-AB-001",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-26T03:55:11.522Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-26T03:55:11.522Z",
+      "updated_at": "2026-11-26T03:55:11.522Z"
     }
   ],
   "platformFeeRuleHistory": [],
@@ -25488,6 +28254,19 @@
       "overdraft_allowed": false,
       "credit_status": "in_good_standing",
       "updated_at": "2026-11-17T14:53:57.451Z"
+    },
+    {
+      "id": "FCRED-qa-lab-001",
+      "facility_id": "qa-lab-001",
+      "facility_name": "QA Nairobi Diagnostic Laboratory",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-26T03:55:11.522Z"
     }
   ],
   "facilityDebtLedger": [],
@@ -26779,7 +29558,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-25T06:02:31.990Z"
+      "updated_at": "2026-11-26T03:53:56.923Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -26837,7 +29616,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-25T06:02:31.990Z"
+      "updated_at": "2026-11-26T03:53:56.923Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -26895,7 +29674,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-25T06:02:53.342Z"
+      "updated_at": "2026-11-26T03:55:11.529Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -26953,7 +29732,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-25T06:02:31.990Z"
+      "updated_at": "2026-11-26T03:53:56.923Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -27011,7 +29790,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-25T06:02:31.990Z"
+      "updated_at": "2026-11-26T03:53:56.923Z"
     },
     {
       "facility_id": "centre-1795581070334-268",
@@ -27069,7 +29848,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-25T06:02:31.990Z"
+      "updated_at": "2026-11-26T03:53:56.923Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -29726,7 +32505,49 @@
       "integrity_hash": "22623814d6dd8e1242f025d5e1efd2bbe0efc02d24bcb6648e82240a920d3cba"
     }
   ],
-  "consultationPaymentSubmissions": [],
+  "consultationPaymentSubmissions": [
+    {
+      "id": "cpay-1795665311530-189",
+      "booking_reference": "AC-2026-0102",
+      "appointment_id": "APPT-1795665311530-177",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "professional_id": "qa-prof-doc-1",
+      "professional_name": "Dr. Grace Wanjiku",
+      "service_name": "Medical Doctor (GP) Consultation",
+      "consultation_mode": "video",
+      "scheduled_date": "2026-12-18",
+      "scheduled_time": "10:00",
+      "customer_id": "user-new-patient",
+      "customer_name": "Amina Hassan",
+      "payment_method": "personal_mpesa",
+      "payment_provider": "SasaPay",
+      "paybill_number": "756756",
+      "paybill_account": "500467",
+      "transaction_reference": "CONP311525",
+      "normalized_reference": "CONP311525",
+      "account_holder_name": "Amina Hassan",
+      "payment_phone": "+254712345678",
+      "amount_kes": 2000,
+      "transaction_date": "2026-11-26",
+      "transaction_time": "03:55",
+      "status": "PENDING_VERIFICATION",
+      "verification_mode": "manual",
+      "internal_notes": [],
+      "audit_trail": [
+        {
+          "action": "PAYMENT_REFERENCE_SUBMITTED",
+          "actor_id": "user-new-patient",
+          "actor_name": "Amina Hassan",
+          "actor_role": "patient",
+          "details": "Submitted personal_mpesa ref CONP311525 for KES 2,000. Slot reserved until 2026-11-26T05:55:11.530Z.",
+          "timestamp": "2026-11-26T03:55:11.530Z"
+        }
+      ],
+      "submitted_at": "2026-11-26T03:55:11.530Z",
+      "updated_at": "2026-11-26T03:55:11.530Z"
+    }
+  ],
   "suspiciousPaymentFlags": [],
   "consultationPrescriptions": [
     {
@@ -41647,14 +44468,849 @@
       "updated_at": "2026-11-23T05:20:43.735Z"
     }
   ],
-  "counsellingRateCards": [],
-  "counsellingRateCardSettings": [],
+  "counsellingRateCards": [
+    {
+      "service_code": "COUN-01",
+      "service_name": "Intake Sessions (One-off charge)",
+      "description": "Initial structured 12-section psychosocial intake assessment, consent orientation, and clinical suitability screening.",
+      "service_category": "intake",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 600,
+      "session_duration_label": "45 mins",
+      "duration_minutes": 45,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "One-off intake charge payable upon booking/intake scheduling.",
+      "supported_modes": [
+        "physical",
+        "phone",
+        "video",
+        "chat"
+      ],
+      "id": "crc-qa-lab-001-01-1795665278336-0",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": true,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-02",
+      "service_name": "Individual Counselling (Per Hour)",
+      "description": "One-on-one therapeutic counselling session with a licensed psychologist or counsellor.",
+      "service_category": "individual",
+      "client_type_scope": "both",
+      "unit_of_measurement": "hour",
+      "unit_price_kes": 3500,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Corporate: Monthly billing for services rendered. Individual: Configured booking terms.",
+      "supported_modes": [
+        "physical",
+        "video",
+        "phone"
+      ],
+      "id": "crc-qa-lab-001-02-1795665278336-1",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-03",
+      "service_name": "Tele Counselling",
+      "description": "Confidential remote telephone, video, or secure digital counselling session with a licensed practitioner.",
+      "service_category": "tele_counselling",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 3100,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Corporate: Monthly billing for services rendered. Individual: Configured booking terms.",
+      "supported_modes": [
+        "phone",
+        "video",
+        "chat"
+      ],
+      "id": "crc-qa-lab-001-03-1795665278336-2",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-04",
+      "service_name": "Provision of a counsellor (1) per day at your premises",
+      "description": "Dedicated on-site placement of one licensed counsellor at a corporate or partner institution for a full working day.",
+      "service_category": "onsite_provision",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "day",
+      "unit_price_kes": 35000,
+      "session_duration_label": "Full Day (8 hours)",
+      "duration_minutes": 480,
+      "min_participants": 1,
+      "max_participants": 12,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true,
+        "billing_note": "Transport and accommodation outside Nairobi billed separately."
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Counselling services: Monthly billing for services rendered.",
+      "supported_modes": [
+        "physical"
+      ],
+      "id": "crc-qa-lab-001-04-1795665278336-3",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-05",
+      "service_name": "Couple Counselling",
+      "description": "Structured therapeutic session for couples focusing on communication, conflict resolution, and relational wellbeing.",
+      "service_category": "couple",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 5000,
+      "session_duration_label": "1 hour 15 mins",
+      "duration_minutes": 75,
+      "min_participants": 2,
+      "max_participants": 2,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured booking payment terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-05-1795665278336-4",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-06",
+      "service_name": "Home Visits (Per Hour)",
+      "description": "In-home psychological support or crisis counselling visit within Nairobi (transport outside Nairobi excluded).",
+      "service_category": "home_visit",
+      "client_type_scope": "both",
+      "unit_of_measurement": "hour",
+      "unit_price_kes": 5000,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 4,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true,
+        "billing_note": "Transport within Nairobi included; outside Nairobi billed separately."
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured booking payment terms.",
+      "supported_modes": [
+        "physical"
+      ],
+      "id": "crc-qa-lab-001-06-1795665278336-5",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-07",
+      "service_name": "Family Counselling",
+      "description": "Systemic family therapy session addressing family dynamics, adolescent transitions, grief, or shared stressors.",
+      "service_category": "family",
+      "client_type_scope": "both",
+      "unit_of_measurement": "session",
+      "unit_price_kes": 6500,
+      "session_duration_label": "1 hour 30 mins",
+      "duration_minutes": 90,
+      "min_participants": 2,
+      "max_participants": 8,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured booking payment terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-07-1795665278336-6",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-08",
+      "service_name": "Group Debriefing (maximum 15 clients per group, 2 hours)",
+      "description": "Facilitated critical incident stress debriefing or workplace trauma support group (max 15 participants, 2 hours).",
+      "service_category": "group",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "group",
+      "unit_price_kes": 30000,
+      "session_duration_label": "2 hours",
+      "duration_minutes": 120,
+      "min_participants": 2,
+      "max_participants": 15,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Counselling services: Monthly billing for services rendered.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-08-1795665278336-7",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-09",
+      "service_name": "Group Counselling (maximum 12 clients per group, 1.5–2 hours)",
+      "description": "Guided therapeutic group counselling session for shared psychosocial challenges (max 12 participants, 1.5–2 hours).",
+      "service_category": "group",
+      "client_type_scope": "both",
+      "unit_of_measurement": "group",
+      "unit_price_kes": 30000,
+      "session_duration_label": "1.5–2 hours",
+      "duration_minutes": 120,
+      "min_participants": 2,
+      "max_participants": 12,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Counselling services: Monthly billing for services rendered.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-09-1795665278336-8",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-10",
+      "service_name": "Training (up to 30 participants, whole day)",
+      "description": "Comprehensive full-day workplace mental health, stress resilience, or psychological first aid training (up to 30 participants).",
+      "service_category": "training",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "programme",
+      "unit_price_kes": 60000,
+      "session_duration_label": "Whole day (7–8 hours)",
+      "duration_minutes": 480,
+      "min_participants": 5,
+      "max_participants": 30,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Training services: Billing immediately after completion.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-10-1795665278336-9",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-11",
+      "service_name": "Training (up to 30 participants, half day)",
+      "description": "Half-day mental health awareness, burnout prevention, or leadership wellbeing workshop (up to 30 participants).",
+      "service_category": "training",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "programme",
+      "unit_price_kes": 45000,
+      "session_duration_label": "Half day (4 hours)",
+      "duration_minutes": 240,
+      "min_participants": 5,
+      "max_participants": 30,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Training services: Billing immediately after completion.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-11-1795665278336-10",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-12",
+      "service_name": "Training (up to 30 participants, two hours)",
+      "description": "Focused two-hour psychoeducation or wellness briefing session (up to 30 participants).",
+      "service_category": "training",
+      "client_type_scope": "corporate",
+      "unit_of_measurement": "programme",
+      "unit_price_kes": 35000,
+      "session_duration_label": "2 hours",
+      "duration_minutes": 120,
+      "min_participants": 5,
+      "max_participants": 30,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Training services: Billing immediately after completion.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-12-1795665278336-11",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-13",
+      "service_name": "Personal Development Groups (up to 20 participants, 2 hours)",
+      "description": "Interactive group coaching and emotional intelligence workshop for personal and team growth (up to 20 participants, 2 hours).",
+      "service_category": "personal_development",
+      "client_type_scope": "both",
+      "unit_of_measurement": "group",
+      "unit_price_kes": 30000,
+      "session_duration_label": "2 hours",
+      "duration_minutes": 120,
+      "min_participants": 4,
+      "max_participants": 20,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "upon_completion",
+      "payment_terms_note": "Applies configured programme billing terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-13-1795665278336-12",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-14",
+      "service_name": "Mental Health Assessment (per individual)",
+      "description": "Comprehensive clinical psychological & mental health evaluation per individual by a licensed psychologist.",
+      "service_category": "assessment",
+      "client_type_scope": "both",
+      "unit_of_measurement": "individual",
+      "unit_price_kes": 3000,
+      "session_duration_label": "1 hour",
+      "duration_minutes": 60,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "immediate",
+      "payment_terms_note": "Applies configured assessment billing terms.",
+      "supported_modes": [
+        "physical",
+        "video"
+      ],
+      "id": "crc-qa-lab-001-14-1795665278336-13",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    },
+    {
+      "service_code": "COUN-15",
+      "service_name": "Periodic Psychosocial Assessment (per individual)",
+      "description": "Scheduled follow-up psychosocial wellbeing check and risk/resilience screening per individual.",
+      "service_category": "assessment",
+      "client_type_scope": "both",
+      "unit_of_measurement": "individual",
+      "unit_price_kes": 2500,
+      "session_duration_label": "45 mins",
+      "duration_minutes": 45,
+      "min_participants": 1,
+      "max_participants": 1,
+      "tax_config": {
+        "vat_applicable": false,
+        "vat_rate_percent": 16,
+        "tax_label": "VAT Excluded (16% where applicable)",
+        "price_is_vat_inclusive": false
+      },
+      "transport_accommodation_config": {
+        "facilitation_fee_included": true,
+        "transport_within_nairobi_included": true,
+        "transport_outside_nairobi_excluded": true,
+        "accommodation_outside_nairobi_excluded": true
+      },
+      "payment_terms": "monthly_invoice",
+      "payment_terms_note": "Corporate: Monthly billing for services rendered. Individual: Configured terms.",
+      "supported_modes": [
+        "physical",
+        "video",
+        "phone"
+      ],
+      "id": "crc-qa-lab-001-15-1795665278336-14",
+      "facility_id": "qa-lab-001",
+      "is_active": true,
+      "is_archived": false,
+      "has_transactions": false,
+      "effective_date": "2026-11-26",
+      "last_updated_by_id": "qa-lab-user-1",
+      "last_updated_by_name": "Lab Lead Peter Ochieng",
+      "created_at": "2026-11-26T03:54:38.336Z",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    }
+  ],
+  "counsellingRateCardSettings": [
+    {
+      "facility_id": "qa-lab-001",
+      "included_items": [
+        "Facilitation fee",
+        "Transport within Nairobi"
+      ],
+      "excluded_items": [
+        "Transport outside Nairobi",
+        "Accommodation outside Nairobi",
+        "VAT"
+      ],
+      "billing_arrangements": [
+        {
+          "category_label": "Counselling services",
+          "billing_term": "monthly_invoice",
+          "description": "Monthly billing for services rendered."
+        },
+        {
+          "category_label": "Training services",
+          "billing_term": "upon_completion",
+          "description": "Billing immediately after completion."
+        },
+        {
+          "category_label": "Individual bookings",
+          "billing_term": "immediate",
+          "description": "Apply the configured payment terms for the relevant service."
+        }
+      ],
+      "require_payment_before_confirmation": true,
+      "allow_client_pre_intake_completion": true,
+      "default_currency": "KES",
+      "updated_by_name": "System Seed",
+      "updated_at": "2026-11-26T03:54:38.336Z"
+    }
+  ],
   "counsellingNegotiatedRates": [],
-  "counsellingRateCardAuditLogs": [],
+  "counsellingRateCardAuditLogs": [
+    {
+      "facility_id": "qa-lab-001",
+      "action": "INITIAL_IMPORT",
+      "changes_summary": "Imported 15 initial counselling corporate rate card services for QA Nairobi Diagnostic Laboratory.",
+      "actor_id": "qa-lab-user-1",
+      "actor_name": "Lab Lead Peter Ochieng",
+      "actor_role": "centre_admin",
+      "id": "crc-audit-1795665278336-683",
+      "timestamp": "2026-11-26T03:54:38.336Z"
+    }
+  ],
   "counsellingEapPackages": [],
-  "counsellingClientProfiles": [],
-  "counsellingBookingCases": [],
+  "counsellingClientProfiles": [
+    {
+      "id": "cprof-1795665311386-634",
+      "client_code": "CL-AFY-0001",
+      "facility_id": "qa-lab-001",
+      "linked_user_id": "user-new-patient",
+      "recipient_type": "self",
+      "full_name": "Amina Hassan",
+      "phone": "+254 711 222 333",
+      "email": "new.patient@afyacare.co.ke",
+      "nationality": "Kenyan",
+      "preferred_contact_method": "Phone",
+      "booked_by": {
+        "user_id": "user-new-patient",
+        "name": "Amina Hassan",
+        "phone": "+254 711 222 333",
+        "email": "new.patient@afyacare.co.ke",
+        "relationship_to_client": "Self"
+      },
+      "adult_verification": {
+        "status": "not_applicable"
+      },
+      "safeguarding_restricted_access": false,
+      "created_at": "2026-11-26T03:55:11.386Z",
+      "updated_at": "2026-11-26T03:55:11.428Z"
+    }
+  ],
+  "counsellingBookingCases": [
+    {
+      "id": "cbk-1795665311428-524",
+      "booking_reference": "COUN-2026-0102",
+      "facility_id": "qa-lab-001",
+      "facility_name": "QA Nairobi Diagnostic Laboratory",
+      "client_profile_id": "cprof-1795665311386-634",
+      "client_code": "CL-AFY-0001",
+      "client_display_name": "Amina Hassan",
+      "recipient_type": "self",
+      "booked_by_user_id": "user-new-patient",
+      "booked_by_name": "Amina Hassan",
+      "booked_by_relationship": "Self",
+      "rate_card_entry_id": "crc-qa-lab-001-01-1795665278336-0",
+      "service_name": "Intake Sessions (One-off charge)",
+      "service_category": "intake",
+      "unit_of_measurement": "session",
+      "locked_unit_price_kes": 600,
+      "locked_tax_kes": 0,
+      "locked_total_kes": 600,
+      "pricing_snapshot_at": "2026-11-26T03:55:11.428Z",
+      "payment_terms": "immediate",
+      "payment_status": "paid",
+      "payment_channel": "mpesa_paybill",
+      "payment_provider": "SasaPay",
+      "paybill_number": "756756",
+      "paybill_account": "500467",
+      "payment_phone": "+254712345678",
+      "payment_reference": "SASA311460",
+      "payment_submitted_at": "2026-11-26T03:55:11.463Z",
+      "requested_date": "2026-12-12",
+      "requested_time": "14:00",
+      "consultation_mode": "video",
+      "workflow_status": "Awaiting Consent",
+      "safeguarding_flagged": false,
+      "status_history": [
+        {
+          "status": "Awaiting Consent",
+          "actor_name": "Amina Hassan",
+          "notes": "Booking created under self classification with locked price KES 600.",
+          "timestamp": "2026-11-26T03:55:11.428Z"
+        },
+        {
+          "status": "Awaiting Consent",
+          "actor_name": "Amina Hassan",
+          "notes": "Submitted M-Pesa Paybill 756756 (Acc 500467 · Powered by SasaPay) Ref SASA311460 for KES 600.",
+          "timestamp": "2026-11-26T03:55:11.463Z"
+        },
+        {
+          "status": "Awaiting Consent",
+          "actor_name": "Lab Lead Peter Ochieng",
+          "notes": "Payment confirmed (M-Pesa Paybill 756756 · Acc 500467 · Powered by SasaPay · Ref SASA311460).",
+          "timestamp": "2026-11-26T03:55:11.492Z"
+        }
+      ],
+      "created_at": "2026-11-26T03:55:11.428Z",
+      "updated_at": "2026-11-26T03:55:11.492Z",
+      "payment_verified_at": "2026-11-26T03:55:11.492Z",
+      "payment_verified_by_name": "Lab Lead Peter Ochieng",
+      "payment_verification_notes": "Matched SasaPay Paybill 756756 Acc 500467"
+    },
+    {
+      "id": "cbk-1795665311386-147",
+      "booking_reference": "COUN-2026-0101",
+      "facility_id": "qa-lab-001",
+      "facility_name": "QA Nairobi Diagnostic Laboratory",
+      "client_profile_id": "cprof-1795665311386-634",
+      "client_code": "CL-AFY-0001",
+      "client_display_name": "Amina Hassan",
+      "recipient_type": "self",
+      "booked_by_user_id": "user-new-patient",
+      "booked_by_name": "Amina Hassan",
+      "booked_by_relationship": "Self",
+      "rate_card_entry_id": "crc-qa-lab-001-01-1795665278336-0",
+      "service_name": "Intake Sessions (One-off charge)",
+      "service_category": "intake",
+      "unit_of_measurement": "session",
+      "locked_unit_price_kes": 600,
+      "locked_tax_kes": 0,
+      "locked_total_kes": 600,
+      "pricing_snapshot_at": "2026-11-26T03:55:11.386Z",
+      "payment_terms": "immediate",
+      "payment_status": "pending_verification",
+      "payment_channel": "mpesa_paybill",
+      "payment_provider": "SasaPay",
+      "paybill_number": "756756",
+      "paybill_account": "500467",
+      "payment_phone": "+254712345678",
+      "payment_reference": "MPESA311377",
+      "payment_submitted_at": "2026-11-26T03:55:11.386Z",
+      "requested_date": "2026-12-10",
+      "requested_time": "10:00",
+      "consultation_mode": "video",
+      "workflow_status": "Awaiting Intake",
+      "safeguarding_flagged": false,
+      "status_history": [
+        {
+          "status": "Awaiting Intake",
+          "actor_name": "Amina Hassan",
+          "notes": "Booking created under self classification with locked price KES 600 · M-Pesa Paybill 756756 (Acc 500467 · Powered by SasaPay) Ref MPESA311377.",
+          "timestamp": "2026-11-26T03:55:11.386Z"
+        }
+      ],
+      "created_at": "2026-11-26T03:55:11.386Z",
+      "updated_at": "2026-11-26T03:55:11.386Z",
+      "therapy_consent_id": "ccon-1795665311393-460"
+    }
+  ],
   "counsellingIntakeRecords": [],
-  "counsellingConsentRecords": [],
+  "counsellingConsentRecords": [
+    {
+      "id": "ccon-1795665311393-460",
+      "facility_id": "qa-lab-001",
+      "booking_case_id": "cbk-1795665311386-147",
+      "client_profile_id": "cprof-1795665311386-634",
+      "client_code": "CL-AFY-0001",
+      "consent_type": "therapy_consent",
+      "consent_version": "v1.0",
+      "status": "signed",
+      "signer_role": "client",
+      "signer_name": "Amina Hassan",
+      "digital_signature": "Amina Hassan",
+      "signed_at": "2026-11-26T03:55:11.386Z",
+      "provisions_acknowledged": [
+        "Confidentiality & Legal Exceptions: All counselling sessions are strictly confidential under Kenya DPA 2019 and professional ethics.",
+        "Exception — Danger to Self or Others: Disclosure may occur if there is serious, imminent risk of harm to self or others.",
+        "Exception — Court Subpoena: Disclosure may occur if compelled by a valid Kenyan court subpoena.",
+        "Exception — Abuse or Neglect: Suspected child, elder, or dependent abuse/neglect requires statutory safeguarding reporting.",
+        "Continuity & Peer Consultation: Limited clinical supervision or continuity referrals with client knowledge where clinically necessary.",
+        "Cancellation Policy: Cancellations or rescheduling require at least 24 hours notice to avoid session charges.",
+        "Counsellor Commitment: Counsellor commits to respect client autonomy, privacy, and best ethical care.",
+        "Active Client Participation: Client commits to honest and active engagement in the therapeutic process."
+      ],
+      "audit_trail": [
+        {
+          "action": "SIGNED",
+          "actor_name": "Amina Hassan",
+          "timestamp": "2026-11-26T03:55:11.386Z",
+          "details": "Therapy consent v1.0 signed during client self-booking."
+        }
+      ],
+      "created_at": "2026-11-26T03:55:11.386Z",
+      "updated_at": "2026-11-26T03:55:11.386Z"
+    }
+  ],
   "counsellingSafeguardingAlerts": []
 }

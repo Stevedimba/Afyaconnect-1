@@ -5680,6 +5680,9 @@ export const api = {
     payload: {
       payment_reference: string;
       payment_method?: string;
+      payment_provider?: string;
+      paybill_number?: string;
+      paybill_account?: string;
       payment_phone?: string;
       account_holder_name?: string;
       transaction_date?: string;
@@ -9296,6 +9299,11 @@ export const api = {
       professional_id?: string;
       corporate_client_id?: string;
       eap_package_id?: string;
+      payment_channel?: 'mpesa_paybill' | 'bank_transfer' | 'corporate_eap' | 'monthly_invoice';
+      payment_provider?: string;
+      paybill_number?: string;
+      paybill_account?: string;
+      payment_phone?: string;
       payment_reference?: string;
       client_details?: Record<string, any>;
       guardian_details?: Record<string, any>;
@@ -9315,6 +9323,46 @@ export const api = {
       headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
       body: JSON.stringify(payload),
     });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitCounsellingBookingPayment(
+    bookingId: string,
+    payload: {
+      payment_channel: 'mpesa_paybill' | 'bank_transfer';
+      payment_reference: string;
+      payment_phone?: string;
+      payment_provider?: string;
+      paybill_number?: string;
+      paybill_account?: string;
+    },
+    customerId?: string
+  ): Promise<{ success: boolean; booking: CounsellingBookingCase; message: string }> {
+    const res = await fetch(`/api/counselling/bookings/${encodeURIComponent(bookingId)}/submit-payment`, {
+      method: 'POST',
+      headers: getHeaders(customerId ? { 'x-customer-id': customerId } : undefined),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async verifyCounsellingBookingPayment(
+    facilityId: string,
+    bookingId: string,
+    payload: { decision: 'paid' | 'rejected'; notes?: string }
+  ): Promise<{ success: boolean; booking: CounsellingBookingCase }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/bookings/${encodeURIComponent(bookingId)}/verify-payment`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
     return data;

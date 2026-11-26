@@ -27,6 +27,7 @@ import {
   FinanceDispute,
   FinancePaymentDestination,
   FinanceWallet,
+  PlatformPaymentConfig,
   SettlementTransaction,
   WalletLedgerEntry,
   WithdrawalRequest,
@@ -74,7 +75,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
       } | null;
       active_restrictions: FacilityAccountRestriction[];
     };
-    platform_payment_config?: {
+    platform_payment_config?: Partial<PlatformPaymentConfig> & {
       mpesa_paybill_number?: string;
       mpesa_account_name?: string;
       bank_name?: string;
@@ -327,7 +328,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
             <div>
               <span className="text-rose-300 block">Paybill / Settlement Channel</span>
               <span className="font-mono font-bold text-white">
-                Paybill {data.platform_payment_config?.mpesa_paybill_number || '522533'} · Acc {data.facility.id.slice(-6).toUpperCase()}
+                Paybill {data.platform_payment_config?.mpesa_paybill?.paybill_number || '756756'} · Account {data.platform_payment_config?.mpesa_paybill?.account_number || '500467'} · Powered by SasaPay
               </span>
             </div>
           </div>
@@ -1028,6 +1029,14 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
             <p className="text-slate-600">
               Balance Due: <strong className="font-mono text-slate-900">{fmtKes(payInvoiceTarget.balance_due_kes)}</strong>. Submitted proof enters treasury verification and does not lift PND until confirmed by SuperAdmin.
             </p>
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-950 space-y-0.5">
+              <div className="font-bold">M-Pesa Paybill · Powered by SasaPay</div>
+              <div>
+                Business / Paybill No: <strong className="font-mono">{data.platform_payment_config?.mpesa_paybill?.paybill_number || '756756'}</strong> · Account No:{' '}
+                <strong className="font-mono">{data.platform_payment_config?.mpesa_paybill?.account_number || '500467'}</strong>
+              </div>
+              <div className="text-emerald-800">Account Name: Klinik Telehealth Limited</div>
+            </div>
             <form onSubmit={handleSubmitInvoicePayment} className="space-y-3">
               <div>
                 <label className="block font-semibold mb-1">Amount Paid (KES) *</label>

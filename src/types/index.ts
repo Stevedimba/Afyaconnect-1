@@ -344,6 +344,8 @@ export interface PlatformPaymentConfig {
     enabled: boolean;
     business_name: string;
     paybill_number: string;
+    account_number?: string;
+    provider?: string;
     account_reference_instructions: string;
   };
   bank_transfer: {
@@ -2089,6 +2091,9 @@ export interface PaymentTransaction {
   currency: string;
   payment_channel: SasaPayChannelCode;
   payment_status: PaymentTransactionStatus;
+  payment_provider?: string;
+  paybill_number?: string;
+  paybill_account?: string;
   provider_response_code?: string;
   provider_message?: string;
   customer_mobile?: string;
@@ -4125,6 +4130,9 @@ export interface ConsultationAppointment {
   customer_copay_kes: number;
   payment_status: 'pending' | 'pending_verification' | 'paid' | 'rejected' | 'corporate_billed' | 'partial_paid' | 'refunded';
   payment_reference?: string;
+  payment_provider?: string;
+  paybill_number?: string;
+  paybill_account?: string;
   payment_submission_id?: string;
   payment_receipt_number?: string;
   reservation_expires_at?: string;
@@ -4206,6 +4214,9 @@ export interface ConsultationPaymentSubmission {
   customer_id: string;
   customer_name: string;
   payment_method: 'personal_mpesa' | 'personal_dtb';
+  payment_provider?: string;
+  paybill_number?: string;
+  paybill_account?: string;
   transaction_reference: string;
   normalized_reference: string;
   account_holder_name: string;
@@ -4876,6 +4887,9 @@ export interface FacilityInvoicePaymentSubmission {
   submitted_amount_kes: number;
   verified_amount_kes?: number;
   payment_channel: 'mpesa_paybill' | 'bank_transfer' | 'eft_rtgs' | 'sasapay' | 'wallet_offset';
+  payment_provider?: string;
+  paybill_number?: string;
+  paybill_account?: string;
   external_payment_ref: string;
   evidence_url?: string;
   evidence_filename?: string;
@@ -6890,7 +6904,16 @@ export interface CounsellingBookingCase {
   eap_package_id?: string;
   payment_terms: CounsellingBillingTerm;
   payment_status: 'pending' | 'pending_verification' | 'paid' | 'corporate_billed' | 'monthly_invoiced' | 'rejected';
+  payment_channel?: 'mpesa_paybill' | 'bank_transfer' | 'corporate_eap' | 'monthly_invoice';
+  payment_provider?: string;
+  paybill_number?: string;
+  paybill_account?: string;
+  payment_phone?: string;
   payment_reference?: string;
+  payment_submitted_at?: string;
+  payment_verified_at?: string;
+  payment_verified_by_name?: string;
+  payment_verification_notes?: string;
   requested_date: string;
   requested_time: string;
   consultation_mode: ConsultationMode;
