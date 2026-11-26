@@ -26,6 +26,9 @@ const SUPERADMIN_FORBIDDEN_TYPES = new Set<NotificationType | string>([
   'prescription_paid',
   'new_consultation_request',
   'new_clinical_task',
+  'clinical_sos_alert',
+  'suicide_crisis_alert',
+  'crisis_follow_up_due',
 ]);
 
 const SUPERADMIN_FORBIDDEN_WORKFLOWS = new Set<NotificationWorkflowType | string>([
@@ -33,6 +36,7 @@ const SUPERADMIN_FORBIDDEN_WORKFLOWS = new Set<NotificationWorkflowType | string
   'prescription_fulfillment',
   'consultation_request',
   'clinical_task',
+  'clinical_crisis',
 ]);
 
 export interface DispatchNotificationParams {
@@ -112,11 +116,18 @@ function isClinicalNotification(n: InAppNotification): boolean {
   if (
     n.notification_type === 'new_consultation_request' ||
     n.notification_type === 'consultation_payment_verified' ||
-    n.notification_type === 'new_clinical_task'
+    n.notification_type === 'new_clinical_task' ||
+    n.notification_type === 'clinical_sos_alert' ||
+    n.notification_type === 'suicide_crisis_alert' ||
+    n.notification_type === 'crisis_follow_up_due'
   ) {
     return true;
   }
-  if (n.workflow_type === 'consultation_request' || n.workflow_type === 'clinical_task') {
+  if (
+    n.workflow_type === 'consultation_request' ||
+    n.workflow_type === 'clinical_task' ||
+    n.workflow_type === 'clinical_crisis'
+  ) {
     return true;
   }
   return false;
@@ -434,6 +445,31 @@ export function canUserAccessNotification(user: UserSession | undefined | null, 
   if (isCentre) {
     if (isPrescriptionNotification(n)) return false;
 
+    const isCrisisAlert =
+      n.workflow_type === 'clinical_crisis' ||
+      n.notification_type === 'clinical_sos_alert' ||
+      n.notification_type === 'suicide_crisis_alert' ||
+      n.notification_type === 'crisis_follow_up_due';
+
+    if (isCrisisAlert) {
+      if (n.recipient_user_id && n.recipient_user_id === user.id) return true;
+      if (n.recipient_user_id && n.recipient_user_id !== user.id) return false;
+      if (role === 'clinical_counselling_manager' || role === 'clinical_director') {
+        return (
+          n.recipient_role === role ||
+          n.recipient_role === 'clinical_counselling_manager' ||
+          n.recipient_role === 'clinical_director' ||
+          Boolean(n.recipient_roles?.some((r) => r === 'clinical_counselling_manager' || r === 'clinical_director' || r === role))
+        );
+      }
+      if (role === 'professional' && (n.recipient_role === 'professional' || n.recipient_roles?.includes('professional'))) {
+        const profIds = resolveProfessionalIdsForUser(user);
+        if (n.recipient_professional_id && !profIds.has(n.recipient_professional_id)) return false;
+        return Boolean(n.recipient_professional_id && profIds.has(n.recipient_professional_id));
+      }
+      return false;
+    }
+
     if (role === 'professional') {
       const profIds = resolveProfessionalIdsForUser(user);
       // If targeted to a specific user or practitioner, MUST belong to this practitioner
@@ -445,6 +481,16 @@ export function canUserAccessNotification(user: UserSession | undefined | null, 
       return (
         n.recipient_role === 'professional' ||
         Boolean(n.recipient_roles?.includes('professional'))
+      );
+    }
+
+    if (role === 'clinical_counselling_manager') {
+      if (n.recipient_user_id && n.recipient_user_id !== user.id) return false;
+      return (
+        n.recipient_role === 'clinical_counselling_manager' ||
+        n.recipient_role === 'clinical_director' ||
+        n.recipient_role === 'all' ||
+        Boolean(n.recipient_roles?.some((r) => ['clinical_counselling_manager', 'clinical_director', 'all'].includes(r)))
       );
     }
 

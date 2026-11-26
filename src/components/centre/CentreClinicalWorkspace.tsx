@@ -28,6 +28,7 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { useCentreRbac } from '../../context/CentreRbacContext';
+import { ConsultationCrisisToolkit } from '../counselling/ConsultationCrisisToolkit';
 
 interface CentreClinicalWorkspaceProps {
   facilityId: string;
@@ -996,6 +997,19 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                   </button>
                 )}
               </div>
+
+              {(() => {
+                const activePt = patients.find((pt) => pt.id === selectedPatientId) || patients[0];
+                return (
+                  <ConsultationCrisisToolkit
+                    facilityId={facilityId}
+                    facilityName={facilityName}
+                    clientName={activePt?.full_name || 'Counselling Client'}
+                    clientPhone={activePt?.phone}
+                    consultationMode="physical"
+                  />
+                );
+              })()}
 
               {counsellingRecords.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">

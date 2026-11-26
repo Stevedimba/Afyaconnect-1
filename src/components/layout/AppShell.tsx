@@ -599,6 +599,9 @@ export const AppShell: React.FC<AppShellProps> = ({
         isCentreOwnerOrAdmin || isFinanceOrReports || isClinicalLead || isCorpMgr
           ? { id: 'counselling:reports', label: 'Reports & Analytics', icon: <BarChart3 className="w-4 h-4" /> }
           : null,
+        isClinicalLead || isPractitionerStaff || isIntakeStaff || isCentreOwnerOrAdmin
+          ? { id: 'counselling:crisis', label: 'Emergency SOS & Crisis', icon: <AlertTriangle className="w-4 h-4 text-rose-600" /> }
+          : null,
         isCentreOwnerOrAdmin
           ? { id: 'counselling:settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> }
           : null,

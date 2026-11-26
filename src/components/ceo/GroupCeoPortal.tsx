@@ -56,6 +56,7 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
   const [customEnd, setCustomEnd] = useState('');
 
   const [dashboard, setDashboard] = useState<any>(null);
+  const [crisisSummary, setCrisisSummary] = useState<{ governance_summary: any; privacy_notice: string } | null>(null);
   const [staffDirectory, setStaffDirectory] = useState<KlinikInternalStaffProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<CeoAuditLog[]>([]);
 
@@ -144,7 +145,7 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
     setLoading(true);
     setError(null);
     try {
-      const [dashRes, staffRes, auditRes] = await Promise.all([
+      const [dashRes, staffRes, auditRes, crisisRes] = await Promise.all([
         api.getCeoDashboard({
           range,
           start_date: range === 'custom' ? customStart : undefined,
@@ -152,10 +153,12 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         }),
         api.getKlinikStaff().catch(() => ({ staff: [] })),
         api.getCeoAuditLogs().catch(() => ({ logs: [] })),
+        api.getCeoCrisisGovernanceSummary().catch(() => null),
       ]);
       setDashboard(dashRes);
       setStaffDirectory(staffRes.staff || []);
       setAuditLogs(auditRes.logs || []);
+      setCrisisSummary(crisisRes);
       if (
         dashRes.department_performance?.length > 0 &&
         !dashRes.department_performance.some((d: any) => d.department_code === taskForm.department_code)
@@ -548,6 +551,34 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
               </div>
             ))}
           </div>
+
+          {/* Enterprise Clinical Safety & Crisis Governance Aggregate KPIs */}
+          {crisisSummary?.governance_summary && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Clinical Safety &amp; Crisis Governance Oversight (Aggregate Only)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">{crisisSummary.privacy_notice}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {[
+                  { label: 'Total Risk Assessments', val: String(crisisSummary.governance_summary.total_assessments ?? 0) },
+                  { label: 'SOS Incidents', val: String(crisisSummary.governance_summary.sos_incidents_total ?? 0) },
+                  { label: 'Avg Ack SLA (min)', val: String(crisisSummary.governance_summary.average_acknowledgement_minutes ?? 0) },
+                  { label: 'Outstanding Incidents', val: String(crisisSummary.governance_summary.outstanding_incidents ?? 0) },
+                  { label: 'Follow-Up Rate', val: `${crisisSummary.governance_summary.follow_up_completion_rate_pct ?? 0}%` },
+                ].map((item) => (
+                  <div key={item.label} className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                    <div className="text-[10px] font-medium text-slate-500 uppercase">{item.label}</div>
+                    <div className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">{item.val}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Quick Attention Bar */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

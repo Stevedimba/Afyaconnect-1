@@ -14,6 +14,7 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { ClientIntakeFormModal } from './ClientIntakeFormModal';
+import { ConsultationCrisisToolkit } from './ConsultationCrisisToolkit';
 
 interface CounsellingIntakeManagementViewProps {
   facilityId: string;
@@ -78,6 +79,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
   });
   const [payVerifyBooking, setPayVerifyBooking] = useState<any | null>(null);
   const [payVerifyForm, setPayVerifyForm] = useState({ decision: 'paid' as 'paid' | 'rejected', notes: '' });
+  const [crisisBooking, setCrisisBooking] = useState<any | null>(null);
   const [busy, setBusy] = useState(false);
 
   const notify = (msg: string) => {
@@ -392,12 +394,57 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
                       <span>Allocate Counsellor</span>
                     </button>
                   )}
+
+                  {canViewIntakeClinical && (
+                    <button
+                      type="button"
+                      onClick={() => setCrisisBooking(b)}
+                      className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>Crisis / SOS</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* CRISIS / SOS & SUICIDE RISK PROTOCOL MODAL FOR CASE */}
+      {crisisBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+              <div>
+                <p className="font-mono text-[11px] font-bold text-rose-700">{crisisBooking.booking_reference}</p>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Clinical Safety &amp; Crisis Response · {crisisBooking.client_display_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCrisisBooking(null)}
+                className="p-1.5 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ConsultationCrisisToolkit
+              facilityId={facilityId}
+              facilityName="Counselling Centre"
+              consultationId={crisisBooking.appointment_id}
+              bookingCaseId={crisisBooking.id}
+              clientProfileId={crisisBooking.client_profile_id}
+              clientName={crisisBooking.client_display_name || crisisBooking.client_name || 'Client'}
+              clientPhone={crisisBooking.client_phone}
+              consultationMode={(crisisBooking.consultation_mode || 'video') as any}
+              onIncidentUpdated={onRefresh}
+            />
+          </div>
+        </div>
+      )}
 
       {/* 12-SECTION INTAKE FORM MODAL */}
       {intakeModalBooking && (

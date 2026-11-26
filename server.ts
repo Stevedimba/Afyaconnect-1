@@ -127,6 +127,7 @@ import { groupCeoRouter } from './src/server/rbac/groupCeoRouter.ts';
 import { groupCeoEngine } from './src/server/rbac/GroupCeoEngine.ts';
 import { clinicalContinuityRouter } from './src/server/clinicalContinuityRouter.ts';
 import { counsellingRouter } from './src/server/counsellingRouter.ts';
+import { counsellingCrisisRouter } from './src/server/counsellingCrisisRouter.ts';
 import { validateStrongPassword } from './src/data/defaultKlinikInternal.ts';
 import {
   allocateVerifiedPaymentToWallet,
@@ -652,7 +653,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     req.path.startsWith('/api/tickets') ||
     req.path.startsWith('/api/consultations') ||
     req.path.startsWith('/api/clinical-continuity') ||
-    req.path.startsWith('/api/counselling') ||
+    (req.path.startsWith('/api/counselling') && req.path !== '/api/counselling/ceo/crisis-governance-summary') ||
     req.path.startsWith('/api/centre/') ||
     req.path.startsWith('/api/system/backups') ||
     req.path === '/api/system/vulnerability-register' ||
@@ -763,6 +764,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
 app.use(customerRouter);
 app.use(clinicalContinuityRouter);
 app.use(counsellingRouter);
+app.use(counsellingCrisisRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)

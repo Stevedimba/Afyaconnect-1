@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   RefreshCw,
   ShieldCheck,
   Users,
@@ -27,6 +28,7 @@ import { CounsellingRateCardPanel } from './CounsellingRateCardPanel';
 import { CounsellingIntakeManagementView } from './CounsellingIntakeManagementView';
 import { CounsellingConsentAndNdaPanel } from './CounsellingConsentAndNdaPanel';
 import { CounsellingReportsAndEapPanel } from './CounsellingReportsAndEapPanel';
+import { EmergencySosCrisisCentre } from './EmergencySosCrisisCentre';
 
 interface CounsellingManagementWorkspaceProps {
   facility: PharmacyTenant;
@@ -119,6 +121,7 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
     'counselling:consents': 'Consent Governance, NDA & ROI',
     'counselling:allocation': 'Clinical Review & Counsellor Allocation',
     'counselling:reports': 'Counselling Reports & Corporate EAP Utilization',
+    'counselling:crisis': 'Emergency SOS & Suicide Crisis Centre',
     'counselling:settings': 'Counselling Rate Card Terms & Workflow Policies',
   };
 
@@ -139,14 +142,26 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
               : 'Administrative / Financial Privacy Mode (Clinical Safety & Therapy Notes Redacted)'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={loadAll}
-          className="px-3.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Sync Counselling Desk</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {(canViewIntakeClinical || isAdminOrOwner) && activeTab !== 'counselling:crisis' && (
+            <button
+              type="button"
+              onClick={() => onTabChange('counselling:crisis')}
+              className="px-3.5 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Emergency SOS &amp; Crisis</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={loadAll}
+            className="px-3.5 py-2 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Sync Counselling Desk</span>
+          </button>
+        </div>
       </div>
 
       {/* OVERVIEW */}
@@ -309,6 +324,16 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
           corporateClients={corporateClients}
           canManageEap={isAdminOrOwner || roleCode === 'corporate_account_manager' || roleCode === 'centre_finance_officer'}
           onRefresh={loadAll}
+        />
+      )}
+
+      {/* EMERGENCY SOS & SUICIDE CRISIS CENTRE */}
+      {activeTab === 'counselling:crisis' && (
+        <EmergencySosCrisisCentre
+          facilityId={facility.id}
+          facilityName={facility.name}
+          currentUser={currentUser}
+          roleCode={roleCode}
         />
       )}
     </div>

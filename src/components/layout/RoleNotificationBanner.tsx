@@ -11,6 +11,7 @@ import {
   Info,
   Landmark,
   PackageCheck,
+  ShieldAlert,
   ShieldCheck,
   Stethoscope,
   X,
@@ -91,6 +92,12 @@ function getCategoryLabel(notif: InAppNotification): string {
       return 'CONSULTATION PAYMENT VERIFICATION';
     case 'withdrawal_request':
       return 'WITHDRAWAL APPROVAL REQUEST';
+    case 'clinical_sos_alert':
+      return 'EMERGENCY SOS – IMMEDIATE CLINICAL ESCALATION';
+    case 'suicide_crisis_alert':
+      return 'SUICIDE RISK CRISIS ESCALATION';
+    case 'crisis_follow_up_due':
+      return 'POST-INCIDENT CRISIS FOLLOW-UP DUE';
     default:
       if (notif.workflow_type === 'payment_verification' || notif.target_tab === 'subscriptions') {
         return 'SUBSCRIPTION & BILLING';
@@ -104,6 +111,10 @@ function getCategoryLabel(notif: InAppNotification): string {
 
 function getIcon(notif: InAppNotification) {
   switch (notif.notification_type) {
+    case 'clinical_sos_alert':
+    case 'suicide_crisis_alert':
+    case 'crisis_follow_up_due':
+      return <ShieldAlert className="w-5 h-5" />;
     case 'new_prescription_ticket':
     case 'prescription_clarification':
       return <FileText className="w-5 h-5" />;
@@ -160,8 +171,15 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
 
   // Strict defensive UI-level filter matching backend RBAC
   const visiblePopups = popupAlerts.filter((n) => {
-    if (isSuperAdminOrFinance) {
+    const isCrisisNotif =
+      n.workflow_type === 'clinical_crisis' ||
+      n.notification_type === 'clinical_sos_alert' ||
+      n.notification_type === 'suicide_crisis_alert' ||
+      n.notification_type === 'crisis_follow_up_due';
+
+    if (isSuperAdminOrFinance || currentRole === 'klinik_group_ceo') {
       if (
+        isCrisisNotif ||
         n.notification_type === 'new_prescription_ticket' ||
         n.notification_type === 'prescription_clarification' ||
         n.notification_type === 'prescription_paid' ||
@@ -175,7 +193,7 @@ export const RoleNotificationBanner: React.FC<RoleNotificationBannerProps> = ({
       return true;
     }
     if (isPharmacyOps) {
-      return n.notification_type !== 'new_consultation_request' && n.notification_type !== 'new_clinical_task';
+      return !isCrisisNotif && n.notification_type !== 'new_consultation_request' && n.notification_type !== 'new_clinical_task';
     }
     if (isCentreWorkspace) {
       return (

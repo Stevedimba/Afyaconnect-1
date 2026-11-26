@@ -196,6 +196,10 @@ import {
   CounsellingIntakeRecord,
   CounsellingConsentRecord,
   CounsellingSafeguardingAlert,
+  CounsellingCrisisEscalationConfig,
+  CounsellingSosIncident,
+  SuicideRiskAssessment,
+  ClientSafetyPlan,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -466,6 +470,10 @@ export interface DatabaseState {
   counsellingIntakeRecords?: CounsellingIntakeRecord[];
   counsellingConsentRecords?: CounsellingConsentRecord[];
   counsellingSafeguardingAlerts?: CounsellingSafeguardingAlert[];
+  counsellingCrisisConfigs?: CounsellingCrisisEscalationConfig[];
+  counsellingSosIncidents?: CounsellingSosIncident[];
+  suicideRiskAssessments?: SuicideRiskAssessment[];
+  clientSafetyPlans?: ClientSafetyPlan[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -745,6 +753,10 @@ class StorageManager {
       counsellingIntakeRecords: [],
       counsellingConsentRecords: [],
       counsellingSafeguardingAlerts: [],
+      counsellingCrisisConfigs: [],
+      counsellingSosIncidents: [],
+      suicideRiskAssessments: [],
+      clientSafetyPlans: [],
     };
   }
 
@@ -933,6 +945,10 @@ class StorageManager {
       counsellingIntakeRecords: [],
       counsellingConsentRecords: [],
       counsellingSafeguardingAlerts: [],
+      counsellingCrisisConfigs: [],
+      counsellingSosIncidents: [],
+      suicideRiskAssessments: [],
+      clientSafetyPlans: [],
     };
   }
 
@@ -1251,6 +1267,10 @@ class StorageManager {
         if (!this.state.counsellingIntakeRecords) this.state.counsellingIntakeRecords = [];
         if (!this.state.counsellingConsentRecords) this.state.counsellingConsentRecords = [];
         if (!this.state.counsellingSafeguardingAlerts) this.state.counsellingSafeguardingAlerts = [];
+        if (!this.state.counsellingCrisisConfigs) this.state.counsellingCrisisConfigs = [];
+        if (!this.state.counsellingSosIncidents) this.state.counsellingSosIncidents = [];
+        if (!this.state.suicideRiskAssessments) this.state.suicideRiskAssessments = [];
+        if (!this.state.clientSafetyPlans) this.state.clientSafetyPlans = [];
 
         // Idempotent migration: preserve existing departments and add missing defaults (Technology & Product, HR & Admin)
         const depts = (this.state.klinikDepartments ??= []);

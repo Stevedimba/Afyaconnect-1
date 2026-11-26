@@ -54,6 +54,7 @@ import {
   PractitionerClinicalResultsInbox,
 } from './PostConsultationDocumentsPanel';
 import { CounsellingManagementWorkspace } from '../counselling/CounsellingManagementWorkspace';
+import { ConsultationCrisisToolkit } from '../counselling/ConsultationCrisisToolkit';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -2985,6 +2986,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   </span>
                 </div>
               )}
+
+              {/* Always-Visible Clinical SOS & Suicide Risk Assessment Bar */}
+              <ConsultationCrisisToolkit
+                facilityId={facility.id}
+                facilityName={facility.name}
+                consultationId={activeEncounterAppt.id}
+                clientName={activeEncounterAppt.customer_name}
+                clientPhone={activeEncounterAppt.customer_phone}
+                consultationMode={activeEncounterAppt.consultation_mode as any}
+              />
 
               {/* External Video Link Management (Module 2) */}
               {activeEncounterAppt.consultation_mode === 'video' && (

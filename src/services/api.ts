@@ -249,6 +249,10 @@ import {
   CounsellingIntakeRecord,
   CounsellingConsentRecord,
   CounsellingSafeguardingAlert,
+  CounsellingCrisisEscalationConfig,
+  CounsellingSosIncident,
+  SuicideRiskAssessment,
+  ClientSafetyPlan,
 } from '../types';
 
 const DEFAULT_SESSION: UserSession = {
@@ -9606,6 +9610,448 @@ export const api = {
 
   async getCounsellingReports(facilityId: string): Promise<{ metrics: any }> {
     const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/reports`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // CLINICAL SOS, CRISIS ESCALATION & SUICIDE PROTOCOL
+  // ==========================================
+
+  async getCounsellingCrisisConfig(
+    facilityId: string
+  ): Promise<{ config: CounsellingCrisisEscalationConfig; staff_members: any[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/crisis-config`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCounsellingCrisisConfig(
+    facilityId: string,
+    payload: Partial<CounsellingCrisisEscalationConfig>
+  ): Promise<{ config: CounsellingCrisisEscalationConfig }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/crisis-config`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async approveCounsellingCrisisProtocol(
+    facilityId: string,
+    payload: { protocol_version?: string; governance_notes?: string }
+  ): Promise<{ config: CounsellingCrisisEscalationConfig }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/crisis-config/approve-protocol`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async triggerCounsellingSos(
+    facilityId: string,
+    payload: {
+      source_trigger?: 'consultation_sos_button' | 'suicide_assessment_escalation' | 'counselling_case_sos';
+      consultation_id?: string;
+      booking_case_id?: string;
+      suicide_assessment_id?: string;
+      client_profile_id?: string;
+      client_name?: string;
+      client_phone?: string;
+      consultation_mode?: 'physical' | 'video' | 'phone' | 'chat' | 'unknown';
+      emergency_type?: string;
+      risk_classification?: string;
+      description?: string;
+      manual_location_text?: string;
+      landmarks_or_notes?: string;
+    }
+  ): Promise<{ incident: CounsellingSosIncident; deduplicated: boolean }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingSosIncidents(
+    facilityId: string
+  ): Promise<{ incidents: CounsellingSosIncident[]; full_clinical_access: boolean }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateCounsellingSosContext(
+    facilityId: string,
+    incidentId: string,
+    payload: {
+      emergency_type?: string;
+      risk_classification?: string;
+      description?: string;
+      client_location_text?: string;
+      landmarks_or_notes?: string;
+      safeguarding_warning?: {
+        suspected_perpetrator_contact: boolean;
+        do_not_contact_emergency_contact: boolean;
+        warning_reason?: string;
+      };
+    }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async acknowledgeCounsellingSos(
+    facilityId: string,
+    incidentId: string
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/acknowledge`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({}),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async takeCounsellingSosOwnership(
+    facilityId: string,
+    incidentId: string
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/take-ownership`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({}),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async escalateCounsellingSos(
+    facilityId: string,
+    incidentId: string,
+    reason?: string
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/escalate`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ reason }),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async retryCounsellingSosNotifications(
+    facilityId: string,
+    incidentId: string
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/retry-notifications`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({}),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async logCounsellingSosCall(
+    facilityId: string,
+    incidentId: string,
+    payload: {
+      target_party: 'client' | 'counsellor' | 'emergency_contact' | 'sha_ambulance_922' | 'police_999' | 'police_112';
+      target_label: string;
+      dialed_number?: string;
+      call_outcome: string;
+    }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/call-log`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async confirmCounsellingSosExternalDispatch(
+    facilityId: string,
+    incidentId: string,
+    payload: { service_name: string; dispatch_reference?: string; notes?: string }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/confirm-dispatch`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async recordCounsellingSosDisclosure(
+    facilityId: string,
+    incidentId: string,
+    payload: {
+      recipient_name: string;
+      recipient_relationship_or_agency: string;
+      recipient_contact?: string;
+      consent_obtained: boolean;
+      emergency_justification: string;
+      information_shared_summary: string;
+      safeguard_perpetrator_check_confirmed: boolean;
+    }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/disclosures`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async addCounsellingSosIntervention(
+    facilityId: string,
+    incidentId: string,
+    payload: { intervention_type: string; outcome?: string; notes: string }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/interventions`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async saveCounsellingSosFollowUp(
+    facilityId: string,
+    incidentId: string,
+    payload: {
+      client_wellbeing_follow_up: string;
+      clinical_review_summary: string;
+      nok_engagement_status: 'not_required' | 'pending' | 'engaged' | 'declined_or_unsafe';
+      nok_engagement_notes?: string;
+      referral_to_higher_care?: string;
+      updated_safety_plan_id?: string;
+      follow_up_appointment_date?: string;
+      assigned_responsible_clinician_id?: string;
+      assigned_responsible_clinician_name?: string;
+      intervention_outcome?: string;
+    }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/follow-up`,
+      {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async closeCounsellingSosIncident(
+    facilityId: string,
+    incidentId: string,
+    payload: {
+      incident_outcome: string;
+      referrals_summary?: string;
+      safeguarding_actions_taken?: string;
+      follow_up_requirements: string;
+      closure_note: string;
+      next_review_date?: string;
+    }
+  ): Promise<{ incident: CounsellingSosIncident }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/sos/${encodeURIComponent(incidentId)}/close`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuicideRiskAssessments(facilityId: string): Promise<{ assessments: SuicideRiskAssessment[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/suicide-assessments`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createSuicideRiskAssessment(
+    facilityId: string,
+    payload: Partial<SuicideRiskAssessment>
+  ): Promise<{ assessment: SuicideRiskAssessment }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/suicide-assessments`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateSuicideRiskAssessment(
+    facilityId: string,
+    assessmentId: string,
+    payload: Partial<SuicideRiskAssessment> & { review_notes?: string; supervisor_escalation_override?: string }
+  ): Promise<{ assessment: SuicideRiskAssessment }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/suicide-assessments/${encodeURIComponent(assessmentId)}`,
+      {
+        method: 'PATCH',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getClientSafetyPlans(facilityId: string): Promise<{ safety_plans: ClientSafetyPlan[] }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/safety-plans`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createClientSafetyPlan(
+    facilityId: string,
+    payload: Partial<ClientSafetyPlan>
+  ): Promise<{ safety_plan: ClientSafetyPlan }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/safety-plans`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateClientSafetyPlan(
+    facilityId: string,
+    planId: string,
+    payload: Partial<ClientSafetyPlan> & { mark_reviewed?: boolean }
+  ): Promise<{ safety_plan: ClientSafetyPlan }> {
+    const res = await fetch(
+      `/api/counselling/facilities/${encodeURIComponent(facilityId)}/safety-plans/${encodeURIComponent(planId)}`,
+      {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCounsellingCrisisAnalytics(facilityId: string): Promise<{ analytics: any }> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/crisis-analytics`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async downloadCounsellingCrisisAnalyticsCsv(facilityId: string): Promise<string> {
+    const res = await fetch(`/api/counselling/facilities/${encodeURIComponent(facilityId)}/crisis-analytics?format=csv`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Export denied or unavailable.');
+    }
+    return res.text();
+  },
+
+  async getSuperAdminSosDeliveryHealth(): Promise<{ summary: any; delivery_logs: any[]; privacy_notice: string }> {
+    const res = await fetch('/api/counselling/superadmin/sos-delivery-health', {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getCeoCrisisGovernanceSummary(): Promise<{ governance_summary: any; privacy_notice: string }> {
+    const res = await fetch('/api/counselling/ceo/crisis-governance-summary', {
       headers: getHeaders(),
     });
     const data = await res.json().catch(() => ({}));

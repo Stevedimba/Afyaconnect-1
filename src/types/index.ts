@@ -255,6 +255,9 @@ export type NotificationType =
   | 'clinical_results_submitted'
   | 'clinical_results_reviewed'
   | 'abnormal_result_escalated'
+  | 'clinical_sos_alert'
+  | 'suicide_crisis_alert'
+  | 'crisis_follow_up_due'
   | 'system_info';
 
 export type NotificationWorkflowType =
@@ -263,6 +266,7 @@ export type NotificationWorkflowType =
   | 'consultation_request'
   | 'clinical_task'
   | 'clinical_continuity'
+  | 'clinical_crisis'
   | 'facility_approval'
   | 'credential_verification'
   | 'payment_verification'
@@ -7126,6 +7130,397 @@ export interface CounsellingSafeguardingAlert {
   created_at: string;
   updated_at: string;
 }
+
+// ==========================================
+// CLINICAL SOS, EMERGENCY ESCALATION & SUICIDE RISK PROTOCOL
+// ==========================================
+
+export type SosEmergencyType =
+  | 'Risk of self-harm or suicide'
+  | 'Threat of harm from another person'
+  | 'Physical violence or assault'
+  | 'Abuse or safeguarding emergency'
+  | 'Serious medical emergency'
+  | 'Other urgent clinical emergency';
+
+export type SosRiskClassification =
+  | 'Critical – Immediate danger'
+  | 'High – Urgent intervention required';
+
+export type SosIncidentLifecycleStatus =
+  | 'active_unacknowledged'
+  | 'acknowledged'
+  | 'in_progress'
+  | 'escalated'
+  | 'closed';
+
+export type SosInterventionOption =
+  | 'Contacted counsellor'
+  | 'Contacted client'
+  | 'Contacted emergency person'
+  | 'Called SHA ambulance 922'
+  | 'Called police 999/112'
+  | 'Medical assistance requested'
+  | 'Safeguarding intervention initiated'
+  | 'Referral to emergency facility'
+  | 'Other intervention';
+
+export type SosEmergencyOutcomeOption =
+  | 'Awaiting emergency assistance'
+  | 'Client receiving immediate assistance'
+  | 'Emergency contact notified'
+  | 'Referred to emergency medical facility'
+  | 'Police assistance requested'
+  | 'Incident stabilised'
+  | 'Further clinical intervention required';
+
+export interface SosNotificationAttempt {
+  id: string;
+  channel: 'in_app' | 'sms' | 'whatsapp' | 'email';
+  recipient_role: string;
+  recipient_user_id?: string;
+  recipient_name: string;
+  recipient_contact?: string;
+  status: 'delivered' | 'failed' | 'pending_retry';
+  fallback_triggered: boolean;
+  fallback_channel?: 'sms' | 'whatsapp' | 'in_app';
+  retry_count: number;
+  provider_ref?: string;
+  error_message?: string;
+  sent_at: string;
+}
+
+export interface SosInterventionEntry {
+  id: string;
+  intervention_type: SosInterventionOption;
+  outcome?: SosEmergencyOutcomeOption;
+  notes: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  timestamp: string;
+}
+
+export interface SosCallLogEntry {
+  id: string;
+  target_party: 'client' | 'counsellor' | 'emergency_contact' | 'sha_ambulance_922' | 'police_999' | 'police_112';
+  target_label: string;
+  dialed_number?: string;
+  call_outcome: string;
+  emergency_services_contacted_flag: boolean;
+  actor_id: string;
+  actor_name: string;
+  timestamp: string;
+}
+
+export interface SosEmergencyDisclosureEntry {
+  id: string;
+  recipient_name: string;
+  recipient_relationship_or_agency: string;
+  recipient_contact?: string;
+  consent_obtained: boolean;
+  emergency_justification: string;
+  information_shared_summary: string;
+  safeguard_perpetrator_check_confirmed: boolean;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  timestamp: string;
+}
+
+export interface SosPostIncidentFollowUp {
+  client_wellbeing_follow_up: string;
+  clinical_review_summary: string;
+  nok_engagement_status: 'not_required' | 'pending' | 'engaged' | 'declined_or_unsafe';
+  nok_engagement_notes?: string;
+  referral_to_higher_care?: string;
+  updated_safety_plan_id?: string;
+  follow_up_appointment_date?: string;
+  assigned_responsible_clinician_id?: string;
+  assigned_responsible_clinician_name?: string;
+  intervention_outcome?: string;
+  reminder_notification_id?: string;
+  updated_by_id: string;
+  updated_by_name: string;
+  updated_at: string;
+}
+
+export interface SosClosureRecord {
+  closed_by_id: string;
+  closed_by_name: string;
+  closed_by_role: string;
+  closed_at: string;
+  incident_outcome: SosEmergencyOutcomeOption;
+  referrals_summary?: string;
+  safeguarding_actions_taken?: string;
+  follow_up_requirements: string;
+  closure_note: string;
+  next_review_date?: string;
+}
+
+export interface SosAuditEntry {
+  id: string;
+  action: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  timestamp: string;
+  details: string;
+}
+
+export interface CounsellingCrisisEscalationConfig {
+  facility_id: string;
+  primary_clinical_manager_user_id?: string;
+  primary_clinical_manager_name?: string;
+  primary_clinical_manager_phone?: string;
+  primary_clinical_manager_email?: string;
+  secondary_clinical_manager_user_id?: string;
+  secondary_clinical_manager_name?: string;
+  secondary_clinical_manager_phone?: string;
+  secondary_clinical_manager_email?: string;
+  clinical_governance_officer_user_id?: string;
+  clinical_governance_officer_name?: string;
+  clinical_governance_officer_phone?: string;
+  clinical_governance_officer_email?: string;
+  on_call_emergency_name?: string;
+  on_call_emergency_phone?: string;
+  escalation_timeout_minutes: number;
+  channels: {
+    in_app_enabled: boolean;
+    sms_enabled: boolean;
+    whatsapp_enabled: boolean;
+    email_enabled: boolean;
+    simulate_gateway_failure?: boolean;
+  };
+  emergency_numbers: {
+    sha_ambulance: string;
+    police_primary: string;
+    police_secondary: string;
+  };
+  protocol_approval?: {
+    approved: boolean;
+    protocol_version: string;
+    approved_by_id: string;
+    approved_by_name: string;
+    approved_by_role: string;
+    approved_at: string;
+    governance_notes?: string;
+  };
+  updated_at: string;
+  updated_by_name: string;
+}
+
+export interface CounsellingSosIncident {
+  id: string;
+  incident_reference: string;
+  facility_id: string;
+  facility_name: string;
+  source_trigger: 'consultation_sos_button' | 'suicide_assessment_escalation' | 'counselling_case_sos';
+  consultation_id?: string;
+  appointment_number?: string;
+  booking_case_id?: string;
+  booking_reference?: string;
+  suicide_assessment_id?: string;
+  client_profile_id?: string;
+  client_code?: string;
+  client_name: string;
+  client_phone?: string;
+  counsellor_id: string;
+  counsellor_user_id?: string;
+  counsellor_name: string;
+  counsellor_phone?: string;
+  consultation_mode: 'physical' | 'video' | 'phone' | 'chat' | 'unknown';
+  session_location: {
+    location_type: 'facility_premises' | 'remote_client_residence' | 'remote_manual_or_unverified';
+    facility_address?: string;
+    client_location_text?: string;
+    landmarks_or_notes?: string;
+    location_confirmed: boolean;
+  };
+  emergency_contacts_snapshot: Array<{
+    source: 'intake_record' | 'client_profile' | 'centre_patient' | 'safety_plan';
+    name: string;
+    phone: string;
+    relationship: string;
+    consent_status?: string;
+    is_suspected_harm_source?: boolean;
+  }>;
+  missing_emergency_contact: boolean;
+  safeguarding_warning?: {
+    suspected_perpetrator_contact: boolean;
+    do_not_contact_emergency_contact: boolean;
+    warning_reason?: string;
+    updated_by_name?: string;
+    updated_at?: string;
+  };
+  emergency_type?: SosEmergencyType;
+  risk_classification: SosRiskClassification;
+  description?: string;
+  status: SosIncidentLifecycleStatus;
+  alert_sent: boolean;
+  emergency_services_contacted: boolean;
+  response_confirmed: boolean;
+  external_dispatch_confirmation?: {
+    service_name: string;
+    dispatch_reference?: string;
+    confirmed_by_name: string;
+    confirmed_at: string;
+    notes?: string;
+  };
+  triggered_at: string;
+  duplicate_trigger_events: Array<{
+    triggered_by_id: string;
+    triggered_by_name: string;
+    triggered_at: string;
+    source: string;
+    note?: string;
+  }>;
+  escalation_due_at: string;
+  escalated_to_secondary: boolean;
+  escalated_at?: string;
+  escalation_reason?: string;
+  acknowledged_at?: string;
+  acknowledged_by_id?: string;
+  acknowledged_by_name?: string;
+  acknowledgement_sla_seconds?: number;
+  owner_manager_id?: string;
+  owner_manager_name?: string;
+  ownership_taken_at?: string;
+  notification_attempts: SosNotificationAttempt[];
+  has_delivery_failures: boolean;
+  call_logs: SosCallLogEntry[];
+  interventions: SosInterventionEntry[];
+  emergency_response_outcome?: SosEmergencyOutcomeOption;
+  emergency_disclosures: SosEmergencyDisclosureEntry[];
+  follow_up?: SosPostIncidentFollowUp;
+  closure?: SosClosureRecord;
+  audit_trail: SosAuditEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type SuicideRiskLevel =
+  | 'Low concern'
+  | 'Moderate concern'
+  | 'High concern'
+  | 'Imminent danger / emergency';
+
+export type SuicideAssessmentStatus =
+  | 'in_progress'
+  | 'completed'
+  | 'escalated'
+  | 'reviewed';
+
+export interface SuicideRiskAssessment {
+  id: string;
+  assessment_reference: string;
+  facility_id: string;
+  consultation_id?: string;
+  appointment_number?: string;
+  booking_case_id?: string;
+  booking_reference?: string;
+  client_profile_id?: string;
+  client_code?: string;
+  client_name: string;
+  client_phone?: string;
+  counsellor_id: string;
+  counsellor_user_id?: string;
+  counsellor_name: string;
+  disclosure_timestamp: string;
+  presenting_concern: string;
+  clinical_observations: string;
+  thoughts_of_self_harm_or_suicide: 'yes' | 'no';
+  thoughts_timing?: 'current' | 'historical' | 'both' | 'not_applicable';
+  suicidal_intent: 'yes' | 'no';
+  suicidal_intent_details?: string;
+  plan_made: 'yes' | 'no';
+  plan_summary?: string;
+  access_to_means_summary?: string;
+  previous_history_summary?: string;
+  distress_level: 'low' | 'moderate' | 'high' | 'severe';
+  protective_factors_and_support: string;
+  substance_or_contributing_concerns?: string;
+  overall_risk_assessment: string;
+  immediate_intervention_required: boolean;
+  clinical_notes: string;
+  clinician_risk_classification: SuicideRiskLevel;
+  assessment_status: SuicideAssessmentStatus;
+  linked_sos_incident_id?: string;
+  linked_safety_plan_id?: string;
+  quick_tips_acknowledged: boolean;
+  clinical_manager_review?: {
+    reviewed_by_id: string;
+    reviewed_by_name: string;
+    reviewed_at: string;
+    review_notes: string;
+    supervisor_escalation_override?: SuicideRiskLevel;
+  };
+  audit_trail: SosAuditEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SafetyPlanSupportContact {
+  id: string;
+  full_name: string;
+  phone: string;
+  relationship: string;
+  consent_status: 'consent_given' | 'emergency_only' | 'declined';
+  emergency_contact: boolean;
+  preferred_contact_method: 'call' | 'sms' | 'whatsapp';
+  verification_status: 'Pending' | 'Verified';
+  verified_by_name?: string;
+  verified_at?: string;
+}
+
+export interface ClientSafetyPlan {
+  id: string;
+  plan_reference: string;
+  facility_id: string;
+  assessment_id?: string;
+  consultation_id?: string;
+  booking_case_id?: string;
+  client_profile_id?: string;
+  client_code?: string;
+  client_name: string;
+  counsellor_id: string;
+  counsellor_name: string;
+  section_a_support_commitment_accepted: boolean;
+  section_b_professional_support: {
+    centre_name: string;
+    centre_phone: string;
+    centre_address: string;
+    counsellor_name: string;
+    counsellor_phone: string;
+    emergency_escalation_instructions: string;
+  };
+  personal_support_contacts: SafetyPlanSupportContact[];
+  section_d_safety_actions: {
+    people_to_contact_in_distress: string;
+    professional_services_to_contact: string;
+    safe_environments_or_actions: string;
+    steps_to_reduce_access_to_means: string;
+    follow_up_arrangements: string;
+    additional_clinical_interventions: string;
+  };
+  section_e_acknowledgement: {
+    client_signed: boolean;
+    client_signature_name?: string;
+    client_signed_at?: string;
+    client_declined_to_sign: boolean;
+    client_decline_reason?: string;
+    counsellor_confirmed: boolean;
+    counsellor_confirmed_by_name?: string;
+    counsellor_confirmed_at?: string;
+    clinical_manager_reviewed_by_name?: string;
+    clinical_manager_reviewed_at?: string;
+  };
+  status: 'draft' | 'active' | 'updated' | 'reviewed';
+  audit_trail: SosAuditEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
 
 
 

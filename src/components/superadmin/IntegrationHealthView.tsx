@@ -17,6 +17,11 @@ import { api } from '../../services/api';
 
 export const IntegrationHealthView: React.FC = () => {
   const [metrics, setMetrics] = useState<IntegrationHealthMetric[]>([]);
+  const [sosDeliveryHealth, setSosDeliveryHealth] = useState<{
+    summary: any;
+    delivery_logs: any[];
+    privacy_notice: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
@@ -27,8 +32,12 @@ export const IntegrationHealthView: React.FC = () => {
   const loadHealth = async () => {
     try {
       setLoading(true);
-      const data = await api.getIntegrationHealth();
+      const [data, sosHealth] = await Promise.all([
+        api.getIntegrationHealth(),
+        api.getSuperAdminSosDeliveryHealth().catch(() => null),
+      ]);
       setMetrics(data);
+      setSosDeliveryHealth(sosHealth);
     } catch (err) {
       console.error('Failed to load integration health', err);
     } finally {
@@ -201,6 +210,58 @@ export const IntegrationHealthView: React.FC = () => {
           ))
         )}
       </div>
+
+      {/* SOS Notification Gateway Technical Health (Zero Clinical Notes / Zero Patient Identifiers) */}
+      {sosDeliveryHealth && (
+        <div className="px-5 pb-5 space-y-3 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                SOS Emergency Notification Gateway Delivery Health
+              </h3>
+              <p className="text-[11px] text-slate-500">{sosDeliveryHealth.privacy_notice}</p>
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs font-mono">
+              <span>Attempts: <strong>{sosDeliveryHealth.summary?.total_notification_attempts ?? 0}</strong></span>
+              <span className="text-emerald-700">Delivered: <strong>{sosDeliveryHealth.summary?.delivered_count ?? 0}</strong></span>
+              <span className="text-rose-700">Failed: <strong>{sosDeliveryHealth.summary?.failed_count ?? 0}</strong></span>
+              <span className="text-amber-700">SMS Fallbacks: <strong>{sosDeliveryHealth.summary?.fallback_triggered_count ?? 0}</strong></span>
+            </div>
+          </div>
+          {(sosDeliveryHealth.delivery_logs || []).length > 0 && (
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <th className="py-2 px-3">SOS Ref</th>
+                    <th className="py-2 px-3">Facility</th>
+                    <th className="py-2 px-3">Channel</th>
+                    <th className="py-2 px-3">Recipient Role</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3">Fallback</th>
+                    <th className="py-2 px-3">Timestamp</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sosDeliveryHealth.delivery_logs.slice(0, 15).map((log, idx) => (
+                    <tr key={`${log.incident_reference}-${idx}`}>
+                      <td className="py-2 px-3 font-mono font-semibold">{log.incident_reference}</td>
+                      <td className="py-2 px-3">{log.facility_name}</td>
+                      <td className="py-2 px-3 uppercase font-mono">{log.channel}</td>
+                      <td className="py-2 px-3">{log.recipient_role}</td>
+                      <td className={`py-2 px-3 font-bold uppercase ${log.status === 'delivered' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {log.status}
+                      </td>
+                      <td className="py-2 px-3">{log.fallback_triggered ? `Yes (${log.fallback_channel || 'sms'})` : 'No'}</td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-slate-500">{new Date(log.sent_at).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
