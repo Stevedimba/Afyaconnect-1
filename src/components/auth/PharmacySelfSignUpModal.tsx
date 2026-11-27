@@ -74,6 +74,7 @@ import {
   SCHEDULE1_FACILITY_CATEGORIES,
   getDefaultPolicyBySlug,
 } from '../../data/defaultLegalPolicies';
+import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
 
 interface UploadedKycFile {
   doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
@@ -103,6 +104,13 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [step, setStep] = useState<number>(initialStep || 1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const botDefense = useBotDefense(false);
+
+  useEffect(() => {
+    if (isOpen && step === 6) {
+      void botDefense.refreshChallenge();
+    }
+  }, [isOpen, step]);
 
   // Facility Classification (Pharmacy Facility vs Professional Centre)
   const [facilityType, setFacilityType] = useState<FacilityTypeCode>(initialPharmacy?.facility_type || 'pharmacy');
@@ -1265,13 +1273,17 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           : { facility_type: 'pharmacy' as FacilityTypeCode }),
       };
 
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
+      const payloadWithDefense = { ...payload, bot_defense };
+
       const result =
         facilityType === 'professional_centre'
-          ? await api.registerFacility(payload)
-          : await api.selfSignupPharmacy(payload);
+          ? await api.registerFacility(payloadWithDefense)
+          : await api.selfSignupPharmacy(payloadWithDefense);
       setActivatedResult(result);
       setStep(7); // Move to celebration success screen
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       console.error('[Self Sign-Up Error]', err);
       setErrorMsg(err.message || 'Registration failed. Please check inputs and try again.');
     } finally {
@@ -1286,8 +1298,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full border border-slate-700/40 overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-6 animate-in fade-in">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-4xl w-full border border-slate-700/40 overflow-hidden flex flex-col max-h-[95dvh] sm:max-h-[92vh]">
         {/* Top Header */}
         <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-emerald-950 text-white p-5 sm:p-6 flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3">
@@ -3978,6 +3990,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   </div>
                 </div>
               </div>
+
+              <HoneypotFields controller={botDefense} />
+              <BotDefenseGuard controller={botDefense} />
             </div>
           )}
 
@@ -4289,13 +4304,13 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
         {/* Modal Bottom Footer Navigation */}
         {step <= 6 && (
-          <div className="bg-slate-50 p-4 border-t border-slate-200 flex items-center justify-between shrink-0">
+          <div className="bg-slate-50 p-3.5 sm:p-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div>
               {step > 1 ? (
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
+                  className="min-h-[42px] py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back</span>
@@ -4304,7 +4319,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold transition-colors text-xs cursor-pointer"
+                  className="min-h-[42px] py-2 px-3.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100 font-semibold transition-colors text-xs cursor-pointer"
                 >
                   Return to Sign In
                 </button>
@@ -4312,14 +4327,14 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400 font-medium">Step {step} of 6</span>
+              <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">Step {step} of 6</span>
 
               {activatedResult?.pharmacy?.id && activatedResult.pharmacy.approval_status === 'rejected' && (
                 <button
                   type="button"
                   onClick={handleResubmitCorrectedApplication}
                   disabled={isSubmitting}
-                  className="py-2 px-3.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer text-xs shadow-xs"
+                  className="min-h-[42px] py-2 px-3.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer text-xs shadow-xs"
                   title="Resubmit your corrected documents directly to SuperAdmin"
                 >
                   {isSubmitting ? (
@@ -4340,7 +4355,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="py-2 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
+                  className="min-h-[42px] py-2 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer text-xs"
                 >
                   <span>Continue</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -4351,13 +4366,14 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   onClick={handleFinalSubmit}
                   disabled={
                     isSubmitting ||
+                    (botDefense.status === 'locked' && botDefense.lockCountdown > 0) ||
                     !agreePpbCompliance ||
                     !agreeOdpcPrivacy ||
                     !authorisedRepresentative.trim() ||
                     !representativeDesignation.trim() ||
                     !electronicSignature.trim()
                   }
-                  className="py-2 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-2 cursor-pointer text-xs shadow-xs"
+                  className="min-h-[44px] py-2 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-2 cursor-pointer text-xs shadow-xs"
                 >
                   {isSubmitting ? (
                     <>

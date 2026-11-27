@@ -128,6 +128,12 @@ import { groupCeoEngine } from './src/server/rbac/GroupCeoEngine.ts';
 import { clinicalContinuityRouter } from './src/server/clinicalContinuityRouter.ts';
 import { counsellingRouter } from './src/server/counsellingRouter.ts';
 import { counsellingCrisisRouter } from './src/server/counsellingCrisisRouter.ts';
+import {
+  stockIntelligenceRouter,
+  appendStockMovementLedger,
+  isBatchExpiredNairobi,
+  resolveEffectiveUnitCost,
+} from './src/server/stockIntelligenceRouter.ts';
 import { validateStrongPassword } from './src/data/defaultKlinikInternal.ts';
 import {
   allocateVerifiedPaymentToWallet,
@@ -143,6 +149,14 @@ import {
   validateFileUploadPayload,
   enforceZeroTrustAccess,
 } from './src/server/securityMiddleware.ts';
+import {
+  botDefenseEngine,
+  ddosShieldMiddleware,
+  botAuthDefenseMiddleware,
+  extractClientIp,
+  setBotDefenseAuditLogger,
+  BotDefenseMode,
+} from './src/server/botDefenseFramework.ts';
 import { envConfigManager } from './src/server/envValidator.ts';
 import { disasterRecoveryManager } from './src/server/backupManager.ts';
 import { VULNERABILITY_REGISTER } from './src/server/vulnerabilityRegister.ts';
@@ -151,6 +165,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '50mb' }));
@@ -166,8 +181,9 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
   next(err);
 });
 
-// Cybersecurity Headers & Rate Limiting
+// Cybersecurity Headers, DDoS Burst Shield & Rate Limiting
 app.use(securityHeadersMiddleware);
+app.use(ddosShieldMiddleware);
 app.use(apiRateLimiterMiddleware);
 
 app.use((req, res, next) => {
@@ -352,6 +368,21 @@ export function syncDatabaseReferences() {
 
 // Initial sync on server startup
 syncDatabaseReferences();
+
+// Pipe Bot/DDoS Defense incidents directly into immutable audit trail
+setBotDefenseAuditLogger((ev) => {
+  const sev = ev.severity === 'critical' ? 'critical' : ev.severity === 'high' ? 'high' : 'medium';
+  logAuditEvent(
+    'klinik_platform',
+    'bot-defense-shield',
+    ev.identifier || ev.ip,
+    'superadmin',
+    'ACCESS_BLOCKED',
+    sev,
+    `[${ev.reason_code}] ${ev.details} (Path: ${ev.path}, UA: ${ev.user_agent.slice(0, 80)})`,
+    ev.ip
+  );
+});
 
 // Helper: Append-only Audit Logger with Persistence
 export function logAuditEvent(
@@ -582,7 +613,8 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     req.path.startsWith('/api/dispensing/') ||
     req.path === '/api/patients' ||
     req.path.startsWith('/api/patients/') ||
-    req.path.startsWith('/api/refill-requests');
+    req.path.startsWith('/api/refill-requests') ||
+    req.path.startsWith('/api/stock-intelligence');
 
   if (!isPharmacyOperationalEndpoint) {
     return next();
@@ -730,6 +762,7 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/klinik/invitations/accept',
   '/api/auth/klinik-mfa/verify',
   '/api/public/practitioner-activate',
+  '/api/security/auth-challenge',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -765,6 +798,7 @@ app.use(customerRouter);
 app.use(clinicalContinuityRouter);
 app.use(counsellingRouter);
 app.use(counsellingCrisisRouter);
+app.use(stockIntelligenceRouter);
 
 // ==========================================
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
@@ -776,11 +810,12 @@ const klinikMfaChallenges = new Map<
   { userId: string; staffId: string; otp: string; expiresAt: number; attempts: number }
 >();
 
-// Authenticate user with email and credentials
-app.post('/api/auth/login', (req: Request, res: Response) => {
+// Authenticate user with email and credentials (Bot, Brute-Force & DDoS Protected)
+app.post('/api/auth/login', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const rawInput = (req.body.email || req.body.username || '').toString().trim();
   const email = rawInput;
   const { password, simulate_first_login } = req.body;
+  const clientIp = extractClientIp(req);
   if (!rawInput) {
     return res.status(400).json({ error: 'Email address or staff username is required' });
   }
@@ -953,6 +988,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   }
 
   if (!matchedUser) {
+    botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'USER_NOT_FOUND');
     logAuditEvent(
       'klinik_platform',
       'unknown-user',
@@ -960,7 +996,8 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       portalType === 'courier' ? 'courier' : 'admin',
       'ACCESS_BLOCKED',
       'medium',
-      `Failed sign-in attempt on ${portalType} portal for unregistered identifier: ${email}`
+      `Failed sign-in attempt on ${portalType} portal for unregistered identifier: ${email}`,
+      clientIp
     );
     if (portalType === 'courier') {
       return res.status(401).json({
@@ -1123,6 +1160,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         (password === matchedUser.temp_password || password === (matchedUser as any).password)
     );
     if (!validInternalPw) {
+      botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'INVALID_INTERNAL_PASSWORD');
       klinikInternalEngine.recordAudit({
         staff_id: staffProfile.id,
         employee_id: staffProfile.employee_id,
@@ -1131,7 +1169,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         department_name: staffProfile.department_name,
         action_performed: 'LOGIN_FAILED_PASSWORD',
         module_accessed: 'authentication',
-        ip_address: req.ip || '127.0.0.1',
+        ip_address: clientIp,
         outcome: 'denied',
       });
       return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
@@ -1155,6 +1193,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         (password === matchedUser.temp_password || password === (matchedUser as any).password)
     );
     if (!validCeoPw) {
+      botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'INVALID_CEO_PASSWORD');
       groupCeoEngine.recordCeoAudit({
         user_id: matchedUser.id,
         user_name: matchedUser.name,
@@ -1163,7 +1202,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         resource: 'authentication',
         details: `Failed sign-in attempt with incorrect password for ${matchedUser.email}.`,
         outcome: 'denied',
-        ip_address: req.ip || '127.0.0.1',
+        ip_address: clientIp,
       });
       return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
     }
@@ -1177,6 +1216,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       (matchedUser as any).password === password;
 
     if (!validPassword) {
+      botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'INVALID_PASSWORD');
       logAuditEvent(
         matchedUser.pharmacy_id,
         matchedUser.id,
@@ -1184,7 +1224,8 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
         matchedUser.role,
         'ACCESS_BLOCKED',
         'high',
-        `Failed sign-in attempt: incorrect password for ${matchedUser.email}`
+        `Failed sign-in attempt: incorrect password for ${matchedUser.email}`,
+        clientIp
       );
       return res.status(401).json({
         error:
@@ -1392,6 +1433,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     `User ${matchedUser.name} (${matchedUser.role}) signed in successfully via ${storageManager.getEnvironment().toUpperCase()} database (1st Login Requirement: ${matchedUser.must_change_password ? 'YES' : 'NO'})`
   );
 
+  botDefenseEngine.recordAuthSuccess(clientIp, normalizedInput);
   res.json({
     user: matchedUser,
     environment: storageManager.getEnvironment(),
@@ -1400,7 +1442,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
 });
 
 // Verify 2nd-factor OTP challenge for Klinik Internal Staff
-app.post('/api/auth/klinik-mfa/verify', (req: Request, res: Response) => {
+app.post('/api/auth/klinik-mfa/verify', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { mfa_challenge_id, otp_code } = req.body || {};
   if (!mfa_challenge_id || !otp_code) {
     return res.status(400).json({ error: 'mfa_challenge_id and otp_code are required.' });
@@ -2283,8 +2325,8 @@ app.post('/api/payments/mpesa/query', (req: Request, res: Response) => {
   });
 });
 
-// Pharmacy Self Sign-Up Endpoint (Public)
-app.post('/api/pharmacies/self-signup', (req: Request, res: Response) => {
+// Pharmacy Self Sign-Up Endpoint (Public, Bot & DDoS Protected)
+app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   try {
     const {
       name,
@@ -5759,6 +5801,14 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
 
   const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
   const isSupplement = req.body.item_type === 'supplement';
+  const now = new Date().toISOString();
+  const parsedPurchaseCost =
+    req.body.purchase_cost_kes !== undefined && req.body.purchase_cost_kes !== null && req.body.purchase_cost_kes !== ''
+      ? Number(req.body.purchase_cost_kes)
+      : undefined;
+  const parsedStock = Number(req.body.current_stock) || 0;
+  const parsedReorder = Number(req.body.reorder_level) || 50;
+
   const newItem: InventoryItem = {
     id: `inv-${Date.now()}`,
     pharmacy_id: pharmacyId,
@@ -5768,13 +5818,13 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     dosage_form: req.body.dosage_form || 'Tablet',
     strength: req.body.strength || (isSupplement ? 'Standard Dosage' : '500mg'),
     category: req.body.category || (isSupplement ? 'Vitamins & Minerals' : 'Cardiovascular'),
-    current_stock: Number(req.body.current_stock) || 0,
-    reorder_level: Number(req.body.reorder_level) || 50,
+    current_stock: parsedStock,
+    reorder_level: parsedReorder,
     unit_price_kes: Number(req.body.unit_price_kes) || 10,
     batch_number: req.body.batch_number || `BATCH-${Date.now().toString().slice(-5)}`,
     expiry_date: req.body.expiry_date || '2027-12-31',
     storage_condition: req.body.storage_condition || 'Store below 25°C',
-    status: Number(req.body.current_stock) <= Number(req.body.reorder_level) ? 'low_stock' : 'in_stock',
+    status: parsedStock <= parsedReorder ? 'low_stock' : 'in_stock',
     serving_size: req.body.serving_size || '',
     dietary_flags: Array.isArray(req.body.dietary_flags)
       ? req.body.dietary_flags
@@ -5784,9 +5834,48 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     is_prescription_required: req.body.is_prescription_required !== undefined
       ? Boolean(req.body.is_prescription_required)
       : !isSupplement,
+    purchase_cost_kes: parsedPurchaseCost,
+    weighted_avg_cost_kes: parsedPurchaseCost,
+    costing_method: req.body.costing_method || (parsedPurchaseCost !== undefined ? 'weighted_average' : undefined),
+    supplier_id: req.body.supplier_id,
+    supplier_name: req.body.supplier_name || undefined,
+    supplier_lead_time_days: req.body.supplier_lead_time_days !== undefined ? Number(req.body.supplier_lead_time_days) : 7,
+    branch_id: req.body.branch_id || 'main',
+    branch_name: req.body.branch_name || 'Main Dispensary',
+    storage_location: req.body.storage_location || 'Main Shelf',
+    max_stock_level: req.body.max_stock_level !== undefined ? Number(req.body.max_stock_level) : Math.max(parsedReorder * 4, 100),
+    received_at: req.body.received_at || now,
+    last_restocked_at: req.body.received_at || now,
+    is_opening_balance: Boolean(req.body.is_opening_balance),
+    is_essential_or_emergency: Boolean(req.body.is_essential_or_emergency),
+    purchasing_restricted: Boolean(req.body.purchasing_restricted),
   };
 
+  if (isBatchExpiredNairobi(newItem)) {
+    newItem.status = 'expired';
+  }
+
   inventory.push(newItem);
+
+  if (parsedStock > 0) {
+    appendStockMovementLedger({
+      pharmacy_id: pharmacyId,
+      branch_id: newItem.branch_id,
+      branch_name: newItem.branch_name,
+      inventory_id: newItem.id,
+      brand_name: newItem.brand_name,
+      batch_number: newItem.batch_number,
+      movement_type: newItem.is_opening_balance ? 'opening_balance' : 'purchase_receive',
+      quantity_delta: parsedStock,
+      unit_cost_kes: parsedPurchaseCost,
+      total_cost_kes: parsedPurchaseCost !== undefined ? Math.round(parsedStock * parsedPurchaseCost * 100) / 100 : undefined,
+      actor_id: user.id,
+      actor_name: user.name,
+      actor_role: user.role,
+      notes: newItem.is_opening_balance ? 'Opening stock balance recorded' : 'Initial batch received into inventory',
+      timestamp: newItem.received_at || now,
+    });
+  }
 
   logAuditEvent(
     pharmacyId,
@@ -5806,10 +5895,65 @@ app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response)
   const user = req.user!;
   const item = inventory.find((i) => i.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'Inventory item not found' });
+  if (user.role !== 'superadmin' && user.pharmacy_id && item.pharmacy_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Unauthorized to modify inventory outside your pharmacy tenant' });
+  }
 
   const addedStock = Number(req.body.quantity) || 0;
-  item.current_stock += addedStock;
-  item.status = item.current_stock <= item.reorder_level ? 'low_stock' : 'in_stock';
+  const now = new Date().toISOString();
+  const prevStock = Number(item.current_stock) || 0;
+  const incomingCost =
+    req.body.purchase_cost_kes !== undefined && req.body.purchase_cost_kes !== null && req.body.purchase_cost_kes !== ''
+      ? Number(req.body.purchase_cost_kes)
+      : undefined;
+
+  if (incomingCost !== undefined && Number.isFinite(incomingCost) && incomingCost >= 0 && addedStock > 0) {
+    const prevCost = resolveEffectiveUnitCost(item).unitCost;
+    if (prevCost !== null && prevStock > 0) {
+      item.weighted_avg_cost_kes = Math.round(((prevStock * prevCost + addedStock * incomingCost) / (prevStock + addedStock)) * 100) / 100;
+    } else {
+      item.weighted_avg_cost_kes = incomingCost;
+    }
+    item.purchase_cost_kes = incomingCost;
+    item.costing_method = item.costing_method || 'weighted_average';
+  }
+
+  if (req.body.supplier_name) item.supplier_name = String(req.body.supplier_name).trim();
+  if (req.body.batch_number) item.batch_number = String(req.body.batch_number).trim();
+  if (req.body.expiry_date) item.expiry_date = String(req.body.expiry_date).trim();
+
+  item.current_stock = prevStock + addedStock;
+  item.last_restocked_at = now;
+  if (!item.received_at) item.received_at = now;
+  item.is_opening_balance = false;
+  if (item.status !== 'quarantined') {
+    item.status = isBatchExpiredNairobi(item)
+      ? 'expired'
+      : item.current_stock <= item.reorder_level
+      ? 'low_stock'
+      : 'in_stock';
+  }
+
+  appendStockMovementLedger({
+    pharmacy_id: item.pharmacy_id,
+    branch_id: item.branch_id || 'main',
+    branch_name: item.branch_name || 'Main Dispensary',
+    inventory_id: item.id,
+    brand_name: item.brand_name,
+    batch_number: item.batch_number,
+    movement_type: 'purchase_receive',
+    quantity_delta: addedStock,
+    unit_cost_kes: incomingCost ?? resolveEffectiveUnitCost(item).unitCost ?? undefined,
+    total_cost_kes:
+      (incomingCost ?? resolveEffectiveUnitCost(item).unitCost) !== null
+        ? Math.round(addedStock * Number(incomingCost ?? resolveEffectiveUnitCost(item).unitCost) * 100) / 100
+        : undefined,
+    actor_id: user.id,
+    actor_name: user.name,
+    actor_role: user.role,
+    notes: req.body.delivery_note_ref ? `Restocked via Delivery Note ${req.body.delivery_note_ref}` : 'Batch restocked',
+    timestamp: now,
+  });
 
   logAuditEvent(
     item.pharmacy_id,
@@ -5841,6 +5985,12 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
   const newPrice = req.body.unit_price_kes !== undefined ? Number(req.body.unit_price_kes) : currentItem.unit_price_kes;
   const newStock = req.body.current_stock !== undefined ? Number(req.body.current_stock) : currentItem.current_stock;
   const newReorder = req.body.reorder_level !== undefined ? Number(req.body.reorder_level) : currentItem.reorder_level;
+  const nextPurchaseCost =
+    req.body.purchase_cost_kes !== undefined
+      ? req.body.purchase_cost_kes === '' || req.body.purchase_cost_kes === null
+        ? undefined
+        : Number(req.body.purchase_cost_kes)
+      : currentItem.purchase_cost_kes;
 
   const updatedItem: InventoryItem = {
     ...currentItem,
@@ -5855,11 +6005,30 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
     batch_number: req.body.batch_number || currentItem.batch_number,
     expiry_date: req.body.expiry_date || currentItem.expiry_date,
     storage_condition: req.body.storage_condition || currentItem.storage_condition,
-    status: newStock <= newReorder ? 'low_stock' : 'in_stock',
+    status: currentItem.status === 'quarantined' ? 'quarantined' : newStock <= newReorder ? 'low_stock' : 'in_stock',
     serving_size: req.body.serving_size !== undefined ? req.body.serving_size : currentItem.serving_size,
     dietary_flags: req.body.dietary_flags !== undefined ? req.body.dietary_flags : currentItem.dietary_flags,
     is_prescription_required: req.body.is_prescription_required !== undefined ? Boolean(req.body.is_prescription_required) : currentItem.is_prescription_required,
+    purchase_cost_kes: nextPurchaseCost,
+    weighted_avg_cost_kes:
+      req.body.weighted_avg_cost_kes !== undefined
+        ? Number(req.body.weighted_avg_cost_kes)
+        : nextPurchaseCost !== undefined && currentItem.weighted_avg_cost_kes === undefined
+        ? nextPurchaseCost
+        : currentItem.weighted_avg_cost_kes,
+    supplier_name: req.body.supplier_name !== undefined ? req.body.supplier_name : currentItem.supplier_name,
+    supplier_lead_time_days: req.body.supplier_lead_time_days !== undefined ? Number(req.body.supplier_lead_time_days) : currentItem.supplier_lead_time_days,
+    branch_id: req.body.branch_id !== undefined ? req.body.branch_id : currentItem.branch_id,
+    branch_name: req.body.branch_name !== undefined ? req.body.branch_name : currentItem.branch_name,
+    storage_location: req.body.storage_location !== undefined ? req.body.storage_location : currentItem.storage_location,
+    max_stock_level: req.body.max_stock_level !== undefined ? Number(req.body.max_stock_level) : currentItem.max_stock_level,
+    is_essential_or_emergency: req.body.is_essential_or_emergency !== undefined ? Boolean(req.body.is_essential_or_emergency) : currentItem.is_essential_or_emergency,
+    purchasing_restricted: req.body.purchasing_restricted !== undefined ? Boolean(req.body.purchasing_restricted) : currentItem.purchasing_restricted,
   };
+
+  if (updatedItem.status !== 'quarantined' && isBatchExpiredNairobi(updatedItem)) {
+    updatedItem.status = 'expired';
+  }
 
   inventory[itemIndex] = updatedItem;
 
@@ -5929,20 +6098,41 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     return res.status(400).json({ error: 'Cannot complete sale with empty items' });
   }
 
-  // Medicine Quality & Safety Quarantine Lock: Prevent quarantined batches from being sold at POS
+  // Medicine Quality & Safety Lock: Prevent quarantined OR expired batches from being sold at POS (No override!)
   for (const cartItem of items) {
-    const invCheck = inventory.find((i) => i.id === cartItem.inventory_id);
+    const invCheck = inventory.find((i) => i.id === cartItem.inventory_id && i.pharmacy_id === pharmacyId);
     if (invCheck && invCheck.status === 'quarantined') {
       return res.status(409).json({
         error: `QUARANTINE BLOCKED: "${invCheck.brand_name}" (Batch ${invCheck.batch_number}) is currently under medicine quality Quarantine and cannot be sold or dispensed.`,
       });
     }
+    if (invCheck && isBatchExpiredNairobi(invCheck)) {
+      invCheck.status = 'expired';
+      logAuditEvent(
+        pharmacyId,
+        user.id,
+        user.name,
+        user.role,
+        'EXPIRED_BATCH_BLOCKED',
+        'high',
+        `Blocked POS sale attempt for expired batch "${invCheck.brand_name}" (Batch ${invCheck.batch_number}, Expired ${invCheck.expiry_date}).`
+      );
+      return res.status(409).json({
+        error: `EXPIRED BATCH BLOCKED: "${invCheck.brand_name}" (Batch ${invCheck.batch_number}, Expiry ${invCheck.expiry_date}) is expired and cannot be sold at Point of Sale.`,
+      });
+    }
+    if (!invCheck && cartItem.expiry_date && isBatchExpiredNairobi({ expiry_date: cartItem.expiry_date, status: 'in_stock' })) {
+      return res.status(409).json({
+        error: `EXPIRED BATCH BLOCKED: "${cartItem.brand_name}" (Expiry ${cartItem.expiry_date}) is expired and cannot be sold.`,
+      });
+    }
   }
 
   // Calculate totals and deduct stock
+  const saleNow = new Date().toISOString();
   let subtotal = 0;
   const processedItems = items.map((cartItem: any) => {
-    const inv = inventory.find((i) => i.id === cartItem.inventory_id);
+    const inv = inventory.find((i) => i.id === cartItem.inventory_id && i.pharmacy_id === pharmacyId);
     const qty = Number(cartItem.quantity) || 1;
     const price = Number(cartItem.unit_price_kes) || (inv ? inv.unit_price_kes : 0);
     const lineTotal = qty * price;
@@ -5952,6 +6142,24 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     if (inv) {
       inv.current_stock = Math.max(0, inv.current_stock - qty);
       inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
+      const unitCost = resolveEffectiveUnitCost(inv).unitCost;
+      appendStockMovementLedger({
+        pharmacy_id: pharmacyId,
+        branch_id: inv.branch_id || 'main',
+        branch_name: inv.branch_name || 'Main Dispensary',
+        inventory_id: inv.id,
+        brand_name: inv.brand_name,
+        batch_number: inv.batch_number,
+        movement_type: 'pos_sale',
+        quantity_delta: -qty,
+        unit_cost_kes: unitCost ?? undefined,
+        total_cost_kes: unitCost !== null ? Math.round(-qty * unitCost * 100) / 100 : undefined,
+        actor_id: user.id,
+        actor_name: user.name,
+        actor_role: user.role,
+        notes: 'POS counter sale',
+        timestamp: saleNow,
+      });
     }
 
     return {
@@ -5979,6 +6187,8 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     receipt_number: `REC-${Date.now().toString().slice(-6)}`,
     pharmacy_id: pharmacyId,
     pharmacy_name: targetPharmacy ? targetPharmacy.name : 'AfyaCare Chemist',
+    branch_id: req.body.branch_id || 'main',
+    branch_name: req.body.branch_name || 'Main Dispensary',
     cashier_id: user.id,
     cashier_name: user.name,
     customer_type,
@@ -5999,7 +6209,7 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     insurance_provider,
     insurance_member_no,
     notes,
-    created_at: new Date().toISOString(),
+    created_at: saleNow,
   };
 
   posSales.unshift(newSale);
@@ -6015,6 +6225,71 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
   );
 
   res.status(201).json(newSale);
+});
+
+// POST /api/pos/sales/:id/reverse - Reverse or cancel a POS sale and restore stock (excluded from Stock Intelligence velocity)
+app.post('/api/pos/sales/:id/reverse', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech') {
+    return res.status(403).json({ error: 'Only Pharmacy Admin, Pharmacist, or PharmTech can reverse a POS sale.' });
+  }
+  const sale = posSales.find((s) => s.id === req.params.id && s.pharmacy_id === user.pharmacy_id);
+  if (!sale) return res.status(404).json({ error: 'POS sale not found.' });
+  if (sale.is_reversed || sale.is_cancelled) {
+    return res.status(409).json({ error: 'This POS sale has already been reversed.' });
+  }
+
+  const now = new Date().toISOString();
+  const reason = String(req.body?.reason || 'Sale reversed / voided by pharmacy staff').trim();
+
+  for (const line of sale.items) {
+    const inv = inventory.find((i) => i.id === line.inventory_id && i.pharmacy_id === sale.pharmacy_id);
+    if (inv) {
+      inv.current_stock += Number(line.quantity) || 0;
+      if (inv.status !== 'quarantined' && !isBatchExpiredNairobi(inv)) {
+        inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
+      }
+      const unitCost = resolveEffectiveUnitCost(inv).unitCost;
+      appendStockMovementLedger({
+        pharmacy_id: sale.pharmacy_id,
+        branch_id: inv.branch_id || 'main',
+        branch_name: inv.branch_name || 'Main Dispensary',
+        inventory_id: inv.id,
+        brand_name: inv.brand_name,
+        batch_number: inv.batch_number,
+        movement_type: 'sale_reversal',
+        quantity_delta: Number(line.quantity) || 0,
+        unit_cost_kes: unitCost ?? undefined,
+        total_cost_kes: unitCost !== null ? Math.round((Number(line.quantity) || 0) * unitCost * 100) / 100 : undefined,
+        reference_id: sale.id,
+        reference_code: sale.receipt_number,
+        actor_id: user.id,
+        actor_name: user.name,
+        actor_role: user.role,
+        notes: `POS sale reversal: ${reason}`,
+        timestamp: now,
+      });
+    }
+  }
+
+  sale.is_reversed = true;
+  sale.is_cancelled = true;
+  sale.reversed_at = now;
+  sale.reversed_by_id = user.id;
+  sale.reversed_by_name = user.name;
+  sale.reversal_reason = reason;
+
+  logAuditEvent(
+    sale.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'POS_SALE_REVERSED',
+    'warning',
+    `Reversed POS sale ${sale.receipt_number} (KES ${sale.total_kes.toLocaleString()}): ${reason}`
+  );
+
+  res.json({ sale });
 });
 
 // ==========================================
@@ -6139,9 +6414,29 @@ app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Res
 
   const { medication_id, quantity_dispensed, batch_number, expiry_date, duration_days, notes } = req.body;
 
-  // Lookup inventory item and deduct stock
-  const invItem = inventory.find((i) => i.id === medication_id);
+  // Lookup inventory item and enforce non-overridable quarantine & expiry locks before deducting stock
+  const invItem = inventory.find((i) => i.id === medication_id && i.pharmacy_id === rx.pharmacy_id);
   if (invItem) {
+    if (invItem.status === 'quarantined') {
+      return res.status(409).json({
+        error: `QUARANTINE BLOCKED: "${invItem.brand_name}" (Batch ${invItem.batch_number}) is quarantined and cannot be dispensed.`,
+      });
+    }
+    if (isBatchExpiredNairobi(invItem)) {
+      invItem.status = 'expired';
+      logAuditEvent(
+        rx.pharmacy_id,
+        user.id,
+        user.name,
+        user.role,
+        'EXPIRED_BATCH_BLOCKED',
+        'high',
+        `Blocked prescription dispensing for expired batch "${invItem.brand_name}" (Batch ${invItem.batch_number}, Expiry ${invItem.expiry_date}).`
+      );
+      return res.status(409).json({
+        error: `EXPIRED BATCH BLOCKED: "${invItem.brand_name}" (Batch ${invItem.batch_number}, Expiry ${invItem.expiry_date}) is expired and cannot be dispensed.`,
+      });
+    }
     if (invItem.current_stock < quantity_dispensed) {
       return res.status(400).json({
         error: `Insufficient stock for ${invItem.brand_name}. Current available: ${invItem.current_stock}`,
@@ -6149,6 +6444,29 @@ app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Res
     }
     invItem.current_stock -= quantity_dispensed;
     invItem.status = invItem.current_stock <= invItem.reorder_level ? 'low_stock' : 'in_stock';
+    const unitCost = resolveEffectiveUnitCost(invItem).unitCost;
+    appendStockMovementLedger({
+      pharmacy_id: rx.pharmacy_id,
+      branch_id: invItem.branch_id || 'main',
+      branch_name: invItem.branch_name || 'Main Dispensary',
+      inventory_id: invItem.id,
+      brand_name: invItem.brand_name,
+      batch_number: batch_number || invItem.batch_number,
+      movement_type: 'rx_dispense',
+      quantity_delta: -Number(quantity_dispensed),
+      unit_cost_kes: unitCost ?? undefined,
+      total_cost_kes: unitCost !== null ? Math.round(-Number(quantity_dispensed) * unitCost * 100) / 100 : undefined,
+      reference_id: rx.id,
+      reference_code: rx.prescription_code,
+      actor_id: user.id,
+      actor_name: user.name,
+      actor_role: user.role,
+      notes: `Dispensed against prescription ${rx.prescription_code}`,
+    });
+  } else if (expiry_date && isBatchExpiredNairobi({ expiry_date, status: 'in_stock' })) {
+    return res.status(409).json({
+      error: `EXPIRED BATCH BLOCKED: Expiry date ${expiry_date} is in the past and cannot be dispensed.`,
+    });
   }
 
   const days = Number(duration_days) || 30;
@@ -6376,7 +6694,7 @@ app.post('/api/renewal-alerts/:id/send', async (req: AuthenticatedRequest, res: 
   const patient = patients.find((p) => p.id === alert.patient_id);
 
   // Generic notification language to prevent sensitive diagnosis leakage over SMS
-  const notificationText = `Hujambo ${alert.patient_name}, your AfyaCare prescription renewal is due on ${alert.next_refill_date}. Reply YES to confirm delivery or call ${pharmacy.communications.did_number}.`;
+  const notificationText = `Hujambo ${alert.patient_name}, your AfyaCare prescription renewal is due on ${alert.next_refill_date}. Reply YES to confirm delivery or call ${pharmacy?.communications?.did_number || '+254 20 790 0000'}.`;
 
   try {
     let result;
@@ -7066,7 +7384,7 @@ app.post(['/api/communications/call', '/api/communications/click-to-call'], asyn
       user.role,
       'COMMUNICATION_SENT',
       'info',
-      `Click-to-Call bridged to ${recipient} via RP Digital DID ${pharmacy.communications.did_number}`
+      `Click-to-Call bridged to ${recipient} via RP Digital DID ${pharmacy?.communications?.did_number || '+254 20 790 0000'}`
     );
 
     res.json({ success: true, result, event });
@@ -11657,6 +11975,69 @@ app.get('/api/security/stats', (req: AuthenticatedRequest, res: Response) => {
     patient_views_today: patientViews,
     security_posture: securityPosture,
   });
+});
+
+// Issue HMAC-signed single-use PoW challenge for human verification on login/signup
+app.get('/api/security/auth-challenge', (req: Request, res: Response) => {
+  const challenge = botDefenseEngine.issueChallenge(req);
+  res.json(challenge);
+});
+
+// Live Bot & DDoS Shield Status (SuperAdmin Only)
+app.get('/api/security/bot-defense/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access restricted to Klinik SuperAdmin' });
+  }
+  res.json(botDefenseEngine.getStatusSnapshot());
+});
+
+// Manually unblock an IP or account identifier from Bot/DDoS Shield (SuperAdmin Only)
+app.post('/api/security/bot-defense/unblock', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access restricted to Klinik SuperAdmin' });
+  }
+  const target = String(req.body?.target || '').trim();
+  if (!target) {
+    return res.status(400).json({ error: 'Target IP or identifier is required.' });
+  }
+  const result = botDefenseEngine.unblockTarget(target);
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'SECURITY_SETTING_CHANGED',
+    'medium',
+    `SuperAdmin manually unblocked target "${target}" from Bot/DDoS Shield (bans cleared: ${result.cleared_bans}, lockouts cleared: ${result.cleared_lockouts}).`,
+    extractClientIp(req)
+  );
+  res.json({ success: true, target, ...result });
+});
+
+// Update Bot & DDoS Shield sensitivity mode (SuperAdmin Only)
+app.post('/api/security/bot-defense/mode', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Access restricted to Klinik SuperAdmin' });
+  }
+  const mode = String(req.body?.mode || '').trim() as BotDefenseMode;
+  if (!['standard', 'strict', 'under_attack'].includes(mode)) {
+    return res.status(400).json({ error: 'Mode must be "standard", "strict", or "under_attack".' });
+  }
+  botDefenseEngine.setMode(mode);
+  logAuditEvent(
+    'klinik_platform',
+    user.id,
+    user.name,
+    user.role,
+    'SECURITY_SETTING_CHANGED',
+    mode === 'under_attack' ? 'high' : 'medium',
+    `Bot & DDoS Shield sensitivity switched to "${mode.toUpperCase()}" mode by ${user.name}.`,
+    extractClientIp(req)
+  );
+  res.json({ success: true, mode });
 });
 
 // ==========================================

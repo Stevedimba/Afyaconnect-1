@@ -19,6 +19,7 @@ import {
 import { api } from '../../services/api';
 import { UserSession } from '../../types';
 import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
+import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
@@ -70,6 +71,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [detectedFacilityAccount, setDetectedFacilityAccount] = useState<{ identifier: string; message: string } | null>(null);
   const [detectedExistingPatient, setDetectedExistingPatient] = useState<string | null>(null);
 
+  const botDefense = useBotDefense(false);
+
   // Sync mode when initialMode changes upon opening
   React.useEffect(() => {
     if (isOpen) {
@@ -83,6 +86,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setTermsAccepted(false);
       setPrivacyAccepted(false);
       setMarketingConsent(false);
+      void botDefense.refreshChallenge();
     }
   }, [isOpen, initialMode]);
 
@@ -156,16 +160,20 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     setDetectedFacilityAccount(null);
     setDetectedExistingPatient(null);
     try {
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
       const res = await api.sendCustomerOtp(
         identifier,
         method,
         purpose,
-        purpose === 'registration'
-          ? {
-              email: method === 'email' ? identifier : optEmail || undefined,
-              phone: method === 'phone' ? identifier : optPhone || undefined,
-            }
-          : undefined
+        {
+          ...(purpose === 'registration'
+            ? {
+                email: method === 'email' ? identifier : optEmail || undefined,
+                phone: method === 'phone' ? identifier : optPhone || undefined,
+              }
+            : {}),
+          bot_defense,
+        }
       );
       setOtpSent(true);
       setOtpCountdown(60);
@@ -174,6 +182,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         showSuccess(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
       }
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       setOtpSent(false);
       setOtpCode('');
       setSuccessNotice(null);
@@ -208,7 +217,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     showError(null);
     setDetectedFacilityAccount(null);
     try {
-      const response = await api.customerPasswordLogin(identifier, password);
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
+      const response = await api.customerPasswordLogin(identifier, password, bot_defense);
       if (response.user.role !== 'patient') {
         setDetectedFacilityAccount({
           identifier,
@@ -218,6 +228,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       }
       onSuccess(response.user);
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
@@ -249,9 +260,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     showError(null);
     setDetectedFacilityAccount(null);
     try {
-      const response = await api.loginCustomerWithOtp(identifier, otpCode);
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
+      const response = await api.loginCustomerWithOtp(identifier, otpCode, bot_defense);
       onSuccess(response.user);
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setOtpSent(false);
         setOtpCode('');
@@ -321,6 +334,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         ? identifier
         : (email.trim().includes('@') ? email.trim().toLowerCase() : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`);
 
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
       const response = await api.registerCustomer({
         name: resolvedName,
         fullName: resolvedName,
@@ -340,9 +354,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         marketing_consent: marketingConsent,
         consent_version: '1.0',
         consent_timestamp: new Date().toISOString(),
+        bot_defense,
       });
       onSuccess(response.user);
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setOtpSent(false);
         setOtpCode('');
@@ -395,7 +411,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     setLoading(true);
     showError(null);
     try {
-      const response = await api.recoverCustomerPassword(identifier, otpCode, password);
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
+      const response = await api.recoverCustomerPassword(identifier, otpCode, password, bot_defense);
       if (response.user) {
         onSuccess(response.user);
       } else {
@@ -403,6 +420,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         setMode('login-password');
       }
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setOtpSent(false);
         setOtpCode('');
@@ -421,10 +439,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden my-0 sm:my-8 max-h-[94dvh] flex flex-col animate-in fade-in zoom-in-95 duration-200">
         {/* Top Header */}
-        <div className="bg-gradient-to-r from-[#00A3FF] via-sky-600 to-teal-600 p-6 text-white relative">
+        <div className="bg-gradient-to-r from-[#00A3FF] via-sky-600 to-teal-600 p-4 sm:p-6 text-white relative shrink-0">
           <button
             onClick={onClose}
             className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
@@ -501,7 +519,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
           {/* Channel selector (Phone vs Email) */}
           <div className="flex items-center gap-2 pb-1 border-b border-slate-100 text-xs">
             <span className="text-slate-500 font-medium">{mode === 'register' ? 'Register using:' : 'Sign in using:'}</span>
@@ -720,10 +738,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 </div>
               </div>
 
+              <HoneypotFields controller={botDefense} />
+              <BotDefenseGuard controller={botDefense} />
+
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
               >
                 <span>{loading ? 'Signing In...' : 'Sign In as Customer'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -836,10 +857,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 </div>
               )}
 
+              <HoneypotFields controller={botDefense} />
+              <BotDefenseGuard controller={botDefense} />
+
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
               >
                 <span>{loading ? 'Verifying...' : otpSent ? 'Verify & Sign In' : 'Send Verification Code'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -879,7 +903,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {method === 'email' ? (
                       <>
                         <div>
@@ -891,7 +915,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="wanjiku@domain.co.ke"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                             required
                           />
                         </div>
@@ -904,7 +928,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                             value={phone.trim() === '+254 7' ? '' : phone}
                             onChange={(e) => setPhone(e.target.value)}
                             placeholder="+254 712 345 678"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
                           />
                         </div>
                       </>
@@ -919,7 +943,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
                             placeholder="+254 712 345 678"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
                             required
                           />
                         </div>
@@ -932,21 +956,21 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="wanjiku@domain.co.ke"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                           />
                         </div>
                       </>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Date of Birth</label>
                       <input
                         type="date"
                         value={dob}
                         onChange={(e) => setDob(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -954,7 +978,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       <select
                         value={gender}
                         onChange={(e) => setGender(e.target.value as any)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none bg-white"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none bg-white"
                       >
                         <option value="male">Male</option>
                         <option value="female">Female</option>
@@ -963,7 +987,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">County</label>
                       <input
@@ -971,7 +995,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         value={county}
                         onChange={(e) => setCounty(e.target.value)}
                         placeholder="Nairobi, Mombasa..."
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -981,12 +1005,12 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         value={town}
                         onChange={(e) => setTown(e.target.value)}
                         placeholder="Westlands, Kilimani..."
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Password (min 6 chars)</label>
                       <input
@@ -994,7 +1018,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                         required
                       />
                     </div>
@@ -1005,7 +1029,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                         required
                       />
                     </div>
@@ -1094,11 +1118,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </label>
                   </div>
 
-                  <div className="pt-2">
+                  <div className="pt-2 space-y-3">
+                    <HoneypotFields controller={botDefense} />
+                    <BotDefenseGuard controller={botDefense} />
                     <button
                       type="submit"
-                      disabled={loading}
-                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                      disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                      className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
                     >
                       <span>
                         {loading
@@ -1172,10 +1198,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     />
                   </div>
 
+                  <HoneypotFields controller={botDefense} />
+                  <BotDefenseGuard controller={botDefense} />
+
                   <button
                     type="submit"
-                    disabled={loading}
-                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                    disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
                   >
                     <span>{loading ? 'Creating Account...' : 'Verify & Launch Customer Dashboard'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -1268,7 +1297,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">New Password</label>
                       <input
@@ -1276,7 +1305,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                         required
                       />
                     </div>
@@ -1287,7 +1316,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                        className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                         required
                       />
                     </div>
@@ -1295,10 +1324,13 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                 </>
               )}
 
+              <HoneypotFields controller={botDefense} />
+              <BotDefenseGuard controller={botDefense} />
+
               <button
                 type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
+                disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
               >
                 <span>{loading ? 'Processing...' : otpSent ? 'Update Password & Sign In' : 'Send Reset Code'}</span>
                 <ArrowRight className="w-4 h-4" />

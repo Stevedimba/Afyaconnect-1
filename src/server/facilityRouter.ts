@@ -35,6 +35,7 @@ import {
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
 import { entitlementEngine } from './subscription/FeatureEntitlementEngine.ts';
+import { botAuthDefenseMiddleware } from './botDefenseFramework.ts';
 import {
   isNonPharmacyFacility,
   professionalSubscriptionEngine,
@@ -782,7 +783,7 @@ facilityRouter.get('/api/public/professionals/:profId/slots', (req: Request, res
  * Unified Multi-Facility Self-Registration Endpoint
  * Supports both PHARMACY FACILITY & PROFESSIONAL CENTRE (individual or multi_professional)
  */
-facilityRouter.post('/api/facilities/register', (req: Request, res: Response) => {
+facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   try {
     const db = ensureFacilityCollections();
     const {

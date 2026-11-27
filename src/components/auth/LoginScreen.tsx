@@ -32,6 +32,7 @@ import { api, clearSession } from '../../services/api';
 import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
 import { CustomerAuthModal } from './CustomerAuthModal';
 import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
+import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
 
 interface LoginScreenProps {
   onLogin: (user: UserSession) => void;
@@ -47,8 +48,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   // Active door view: 'selector' | 'facility' | 'courier' | 'superadmin'
   const [activePortalDoor, setActivePortalDoor] = useState<'selector' | 'facility' | 'courier' | 'superadmin'>('selector');
 
+  const botDefense = useBotDefense(true);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
+    void botDefense.refreshChallenge();
   }, [activePortalDoor]);
 
   // Facility / SuperAdmin Login state
@@ -151,11 +155,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setResetLoading(true);
     setResetError(null);
     try {
-      const res = await api.requestFacilityPasswordReset(resetEmail.trim());
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
+      const res = await api.requestFacilityPasswordReset(resetEmail.trim(), bot_defense);
       setResetSuccessMsg(res.message);
       setResetDevToken(res.devToken || null);
       setResetStep('confirm');
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       setResetError(err.message || 'Unable to process password reset request.');
     } finally {
       setResetLoading(false);
@@ -179,14 +185,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setResetLoading(true);
     setResetError(null);
     try {
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
       const res = await api.resetFacilityPassword({
         email: resetEmail.trim(),
         reset_token: resetToken.trim(),
         new_password: resetNewPassword,
+        bot_defense,
       });
       setResetSuccessMsg(res.message);
       setResetStep('done');
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       setResetError(err.message || 'Failed to update password. Please verify your token.');
     } finally {
       setResetLoading(false);
@@ -201,11 +210,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setDetectedStaffAccount(null);
 
     try {
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
       const response = await api.login({
         email: courierInput,
         password: courierPassword,
         portal_type: 'courier',
         rememberMe: rememberCourier,
+        bot_defense,
       });
 
       if (!response.user) {
@@ -235,6 +246,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       onLogin(response.user);
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       if (err.recommended_portal === 'facility' || ['superadmin', 'admin', 'pharmacist', 'assistant', 'cashier'].includes(err.account_type)) {
         setDetectedStaffAccount({
           identifier: courierInput,
@@ -284,11 +296,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setDetectedFacilityRedirect(null);
 
     try {
+      const bot_defense = await botDefense.consumeAndRefreshPayload();
       const response = await api.login({
         email: emailInput,
         password: passwordInput,
         portal_type: activePortalDoor === 'superadmin' ? 'superadmin' : 'facility',
         rememberMe: rememberFacility,
+        bot_defense,
       });
 
       if (response.mfa_required && response.mfa_challenge_id) {
@@ -315,6 +329,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         onLogin(response.user);
       }
     } catch (err: any) {
+      botDefense.handleAuthError(err);
       if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
         setDetectedPatientAccount({
           email: emailInput,
@@ -712,9 +727,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </span>
                 </label>
 
+                <HoneypotFields controller={botDefense} />
+                <BotDefenseGuard controller={botDefense} />
+
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
                   className={`w-full min-h-[44px] py-3 px-4 disabled:opacity-60 font-semibold rounded-lg transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm ${
                     activePortalDoor === 'superadmin'
                       ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-bold shadow-amber-950/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500'
@@ -959,9 +977,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </span>
                 </label>
 
+                <HoneypotFields controller={botDefense} />
+                <BotDefenseGuard controller={botDefense} />
+
                 <button
                   type="submit"
-                  disabled={isCourierSubmitting}
+                  disabled={isCourierSubmitting || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
                   className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs mt-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
                 >
                   <span>{isCourierSubmitting ? 'Authenticating Courier...' : 'Sign in to Courier Workspace'}</span>
@@ -1303,9 +1324,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Password Reset"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4"
         >
-          <div className="bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full max-h-[92dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             <div className={`p-5 text-white flex items-center justify-between ${resetModalPortal === 'facility' ? 'bg-gradient-to-r from-red-600 to-rose-700' : 'bg-gradient-to-r from-emerald-600 to-teal-700'}`}>
               <div className="flex items-center gap-2.5">
                 <Key className="w-5 h-5" />
@@ -1366,9 +1387,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       className="w-full min-h-[44px] px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
                     />
                   </div>
+                  <HoneypotFields controller={botDefense} />
+                  <BotDefenseGuard controller={botDefense} />
                   <button
                     type="submit"
-                    disabled={resetLoading}
+                    disabled={resetLoading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
                     className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm cursor-pointer disabled:opacity-60 ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
                   >
                     {resetLoading ? 'Sending Reset Token...' : 'Request Reset Token'}
@@ -1481,14 +1504,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       {/* Klinik Internal Staff Invitation / Recovery Activation Modal */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white text-slate-900 rounded-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white text-slate-900 rounded-t-2xl sm:rounded-xl border border-slate-200 max-w-md w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">Activate Klinik Staff Account</h3>
                 <p className="text-xs text-slate-500">Enter your invitation or recovery token to establish a strong password.</p>
               </div>
-              <button type="button" onClick={() => setShowInviteModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <button type="button" onClick={() => setShowInviteModal(false)} className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer rounded-lg">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1524,13 +1547,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     value={inviteToken}
                     onChange={(e) => setInviteToken(e.target.value)}
                     placeholder="KINV-... or KREC-..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono text-sm"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={inviteLoading}
-                  className="w-full py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
+                  className="w-full min-h-[44px] py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
                 >
                   {inviteLoading ? 'Verifying Token...' : 'Verify Invitation Token'}
                 </button>
@@ -1546,10 +1569,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   setInviteLoading(true);
                   setInviteError(null);
                   try {
+                    const bot_defense = await botDefense.consumeAndRefreshPayload();
                     const res = await api.acceptKlinikInvitation({
                       invitation_token: inviteToken.trim(),
                       official_email: inviteDetails.official_email,
                       new_password: invitePassword,
+                      bot_defense,
                     });
                     setInviteSuccess(res.message);
                     setEmailInput(inviteDetails.official_email);
@@ -1557,6 +1582,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       setShowInviteModal(false);
                     }, 1200);
                   } catch (err: any) {
+                    botDefense.handleAuthError(err);
                     setInviteError(err.message);
                   } finally {
                     setInviteLoading(false);
@@ -1576,7 +1602,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     required
                     value={invitePassword}
                     onChange={(e) => setInvitePassword(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm"
                   />
                 </div>
                 <div>
@@ -1586,13 +1612,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     required
                     value={inviteConfirmPassword}
                     onChange={(e) => setInviteConfirmPassword(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm"
                   />
                 </div>
+                <HoneypotFields controller={botDefense} />
+                <BotDefenseGuard controller={botDefense} />
                 <button
                   type="submit"
-                  disabled={inviteLoading}
-                  className="w-full py-2.5 bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer"
+                  disabled={inviteLoading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                  className="w-full min-h-[44px] py-2.5 bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   {inviteLoading ? 'Activating Account...' : 'Activate & Set Password'}
                 </button>
@@ -1604,14 +1632,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
       {/* Klinik Internal Staff 2FA / MFA Challenge Modal */}
       {mfaChallenge && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-          <div className="bg-white text-slate-900 rounded-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white text-slate-900 rounded-t-2xl sm:rounded-xl border border-slate-200 max-w-md w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">Klinik Internal MFA Verification</h3>
                 <p className="text-xs text-slate-500">{mfaChallenge.mfa_delivery_channel}</p>
               </div>
-              <button type="button" onClick={() => setMfaChallenge(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <button type="button" onClick={() => setMfaChallenge(null)} className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer rounded-lg">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1635,14 +1663,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 setMfaSubmitting(true);
                 setMfaError(null);
                 try {
+                  const bot_defense = await botDefense.consumeAndRefreshPayload();
                   const verified = await api.verifyKlinikMfa({
                     mfa_challenge_id: mfaChallenge.mfa_challenge_id,
                     otp_code: mfaOtpInput,
                     rememberMe: rememberFacility,
+                    bot_defense,
                   });
                   setMfaChallenge(null);
                   onLogin(verified.user);
                 } catch (err: any) {
+                  botDefense.handleAuthError(err);
                   setMfaError(err.message);
                 } finally {
                   setMfaSubmitting(false);
@@ -1658,13 +1689,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   value={mfaOtpInput}
                   onChange={(e) => setMfaOtpInput(e.target.value)}
                   placeholder="Enter 6-digit OTP"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tracking-widest text-center text-base"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono tracking-widest text-center text-base"
                 />
               </div>
+              <HoneypotFields controller={botDefense} />
+              <BotDefenseGuard controller={botDefense} />
               <button
                 type="submit"
-                disabled={mfaSubmitting}
-                className="w-full py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
+                disabled={mfaSubmitting || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
+                className="w-full min-h-[44px] py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
               >
                 {mfaSubmitting ? 'Verifying...' : 'Verify & Sign In'}
               </button>

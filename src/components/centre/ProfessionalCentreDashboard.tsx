@@ -1382,7 +1382,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                       )}
 
                       {canManagePractitioners ? (
-                        <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-slate-100">
                           {([
                             ['physical_enabled', 'Physical'],
                             ['phone_enabled', 'Phone'],
@@ -2115,7 +2115,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               <div className="space-y-2 max-h-96 overflow-y-auto">
                 {availDraft.map((rule, idx) => (
                   <div key={idx} className="p-3 border border-slate-200 rounded-lg space-y-2">
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                       <select
                         value={rule.day_of_week ?? 1}
                         onChange={(e) => {
@@ -2710,7 +2710,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {([
                   ['physical_enabled', 'Physical'],
                   ['phone_enabled', 'Phone'],

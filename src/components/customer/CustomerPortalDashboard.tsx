@@ -263,16 +263,16 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50 flex flex-col overflow-x-clip">
       {/* Top Header Bar */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 h-16 shrink-0">
-        <div className="w-full px-4 sm:px-6 h-full flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 h-14 sm:h-16 shrink-0">
+        <div className="w-full px-3 sm:px-6 h-full flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand + Mobile Menu Trigger */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
               aria-label="Toggle navigation drawer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -299,11 +299,11 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
           </div>
 
           {/* Quick Actions & Profile menu */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => navigateCustomer('prescriptions', { rxMode: 'upload' })}
-              className="flex items-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1.5 min-h-[38px] sm:min-h-0 py-2 px-2.5 sm:px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Upload Prescription</span>
@@ -314,7 +314,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             <button
               type="button"
               onClick={() => navigateCustomer('notifications')}
-              className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 relative cursor-pointer"
+              className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:p-2 flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 relative cursor-pointer"
               aria-label="Notifications"
             >
               <Bell className="w-5 h-5" />
@@ -326,11 +326,11 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
             </button>
 
             {/* Patient Profile & Logout */}
-            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+            <div className="flex items-center gap-1.5 sm:gap-2 pl-1.5 sm:pl-2 border-l border-slate-200">
               <button
                 type="button"
                 onClick={() => navigateCustomer('profile')}
-                className="flex items-center gap-2 p-1 rounded-lg hover:bg-slate-100 text-left cursor-pointer"
+                className="flex items-center gap-2 p-1 rounded-lg hover:bg-slate-100 text-left cursor-pointer min-h-[40px] sm:min-h-0"
               >
                 <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-xs shrink-0">
                   {(customer?.full_name || currentUser.name || 'P')[0]}
@@ -348,7 +348,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
               <button
                 type="button"
                 onClick={onLogout}
-                className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:p-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                 title="Sign Out of Customer Portal"
                 aria-label="Sign Out"
               >
@@ -440,7 +440,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
       <div className="flex flex-1 min-w-0">
         {/* Fixed Left Vertical Sidebar (Tablet & Desktop: md+) */}
         <aside
-          className={`hidden md:flex flex-col shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 sticky top-16 h-[calc(100vh-4rem)] transition-all duration-200 z-30 ${
+          className={`hidden md:flex flex-col shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 sticky top-14 sm:top-16 h-[calc(100vh-3.5rem)] sm:h-[calc(100vh-4rem)] transition-all duration-200 z-30 ${
             sidebarCollapsed ? 'w-[72px]' : 'w-64'
           }`}
         >
@@ -563,7 +563,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
         {/* Right Content + Footer Column */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Main Page Body */}
-          <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 min-w-0">
+          <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 flex-1 min-w-0">
         {activeTab === 'home' && (
           <CustomerHomeView
             customer={customer}
@@ -574,23 +574,23 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
         )}
 
         {activeTab === 'discover' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-5 sm:space-y-6">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                   Discover Verified Pharmacies &amp; Professional Centres
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
                   Browse approved AfyaConnect healthcare facilities for dispensing, delivery, and specialist physical or virtual consultations.
                 </p>
               </div>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto no-scrollbar max-w-full shrink-0">
                 {(['all', 'pharmacy', 'professional_centre'] as const).map((ft) => (
                   <button
                     key={ft}
                     type="button"
                     onClick={() => setDiscoverFilter(ft)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    className={`px-3 py-1.5 min-h-[36px] rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                       discoverFilter === ft ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
                     }`}
                   >

@@ -25,6 +25,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
 }) => {
   const [selectedItemId, setSelectedItemId] = useState<string>(inventory[0]?.id || '');
   const [quantityReceived, setQuantityReceived] = useState<number>(50);
+  const [purchaseCostKes, setPurchaseCostKes] = useState<string>('');
   const [deliveryNoteRef, setDeliveryNoteRef] = useState<string>('');
   const [supplierName, setSupplierName] = useState<string>('Standard Medical Wholesalers Ltd');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -48,7 +49,11 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
     setIsSubmitting(true);
     setError(null);
     try {
-      await api.restockInventory(selectedItemId, quantityReceived);
+      await api.restockInventory(selectedItemId, quantityReceived, {
+        purchase_cost_kes: purchaseCostKes.trim() !== '' ? Number(purchaseCostKes) : undefined,
+        supplier_name: supplierName.trim() || undefined,
+        delivery_note_ref: deliveryNoteRef.trim() || undefined,
+      });
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -146,15 +151,31 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="block text-slate-700 font-semibold mb-1">Supplier / Wholesaler Name</label>
-            <input
-              type="text"
-              placeholder="e.g. Phillips Pharmaceuticals, Crown Healthcare"
-              value={supplierName}
-              onChange={(e) => setSupplierName(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">
+                Purchase Cost / Unit (KES)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                placeholder="e.g. 25"
+                value={purchaseCostKes}
+                onChange={(e) => setPurchaseCostKes(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1">Supplier / Wholesaler Name</label>
+              <input
+                type="text"
+                placeholder="e.g. Phillips Pharmaceuticals, Crown Healthcare"
+                value={supplierName}
+                onChange={(e) => setSupplierName(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">

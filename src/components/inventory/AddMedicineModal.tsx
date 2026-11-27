@@ -68,6 +68,10 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
   const [currentStock, setCurrentStock] = useState<number>(50);
   const [reorderLevel, setReorderLevel] = useState<number>(15);
   const [unitPriceKes, setUnitPriceKes] = useState<number>(45);
+  const [purchaseCostKes, setPurchaseCostKes] = useState<string>('');
+  const [supplierName, setSupplierName] = useState<string>('');
+  const [isOpeningBalance, setIsOpeningBalance] = useState<boolean>(false);
+  const [isEssentialMedicine, setIsEssentialMedicine] = useState<boolean>(false);
 
   const [batchNumber, setBatchNumber] = useState(`BATCH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
   const [expiryDate, setExpiryDate] = useState(() => {
@@ -135,6 +139,10 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         current_stock: Number(currentStock),
         reorder_level: Number(reorderLevel),
         unit_price_kes: Number(unitPriceKes),
+        purchase_cost_kes: purchaseCostKes.trim() !== '' ? Number(purchaseCostKes) : undefined,
+        supplier_name: supplierName.trim() || undefined,
+        is_opening_balance: isOpeningBalance,
+        is_essential_or_emergency: isEssentialMedicine,
         batch_number: batchNumber.trim(),
         expiry_date: expiryDate,
         storage_condition: storageCondition.trim(),
@@ -373,23 +381,55 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Unit Selling Price (KES) <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">KES</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="1"
-                    value={unitPriceKes}
-                    onChange={(e) => setUnitPriceKes(Math.max(0.5, parseFloat(e.target.value) || 1))}
-                    className="w-full pl-12 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    required
-                  />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Unit Selling Price (KES) <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">KES</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      value={unitPriceKes}
+                      onChange={(e) => setUnitPriceKes(Math.max(0.5, parseFloat(e.target.value) || 1))}
+                      className="w-full pl-12 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                      required
+                    />
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">Counter retail price charged at Point of Sale (POS).</p>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">Counter retail price charged at Point of Sale (POS).</p>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Purchase Cost per Unit (KES)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">KES</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      placeholder="Optional cost price"
+                      value={purchaseCostKes}
+                      onChange={(e) => setPurchaseCostKes(e.target.value)}
+                      className="w-full pl-12 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">Used for Stock Intelligence working capital valuation.</p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Supplier / Wholesaler</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Phillips Pharmaceuticals, Surgipharm"
+                  value={supplierName}
+                  onChange={(e) => setSupplierName(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
+                />
               </div>
             </div>
           )}
@@ -452,6 +492,37 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     className="sr-only peer"
                   />
                   <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isEssentialMedicine}
+                    onChange={(e) => setIsEssentialMedicine(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded text-emerald-600"
+                  />
+                  <div>
+                    <div className="font-semibold text-slate-900 text-xs">Essential / Emergency Medicine</div>
+                    <div className="text-[10px] text-slate-500">
+                      Exempted from slow-moving penalties in Financial Health Score
+                    </div>
+                  </div>
+                </label>
+
+                <label className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isOpeningBalance}
+                    onChange={(e) => setIsOpeningBalance(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded text-emerald-600"
+                  />
+                  <div>
+                    <div className="font-semibold text-slate-900 text-xs">Opening Balance Migration</div>
+                    <div className="text-[10px] text-slate-500">
+                      Existing shelf stock carried over before today
+                    </div>
+                  </div>
                 </label>
               </div>
             </div>

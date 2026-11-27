@@ -1,5 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { Role, UserSession } from '../types/index.ts';
+import {
+  extractClientIp,
+  ddosShieldMiddleware,
+  botAuthDefenseMiddleware,
+} from './botDefenseFramework.ts';
+
+export { ddosShieldMiddleware, botAuthDefenseMiddleware };
 
 // ==============================================================================
 // 1. IN-MEMORY SLIDING WINDOW RATE LIMITER
@@ -50,14 +57,24 @@ const rateLimiter = new InMemoryRateLimiter();
 setInterval(() => rateLimiter.cleanUp(), 5 * 60 * 1000);
 
 export function apiRateLimiterMiddleware(req: Request, res: Response, next: NextFunction) {
-  // Identify client by forwarded-for, IP or user header
-  const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
-  const userId = (req.headers['x-user-id'] as string) || ip;
-  const isAuthRoute = req.path.includes('/api/auth/') || req.path.includes('/login');
+  // Never rate-limit Vite ESM modules, static assets, or frontend entry HTML
+  if (!req.path.startsWith('/api/')) {
+    return next();
+  }
+
+  // Exempt challenge issuance from strict login quota while keeping general burst protection
+  const isChallengeRoute = req.path === '/api/security/auth-challenge';
+  const ip = extractClientIp(req);
+  const isAuthRoute =
+    !isChallengeRoute &&
+    (req.path.includes('/api/auth/') ||
+      req.path.includes('/api/customer/auth/') ||
+      req.path.includes('/api/facility/auth/') ||
+      req.path.includes('/login'));
 
   const maxRequests = isAuthRoute
-    ? Number(process.env.RATE_LIMIT_AUTH_MAX_PER_MINUTE) || 15
-    : Number(process.env.RATE_LIMIT_MAX_PER_MINUTE) || 150;
+    ? Number(process.env.RATE_LIMIT_AUTH_MAX_PER_MINUTE) || 20
+    : Number(process.env.RATE_LIMIT_MAX_PER_MINUTE) || 350;
   const windowMs = 60 * 1000;
 
   const result = rateLimiter.checkLimit(`${ip}:${isAuthRoute ? 'auth' : 'api'}`, maxRequests, windowMs);
@@ -68,8 +85,8 @@ export function apiRateLimiterMiddleware(req: Request, res: Response, next: Next
   if (!result.allowed) {
     res.setHeader('Retry-After', result.retryAfterSeconds);
     return res.status(429).json({
-      error: 'TOO_MANY_REQUESTS',
-      message: `Rate limit exceeded. Please retry after ${result.retryAfterSeconds} seconds.`,
+      error: `Rate limit exceeded. Please retry after ${result.retryAfterSeconds} seconds.`,
+      code: 'TOO_MANY_REQUESTS',
       retry_after_seconds: result.retryAfterSeconds,
     });
   }

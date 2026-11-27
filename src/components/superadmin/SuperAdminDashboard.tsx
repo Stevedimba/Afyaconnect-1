@@ -87,6 +87,7 @@ import { PlatformHardeningConsole } from './PlatformHardeningConsole';
 import { LegalComplianceDashboard } from './LegalComplianceDashboard';
 import { SuperAdminFinanceHub } from '../finance/SuperAdminFinanceHub';
 import { KlinikStaffDepartmentsAdminView } from '../klinik/KlinikStaffDepartmentsAdminView';
+import { StockIntelligenceGovernanceView } from './StockIntelligenceGovernanceView';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -641,6 +642,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'infrastructure', label: 'Platform & Cyber Hardening', icon: ShieldCheck },
             { id: 'access_review', label: 'Access Review', icon: Users },
             { id: 'governance', label: 'Data Governance', icon: Lock },
+            { id: 'stock_intelligence_gov', label: 'Stock Intelligence Governance', icon: TrendingUp },
             { id: 'legal_compliance', label: 'Legal & Compliance', icon: ShieldCheck },
             { id: 'certification', label: 'Health Certification', icon: FileCheck2 },
           ].map((tab) => {
@@ -650,7 +652,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <button
                 key={tab.id}
                 onClick={() => handleTabClick(tab.id)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-medium text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg font-medium text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   isCurrent
                     ? 'bg-slate-900 text-white font-semibold shadow-xs'
                     : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
@@ -754,6 +756,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         />
       ) : effectiveTab === 'governance' ? (
         <DataGovernanceSuite pharmacies={pharmacies} />
+      ) : effectiveTab === 'stock_intelligence_gov' ? (
+        <StockIntelligenceGovernanceView />
       ) : effectiveTab === 'legal_compliance' ? (
         <LegalComplianceDashboard onRefreshParent={onRefresh} />
       ) : effectiveTab === 'integrations' ? (
@@ -1429,7 +1433,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl border border-slate-200 p-4">
               <div className="text-xs text-slate-500">Corporate Accounts</div>
               <div className="text-xl font-bold text-slate-900 tabular-nums mt-1">

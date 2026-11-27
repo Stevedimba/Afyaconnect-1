@@ -34,6 +34,11 @@ import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 import { syncLinkedRecords, validateTicketCompletionPrerequisites } from './lifecycleSync.ts';
 import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
+import {
+  botAuthDefenseMiddleware,
+  botDefenseEngine,
+  extractClientIp,
+} from './botDefenseFramework.ts';
 
 export const customerRouter = Router();
 
@@ -424,7 +429,7 @@ function findCredentialConflicts(
 /**
  * Send OTP to customer phone or email with rate limiting and pre-dispatch conflict checks
  */
-customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { identifier, type, purpose = 'registration', email, phone } = req.body;
   if (!identifier) {
     return res.status(400).json({ error: 'Phone number or email address is required.' });
@@ -559,6 +564,13 @@ customerRouter.post('/api/customer/auth/send-otp', (req: Request, res: Response)
  * Verify OTP
  */
 customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Response) => {
+  const ua = String(req.headers['user-agent'] || '');
+  if (botDefenseEngine.isAutomatedUserAgent(ua).isBot) {
+    return res.status(403).json({
+      error: 'Automated OTP verification blocked by AfyaConnect Bot Shield.',
+      code: 'BOT_AUTOMATION_BLOCKED',
+    });
+  }
   const { identifier, code } = req.body;
   if (!identifier || !code) {
     return res.status(400).json({ error: 'Verification code and identifier are required.' });
@@ -621,7 +633,7 @@ customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Respons
 /**
  * Customer Self-Registration (No Pharmacy Admin Approval Needed)
  */
-customerRouter.post('/api/customer/auth/register', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const {
     name,
     fullName,
@@ -903,8 +915,9 @@ customerRouter.post('/api/customer/auth/register', (req: Request, res: Response)
  * Distinct login rules: Only accounts with role 'patient' are permitted.
  * Rejects facility credentials with clear redirection.
  */
-customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { identifier, password } = req.body;
+  const clientIp = extractClientIp(req);
   if (!identifier || !password) {
     return res.status(400).json({ error: 'Phone number or email and password are required.' });
   }
@@ -944,6 +957,7 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
   });
 
   if (!patientUser) {
+    botDefenseEngine.recordAuthFailure(clientIp, normalizedId, 'CUSTOMER_NOT_FOUND');
     return res.status(401).json({
       error: 'Invalid customer credentials. No patient account found with this email or phone. Please create a free account or use OTP Login.',
     });
@@ -957,6 +971,7 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
     (patientUser as any).password === password;
 
   if (!validPassword) {
+    botDefenseEngine.recordAuthFailure(clientIp, normalizedId, 'CUSTOMER_INVALID_PASSWORD');
     return res.status(401).json({
       error: 'Incorrect password. Please verify your credentials or use OTP passwordless login.',
     });
@@ -968,6 +983,7 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
     });
   }
 
+  botDefenseEngine.recordAuthSuccess(clientIp, normalizedId);
   patientUser.last_login = new Date().toISOString();
   storageManager.saveImmediate();
 
@@ -984,7 +1000,7 @@ customerRouter.post('/api/customer/auth/login-password', (req: Request, res: Res
 /**
  * Customer OTP Passwordless Login
  */
-customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/login-otp', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { identifier } = req.body;
   if (!identifier) {
     return res.status(400).json({ error: 'Phone number or email is required.' });
@@ -1102,7 +1118,7 @@ customerRouter.post('/api/customer/auth/login-otp', (req: Request, res: Response
 /**
  * Customer Account Password Reset / Recovery
  */
-customerRouter.post('/api/customer/auth/recover-password', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/recover-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { identifier, new_password } = req.body;
   if (!identifier || !new_password) {
     return res.status(400).json({ error: 'Identifier and new password are required.' });
@@ -1160,7 +1176,7 @@ customerRouter.post('/api/customer/auth/recover-password', (req: Request, res: R
 /**
  * Facility Staff Password Reset Request & Confirmation
  */
-customerRouter.post('/api/facility/auth/forgot-password', (req: Request, res: Response) => {
+customerRouter.post('/api/facility/auth/forgot-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { email } = req.body;
   if (!email || !email.trim()) {
     return res.status(400).json({ error: 'Registered facility email address is required.' });
@@ -1200,7 +1216,7 @@ customerRouter.post('/api/facility/auth/forgot-password', (req: Request, res: Re
   });
 });
 
-customerRouter.post('/api/facility/auth/reset-password', (req: Request, res: Response) => {
+customerRouter.post('/api/facility/auth/reset-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { email, reset_token, new_password } = req.body;
   if (!email || !reset_token || !new_password) {
     return res.status(400).json({ error: 'Email, reset token, and new password are required.' });

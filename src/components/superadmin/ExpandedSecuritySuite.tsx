@@ -18,7 +18,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { AuditLog } from '../../types';
-import { api } from '../../services/api';
+import { api, BotDefenseMode, BotDefenseStatusSnapshot } from '../../services/api';
 
 interface ExpandedSecuritySuiteProps {
   onRunIdorTest?: () => void;
@@ -29,10 +29,13 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
   onRunIdorTest,
   onOpenRbacModal,
 }) => {
-  const [activeSecTab, setActiveSecTab] = useState<'posture' | 'threats' | 'access' | 'audit' | 'sessions' | 'breakglass' | 'incident'>('posture');
+  const [activeSecTab, setActiveSecTab] = useState<'posture' | 'bot_shield' | 'threats' | 'access' | 'audit' | 'sessions' | 'breakglass' | 'incident'>('posture');
   const [securityStats, setSecurityStats] = useState<any>(null);
+  const [botDefenseStatus, setBotDefenseStatus] = useState<BotDefenseStatusSnapshot | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [shieldBusy, setShieldBusy] = useState(false);
+  const [shieldFeedback, setShieldFeedback] = useState<string | null>(null);
   const [auditFilterSeverity, setAuditFilterSeverity] = useState<string>('all');
   const [auditSearch, setAuditSearch] = useState<string>('');
 
@@ -43,16 +46,50 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
   const loadSecurityData = async () => {
     try {
       setLoading(true);
-      const [stats, logs] = await Promise.all([
+      const [stats, logs, botStatus] = await Promise.all([
         api.getSecurityStats(),
         api.getAuditLogs(),
+        api.getBotDefenseStatus().catch(() => null),
       ]);
       setSecurityStats(stats);
       setAuditLogs(logs);
+      if (botStatus) setBotDefenseStatus(botStatus);
     } catch (err) {
       console.error('Failed to load security telemetry', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSetDefenseMode = async (mode: BotDefenseMode) => {
+    setShieldBusy(true);
+    setShieldFeedback(null);
+    try {
+      await api.setBotDefenseMode(mode);
+      const updated = await api.getBotDefenseStatus();
+      setBotDefenseStatus(updated);
+      setShieldFeedback(`Shield sensitivity updated to ${mode.toUpperCase()} mode.`);
+    } catch (err: any) {
+      setShieldFeedback(err?.message || 'Unable to switch Bot Defense mode.');
+    } finally {
+      setShieldBusy(false);
+    }
+  };
+
+  const handleUnblockTarget = async (target: string) => {
+    setShieldBusy(true);
+    setShieldFeedback(null);
+    try {
+      const res = await api.unblockBotDefenseTarget(target);
+      const updated = await api.getBotDefenseStatus();
+      setBotDefenseStatus(updated);
+      setShieldFeedback(
+        `Unblocked "${target}" (cleared ${res.cleared_bans} IP ban(s), ${res.cleared_lockouts} lockout(s)).`
+      );
+    } catch (err: any) {
+      setShieldFeedback(err?.message || 'Unable to unblock target.');
+    } finally {
+      setShieldBusy(false);
     }
   };
 
@@ -103,11 +140,12 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
       </div>
 
       {/* Sub Tabs */}
-      <div className="px-5 border-b border-slate-200 bg-slate-50 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs py-1.5">
+      <div className="px-4 sm:px-5 border-b border-slate-200 bg-slate-50 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs py-2">
         {[
           { id: 'posture' as const, label: 'Security Posture', icon: ShieldCheck },
+          { id: 'bot_shield' as const, label: 'Bot & DDoS Shield', icon: Lock },
           { id: 'threats' as const, label: 'Threat Monitoring', icon: ShieldAlert },
-          { id: 'access' as const, label: 'Access Control & Boundaries', icon: Lock },
+          { id: 'access' as const, label: 'Access Control & Boundaries', icon: KeyRound },
           { id: 'audit' as const, label: 'Immutable Audit Trail', icon: FileText },
           { id: 'sessions' as const, label: 'Active Sessions', icon: Users },
           { id: 'breakglass' as const, label: 'Break-Glass Protocol', icon: AlertOctagon },
@@ -119,7 +157,7 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
             <button
               key={tab.id}
               onClick={() => setActiveSecTab(tab.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isSelected
                   ? 'bg-slate-900 text-white font-semibold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -133,7 +171,7 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
       </div>
 
       {/* Content */}
-      <div className="p-5">
+      <div className="p-4 sm:p-5">
         {/* 1. POSTURE */}
         {activeSecTab === 'posture' && (
           <div className="space-y-4 text-xs">
@@ -167,6 +205,245 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
                   <p className="text-[11px] text-slate-600 leading-snug">{ctrl.details}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* 1B. BOT & DDOS SHIELD */}
+        {activeSecTab === 'bot_shield' && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Anti-Bot, Brute-Force &amp; DDoS Authentication Shield
+                  </h3>
+                  <span
+                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                      botDefenseStatus?.threat_level === 'HIGH'
+                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                        : botDefenseStatus?.threat_level === 'ELEVATED'
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                        : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    }`}
+                  >
+                    Threat: {botDefenseStatus?.threat_level || 'NORMAL'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1">
+                  Enforces HMAC-signed SHA-256 Proof-of-Work, automated UA filtering, honeypots, dwell/telemetry checks, and progressive IP lockouts across all portals.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {(['standard', 'strict', 'under_attack'] as BotDefenseMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={shieldBusy}
+                    onClick={() => void handleSetDefenseMode(m)}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-lg font-semibold uppercase tracking-wider text-[11px] transition-colors cursor-pointer disabled:opacity-50 ${
+                      botDefenseStatus?.mode === m
+                        ? m === 'under_attack'
+                          ? 'bg-rose-700 text-white shadow-xs'
+                          : m === 'strict'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {m.replace('_', ' ')}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void loadSecurityData()}
+                  className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                  <span>Sync</span>
+                </button>
+              </div>
+            </div>
+
+            {shieldFeedback && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium">
+                {shieldFeedback}
+              </div>
+            )}
+
+            {/* Shield KPI Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-[10px] uppercase font-bold text-slate-500">Challenges Issued</span>
+                <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  {botDefenseStatus?.stats.total_challenges_issued ?? 0}
+                </div>
+                <div className="text-[10px] text-slate-500">Single-use HMAC nonces</div>
+              </div>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-[10px] uppercase font-bold text-slate-500">Verified Humans</span>
+                <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
+                  {botDefenseStatus?.stats.total_challenges_verified ?? 0}
+                </div>
+                <div className="text-[10px] text-emerald-700">PoW &amp; interaction passed</div>
+              </div>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-[10px] uppercase font-bold text-slate-500">Blocked Bots / Traps</span>
+                <div className="text-xl font-bold font-mono tabular-nums text-rose-700 mt-0.5">
+                  {botDefenseStatus?.stats.total_blocked_bots ?? 0}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Honeypots: {botDefenseStatus?.stats.honeypot_catches ?? 0}
+                </div>
+              </div>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-[10px] uppercase font-bold text-slate-500">DDoS Burst Blocks</span>
+                <div className="text-xl font-bold font-mono tabular-nums text-rose-700 mt-0.5">
+                  {botDefenseStatus?.stats.total_blocked_ddos ?? 0}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Auth RPS (60s): {botDefenseStatus?.auth_requests_last_60s ?? 0}
+                </div>
+              </div>
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-[10px] uppercase font-bold text-slate-500">Active Lockouts</span>
+                <div className="text-xl font-bold font-mono tabular-nums text-amber-700 mt-0.5">
+                  {(botDefenseStatus?.active_lockouts.length ?? 0) + (botDefenseStatus?.active_ip_bans.length ?? 0)}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Total enforced: {botDefenseStatus?.stats.total_lockouts_enforced ?? 0}
+                </div>
+              </div>
+            </div>
+
+            {/* Active IP Bans & Account Lockouts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="border border-slate-200 rounded-xl p-4 space-y-2.5 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                  <span className="font-bold text-slate-900">Active IP Quarantines</span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {botDefenseStatus?.active_ip_bans.length ?? 0} active
+                  </span>
+                </div>
+                {!botDefenseStatus?.active_ip_bans.length ? (
+                  <p className="text-slate-500 text-[11px] py-3">No IPs currently quarantined by DDoS/honeypot rules.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {botDefenseStatus.active_ip_bans.map((ban) => (
+                      <div key={ban.ip} className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-rose-950 truncate">{ban.ip}</div>
+                          <div className="text-[11px] text-rose-800 truncate">{ban.reason}</div>
+                          <div className="text-[10px] text-rose-700 font-mono">Expires in {ban.expires_in_seconds}s · Hits: {ban.hits}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={shieldBusy}
+                          onClick={() => void handleUnblockTarget(ban.ip)}
+                          className="min-h-[36px] px-3 py-1 bg-white border border-rose-300 text-rose-900 hover:bg-rose-100 font-semibold rounded-lg shrink-0 cursor-pointer"
+                        >
+                          Unblock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border border-slate-200 rounded-xl p-4 space-y-2.5 bg-white">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                  <span className="font-bold text-slate-900">Progressive Account / IP Lockouts</span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {botDefenseStatus?.active_lockouts.length ?? 0} locked
+                  </span>
+                </div>
+                {!botDefenseStatus?.active_lockouts.length ? (
+                  <p className="text-slate-500 text-[11px] py-3">Zero brute-force lockouts active.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {botDefenseStatus.active_lockouts.map((lock) => (
+                      <div key={lock.target} className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-amber-950 truncate">{lock.target}</div>
+                          <div className="text-[11px] text-amber-800">
+                            {lock.failures} failures ({lock.reason}) · {lock.expires_in_seconds}s left
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={shieldBusy}
+                          onClick={() => void handleUnblockTarget(lock.target)}
+                          className="min-h-[36px] px-3 py-1 bg-white border border-amber-300 text-amber-950 hover:bg-amber-100 font-semibold rounded-lg shrink-0 cursor-pointer"
+                        >
+                          Unblock
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Recent Blocked Bot & DDoS Events */}
+            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+              <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <span className="font-bold text-slate-900">Live Blocked Authentication &amp; DDoS Events</span>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  Last {botDefenseStatus?.recent_events.length ?? 0} events
+                </span>
+              </div>
+              <div className="overflow-x-auto max-h-80">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-bold sticky top-0">
+                    <tr>
+                      <th className="px-4 py-2">Time</th>
+                      <th className="px-4 py-2">IP</th>
+                      <th className="px-4 py-2">Endpoint</th>
+                      <th className="px-4 py-2">Code</th>
+                      <th className="px-4 py-2">Details</th>
+                      <th className="px-4 py-2">Severity</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                    {!botDefenseStatus?.recent_events.length ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-6 text-center font-sans text-slate-500">
+                          No blocked bot or DDoS events recorded in this session yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      botDefenseStatus.recent_events.map((ev) => (
+                        <tr key={ev.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-2 text-slate-500 whitespace-nowrap">
+                            {new Date(ev.timestamp).toLocaleTimeString()}
+                          </td>
+                          <td className="px-4 py-2 text-slate-900 font-semibold whitespace-nowrap">{ev.ip}</td>
+                          <td className="px-4 py-2 text-slate-700 whitespace-nowrap">{ev.path}</td>
+                          <td className="px-4 py-2 font-bold text-rose-700 whitespace-nowrap">{ev.reason_code}</td>
+                          <td className="px-4 py-2 font-sans text-slate-600 max-w-md truncate" title={ev.details}>
+                            {ev.details}
+                          </td>
+                          <td className="px-4 py-2 whitespace-nowrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                ev.severity === 'critical'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : ev.severity === 'high'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {ev.severity}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}

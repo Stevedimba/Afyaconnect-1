@@ -1360,6 +1360,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto">
               {[
                 { id: 'pharmacy:inventory', label: 'Inventory' },
+                { id: 'pharmacy:stock_intelligence', label: 'Stock Intelligence' },
                 { id: 'pharmacy:dispensing', label: 'Dispensing' },
                 { id: 'pharmacy:prescriptions', label: 'Prescriptions' },
                 { id: 'pharmacy:suppliers', label: 'Suppliers' },
@@ -3068,7 +3069,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                     <input
                       type="text"
                       readOnly
-                      defaultValue={activePharmacy.communications?.did_number || '+254 700 123 456'}
+                      defaultValue={activePharmacy?.communications?.did_number || '+254 700 123 456'}
                       className="w-full px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-xs text-slate-700"
                     />
                   </div>
@@ -3076,7 +3077,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                     <label className="block text-slate-500 text-[11px] mb-1">Default Alphanumeric Sender ID</label>
                     <input
                       type="text"
-                      defaultValue={(activePharmacy.communications as any)?.sender_id || 'AFYACARE'}
+                      defaultValue={(activePharmacy?.communications as any)?.sender_id || 'AFYACARE'}
                       className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-xs uppercase"
                     />
                   </div>

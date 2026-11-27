@@ -31,6 +31,7 @@
     "features_summary": [
       "Point of Sale (POS) & Receipting",
       "Inventory Management & Stock Adjustment",
+      "Stock Intelligence & Capital Optimisation",
       "FEFO Expiry Tracking & Batch Management",
       "Suppliers & Purchases Log",
       "Basic Patient Profile & Prescription History",
@@ -72,6 +73,7 @@
     },
     "features_summary": [
       "Everything in Basic included",
+      "Stock Intelligence & Capital Optimisation (Working Capital & Health Score)",
       "Advanced Patient CRM (Segmentation, Tags, Timeline)",
       "Chronic-Disease Registry (Hypertension, Diabetes, Asthma)",
       "Automated Refill Schedules & Missed-Refill Alerts",
@@ -114,6 +116,7 @@
     },
     "features_summary": [
       "Everything in Standard included",
+      "Multi-Branch Stock Intelligence & Consolidated Capital Recovery",
       "Multi-Branch Management & Consolidated Reporting",
       "Cross-Branch Stock Visibility & Transfers",
       "Interactive Voice (IVR) & Automated Voice Reminders",

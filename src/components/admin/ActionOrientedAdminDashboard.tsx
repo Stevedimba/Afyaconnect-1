@@ -38,6 +38,7 @@ import {
   Prescription,
 } from '../../types';
 import { api, getSession } from '../../services/api';
+import { StockIntelligenceDashboardCard } from '../inventory/StockIntelligenceDashboardCard';
 
 interface ActionOrientedAdminDashboardProps {
   pharmacy: PharmacyTenant | null;
@@ -156,17 +157,17 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
   });
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-5 sm:space-y-6 max-w-7xl mx-auto">
       {/* 1. CLEAN DASHBOARD HEADER (Section 2) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 uppercase tracking-wider">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-semibold text-emerald-800 uppercase tracking-wider">
               <span>{pharmacy?.name || 'AfyaCare Partner Pharmacy'}</span>
               <span>·</span>
               <span className="text-slate-500">{formattedToday}</span>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 mt-1">
               Welcome back, {firstName}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -175,7 +176,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
           </div>
 
           {/* Right Header Controls: Operating Status, Branch Selector, Setup Wizard & Help */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             {/* Operating status badge */}
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
@@ -193,7 +194,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
             {/* Setup Wizard shortcut */}
             <button
               onClick={onOpenSetupWizard}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs transition cursor-pointer"
               title="Launch Guided Setup Wizard"
             >
               <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
@@ -203,7 +204,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
             {/* Help Guide shortcut */}
             <button
               onClick={onOpenHelpModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition cursor-pointer"
               title="Open AfyaCare Quick Guide & Instructions"
             >
               <HelpCircle className="w-3.5 h-3.5 text-slate-600" />
@@ -213,16 +214,16 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
         </div>
 
         {/* 2. QUICK ACTIONS BAR (Section 2 - Quick Actions) */}
-        <div className="mt-6 pt-5 border-t border-slate-100">
+        <div className="mt-5 sm:mt-6 pt-4 sm:pt-5 border-t border-slate-100">
           <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2.5">
             Quick Actions
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             <button
               onClick={onOpenAddPatient}
-              className="flex items-center justify-center gap-2 p-3 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-800 hover:text-emerald-950 font-semibold text-xs transition shadow-2xs group cursor-pointer"
+              className="flex items-center justify-center gap-2 p-3 min-h-[44px] rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-800 hover:text-emerald-950 font-semibold text-xs transition shadow-2xs group cursor-pointer"
             >
-              <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center group-hover:scale-105 transition-transform shrink-0">
                 <Plus className="w-4 h-4" />
               </div>
               <span>Add Patient</span>
@@ -281,8 +282,13 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
         </div>
       </div>
 
+      {/* 2B. STOCK INTELLIGENCE & CAPITAL OPTIMISATION DASHBOARD CARD */}
+      <StockIntelligenceDashboardCard
+        onOpenWorkspace={() => onNavigate('pharmacy:stock_intelligence')}
+      />
+
       {/* 3. TODAY'S PRIORITIES (Section 2 - Actionable alerts linking directly) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -498,14 +504,14 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
 
       {/* 4. PHARMACY PERFORMANCE SUMMARY (8 Simple Cards - Section 2) */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
             Pharmacy Performance Summary
           </h2>
           <span className="text-xs text-slate-500">Live operational figures · Click card to open module</span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* 1. Registered Patients */}
           <div
             onClick={() => onNavigate('patients:directory')}
@@ -517,7 +523,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <Users className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{patients.length}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{patients.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {patients.length > 0 ? `${patients.length} active patient files` : 'No patients enrolled yet'}
             </p>
@@ -534,10 +540,10 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <DollarSign className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
               KES {salesTodayKes.toLocaleString()}
             </div>
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
               {todayTxnCount > 0 ? `${todayTxnCount} receipts completed today` : 'No sales recorded yet today'}
             </p>
           </div>
@@ -553,7 +559,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <Pill className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{inStockMedicinesCount}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{inStockMedicinesCount}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {inStockMedicinesCount > 0 ? `${inStockMedicinesCount} items available in stock` : 'Dispensary catalogue empty'}
             </p>
@@ -570,7 +576,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <AlertTriangle className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{lowStockItems.length}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{lowStockItems.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {lowStockItems.length > 0 ? 'Requires stock purchase order' : 'All items sufficiently stocked'}
             </p>
@@ -587,7 +593,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <Clock className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{expiringItems.length}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{expiringItems.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {expiringItems.length > 0 ? 'Batches expiring within 90 days' : 'Zero near-expiry batches'}
             </p>
@@ -604,7 +610,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <FileText className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{pendingRx.length}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{pendingRx.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {pendingRx.length > 0 ? 'Awaiting pharmacist sign-off' : 'All prescriptions fulfilled'}
             </p>
@@ -621,7 +627,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <Truck className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{pendingDeliveries.length}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{pendingDeliveries.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {pendingDeliveries.length > 0 ? 'Deliveries in dispatch queue' : 'All packages delivered'}
             </p>
@@ -638,7 +644,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
                 <CheckSquare className="w-4 h-4" />
               </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{openTasksTotal}</div>
+            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{openTasksTotal}</div>
             <p className="mt-1 text-[11px] text-slate-500">
               {openTasksTotal > 0 ? 'Actionable items for staff' : 'All tasks cleared'}
             </p>

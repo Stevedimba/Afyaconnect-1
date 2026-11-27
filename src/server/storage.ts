@@ -200,6 +200,11 @@ import {
   CounsellingSosIncident,
   SuicideRiskAssessment,
   ClientSafetyPlan,
+  StockMovementLedgerEntry,
+  StocktakeSession,
+  PersistedPurchaseOrder,
+  PharmacyStockIntelligenceConfig,
+  MonthlyHealthScoreSnapshot,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -474,6 +479,11 @@ export interface DatabaseState {
   counsellingSosIncidents?: CounsellingSosIncident[];
   suicideRiskAssessments?: SuicideRiskAssessment[];
   clientSafetyPlans?: ClientSafetyPlan[];
+  stockMovementLedger?: StockMovementLedgerEntry[];
+  stocktakes?: StocktakeSession[];
+  stockPurchaseOrders?: PersistedPurchaseOrder[];
+  stockIntelligenceConfigs?: PharmacyStockIntelligenceConfig[];
+  monthlyHealthSnapshots?: MonthlyHealthScoreSnapshot[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -757,6 +767,11 @@ class StorageManager {
       counsellingSosIncidents: [],
       suicideRiskAssessments: [],
       clientSafetyPlans: [],
+      stockMovementLedger: [],
+      stocktakes: [],
+      stockPurchaseOrders: [],
+      stockIntelligenceConfigs: [],
+      monthlyHealthSnapshots: [],
     };
   }
 
@@ -949,6 +964,11 @@ class StorageManager {
       counsellingSosIncidents: [],
       suicideRiskAssessments: [],
       clientSafetyPlans: [],
+      stockMovementLedger: [],
+      stocktakes: [],
+      stockPurchaseOrders: [],
+      stockIntelligenceConfigs: [],
+      monthlyHealthSnapshots: [],
     };
   }
 
@@ -1271,6 +1291,11 @@ class StorageManager {
         if (!this.state.counsellingSosIncidents) this.state.counsellingSosIncidents = [];
         if (!this.state.suicideRiskAssessments) this.state.suicideRiskAssessments = [];
         if (!this.state.clientSafetyPlans) this.state.clientSafetyPlans = [];
+        if (!this.state.stockMovementLedger) this.state.stockMovementLedger = [];
+        if (!this.state.stocktakes) this.state.stocktakes = [];
+        if (!this.state.stockPurchaseOrders) this.state.stockPurchaseOrders = [];
+        if (!this.state.stockIntelligenceConfigs) this.state.stockIntelligenceConfigs = [];
+        if (!this.state.monthlyHealthSnapshots) this.state.monthlyHealthSnapshots = [];
 
         // Idempotent migration: preserve existing departments and add missing defaults (Technology & Product, HR & Admin)
         const depts = (this.state.klinikDepartments ??= []);

@@ -138,6 +138,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
     is_prescription_required: false,
     storage_condition: '',
     serving_size: '',
+    purchase_cost_kes: '' as string | number,
+    supplier_name: '',
+    is_essential_or_emergency: false,
   });
 
   // Form State for Adding Item (Medication or Supplement)
@@ -152,6 +155,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
     current_stock: 100,
     reorder_level: 30,
     unit_price_kes: 45,
+    purchase_cost_kes: 30,
+    supplier_name: '',
+    is_essential_or_emergency: false,
     batch_number: `BATCH-${new Date().getFullYear()}-01`,
     expiry_date: '2028-01-30',
     storage_condition: 'Store below 25°C in dry place',
@@ -226,6 +232,14 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
       is_prescription_required: Boolean(item.is_prescription_required),
       storage_condition: item.storage_condition || 'Store below 25°C in dry place',
       serving_size: item.serving_size || '',
+      purchase_cost_kes:
+        item.purchase_cost_kes !== undefined && item.purchase_cost_kes !== null
+          ? item.purchase_cost_kes
+          : item.weighted_avg_cost_kes !== undefined && item.weighted_avg_cost_kes !== null
+          ? item.weighted_avg_cost_kes
+          : '',
+      supplier_name: item.supplier_name || '',
+      is_essential_or_emergency: Boolean(item.is_essential_or_emergency),
     });
     setShowEditItemModal(true);
   };
@@ -233,6 +247,10 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
   const handleSaveItemEdit = async () => {
     if (!itemBeingEdited) return;
     try {
+      const parsedCost =
+        editFormData.purchase_cost_kes === '' || editFormData.purchase_cost_kes === null
+          ? undefined
+          : Number(editFormData.purchase_cost_kes);
       const updated = await api.updateInventoryItem(itemBeingEdited.id, {
         unit_price_kes: Number(editFormData.unit_price_kes) || 0,
         current_stock: Number(editFormData.current_stock) || 0,
@@ -242,6 +260,11 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
         is_prescription_required: editFormData.is_prescription_required,
         storage_condition: editFormData.storage_condition,
         serving_size: editFormData.serving_size,
+        ...(parsedCost !== undefined && Number.isFinite(parsedCost) && parsedCost >= 0
+          ? { purchase_cost_kes: parsedCost }
+          : {}),
+        supplier_name: editFormData.supplier_name.trim() || undefined,
+        is_essential_or_emergency: editFormData.is_essential_or_emergency,
       });
       setInventory((prev) => prev.map((i) => (i.id === itemBeingEdited.id ? updated : i)));
       setShowEditItemModal(false);
@@ -266,6 +289,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
         current_stock: 60,
         reorder_level: 25,
         unit_price_kes: 120,
+        purchase_cost_kes: 80,
+        supplier_name: '',
+        is_essential_or_emergency: false,
         batch_number: `SUP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
         expiry_date: '2028-06-30',
         storage_condition: 'Store below 25°C in a cool dry place protected from light',
@@ -284,6 +310,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
         current_stock: 100,
         reorder_level: 30,
         unit_price_kes: 45,
+        purchase_cost_kes: 30,
+        supplier_name: '',
+        is_essential_or_emergency: false,
         batch_number: `MED-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
         expiry_date: '2028-01-30',
         storage_condition: 'Store below 25°C in dry place',
@@ -891,16 +920,27 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                             </button>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1.5 group/price">
-                            <span>KES {item.unit_price_kes.toLocaleString()}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleStartInlinePriceEdit(item)}
-                              className="opacity-0 group-hover/price:opacity-100 p-0.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-all cursor-pointer"
-                              title="Click to edit unit price (Admin)"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                            </button>
+                          <div>
+                            <div className="flex items-center gap-1.5 group/price">
+                              <span>KES {item.unit_price_kes.toLocaleString()}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleStartInlinePriceEdit(item)}
+                                className="opacity-0 group-hover/price:opacity-100 p-0.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-all cursor-pointer"
+                                title="Click to edit unit price (Admin)"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                            {typeof (item.weighted_avg_cost_kes ?? item.purchase_cost_kes) === 'number' ? (
+                              <div className="text-[10px] font-normal text-slate-500 mt-0.5 tabular-nums">
+                                Cost: KES {(item.weighted_avg_cost_kes ?? item.purchase_cost_kes)?.toLocaleString()}
+                              </div>
+                            ) : (
+                              <div className="text-[10px] font-semibold text-amber-700 mt-0.5 font-sans">
+                                DATA INCOMPLETE
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
@@ -920,6 +960,11 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                         >
                           {item.status.replace(/_/g, ' ')}
                         </span>
+                        {item.is_essential_or_emergency && (
+                          <div className="text-[10px] font-medium text-teal-800 mt-0.5">
+                            Essential medicine
+                          </div>
+                        )}
                         {item.status === 'quarantined' && item.quarantine_reason && (
                           <div className="text-[10px] text-rose-700 mt-1 max-w-[160px] line-clamp-2">
                             {item.quarantine_reason}
@@ -1454,7 +1499,7 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-medium mb-1">Unit Price (KES)</label>
+                  <label className="block text-slate-700 font-medium mb-1">Retail Price (KES)</label>
                   <input
                     type="number"
                     min="0"
@@ -1464,6 +1509,43 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                   />
                 </div>
               </div>
+
+              {/* Purchase Cost, Supplier & Essential Medicine */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Purchase Cost / Unit (KES)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={newItem.purchase_cost_kes}
+                    onChange={(e) => setNewItem({ ...newItem, purchase_cost_kes: Number(e.target.value) })}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Supplier Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Surgipharm Kenya Ltd"
+                    value={newItem.supplier_name}
+                    onChange={(e) => setNewItem({ ...newItem, supplier_name: e.target.value })}
+                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newItem.is_essential_or_emergency}
+                  onChange={(e) => setNewItem({ ...newItem, is_essential_or_emergency: e.target.checked })}
+                  className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-slate-700 font-medium">
+                  Essential / emergency life-saving stock (exempt from slow-stock health penalties)
+                </span>
+              </label>
 
               {/* Batch, Expiry, Storage */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1646,6 +1728,41 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                 />
               </div>
 
+              {/* Purchase Cost & Supplier */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Purchase Cost / Unit (KES)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    placeholder="Required for stock valuation"
+                    value={editFormData.purchase_cost_kes}
+                    onChange={(e) =>
+                      setEditFormData({
+                        ...editFormData,
+                        purchase_cost_kes: e.target.value === '' ? '' : parseFloat(e.target.value) || 0,
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Supplier Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Phillips Pharmaceuticals"
+                    value={editFormData.supplier_name}
+                    onChange={(e) =>
+                      setEditFormData({ ...editFormData, supplier_name: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
+              </div>
+
               {/* Prescription Flag */}
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
                 <div>
@@ -1659,6 +1776,24 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                   checked={editFormData.is_prescription_required}
                   onChange={(e) =>
                     setEditFormData({ ...editFormData, is_prescription_required: e.target.checked })
+                  }
+                  className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                />
+              </div>
+
+              {/* Essential Medicine Flag */}
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-slate-900">Essential / Emergency Stock</div>
+                  <div className="text-[11px] text-slate-500">
+                    Exempts emergency standby medicines from low-turnover health score penalties
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={editFormData.is_essential_or_emergency}
+                  onChange={(e) =>
+                    setEditFormData({ ...editFormData, is_essential_or_emergency: e.target.checked })
                   }
                   className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                 />

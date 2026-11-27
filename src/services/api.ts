@@ -253,7 +253,104 @@ import {
   CounsellingSosIncident,
   SuicideRiskAssessment,
   ClientSafetyPlan,
+  StockIntelligenceOverview,
+  StocktakeSession,
+  PersistedPurchaseOrder,
+  PharmacyStockIntelligenceConfig,
+  StockNotificationThresholds,
+  HealthScoreDimensionWeights,
 } from '../types';
+
+export type BotDefenseMode = 'standard' | 'strict' | 'under_attack';
+
+export interface BotDefensePayload {
+  challenge_id: string;
+  salt: string;
+  difficulty: number;
+  issued_at: number;
+  expires_at: number;
+  signature: string;
+  pow_nonce: string | number;
+  interactive_answer?: string;
+  hp_website?: string;
+  hp_fax?: string;
+  human_signals?: {
+    dwell_ms?: number;
+    pointer_moves?: number;
+    key_presses?: number;
+    focus_events?: number;
+    touch_events?: number;
+    webdriver_detected?: boolean;
+  };
+}
+
+export interface IssuedAuthChallenge {
+  challenge_id: string;
+  salt: string;
+  difficulty: number;
+  issued_at: number;
+  expires_at: number;
+  require_interactive: boolean;
+  interactive_prompt: string | null;
+  signature: string;
+  threat_mode: BotDefenseMode;
+  ip_locked_seconds: number;
+}
+
+export interface BotDefenseStatusSnapshot {
+  mode: BotDefenseMode;
+  threat_level: 'NORMAL' | 'ELEVATED' | 'HIGH';
+  auth_requests_last_60s: number;
+  stats: {
+    total_challenges_issued: number;
+    total_challenges_verified: number;
+    total_blocked_bots: number;
+    total_blocked_ddos: number;
+    total_lockouts_enforced: number;
+    honeypot_catches: number;
+  };
+  active_ip_bans: Array<{
+    ip: string;
+    reason: string;
+    hits: number;
+    created_at: string;
+    expires_in_seconds: number;
+  }>;
+  active_lockouts: Array<{
+    target: string;
+    failures: number;
+    reason: string;
+    expires_in_seconds: number;
+  }>;
+  recent_events: Array<{
+    id: string;
+    timestamp: string;
+    ip: string;
+    path: string;
+    identifier?: string;
+    reason_code: string;
+    details: string;
+    user_agent: string;
+    severity: 'info' | 'medium' | 'high' | 'critical';
+  }>;
+}
+
+function buildAuthApiError(res: Response, err: any): Error {
+  const customErr: any = new Error(err?.error || `HTTP ${res.status}`);
+  customErr.status = res.status;
+  customErr.code = err?.code;
+  customErr.retry_after_seconds = err?.retry_after_seconds;
+  customErr.approval_status = err?.approval_status;
+  customErr.rejection_reason = err?.rejection_reason;
+  customErr.pharmacy_id = err?.pharmacy_id;
+  customErr.pharmacy = err?.pharmacy;
+  customErr.can_resubmit = err?.can_resubmit;
+  customErr.account_type = err?.account_type;
+  customErr.recommended_portal = err?.recommended_portal;
+  customErr.recommended_action = err?.recommended_action;
+  customErr.conflict_field = err?.conflict_field;
+  return customErr;
+}
 
 const DEFAULT_SESSION: UserSession = {
   id: 'user-superadmin-prod',
@@ -426,7 +523,7 @@ export const api = {
         throw new Error('Uploaded documents exceed file size limits. Please upload PDF or image files under 15MB each.');
       }
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
@@ -1027,11 +1124,21 @@ export const api = {
     return res.json();
   },
 
-  async restockInventory(id: string, quantity: number): Promise<InventoryItem> {
+  async restockInventory(
+    id: string,
+    quantity: number,
+    extra?: {
+      purchase_cost_kes?: number;
+      supplier_name?: string;
+      delivery_note_ref?: string;
+      batch_number?: string;
+      expiry_date?: string;
+    }
+  ): Promise<InventoryItem> {
     const res = await fetch(`/api/inventory/${id}/stock`, {
       method: 'PATCH',
       headers: getHeaders(),
-      body: JSON.stringify({ quantity }),
+      body: JSON.stringify({ quantity, ...(extra || {}) }),
     });
     if (!res.ok) throw new Error(await res.text());
     return res.json();
@@ -2710,6 +2817,7 @@ export const api = {
     simulate_first_login?: boolean;
     portal_type?: 'facility' | 'patient' | 'courier' | 'superadmin';
     rememberMe?: boolean;
+    bot_defense?: BotDefensePayload;
   }): Promise<{
     user?: UserSession;
     environment?: string;
@@ -2731,17 +2839,7 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      customErr.code = err.code;
-      customErr.approval_status = err.approval_status;
-      customErr.rejection_reason = err.rejection_reason;
-      customErr.pharmacy_id = err.pharmacy_id;
-      customErr.pharmacy = err.pharmacy;
-      customErr.can_resubmit = err.can_resubmit;
-      customErr.account_type = err.account_type;
-      customErr.recommended_portal = err.recommended_portal;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     const data = await res.json();
     if (!data.mfa_required && data.user) {
@@ -2754,6 +2852,7 @@ export const api = {
     mfa_challenge_id: string;
     otp_code: string;
     rememberMe?: boolean;
+    bot_defense?: BotDefensePayload;
   }): Promise<{
     user: UserSession;
     environment: string;
@@ -2767,10 +2866,11 @@ export const api = {
       body: JSON.stringify({
         mfa_challenge_id: params.mfa_challenge_id,
         otp_code: params.otp_code,
+        ...(params.bot_defense ? { bot_defense: params.bot_defense } : {}),
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (!res.ok) throw buildAuthApiError(res, data);
     setSession(data.user, params.rememberMe ?? true, data.token);
     return data;
   },
@@ -3094,7 +3194,7 @@ export const api = {
     identifier: string,
     type: 'phone' | 'email',
     purpose?: string,
-    extra?: { email?: string; phone?: string }
+    extra?: { email?: string; phone?: string; bot_defense?: BotDefensePayload }
   ): Promise<{ success: boolean; message: string; cooldown_seconds: number; devOtp?: string }> {
     const res = await fetch('/api/customer/auth/send-otp', {
       method: 'POST',
@@ -3105,17 +3205,12 @@ export const api = {
         purpose,
         ...(extra?.email ? { email: extra.email } : {}),
         ...(extra?.phone ? { phone: extra.phone } : {}),
+        ...(extra?.bot_defense ? { bot_defense: extra.bot_defense } : {}),
       }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      customErr.account_type = err.account_type;
-      customErr.recommended_portal = err.recommended_portal;
-      customErr.recommended_action = err.recommended_action;
-      customErr.conflict_field = err.conflict_field;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
@@ -3128,9 +3223,7 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
@@ -3143,57 +3236,56 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      customErr.account_type = err.account_type;
-      customErr.recommended_portal = err.recommended_portal;
-      customErr.recommended_action = err.recommended_action;
-      customErr.conflict_field = err.conflict_field;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
 
-  async loginCustomerWithOtp(identifier: string, code?: string): Promise<{ success: boolean; user: UserSession; profile?: CustomerProfile; token: string }> {
+  async loginCustomerWithOtp(
+    identifier: string,
+    code?: string,
+    bot_defense?: BotDefensePayload
+  ): Promise<{ success: boolean; user: UserSession; profile?: CustomerProfile; token: string }> {
     if (code) {
       await api.verifyCustomerOtp(identifier, code);
     }
     const res = await fetch('/api/customer/auth/login-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier }),
+      body: JSON.stringify({ identifier, ...(bot_defense ? { bot_defense } : {}) }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      customErr.account_type = err.account_type;
-      customErr.recommended_portal = err.recommended_portal;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
 
-  async customerPasswordLogin(identifier: string, password: string): Promise<{ success: boolean; user: UserSession; profile?: any; token: string }> {
+  async customerPasswordLogin(
+    identifier: string,
+    password: string,
+    bot_defense?: BotDefensePayload
+  ): Promise<{ success: boolean; user: UserSession; profile?: any; token: string }> {
     const res = await fetch('/api/customer/auth/login-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
+      body: JSON.stringify({ identifier, password, ...(bot_defense ? { bot_defense } : {}) }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      customErr.account_type = err.account_type;
-      customErr.recommended_portal = err.recommended_portal;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     const data = await res.json();
     setSession(data.user);
     return data;
   },
 
-  async recoverCustomerPassword(identifier: string, codeOrPassword: string, new_password?: string): Promise<{ success: boolean; message: string; user?: UserSession }> {
+  async recoverCustomerPassword(
+    identifier: string,
+    codeOrPassword: string,
+    new_password?: string,
+    bot_defense?: BotDefensePayload
+  ): Promise<{ success: boolean; message: string; user?: UserSession }> {
     let passwordToSet = codeOrPassword;
     if (new_password) {
       await api.verifyCustomerOtp(identifier, codeOrPassword);
@@ -3202,33 +3294,37 @@ export const api = {
     const res = await fetch('/api/customer/auth/recover-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, new_password: passwordToSet }),
+      body: JSON.stringify({ identifier, new_password: passwordToSet, ...(bot_defense ? { bot_defense } : {}) }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      const customErr: any = new Error(err.error || `HTTP ${res.status}`);
-      customErr.status = res.status;
-      customErr.account_type = err.account_type;
-      customErr.recommended_portal = err.recommended_portal;
-      throw customErr;
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
 
-  async requestFacilityPasswordReset(email: string): Promise<{ success: boolean; message: string; devToken?: string }> {
+  async requestFacilityPasswordReset(
+    email: string,
+    bot_defense?: BotDefensePayload
+  ): Promise<{ success: boolean; message: string; devToken?: string }> {
     const res = await fetch('/api/facility/auth/forgot-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, ...(bot_defense ? { bot_defense } : {}) }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
 
-  async resetFacilityPassword(payload: { email: string; reset_token: string; new_password: string }): Promise<{ success: boolean; message: string; user: UserSession }> {
+  async resetFacilityPassword(payload: {
+    email: string;
+    reset_token: string;
+    new_password: string;
+    bot_defense?: BotDefensePayload;
+  }): Promise<{ success: boolean; message: string; user: UserSession }> {
     const res = await fetch('/api/facility/auth/reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -3236,7 +3332,7 @@ export const api = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+      throw buildAuthApiError(res, err);
     }
     return res.json();
   },
@@ -5416,7 +5512,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw buildAuthApiError(res, err);
+    }
     return res.json();
   },
 
@@ -7508,6 +7607,7 @@ export const api = {
     invitation_token: string;
     official_email?: string;
     new_password: string;
+    bot_defense?: BotDefensePayload;
   }): Promise<{ success: boolean; message: string; staff: any }> {
     const res = await fetch('/api/klinik/invitations/accept', {
       method: 'POST',
@@ -7515,7 +7615,7 @@ export const api = {
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (!res.ok) throw buildAuthApiError(res, data);
     return data;
   },
 
@@ -10056,6 +10156,325 @@ export const api = {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  // ==========================================
+  // STOCK INTELLIGENCE & CAPITAL OPTIMISATION
+  // ==========================================
+
+  async reversePosSale(saleId: string, reason?: string): Promise<{ sale: PosSale }> {
+    const res = await fetch(`/api/pos/sales/${encodeURIComponent(saleId)}/reverse`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getStockIntelligenceOverview(params?: {
+    branch_id?: string;
+    date_from?: string;
+    date_to?: string;
+    category?: string;
+    supplier?: string;
+    search?: string;
+  }): Promise<StockIntelligenceOverview> {
+    const q = new URLSearchParams();
+    if (params?.branch_id && params.branch_id !== 'all') q.set('branch_id', params.branch_id);
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.category && params.category !== 'all') q.set('category', params.category);
+    if (params?.supplier && params.supplier !== 'all') q.set('supplier', params.supplier);
+    if (params?.search) q.set('search', params.search);
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    const res = await fetch(`/api/stock-intelligence/overview${qs}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getStockAvailability(search?: string): Promise<{ items: any[] }> {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    const res = await fetch(`/api/stock-intelligence/availability${qs}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getStockIntelligenceConfig(): Promise<{ config: PharmacyStockIntelligenceConfig }> {
+    const res = await fetch('/api/stock-intelligence/config', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateStockIntelligenceConfig(payload: {
+    thresholds?: Partial<StockNotificationThresholds>;
+    score_weights?: Partial<HealthScoreDimensionWeights>;
+  }): Promise<{ config: PharmacyStockIntelligenceConfig }> {
+    const res = await fetch('/api/stock-intelligence/config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getStocktakes(): Promise<{ stocktakes: StocktakeSession[] }> {
+    const res = await fetch('/api/stock-intelligence/stocktakes', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async initiateStocktake(payload: {
+    branch_id?: string;
+    storage_location?: string;
+    category?: string;
+    inventory_ids?: string[];
+    scope_description?: string;
+  }): Promise<{ stocktake: StocktakeSession }> {
+    const res = await fetch('/api/stock-intelligence/stocktakes', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async saveStocktakeCounts(
+    stocktakeId: string,
+    counts: Array<{ inventory_id: string; physical_quantity: number | null; variance_reason?: string }>
+  ): Promise<{ stocktake: StocktakeSession }> {
+    const res = await fetch(`/api/stock-intelligence/stocktakes/${encodeURIComponent(stocktakeId)}/counts`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ counts }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitStocktake(stocktakeId: string): Promise<{ stocktake: StocktakeSession }> {
+    const res = await fetch(`/api/stock-intelligence/stocktakes/${encodeURIComponent(stocktakeId)}/submit`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async approveStocktake(stocktakeId: string, review_notes?: string): Promise<{ stocktake: StocktakeSession }> {
+    const res = await fetch(`/api/stock-intelligence/stocktakes/${encodeURIComponent(stocktakeId)}/approve`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ review_notes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async rejectStocktake(stocktakeId: string, review_notes?: string): Promise<{ stocktake: StocktakeSession }> {
+    const res = await fetch(`/api/stock-intelligence/stocktakes/${encodeURIComponent(stocktakeId)}/reject`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ review_notes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getStockPurchaseOrders(): Promise<{ purchase_orders: PersistedPurchaseOrder[] }> {
+    const res = await fetch('/api/stock-intelligence/purchase-orders', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createStockPurchaseOrder(payload: {
+    supplier_name: string;
+    supplier_lead_time_days?: number;
+    branch_id?: string;
+    branch_name?: string;
+    urgency?: 'routine' | 'soon' | 'urgent';
+    items: Array<{
+      inventory_id?: string;
+      brand_name: string;
+      generic_name?: string;
+      batch_number?: string;
+      expiry_date?: string;
+      quantity: number;
+      unit_cost_kes: number;
+    }>;
+    notes?: string;
+    recommendation_source?: string;
+  }): Promise<{ purchase_order: PersistedPurchaseOrder }> {
+    const res = await fetch('/api/stock-intelligence/purchase-orders', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateStockPurchaseOrder(
+    poId: string,
+    action: 'approve' | 'mark_ordered' | 'receive' | 'cancel'
+  ): Promise<{ purchase_order: PersistedPurchaseOrder }> {
+    const res = await fetch(`/api/stock-intelligence/purchase-orders/${encodeURIComponent(poId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ action }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateStockCapitalItem(
+    inventoryId: string,
+    payload: {
+      purchase_cost_kes?: number;
+      supplier_name?: string;
+      supplier_lead_time_days?: number;
+      branch_id?: string;
+      branch_name?: string;
+      storage_location?: string;
+      max_stock_level?: number;
+      is_essential_or_emergency?: boolean;
+      purchasing_restricted?: boolean;
+      purchasing_restriction_reason?: string;
+      capital_action_note?: string;
+    }
+  ): Promise<{ item: InventoryItem }> {
+    const res = await fetch(`/api/stock-intelligence/items/${encodeURIComponent(inventoryId)}/capital-action`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async exportStockIntelligenceReport(params: {
+    report_type: string;
+    format: 'json' | 'csv' | 'xls';
+    branch_id?: string;
+    date_from?: string;
+    date_to?: string;
+    category?: string;
+    supplier?: string;
+    search?: string;
+  }): Promise<any> {
+    const q = new URLSearchParams({
+      report_type: params.report_type,
+      format: params.format,
+    });
+    if (params.branch_id && params.branch_id !== 'all') q.set('branch_id', params.branch_id);
+    if (params.date_from) q.set('date_from', params.date_from);
+    if (params.date_to) q.set('date_to', params.date_to);
+    if (params.category && params.category !== 'all') q.set('category', params.category);
+    if (params.supplier && params.supplier !== 'all') q.set('supplier', params.supplier);
+    if (params.search) q.set('search', params.search);
+    const res = await fetch(`/api/stock-intelligence/reports/export?${q.toString()}`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || res.statusText);
+    }
+    if (params.format === 'csv' || params.format === 'xls') {
+      return res.text();
+    }
+    return res.json();
+  },
+
+  async getSuperAdminStockIntelligenceGovernance(): Promise<{
+    privacy_notice: string;
+    summary: any;
+    facilities: Array<{
+      pharmacy_id: string;
+      pharmacy_name: string;
+      county: string;
+      subscription_tier: string;
+      feature_enabled: boolean;
+      adoption_active: boolean;
+      stocktakes_used: boolean;
+      purchasing_workflow_used: boolean;
+    }>;
+  }> {
+    const res = await fetch('/api/stock-intelligence/superadmin/governance', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async toggleSuperAdminStockIntelligenceFacility(
+    pharmacyId: string,
+    feature_enabled: boolean
+  ): Promise<{ pharmacy_id: string; feature_enabled: boolean }> {
+    const res = await fetch(`/api/stock-intelligence/superadmin/governance/${encodeURIComponent(pharmacyId)}`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ feature_enabled }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getBotDefenseChallenge(): Promise<IssuedAuthChallenge> {
+    const res = await fetch('/api/security/auth-challenge', { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw buildAuthApiError(res, data);
+    return data;
+  },
+
+  async getBotDefenseStatus(): Promise<BotDefenseStatusSnapshot> {
+    const res = await fetch('/api/security/bot-defense/status', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw buildAuthApiError(res, data);
+    return data;
+  },
+
+  async unblockBotDefenseTarget(target: string): Promise<{
+    success: boolean;
+    target: string;
+    cleared_bans: number;
+    cleared_lockouts: number;
+  }> {
+    const res = await fetch('/api/security/bot-defense/unblock', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ target }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw buildAuthApiError(res, data);
+    return data;
+  },
+
+  async setBotDefenseMode(mode: BotDefenseMode): Promise<{ success: boolean; mode: BotDefenseMode }> {
+    const res = await fetch('/api/security/bot-defense/mode', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ mode }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw buildAuthApiError(res, data);
     return data;
   },
 

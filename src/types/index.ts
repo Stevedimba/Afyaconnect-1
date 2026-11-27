@@ -258,6 +258,7 @@ export type NotificationType =
   | 'clinical_sos_alert'
   | 'suicide_crisis_alert'
   | 'crisis_follow_up_due'
+  | 'stock_intelligence_alert'
   | 'system_info';
 
 export type NotificationWorkflowType =
@@ -267,6 +268,7 @@ export type NotificationWorkflowType =
   | 'clinical_task'
   | 'clinical_continuity'
   | 'clinical_crisis'
+  | 'stock_intelligence'
   | 'facility_approval'
   | 'credential_verification'
   | 'payment_verification'
@@ -1100,6 +1102,24 @@ export interface InventoryItem {
   serving_size?: string;
   dietary_flags?: string[];
   is_prescription_required?: boolean;
+  purchase_cost_kes?: number;
+  weighted_avg_cost_kes?: number;
+  costing_method?: 'weighted_average' | 'batch_specific';
+  supplier_id?: string;
+  supplier_name?: string;
+  supplier_lead_time_days?: number;
+  branch_id?: string;
+  branch_name?: string;
+  storage_location?: string;
+  max_stock_level?: number;
+  received_at?: string;
+  last_restocked_at?: string;
+  is_opening_balance?: boolean;
+  is_essential_or_emergency?: boolean;
+  purchasing_restricted?: boolean;
+  purchasing_restriction_reason?: string;
+  capital_action_note?: string;
+  last_counted_at?: string;
   name?: string;
   price?: number;
   form?: string;
@@ -1126,6 +1146,8 @@ export interface PosSale {
   receipt_number: string;
   pharmacy_id: string;
   pharmacy_name?: string;
+  branch_id?: string;
+  branch_name?: string;
   cashier_id: string;
   cashier_name: string;
   customer_type: 'walk_in' | 'registered_patient';
@@ -1146,6 +1168,13 @@ export interface PosSale {
   insurance_provider?: string;
   insurance_member_no?: string;
   notes?: string;
+  is_reversed?: boolean;
+  is_cancelled?: boolean;
+  reversed_at?: string;
+  reversed_by_id?: string;
+  reversed_by_name?: string;
+  reversal_reason?: string;
+  returned_quantity_total?: number;
   created_at: string;
 }
 
@@ -1205,6 +1234,8 @@ export interface DispensingRecord {
   dispensing_date: string;
   next_refill_date: string;
   notes?: string;
+  is_reversed?: boolean;
+  reversed_at?: string;
 }
 
 export interface RenewalAlert {
@@ -1568,7 +1599,18 @@ export interface AuditLog {
     | 'DELIVERY_INCIDENT_REPORTED'
     | 'DELIVERY_INCIDENT_RESOLVED'
     | 'PRIVACY_REQUEST_SUBMITTED'
-    | 'PRIVACY_REQUEST_UPDATED';
+    | 'PRIVACY_REQUEST_UPDATED'
+    | 'STOCKTAKE_INITIATED'
+    | 'STOCKTAKE_SUBMITTED'
+    | 'STOCKTAKE_APPROVED'
+    | 'STOCKTAKE_REJECTED'
+    | 'STOCK_COST_UPDATED'
+    | 'STOCK_CAPITAL_ACTION'
+    | 'POS_SALE_REVERSED'
+    | 'EXPIRED_BATCH_BLOCKED'
+    | 'PURCHASE_ORDER_CREATED'
+    | 'PURCHASE_ORDER_RECEIVED'
+    | 'SECURITY_SETTING_CHANGED';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;
@@ -7520,6 +7562,408 @@ export interface ClientSafetyPlan {
   created_at: string;
   updated_at: string;
 }
+
+// ==========================================
+// STOCK INTELLIGENCE & CAPITAL OPTIMISATION TYPES
+// ==========================================
+
+export type StockAgeingClass =
+  | 'FAST_MOVING'
+  | 'SLOW_MOVING'
+  | 'NON_MOVING'
+  | 'NEW_STOCK'
+  | 'NO_SALES_HISTORY'
+  | 'ZERO_STOCK';
+
+export type ExpiryBucket =
+  | 'already_expired'
+  | 'expiring_30'
+  | 'expiring_60'
+  | 'expiring_90'
+  | 'beyond_90'
+  | 'missing_expiry';
+
+export type PurchasingRecommendationStatus =
+  | 'REORDER_NOW'
+  | 'REORDER_SOON'
+  | 'ADEQUATELY_STOCKED'
+  | 'REDUCE_PURCHASE_QUANTITY'
+  | 'PAUSE_FURTHER_PURCHASING'
+  | 'REVIEW_NON_MOVING_STOCK';
+
+export interface StockMovementLedgerEntry {
+  id: string;
+  pharmacy_id: string;
+  branch_id?: string;
+  branch_name?: string;
+  inventory_id: string;
+  brand_name: string;
+  batch_number: string;
+  movement_type:
+    | 'opening_balance'
+    | 'migrated_stock'
+    | 'purchase_receive'
+    | 'pos_sale'
+    | 'rx_dispense'
+    | 'sale_reversal'
+    | 'customer_return'
+    | 'stocktake_adjustment'
+    | 'manual_adjustment'
+    | 'expiry_writeoff';
+  quantity_delta: number;
+  unit_cost_kes?: number;
+  total_cost_kes?: number;
+  reference_id?: string;
+  reference_code?: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  notes?: string;
+  timestamp: string;
+}
+
+export interface StocktakeLineItem {
+  inventory_id: string;
+  brand_name: string;
+  generic_name: string;
+  strength: string;
+  batch_number: string;
+  expiry_date: string;
+  category: string;
+  storage_location: string;
+  system_quantity: number;
+  physical_quantity: number | null;
+  variance_units: number;
+  unit_cost_kes: number | null;
+  variance_value_kes: number | null;
+  data_incomplete: boolean;
+  variance_reason?: string;
+  counted_by_id?: string;
+  counted_by_name?: string;
+  counted_at?: string;
+}
+
+export interface StocktakeSession {
+  id: string;
+  reference_number: string;
+  pharmacy_id: string;
+  branch_id?: string;
+  branch_name: string;
+  storage_location: string;
+  scope_description: string;
+  status: 'draft' | 'counting' | 'pending_approval' | 'approved' | 'rejected';
+  items: StocktakeLineItem[];
+  assigned_counter_ids?: string[];
+  initiated_by_id: string;
+  initiated_by_name: string;
+  initiated_by_role: string;
+  initiated_at: string;
+  submitted_by_id?: string;
+  submitted_by_name?: string;
+  submitted_at?: string;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  review_notes?: string;
+  total_system_units: number;
+  total_physical_units: number;
+  total_shortage_units: number;
+  total_surplus_units: number;
+  total_shortage_kes: number;
+  total_surplus_kes: number;
+  net_variance_kes: number;
+  audit_trail: Array<{
+    action: string;
+    actor_id: string;
+    actor_name: string;
+    actor_role: string;
+    timestamp: string;
+    details: string;
+  }>;
+}
+
+export interface PersistedPurchaseOrderItem {
+  inventory_id?: string;
+  brand_name: string;
+  generic_name?: string;
+  batch_number?: string;
+  expiry_date?: string;
+  quantity: number;
+  unit_cost_kes: number;
+  total_cost_kes: number;
+  received_quantity?: number;
+}
+
+export interface PersistedPurchaseOrder {
+  id: string;
+  po_number: string;
+  pharmacy_id: string;
+  branch_id?: string;
+  branch_name?: string;
+  supplier_name: string;
+  supplier_lead_time_days: number;
+  status: 'draft' | 'approved' | 'ordered' | 'partially_received' | 'received' | 'cancelled';
+  urgency: 'routine' | 'soon' | 'urgent';
+  items: PersistedPurchaseOrderItem[];
+  total_cost_kes: number;
+  recommendation_source?: string;
+  notes?: string;
+  created_by_id: string;
+  created_by_name: string;
+  approved_by_id?: string;
+  approved_by_name?: string;
+  received_by_id?: string;
+  received_by_name?: string;
+  expected_delivery_date?: string;
+  received_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StockNotificationThresholds {
+  slow_moving_alert_days: number;
+  non_moving_alert_days: number;
+  new_stock_grace_days: number;
+  expiry_warning_days: number;
+  high_non_moving_capital_kes: number;
+  high_non_moving_pct: number;
+  stockout_cover_days: number;
+  stocktake_reminder_days: number;
+}
+
+export interface HealthScoreDimensionWeights {
+  inventory_movement: number;
+  expiry_management: number;
+  stock_availability: number;
+  replenishment_discipline: number;
+  inventory_reconciliation: number;
+  capital_utilisation: number;
+}
+
+export interface PharmacyStockIntelligenceConfig {
+  pharmacy_id: string;
+  feature_enabled: boolean;
+  thresholds: StockNotificationThresholds;
+  score_weights: HealthScoreDimensionWeights;
+  updated_by_name?: string;
+  updated_at: string;
+}
+
+export interface MonthlyHealthScoreSnapshot {
+  id: string;
+  pharmacy_id: string;
+  month_key: string; // YYYY-MM in Africa/Nairobi
+  overall_score: number;
+  dimensions: {
+    inventory_movement: { score: number; weight: number; detail: string };
+    expiry_management: { score: number; weight: number; detail: string };
+    stock_availability: { score: number; weight: number; detail: string };
+    replenishment_discipline: { score: number; weight: number; detail: string };
+    inventory_reconciliation: { score: number; weight: number; detail: string };
+    capital_utilisation: { score: number; weight: number; detail: string };
+  };
+  essential_medicines_exempted_count: number;
+  areas_needing_improvement: string[];
+  corrective_actions: string[];
+  computed_at: string;
+}
+
+export interface StockAgeingItem {
+  inventory_id: string;
+  brand_name: string;
+  generic_name: string;
+  strength: string;
+  dosage_form: string;
+  category: string;
+  branch_id: string;
+  branch_name: string;
+  storage_location: string;
+  supplier_name: string;
+  supplier_lead_time_days: number;
+  batch_number: string;
+  expiry_date: string;
+  days_to_expiry: number | null;
+  expiry_bucket: ExpiryBucket;
+  current_stock: number;
+  reorder_level: number;
+  max_stock_level: number;
+  purchase_cost_kes: number | null;
+  weighted_avg_cost_kes: number | null;
+  effective_unit_cost_kes: number | null;
+  unit_selling_price_kes: number;
+  total_value_at_cost_kes: number | null;
+  pct_of_total_inventory_value: number;
+  data_incomplete: boolean;
+  data_incomplete_reason?: string;
+  costing_method: 'weighted_average' | 'batch_specific' | 'missing';
+  last_sale_date: string | null;
+  days_since_last_sale: number | null;
+  days_in_stock: number;
+  units_sold_in_period: number;
+  avg_daily_units_sold: number;
+  estimated_days_of_cover: number | null;
+  ageing_class: StockAgeingClass;
+  is_essential_or_emergency: boolean;
+  purchasing_restricted: boolean;
+  purchasing_restriction_reason?: string;
+  received_at?: string;
+  is_opening_balance?: boolean;
+  capital_action_note?: string;
+}
+
+export interface ExpiryBatchItem {
+  inventory_id: string;
+  brand_name: string;
+  generic_name: string;
+  strength: string;
+  category: string;
+  branch_id: string;
+  branch_name: string;
+  supplier_name: string;
+  batch_number: string;
+  expiry_date: string;
+  days_to_expiry: number | null;
+  expiry_bucket: ExpiryBucket;
+  current_stock: number;
+  effective_unit_cost_kes: number | null;
+  cost_exposure_kes: number | null;
+  data_incomplete: boolean;
+  fefo_rank: number;
+  fefo_recommended: boolean;
+  is_blocked_from_sale: boolean;
+  ageing_class: StockAgeingClass;
+}
+
+export interface PurchasingRecommendationItem {
+  inventory_id: string;
+  brand_name: string;
+  generic_name: string;
+  strength: string;
+  category: string;
+  branch_id: string;
+  branch_name: string;
+  supplier_name: string;
+  supplier_lead_time_days: number;
+  current_stock: number;
+  incoming_po_units: number;
+  reorder_level: number;
+  max_stock_level: number;
+  avg_daily_units_sold: number;
+  days_of_cover: number | null;
+  effective_unit_cost_kes: number | null;
+  suggested_order_qty: number;
+  estimated_po_cost_kes: number | null;
+  status: PurchasingRecommendationStatus;
+  reason: string;
+  ageing_class: StockAgeingClass;
+  near_expiry_units: number;
+  purchasing_restricted: boolean;
+  is_essential_or_emergency: boolean;
+}
+
+export interface CapitalRecoveryItem {
+  inventory_id: string;
+  brand_name: string;
+  generic_name: string;
+  strength: string;
+  category: string;
+  branch_id: string;
+  branch_name: string;
+  batch_number: string;
+  expiry_date: string;
+  days_to_expiry: number | null;
+  supplier_name: string;
+  current_stock: number;
+  effective_unit_cost_kes: number | null;
+  capital_tied_up_kes: number | null;
+  data_incomplete: boolean;
+  days_since_last_sale: number | null;
+  last_sale_date: string | null;
+  purchasing_restricted: boolean;
+  suggested_interventions: string[];
+  capital_action_note?: string;
+}
+
+export interface StockIntelligenceOverview {
+  pharmacy_id: string;
+  pharmacy_name: string;
+  timezone: 'Africa/Nairobi';
+  generated_at: string;
+  filters: {
+    branch_id: string;
+    date_from: string;
+    date_to: string;
+    category: string;
+    supplier: string;
+    search: string;
+  };
+  branches: Array<{ id: string; name: string }>;
+  categories: string[];
+  suppliers: string[];
+  summary: {
+    total_inventory_value_kes: number;
+    active_sku_count: number;
+    zero_stock_excluded_count: number;
+    data_incomplete_count: number;
+    data_incomplete_units: number;
+    fast_moving_value_kes: number;
+    fast_moving_pct: number;
+    fast_moving_count: number;
+    slow_moving_value_kes: number;
+    slow_moving_pct: number;
+    slow_moving_count: number;
+    non_moving_value_kes: number;
+    non_moving_pct: number;
+    non_moving_count: number;
+    new_stock_value_kes: number;
+    new_stock_pct: number;
+    new_stock_count: number;
+    no_sales_history_value_kes: number;
+    no_sales_history_pct: number;
+    no_sales_history_count: number;
+    expired_stock_value_kes: number;
+    expired_stock_count: number;
+    approaching_expiry_value_kes: number;
+    approaching_expiry_count: number;
+    expiring_30_value_kes: number;
+    expiring_30_count: number;
+    expiring_60_value_kes: number;
+    expiring_60_count: number;
+    expiring_90_value_kes: number;
+    expiring_90_count: number;
+    capital_tied_non_moving_kes: number;
+    products_requiring_replenishment_count: number;
+    potential_stockout_alerts_count: number;
+    capital_recovery_opportunity_kes: number;
+    capital_recovery_scenarios: {
+      pct_25_target_kes: number;
+      pct_50_target_kes: number;
+      pct_75_target_kes: number;
+      pct_100_target_kes: number;
+    };
+  };
+  last_completed_stocktake: {
+    id: string;
+    reference_number: string;
+    approved_at: string;
+    reviewed_by_name: string;
+    net_variance_kes: number;
+    status: string;
+  } | null;
+  pending_stocktakes_count: number;
+  items: StockAgeingItem[];
+  expiry_batches: ExpiryBatchItem[];
+  purchasing_recommendations: PurchasingRecommendationItem[];
+  capital_recovery_items: CapitalRecoveryItem[];
+  health_score: {
+    current: MonthlyHealthScoreSnapshot;
+    previous: MonthlyHealthScoreSnapshot | null;
+    delta_points: number | null;
+    trend: 'improving' | 'stable' | 'declining' | 'baseline';
+  };
+  config: PharmacyStockIntelligenceConfig;
+}
+
 
 
 

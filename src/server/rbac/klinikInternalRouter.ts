@@ -23,6 +23,7 @@ import {
 } from '../../data/defaultKlinikInternal';
 import { storageManager } from '../storage';
 import { klinikInternalEngine, ReportRangeType } from './KlinikInternalEngine';
+import { botAuthDefenseMiddleware } from '../botDefenseFramework.ts';
 
 export const klinikInternalRouter = Router();
 
@@ -109,7 +110,7 @@ klinikInternalRouter.get('/api/klinik/invitations/verify', (req: Request, res: R
   });
 });
 
-klinikInternalRouter.post('/api/klinik/invitations/accept', (req: Request, res: Response) => {
+klinikInternalRouter.post('/api/klinik/invitations/accept', botAuthDefenseMiddleware, (req: Request, res: Response) => {
   const { invitation_token, official_email, new_password } = req.body || {};
   if (!invitation_token || !new_password) {
     return res.status(400).json({ error: 'invitation_token and new_password are required.' });

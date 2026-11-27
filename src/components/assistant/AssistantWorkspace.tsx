@@ -52,6 +52,7 @@ import {
 import { PatientRecord, DeliveryTask, VitalSign, Role, PharmacyTenant, UserSession } from '../../types';
 import { api, getSession } from '../../services/api';
 import { RoleReportsView } from '../reports/RoleReportsView';
+import { StockIntelligenceWorkspace } from '../inventory/StockIntelligenceWorkspace';
 
 interface AssistantWorkspaceProps {
   patients: PatientRecord[];
@@ -70,6 +71,7 @@ export type AssistantNavTab =
   | 'work:reminders'
   | 'work:vitals'
   | 'work:followups'
+  | 'work:stocktake'
   // PATIENT CARE
   | 'care:lookup'
   | 'care:plans'
@@ -142,6 +144,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
         setActiveNav('work:reminders');
       } else if (activeTab === 'work:vitals') {
         setActiveNav('work:vitals');
+      } else if (activeTab === 'work:stocktake') {
+        setActiveNav('work:stocktake');
       } else if (activeTab === 'care:lookup') {
         setActiveNav('care:lookup');
       } else if (activeTab === 'care:refills') {
@@ -716,6 +720,16 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
           >
             Follow-ups
           </button>
+          <button
+            onClick={() => handleNavSelect('work:stocktake')}
+            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+              activeNav === 'work:stocktake'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            Stocktake &amp; Stock
+          </button>
 
           <span className="text-slate-300">|</span>
 
@@ -858,7 +872,12 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       </div>
 
       {/* SECTION ROUTER */}
-      {activeNav === 'reports' ? (
+      {activeNav === 'work:stocktake' ? (
+        <StockIntelligenceWorkspace
+          currentRole="assistant"
+          onRefreshParent={onRefresh}
+        />
+      ) : activeNav === 'reports' ? (
         <RoleReportsView
           role="assistant"
           patients={patients}

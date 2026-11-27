@@ -8,6 +8,7 @@ import { AssistantWorkspace } from './components/assistant/AssistantWorkspace';
 import { PatientPortal } from './components/patient/PatientPortal';
 import { AdminOperations } from './components/admin/AdminOperations';
 import { InventoryManagement } from './components/inventory/InventoryManagement';
+import { StockIntelligenceWorkspace } from './components/inventory/StockIntelligenceWorkspace';
 import { PharmacyPosView } from './components/pos/PharmacyPosView';
 import { CommunicationCenter } from './components/communications/CommunicationCenter';
 import { TelephonyHub } from './components/telephony/TelephonyHub';
@@ -771,6 +772,11 @@ export default function App() {
                   onRefresh={refreshData}
                   onSwitchToInventory={() => setActiveTab('pharmacy:inventory')}
                 />
+              ) : (activeTab === 'pharmacy:stock_intelligence' || activeTab === 'stock_intelligence') ? (
+                <StockIntelligenceWorkspace
+                  currentRole="admin"
+                  onRefreshParent={refreshData}
+                />
               ) : (activeTab === 'inventory' || activeTab === 'pharmacy:inventory' || activeTab === 'pharmacy:expiry') ? (
                 <InventoryManagement
                   onRefresh={refreshData}
@@ -814,6 +820,11 @@ export default function App() {
                   patients={patients}
                   onRefresh={refreshData}
                   onSwitchToInventory={() => setActiveTab('inventory')}
+                />
+              ) : (activeTab === 'stock_intelligence' || activeTab === 'pharmacy:stock_intelligence') ? (
+                <StockIntelligenceWorkspace
+                  currentRole={currentRole}
+                  onRefreshParent={refreshData}
                 />
               ) : activeTab === 'inventory' ? (
                 <InventoryManagement

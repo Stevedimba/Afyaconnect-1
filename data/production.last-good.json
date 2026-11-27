@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-26T04:27:53.669Z",
+  "last_updated_at": "2026-11-27T04:29:50.306Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2324,7 +2324,7 @@
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
       "employee_id": "AFYA-HQ-001",
       "must_change_password": false,
-      "last_login": "2026-11-23T04:06:32.411Z",
+      "last_login": "2026-11-27T04:29:50.075Z",
       "temp_password": "DatalinK123*"
     },
     {
@@ -2926,6 +2926,21 @@
       "temp_password": "TestPassword123!",
       "must_change_password": false,
       "created_at": "2026-11-25T04:31:10.334Z"
+    },
+    {
+      "id": "user-cust-1795753615307",
+      "pharmacy_id": "all",
+      "name": "Shieldtest",
+      "email": "shieldtest@example.com",
+      "role": "patient",
+      "phone": "+254799887766",
+      "status": "active",
+      "mfa_enabled": false,
+      "last_login": "2026-11-27T04:26:56.063Z",
+      "associated_patient_id": "CUST-2026-5743",
+      "temp_password": "Password123!",
+      "must_change_password": false,
+      "created_at": "2026-11-27T04:26:55.307Z"
     }
   ],
   "patients": [
@@ -3582,6 +3597,39 @@
         "captured_by": "Customer Self-Registration"
       },
       "created_at": "2026-11-04T04:50:47.519Z"
+    },
+    {
+      "id": "CUST-2026-5743",
+      "pharmacy_id": "all",
+      "patient_number": "CUST-2026-5743",
+      "name": "Shieldtest",
+      "dob": "1995-01-01",
+      "gender": "Other",
+      "phone": "+254799887766",
+      "email": "shieldtest@example.com",
+      "address": "Nairobi",
+      "county": "Nairobi",
+      "emergency_contact": {
+        "name": "",
+        "relationship": "",
+        "phone": ""
+      },
+      "status": "active",
+      "allergies": [],
+      "chronic_conditions": [],
+      "adherence_rate": 100,
+      "consent": {
+        "privacy_notice_acknowledged": true,
+        "healthcare_processing": true,
+        "sms_consent": true,
+        "whatsapp_consent": false,
+        "marketing_consent": false,
+        "sponsor_consent": false,
+        "consent_date": "2026-11-27T04:26:55.307Z",
+        "version": "2026.1",
+        "captured_by": "Customer Self-Registration"
+      },
+      "created_at": "2026-11-27T04:26:55.307Z"
     }
   ],
   "vitals": [],
@@ -3846,6 +3894,772 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-1795753790105-259",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-27T04:29:50.105Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795753716653-728",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "ssuuppeerraaddmmiinn@@aaffyyaaccoonnnneecctt..ccoo..kkee",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on superadmin portal for unregistered identifier: ssuuppeerraaddmmiinn@@aaffyyaaccoonnnneecctt..ccoo..kkee",
+      "timestamp": "2026-11-27T04:28:36.653Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795753688357-154",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "ssuuppeerraaddmmiinn@@aaffyyaaccoonnnneecctt..ccoo..kkee",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on superadmin portal for unregistered identifier: ssuuppeerraaddmmiinn@@aaffyyaaccoonnnneecctt..ccoo..kkee",
+      "timestamp": "2026-11-27T04:28:08.357Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795753621136-704",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SECURITY_SETTING_CHANGED",
+      "severity": "medium",
+      "details": "SuperAdmin manually unblocked target \"198.51.100.77\" from Bot/DDoS Shield (bans cleared: 1, lockouts cleared: 0).",
+      "timestamp": "2026-11-27T04:27:01.136Z",
+      "ip_address": "198.51.100.20"
+    },
+    {
+      "id": "audit-1795753621134-860",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "198.51.100.77",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[AUTH_FLOOD_BLOCKED] Blocked rapid authentication flood (19 attempts in 30s). (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.134Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621131-950",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.131Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621130-360",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.130Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621128-583",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.128Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621126-882",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.126Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621124-917",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.124Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621122-85",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.122Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621120-186",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.120Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621119-389",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.119Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621117-690",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.117Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621115-516",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.115Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621113-886",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.113Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621111-179",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.111Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621109-221",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.109Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621107-68",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.107Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621105-469",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.105Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621103-344",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.103Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621101-324",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.101Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621096-776",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "flood@test.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:27:01.096Z",
+      "ip_address": "198.51.100.77"
+    },
+    {
+      "id": "audit-1795753621094-601",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SECURITY_SETTING_CHANGED",
+      "severity": "medium",
+      "details": "SuperAdmin manually unblocked target \"198.51.100.17\" from Bot/DDoS Shield (bans cleared: 1, lockouts cleared: 0).",
+      "timestamp": "2026-11-27T04:27:01.094Z",
+      "ip_address": "198.51.100.20"
+    },
+    {
+      "id": "audit-1795753621092-21",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SECURITY_SETTING_CHANGED",
+      "severity": "medium",
+      "details": "Bot & DDoS Shield sensitivity switched to \"STANDARD\" mode by Platform SuperAdmin.",
+      "timestamp": "2026-11-27T04:27:01.092Z",
+      "ip_address": "198.51.100.20"
+    },
+    {
+      "id": "audit-1795753621088-810",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "SECURITY_SETTING_CHANGED",
+      "severity": "medium",
+      "details": "Bot & DDoS Shield sensitivity switched to \"STRICT\" mode by Platform SuperAdmin.",
+      "timestamp": "2026-11-27T04:27:01.088Z",
+      "ip_address": "198.51.100.20"
+    },
+    {
+      "id": "audit-1795753620312-808",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "bruteforce.target@example.com",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on facility portal for unregistered identifier: bruteforce.target@example.com",
+      "timestamp": "2026-11-27T04:27:00.312Z",
+      "ip_address": "198.51.100.30"
+    },
+    {
+      "id": "audit-1795753620312-54",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "bruteforce.target@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[PROGRESSIVE_LOCKOUT] Progressive lockout (120s) triggered after 5 failed auth attempts (USER_NOT_FOUND). (Path: /api/auth/login, UA: auth-tracker)",
+      "timestamp": "2026-11-27T04:27:00.312Z",
+      "ip_address": "198.51.100.30"
+    },
+    {
+      "id": "audit-1795753619252-996",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "bruteforce.target@example.com",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on facility portal for unregistered identifier: bruteforce.target@example.com",
+      "timestamp": "2026-11-27T04:26:59.252Z",
+      "ip_address": "198.51.100.30"
+    },
+    {
+      "id": "audit-1795753618311-527",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "bruteforce.target@example.com",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on facility portal for unregistered identifier: bruteforce.target@example.com",
+      "timestamp": "2026-11-27T04:26:58.311Z",
+      "ip_address": "198.51.100.30"
+    },
+    {
+      "id": "audit-1795753617505-72",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "bruteforce.target@example.com",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on facility portal for unregistered identifier: bruteforce.target@example.com",
+      "timestamp": "2026-11-27T04:26:57.505Z",
+      "ip_address": "198.51.100.30"
+    },
+    {
+      "id": "audit-1795753616797-931",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "unknown-user",
+      "user_name": "bruteforce.target@example.com",
+      "user_role": "admin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "medium",
+      "details": "Failed sign-in attempt on facility portal for unregistered identifier: bruteforce.target@example.com",
+      "timestamp": "2026-11-27T04:26:56.797Z",
+      "ip_address": "198.51.100.30"
+    },
+    {
+      "id": "aud-growth-1795753615355-2670",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "AfyaConnect Growth & Success Centre",
+      "user_id": "system-growth-engine",
+      "user_name": "Growth Automation",
+      "user_role": "superadmin",
+      "event": "GROWTH_COMMUNICATION_DISPATCHED",
+      "severity": "info",
+      "details": "[IN_APP] delivered to Shieldtest (customer:CUST-2026-5743) · category=onboarding",
+      "timestamp": "2026-11-27T04:26:55.355Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "aud-1795753615308-158",
+      "pharmacy_id": "klinik_platform",
+      "user_id": "user-cust-1795753615307",
+      "user_name": "Shieldtest",
+      "user_role": "patient",
+      "event": "CUSTOMER_REGISTERED",
+      "severity": "low",
+      "details": "New customer profile registered (CUST-2026-5743). Essential terms consent accepted (2026-11-27T04:26:55.307Z, v2026.1); optional marketing consent: false.",
+      "ip_address": "198.51.100.21",
+      "timestamp": "2026-11-27T04:26:55.308Z"
+    },
+    {
+      "id": "audit-1795753614583-923",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "superadmin@afyaconnect.co.ke",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_REPLAY_BLOCKED] Blocked replay attempt using previously consumed challenge token (ch-ae79a43e553c87a48e005363). (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:54.583Z",
+      "ip_address": "198.51.100.20"
+    },
+    {
+      "id": "audit-1795753614579-812",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-27T04:26:54.579Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795753613842-499",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/auth/login; IP quarantined for 15 minutes. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:53.842Z",
+      "ip_address": "198.51.100.17"
+    },
+    {
+      "id": "audit-1795753613134-119",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:53.134Z",
+      "ip_address": "198.51.100.16"
+    },
+    {
+      "id": "audit-1795753612418-695",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[WEBDRIVER_AUTOMATION_DETECTED] Blocked browser session reporting navigator.webdriver automation flag on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:52.418Z",
+      "ip_address": "198.51.100.15"
+    },
+    {
+      "id": "audit-1795753611698-327",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_TIMING_VIOLATION] Submission occurred in 17ms (< 600ms minimum human dwell). (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:51.698Z",
+      "ip_address": "198.51.100.14"
+    },
+    {
+      "id": "audit-1795753611678-583",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:51.678Z",
+      "ip_address": "198.51.100.13"
+    },
+    {
+      "id": "audit-1795753610960-840",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/facility/auth/forgot-password. (Path: /api/facility/auth/forgot-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:50.960Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753610956-649",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "198.51.100.12",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/pharmacies/self-signup. (Path: /api/pharmacies/self-signup, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:50.956Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753610953-469",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "198.51.100.12",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/customer/auth/send-otp. (Path: /api/customer/auth/send-otp, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:50.953Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753610949-289",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:50.949Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753610946-68",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:50.946Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753610942-556",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "x@y.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bplaywright\\b) attempting /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 Playwright/1.44.0)",
+      "timestamp": "2026-11-27T04:26:50.942Z",
+      "ip_address": "198.51.100.11"
+    },
+    {
+      "id": "audit-1795753610938-153",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "x@y.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bpython-requests\\b) attempting /api/auth/login. (Path: /api/auth/login, UA: python-requests/2.31.0)",
+      "timestamp": "2026-11-27T04:26:50.938Z",
+      "ip_address": "198.51.100.11"
+    },
+    {
+      "id": "audit-1795753610926-886",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "x@y.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bcurl\\b) attempting /api/auth/login. (Path: /api/auth/login, UA: curl/8.4.0)",
+      "timestamp": "2026-11-27T04:26:50.926Z",
+      "ip_address": "198.51.100.11"
+    },
+    {
+      "id": "audit-1795753575943-703",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.943Z",
+      "ip_address": "198.51.100.14"
+    },
+    {
+      "id": "audit-1795753575908-346",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.908Z",
+      "ip_address": "198.51.100.13"
+    },
+    {
+      "id": "audit-1795753575186-696",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/facility/auth/forgot-password. (Path: /api/facility/auth/forgot-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.186Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753575182-233",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "198.51.100.12",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/pharmacies/self-signup. (Path: /api/pharmacies/self-signup, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.182Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753575178-884",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "198.51.100.12",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/customer/auth/send-otp. (Path: /api/customer/auth/send-otp, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.178Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753575173-210",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.173Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753575167-892",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "a@b.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[MISSING_BOT_CHALLENGE] Blocked unverified login POST without signed human challenge on /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T04:26:15.167Z",
+      "ip_address": "198.51.100.12"
+    },
+    {
+      "id": "audit-1795753575162-356",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "x@y.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bplaywright\\b) attempting /api/auth/login. (Path: /api/auth/login, UA: Mozilla/5.0 Playwright/1.44.0)",
+      "timestamp": "2026-11-27T04:26:15.162Z",
+      "ip_address": "198.51.100.11"
+    },
+    {
+      "id": "audit-1795753575157-76",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "x@y.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bpython-requests\\b) attempting /api/auth/login. (Path: /api/auth/login, UA: python-requests/2.31.0)",
+      "timestamp": "2026-11-27T04:26:15.157Z",
+      "ip_address": "198.51.100.11"
+    },
+    {
+      "id": "audit-1795753575134-748",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "x@y.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bcurl\\b) attempting /api/auth/login. (Path: /api/auth/login, UA: curl/8.4.0)",
+      "timestamp": "2026-11-27T04:26:15.134Z",
+      "ip_address": "198.51.100.11"
+    },
     {
       "id": "audit-1795586573333-710",
       "pharmacy_id": "qa-clinic-001",
@@ -9417,6 +10231,30 @@
       "county": "Nairobi",
       "created_at": "2026-11-23T05:20:08.671Z",
       "updated_at": "2026-11-23T05:20:08.671Z"
+    },
+    {
+      "id": "CUST-2026-5743",
+      "user_id": "user-cust-1795753615307",
+      "name": "Shieldtest",
+      "phone": "+254799887766",
+      "email": "shieldtest@example.com",
+      "dob": "1995-01-01",
+      "gender": "Prefer not to say",
+      "county": "Nairobi",
+      "town_estate": "Nairobi Central",
+      "address": "Nairobi",
+      "emergency_contact": {
+        "name": "",
+        "phone": "",
+        "relationship": ""
+      },
+      "allergies": [],
+      "existing_conditions": [],
+      "chronic_conditions": [],
+      "current_medications": [],
+      "medical_history": "",
+      "created_at": "2026-11-27T04:26:55.307Z",
+      "updated_at": "2026-11-27T04:26:55.307Z"
     }
   ],
   "customerDependants": [],
@@ -9815,6 +10653,16 @@
   "clinicalRecordShares": [],
   "customerReminders": [],
   "customerNotifications": [
+    {
+      "id": "cnotif-g-1795753615354",
+      "customer_id": "CUST-2026-5743",
+      "category": "account",
+      "type": "info",
+      "title": "Karibu to AfyaConnect, Shieldtest",
+      "message": "Welcome to AfyaConnect, Shieldtest. You can browse licensed Kenyan pharmacies nearby, submit orders securely, or book a verified clinician. Complete your delivery county profile to check out faster.",
+      "created_at": "2026-11-27T04:26:55.348Z",
+      "is_read": false
+    },
     {
       "id": "notif-appt-1795665311530",
       "customer_id": "user-new-patient",
@@ -13455,6 +14303,57 @@
   ],
   "userConsents": [
     {
+      "id": "cons-hd-1795753615308-3",
+      "user_id": "user-cust-1795753615307",
+      "customer_id": "CUST-2026-5743",
+      "user_name": "Shieldtest",
+      "user_email": "shieldtest@example.com",
+      "user_phone": "+254799887766",
+      "source": "registration",
+      "ip_address": "198.51.100.21",
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "accepted_at": "2026-11-27T04:26:55.307Z",
+      "policy_type": "health_data_processing",
+      "policy_version": "2026.1",
+      "consent_purpose": "Explicit consent for processing sensitive personal health data (Kenya DPA s.44)",
+      "consent_status": "granted",
+      "marketing_consent": false
+    },
+    {
+      "id": "cons-pp-1795753615308-2",
+      "user_id": "user-cust-1795753615307",
+      "customer_id": "CUST-2026-5743",
+      "user_name": "Shieldtest",
+      "user_email": "shieldtest@example.com",
+      "user_phone": "+254799887766",
+      "source": "registration",
+      "ip_address": "198.51.100.21",
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "accepted_at": "2026-11-27T04:26:55.307Z",
+      "policy_type": "privacy_policy",
+      "policy_version": "2026.1",
+      "consent_purpose": "Acknowledgement of AfyaConnect Privacy Policy",
+      "consent_status": "granted",
+      "marketing_consent": false
+    },
+    {
+      "id": "cons-tos-1795753615308-1",
+      "user_id": "user-cust-1795753615307",
+      "customer_id": "CUST-2026-5743",
+      "user_name": "Shieldtest",
+      "user_email": "shieldtest@example.com",
+      "user_phone": "+254799887766",
+      "source": "registration",
+      "ip_address": "198.51.100.21",
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "accepted_at": "2026-11-27T04:26:55.307Z",
+      "policy_type": "terms_of_service",
+      "policy_version": "2026.1",
+      "consent_purpose": "Acceptance of AfyaConnect Terms of Service",
+      "consent_status": "granted",
+      "marketing_consent": false
+    },
+    {
       "id": "cons-fpt-1795581070335-925",
       "user_id": "user-centre-1795581070334-442",
       "user_name": "Dr. Dan Verify",
@@ -14940,7 +15839,7 @@
       },
       "assigned_owner_team": "Customer Success",
       "created_at": "2026-11-14T08:08:26.946Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.345Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-14T08:44:42.087Z"
@@ -14955,7 +15854,7 @@
       "enrolled_at": "2026-11-04T04:50:47.519Z",
       "cohort_month": "2026-11",
       "current_stage_key": "CUST_SECOND_ORDER_OR_CONS",
-      "current_day": 21,
+      "current_day": 22,
       "journey_status": "at_risk",
       "is_activated": true,
       "completed_milestones_count": 9,
@@ -15104,7 +16003,7 @@
       },
       "assigned_owner_team": "Customer Success",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.345Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-16T09:25:38.143Z",
@@ -15121,7 +16020,7 @@
       "enrolled_at": "2026-10-14T07:13:47.267Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_FIRST_ORDER_FULFILLED",
-      "current_day": 42,
+      "current_day": 43,
       "journey_status": "at_risk",
       "is_activated": true,
       "completed_milestones_count": 10,
@@ -15307,7 +16206,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.346Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-14T08:44:42.092Z"
@@ -15323,7 +16222,7 @@
       "enrolled_at": "2026-10-15T08:19:42.244Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 41,
+      "current_day": 42,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15503,7 +16402,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.346Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15518,7 +16417,7 @@
       "enrolled_at": "2026-10-15T08:22:16.326Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 41,
+      "current_day": 42,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15698,7 +16597,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.346Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15713,7 +16612,7 @@
       "enrolled_at": "2026-10-15T08:22:20.522Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 41,
+      "current_day": 42,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -15893,7 +16792,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.947Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.346Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -15908,7 +16807,7 @@
       "enrolled_at": "2026-10-15T08:22:24.712Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 41,
+      "current_day": 42,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16088,7 +16987,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.346Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16103,7 +17002,7 @@
       "enrolled_at": "2026-10-15T08:23:21.230Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 41,
+      "current_day": 42,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16283,7 +17182,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-26T03:55:11.569Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16298,7 +17197,7 @@
       "enrolled_at": "2026-10-18T07:49:43.766Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 38,
+      "current_day": 39,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16479,7 +17378,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16494,7 +17393,7 @@
       "enrolled_at": "2026-10-18T07:58:57.304Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 38,
+      "current_day": 39,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16675,7 +17574,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16690,7 +17589,7 @@
       "enrolled_at": "2026-10-18T08:14:57.854Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 38,
+      "current_day": 39,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -16871,7 +17770,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.948Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -16886,7 +17785,7 @@
       "enrolled_at": "2026-10-18T08:21:00.433Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 38,
+      "current_day": 39,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17067,7 +17966,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17082,7 +17981,7 @@
       "enrolled_at": "2026-10-22T10:44:34.298Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 34,
+      "current_day": 35,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17263,7 +18162,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17278,7 +18177,7 @@
       "enrolled_at": "2026-10-23T09:12:26.008Z",
       "cohort_month": "2026-10",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 33,
+      "current_day": 34,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17459,7 +18358,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17473,7 +18372,7 @@
       "enrolled_at": "2026-02-01T08:00:00Z",
       "cohort_month": "2026-02",
       "current_stage_key": "COUR_FIRST_DELIVERY_COMPLETED",
-      "current_day": 297,
+      "current_day": 298,
       "journey_status": "at_risk",
       "is_activated": true,
       "completed_milestones_count": 9,
@@ -17615,7 +18514,7 @@
       },
       "assigned_owner_team": "Logistics Operations",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null,
       "activated_at": "2026-11-16T09:25:38.143Z",
@@ -17631,7 +18530,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 55,
+      "current_day": 56,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17756,7 +18655,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17770,7 +18669,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 55,
+      "current_day": 56,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -17895,7 +18794,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -17909,7 +18808,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 55,
+      "current_day": 56,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -18034,7 +18933,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -18048,7 +18947,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 55,
+      "current_day": 56,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -18173,7 +19072,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.949Z",
-      "updated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -18187,7 +19086,7 @@
       "enrolled_at": "2026-10-01T08:00:00.000Z",
       "cohort_month": "2026-10",
       "current_stage_key": "HCP_APPROVED_LISTED",
-      "current_day": 55,
+      "current_day": 56,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -18312,7 +19211,7 @@
       },
       "assigned_owner_team": "Clinical Governance",
       "created_at": "2026-11-14T08:08:26.950Z",
-      "updated_at": "2026-11-26T03:55:11.571Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -19551,12 +20450,12 @@
       "enrolled_at": "2026-11-16T18:14:06.821Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
-      "current_day": 9,
+      "current_day": 10,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 3,
       "total_milestones_count": 21,
-      "overdue_milestones_count": 9,
+      "overdue_milestones_count": 10,
       "milestone_states": {
         "PHARM_LEAD_CAPTURED": {
           "stage_key": "PHARM_LEAD_CAPTURED",
@@ -19655,7 +20554,7 @@
           "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
           "stage_order": 13,
           "title": "First Live Order / Ticket Received",
-          "status": "pending",
+          "status": "overdue",
           "due_at": "2026-11-26T18:14:06.821Z"
         },
         "PHARM_FIRST_ORDER_FULFILLED": {
@@ -19717,7 +20616,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.565Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -19732,12 +20631,12 @@
       "enrolled_at": "2026-11-16T18:14:06.846Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
-      "current_day": 9,
+      "current_day": 10,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 3,
       "total_milestones_count": 21,
-      "overdue_milestones_count": 9,
+      "overdue_milestones_count": 10,
       "milestone_states": {
         "PHARM_LEAD_CAPTURED": {
           "stage_key": "PHARM_LEAD_CAPTURED",
@@ -19836,7 +20735,7 @@
           "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
           "stage_order": 13,
           "title": "First Live Order / Ticket Received",
-          "status": "pending",
+          "status": "overdue",
           "due_at": "2026-11-26T18:14:06.846Z"
         },
         "PHARM_FIRST_ORDER_FULFILLED": {
@@ -19898,7 +20797,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.565Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -19913,12 +20812,12 @@
       "enrolled_at": "2026-11-16T18:14:06.871Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
-      "current_day": 9,
+      "current_day": 10,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 3,
       "total_milestones_count": 21,
-      "overdue_milestones_count": 9,
+      "overdue_milestones_count": 10,
       "milestone_states": {
         "PHARM_LEAD_CAPTURED": {
           "stage_key": "PHARM_LEAD_CAPTURED",
@@ -20017,7 +20916,7 @@
           "stage_key": "PHARM_FIRST_ORDER_RECEIVED",
           "stage_order": 13,
           "title": "First Live Order / Ticket Received",
-          "status": "pending",
+          "status": "overdue",
           "due_at": "2026-11-26T18:14:06.871Z"
         },
         "PHARM_FIRST_ORDER_FULFILLED": {
@@ -20079,7 +20978,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.566Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -20094,7 +20993,7 @@
       "enrolled_at": "2026-11-23T05:20:08.671Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 2,
+      "current_day": 3,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -20271,7 +21170,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.566Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -20286,7 +21185,7 @@
       "enrolled_at": "2026-11-23T05:20:08.671Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 2,
+      "current_day": 3,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -20463,7 +21362,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.566Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -20478,7 +21377,7 @@
       "enrolled_at": "2026-11-23T05:20:08.671Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_APPROVED_LIVE",
-      "current_day": 2,
+      "current_day": 3,
       "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 8,
@@ -20655,7 +21554,7 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.566Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.347Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
     },
@@ -20670,12 +21569,12 @@
       "enrolled_at": "2026-11-25T04:31:10.334Z",
       "cohort_month": "2026-11",
       "current_stage_key": "PHARM_BRANCH_PROFILE_SETUP",
-      "current_day": 0,
-      "journey_status": "in_progress",
+      "current_day": 1,
+      "journey_status": "at_risk",
       "is_activated": false,
       "completed_milestones_count": 3,
       "total_milestones_count": 21,
-      "overdue_milestones_count": 0,
+      "overdue_milestones_count": 1,
       "milestone_states": {
         "PHARM_LEAD_CAPTURED": {
           "stage_key": "PHARM_LEAD_CAPTURED",
@@ -20701,7 +21600,7 @@
           "stage_key": "PHARM_COMPLIANCE_SUBMITTED",
           "stage_order": 3,
           "title": "Compliance & KYC Dossier Submitted",
-          "status": "pending",
+          "status": "overdue",
           "due_at": "2026-11-26T04:31:10.334Z"
         },
         "PHARM_PPB_LICENSE_VERIFIED": {
@@ -20836,12 +21735,178 @@
       },
       "assigned_owner_team": "Pharmacy Operations",
       "created_at": "2026-11-26T03:55:11.566Z",
-      "updated_at": "2026-11-26T03:55:11.570Z",
+      "updated_at": "2026-11-27T04:26:55.348Z",
       "deleted_at": null,
       "suppressed_promos_reason": null
+    },
+    {
+      "id": "pj-customer-CUST-2026-5743",
+      "journey_id": "jdef-customer-90d",
+      "participant_type": "customer",
+      "participant_id": "CUST-2026-5743",
+      "participant_name": "Shieldtest",
+      "county": "Nairobi",
+      "enrolled_at": "2026-11-27T04:26:55.307Z",
+      "cohort_month": "2026-11",
+      "current_stage_key": "CUST_PROFILE_COMPLETED",
+      "current_day": 0,
+      "journey_status": "in_progress",
+      "is_activated": false,
+      "completed_milestones_count": 4,
+      "total_milestones_count": 16,
+      "overdue_milestones_count": 0,
+      "milestone_states": {
+        "CUST_ACCOUNT_CREATED": {
+          "stage_key": "CUST_ACCOUNT_CREATED",
+          "stage_order": 1,
+          "title": "Account Registered",
+          "status": "completed",
+          "due_at": "2026-11-27T04:26:55.307Z",
+          "completed_at": "2026-11-27T04:26:55.342Z",
+          "evidence_ref": "user-cust-1795753615307",
+          "completed_by": "customer_registration"
+        },
+        "CUST_PHONE_VERIFIED": {
+          "stage_key": "CUST_PHONE_VERIFIED",
+          "stage_order": 2,
+          "title": "Phone / Identity Verified",
+          "status": "completed",
+          "due_at": "2026-11-27T04:26:55.307Z",
+          "completed_at": "2026-11-27T04:26:55.307Z",
+          "evidence_ref": "OTP/Registration verified",
+          "completed_by": "System Evidence Engine"
+        },
+        "CUST_LEGAL_CONSENT_ACCEPTED": {
+          "stage_key": "CUST_LEGAL_CONSENT_ACCEPTED",
+          "stage_order": 3,
+          "title": "Privacy & Health Data Consent Recorded",
+          "status": "completed",
+          "due_at": "2026-11-27T04:26:55.307Z",
+          "completed_at": "2026-11-27T04:26:55.307Z",
+          "evidence_ref": "Consent ledger",
+          "completed_by": "System Evidence Engine"
+        },
+        "CUST_PROFILE_COMPLETED": {
+          "stage_key": "CUST_PROFILE_COMPLETED",
+          "stage_order": 4,
+          "title": "Delivery Profile Completed",
+          "status": "completed",
+          "due_at": "2026-11-28T04:26:55.307Z",
+          "completed_at": "2026-11-27T04:26:55.307Z",
+          "evidence_ref": "Nairobi",
+          "completed_by": "System Evidence Engine"
+        },
+        "CUST_FIRST_SEARCH_OR_BROWSE": {
+          "stage_key": "CUST_FIRST_SEARCH_OR_BROWSE",
+          "stage_order": 5,
+          "title": "First Pharmacy Discovery / Cart Intent",
+          "status": "pending",
+          "due_at": "2026-11-28T04:26:55.307Z"
+        },
+        "CUST_FIRST_ORDER_OR_RX": {
+          "stage_key": "CUST_FIRST_ORDER_OR_RX",
+          "stage_order": 6,
+          "title": "First Order or Prescription Submitted",
+          "status": "pending",
+          "due_at": "2026-11-29T04:26:55.307Z"
+        },
+        "CUST_PAYMENT_COMPLETED": {
+          "stage_key": "CUST_PAYMENT_COMPLETED",
+          "stage_order": 7,
+          "title": "First Payment Settled",
+          "status": "pending",
+          "due_at": "2026-11-29T04:26:55.307Z"
+        },
+        "CUST_FIRST_FULFILLMENT": {
+          "stage_key": "CUST_FIRST_FULFILLMENT",
+          "stage_order": 8,
+          "title": "First Order Delivered / Consultation Completed (ACTIVATED)",
+          "status": "pending",
+          "due_at": "2026-11-30T04:26:55.307Z"
+        },
+        "CUST_POST_DELIVERY_FEEDBACK": {
+          "stage_key": "CUST_POST_DELIVERY_FEEDBACK",
+          "stage_order": 9,
+          "title": "Post-Service CSAT / Feedback Captured",
+          "status": "pending",
+          "due_at": "2026-12-02T04:26:55.307Z"
+        },
+        "CUST_DAY7_CHECKIN": {
+          "stage_key": "CUST_DAY7_CHECKIN",
+          "stage_order": 10,
+          "title": "Day 7 Onboarding Check-in",
+          "status": "pending",
+          "due_at": "2026-12-04T04:26:55.307Z"
+        },
+        "CUST_SECOND_ORDER_OR_CONS": {
+          "stage_key": "CUST_SECOND_ORDER_OR_CONS",
+          "stage_order": 11,
+          "title": "Second Order / Repeat Consultation",
+          "status": "pending",
+          "due_at": "2026-12-11T04:26:55.307Z"
+        },
+        "CUST_DAY30_RETENTION": {
+          "stage_key": "CUST_DAY30_RETENTION",
+          "stage_order": 12,
+          "title": "Day 30 Active Retention Checkpoint",
+          "status": "pending",
+          "due_at": "2026-12-27T04:26:55.307Z"
+        },
+        "CUST_DAY45_ENGAGEMENT": {
+          "stage_key": "CUST_DAY45_ENGAGEMENT",
+          "stage_order": 13,
+          "title": "Day 45 Wellness & Service Engagement",
+          "status": "pending",
+          "due_at": "2027-01-11T04:26:55.307Z"
+        },
+        "CUST_DAY60_RETENTION": {
+          "stage_key": "CUST_DAY60_RETENTION",
+          "stage_order": 14,
+          "title": "Day 60 Sustained Loyalty Checkpoint",
+          "status": "pending",
+          "due_at": "2027-01-26T04:26:55.307Z"
+        },
+        "CUST_DAY75_ADVOCACY_CHECK": {
+          "stage_key": "CUST_DAY75_ADVOCACY_CHECK",
+          "stage_order": 15,
+          "title": "Day 75 Referral & Advocacy Invitation",
+          "status": "pending",
+          "due_at": "2027-02-10T04:26:55.307Z"
+        },
+        "CUST_DAY90_MILESTONE": {
+          "stage_key": "CUST_DAY90_MILESTONE",
+          "stage_order": 16,
+          "title": "Day 90 Cohort Graduation & VIP Review",
+          "status": "pending",
+          "due_at": "2027-02-25T04:26:55.307Z"
+        }
+      },
+      "assigned_owner_team": "Customer Success",
+      "created_at": "2026-11-27T04:26:55.337Z",
+      "updated_at": "2026-11-27T04:26:55.345Z",
+      "deleted_at": null,
+      "suppressed_promos_reason": null,
+      "last_event_at": "2026-11-27T04:26:55.342Z"
     }
   ],
   "journeyEvents": [
+    {
+      "id": "jevt-1795753615342-47",
+      "event_key": "cust-reg-CUST-2026-5743",
+      "participant_type": "customer",
+      "participant_id": "CUST-2026-5743",
+      "journey_id": "jdef-customer-90d",
+      "event_type": "customer.registered",
+      "source_system": "customer_registration",
+      "source_record_id": "user-cust-1795753615307",
+      "milestone_key_matched": "CUST_ACCOUNT_CREATED",
+      "metadata": {
+        "county": "Nairobi",
+        "marketing_consent": false
+      },
+      "occurred_at": "2026-11-27T04:26:55.342Z",
+      "processed_at": "2026-11-27T04:26:55.342Z"
+    },
     {
       "id": "jevt-1795665311568-7383",
       "event_key": "hcp-appt-APPT-1795665311530-177",
@@ -21092,6 +22157,94 @@
     }
   ],
   "onboardingTasks": [
+    {
+      "id": "task-auto-pharmacy-centre-1795581070334-268-PHARM_COMPLIANCE_SUBMITTED",
+      "task_code": "TSK-15340-847",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1795581070334-268",
+      "participant_name": "QA Pona Verify Clinic",
+      "pharmacy_id": "centre-1795581070334-268",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_COMPLIANCE_SUBMITTED",
+      "title": "Overdue Milestone: Compliance & KYC Dossier Submitted",
+      "description": "QA Pona Verify Clinic (pharmacy) exceeded Day 1 target for \"Compliance & KYC Dossier Submitted\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-29T04:26:55.340Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-27T04:26:55.340Z",
+      "updated_at": "2026-11-27T04:26:55.340Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-pharmacy-1794852846871-547-PHARM_FIRST_ORDER_RECEIVED",
+      "task_code": "TSK-15340-435",
+      "participant_type": "pharmacy",
+      "participant_id": "pharmacy-1794852846871-547",
+      "participant_name": "QA Pharmacy",
+      "pharmacy_id": "pharmacy-1794852846871-547",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_FIRST_ORDER_RECEIVED",
+      "title": "Overdue Milestone: First Live Order / Ticket Received",
+      "description": "QA Pharmacy (pharmacy) exceeded Day 10 target for \"First Live Order / Ticket Received\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-29T04:26:55.340Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-27T04:26:55.340Z",
+      "updated_at": "2026-11-27T04:26:55.340Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846846-106-PHARM_FIRST_ORDER_RECEIVED",
+      "task_code": "TSK-15340-437",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846846-106",
+      "participant_name": "QA Multi Wellness Centre",
+      "pharmacy_id": "centre-1794852846846-106",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_FIRST_ORDER_RECEIVED",
+      "title": "Overdue Milestone: First Live Order / Ticket Received",
+      "description": "QA Multi Wellness Centre (pharmacy) exceeded Day 10 target for \"First Live Order / Ticket Received\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-29T04:26:55.340Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-27T04:26:55.340Z",
+      "updated_at": "2026-11-27T04:26:55.340Z",
+      "deleted_at": null
+    },
+    {
+      "id": "task-auto-pharmacy-centre-1794852846821-458-PHARM_FIRST_ORDER_RECEIVED",
+      "task_code": "TSK-15340-120",
+      "participant_type": "pharmacy",
+      "participant_id": "centre-1794852846821-458",
+      "participant_name": "QA Individual Practice",
+      "pharmacy_id": "centre-1794852846821-458",
+      "journey_id": "jdef-pharmacy-90d",
+      "milestone_key": "PHARM_FIRST_ORDER_RECEIVED",
+      "title": "Overdue Milestone: First Live Order / Ticket Received",
+      "description": "QA Individual Practice (pharmacy) exceeded Day 10 target for \"First Live Order / Ticket Received\". Follow up to unblock progression.",
+      "task_type": "overdue_milestone",
+      "assigned_team": "Pharmacy Operations",
+      "priority": "medium",
+      "status": "open",
+      "due_at": "2026-11-29T04:26:55.340Z",
+      "created_by_id": "system-growth-engine",
+      "created_by_name": "Growth Automation Engine",
+      "created_at": "2026-11-27T04:26:55.340Z",
+      "updated_at": "2026-11-27T04:26:55.340Z",
+      "deleted_at": null
+    },
     {
       "id": "task-auto-pharmacy-qa-spec-001-PHARM_COMPLIANCE_SUBMITTED",
       "task_code": "TSK-11566-457",
@@ -24688,6 +25841,29 @@
   ],
   "growthCommunicationLogs": [
     {
+      "id": "gcomm-1795753615354-969",
+      "dedup_key": "customer:CUST-2026-5743:TPL_CUST_WELCOME_DAY0:in_app:milestone:CUST_ACCOUNT_CREATED",
+      "template_id": "gtpl-cust-welcome",
+      "template_key": "TPL_CUST_WELCOME_DAY0",
+      "participant_type": "customer",
+      "participant_id": "CUST-2026-5743",
+      "participant_name": "Shieldtest",
+      "channel": "in_app",
+      "message_category": "onboarding",
+      "recipient": "shieldtest@example.com",
+      "rendered_subject": "Karibu to AfyaConnect, Shieldtest",
+      "rendered_body": "Welcome to AfyaConnect, Shieldtest. You can browse licensed Kenyan pharmacies nearby, submit orders securely, or book a verified clinician. Complete your delivery county profile to check out faster.",
+      "delivery_status": "delivered",
+      "retry_count": 0,
+      "provider_ref": "INAPP-1795753615354",
+      "timezone": "Africa/Nairobi",
+      "dispatched_at_nairobi": "27 Nov 2026, 07:26:55 EAT",
+      "dispatched_by_id": "system-growth-engine",
+      "dispatched_by_name": "Growth Automation",
+      "created_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
+    },
+    {
       "id": "gcomm-1794821138171-1656",
       "dedup_key": "courier:CR-1048:TPL_COUR_FIRST_POD_CONGRATS:in_app:milestone:COUR_FIRST_DELIVERY_COMPLETED",
       "template_id": "gtpl-cour-first-pod",
@@ -24829,7 +26005,7 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 41 day(s) ago."
+          "rationale": "Last real platform activity 42 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -24837,15 +26013,15 @@
       ],
       "risk_flags": [
         "4 overdue milestone(s)",
-        "Inactive for 41 days"
+        "Inactive for 42 days"
       ],
       "recommended_actions": [
         "Resolve overdue onboarding checklist items via assigned owner team.",
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Customer Success",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.345Z",
+      "updated_at": "2026-11-27T04:26:55.345Z"
     },
     {
       "id": "hs-customer-CUST-2026-6763",
@@ -24895,7 +26071,7 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 9 day(s) ago."
+          "rationale": "Last real platform activity 10 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -24908,8 +26084,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Customer Success",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.345Z",
+      "updated_at": "2026-11-27T04:26:55.345Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1791962027266-876",
@@ -24959,7 +26135,7 @@
           "weight_pct": 15,
           "score": 95,
           "available": true,
-          "rationale": "Last real platform activity 2 day(s) ago."
+          "rationale": "Last real platform activity 3 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -24972,8 +26148,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.346Z",
+      "updated_at": "2026-11-27T04:26:55.346Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052382244-166",
@@ -25023,16 +26199,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 41 day(s) ago."
+          "rationale": "Last real platform activity 42 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 41",
+        "Not yet activated at Day 42",
         "7 overdue milestone(s)",
-        "Inactive for 41 days"
+        "Inactive for 42 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25040,8 +26216,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.346Z",
+      "updated_at": "2026-11-27T04:26:55.346Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052536325-925",
@@ -25091,16 +26267,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 41 day(s) ago."
+          "rationale": "Last real platform activity 42 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 41",
+        "Not yet activated at Day 42",
         "7 overdue milestone(s)",
-        "Inactive for 41 days"
+        "Inactive for 42 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25108,8 +26284,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.346Z",
+      "updated_at": "2026-11-27T04:26:55.346Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052540522-726",
@@ -25159,16 +26335,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 41 day(s) ago."
+          "rationale": "Last real platform activity 42 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 41",
+        "Not yet activated at Day 42",
         "7 overdue milestone(s)",
-        "Inactive for 41 days"
+        "Inactive for 42 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25176,8 +26352,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.346Z",
+      "updated_at": "2026-11-27T04:26:55.346Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052544712-941",
@@ -25227,16 +26403,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 41 day(s) ago."
+          "rationale": "Last real platform activity 42 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 41",
+        "Not yet activated at Day 42",
         "7 overdue milestone(s)",
-        "Inactive for 41 days"
+        "Inactive for 42 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25244,8 +26420,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.569Z",
-      "updated_at": "2026-11-26T03:55:11.569Z"
+      "calculated_at": "2026-11-27T04:26:55.346Z",
+      "updated_at": "2026-11-27T04:26:55.346Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792052601229-290",
@@ -25295,16 +26471,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 41 day(s) ago."
+          "rationale": "Last real platform activity 42 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 41",
+        "Not yet activated at Day 42",
         "7 overdue milestone(s)",
-        "Inactive for 41 days"
+        "Inactive for 42 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25312,8 +26488,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792309783765-804",
@@ -25363,16 +26539,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 38 day(s) ago."
+          "rationale": "Last real platform activity 39 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 38",
+        "Not yet activated at Day 39",
         "7 overdue milestone(s)",
-        "Inactive for 38 days"
+        "Inactive for 39 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25380,8 +26556,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792310337303-173",
@@ -25431,16 +26607,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 38 day(s) ago."
+          "rationale": "Last real platform activity 39 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 38",
+        "Not yet activated at Day 39",
         "7 overdue milestone(s)",
-        "Inactive for 38 days"
+        "Inactive for 39 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25448,8 +26624,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792311297854-704",
@@ -25499,16 +26675,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 38 day(s) ago."
+          "rationale": "Last real platform activity 39 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 38",
+        "Not yet activated at Day 39",
         "7 overdue milestone(s)",
-        "Inactive for 38 days"
+        "Inactive for 39 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25516,8 +26692,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792311660432-792",
@@ -25567,16 +26743,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 38 day(s) ago."
+          "rationale": "Last real platform activity 39 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 38",
+        "Not yet activated at Day 39",
         "7 overdue milestone(s)",
-        "Inactive for 38 days"
+        "Inactive for 39 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25584,8 +26760,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792665874298-256",
@@ -25635,16 +26811,16 @@
           "weight_pct": 15,
           "score": 64,
           "available": true,
-          "rationale": "Last real platform activity 34 day(s) ago."
+          "rationale": "Last real platform activity 35 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 34",
+        "Not yet activated at Day 35",
         "7 overdue milestone(s)",
-        "Inactive for 34 days"
+        "Inactive for 35 days"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
@@ -25652,8 +26828,8 @@
         "Launch consented retention check-in or telephone follow-up."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1792746746008-932",
@@ -25703,14 +26879,14 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 14 day(s) ago."
+          "rationale": "Last real platform activity 16 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 33",
+        "Not yet activated at Day 34",
         "7 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -25718,8 +26894,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-courier-CR-1048",
@@ -25769,7 +26945,7 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 17 day(s) ago."
+          "rationale": "Last real platform activity 18 day(s) ago."
         }
       ],
       "missing_dimensions": [],
@@ -25780,8 +26956,8 @@
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Logistics Operations",
-      "calculated_at": "2026-11-26T03:55:11.571Z",
-      "updated_at": "2026-11-26T03:55:11.571Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-healthcare_professional-prof-dr-kamau",
@@ -25838,7 +27014,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 55",
+        "Not yet activated at Day 56",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -25853,8 +27029,8 @@
         "patient_rating": 4.9,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-26T03:55:11.571Z",
-      "updated_at": "2026-11-26T03:55:11.571Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-healthcare_professional-prof-pharm-amina",
@@ -25911,7 +27087,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 55",
+        "Not yet activated at Day 56",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -25926,8 +27102,8 @@
         "patient_rating": 4.95,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-26T03:55:11.571Z",
-      "updated_at": "2026-11-26T03:55:11.571Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-healthcare_professional-prof-co-otieno",
@@ -25984,7 +27160,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 55",
+        "Not yet activated at Day 56",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -25999,8 +27175,8 @@
         "patient_rating": 4.8,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-26T03:55:11.571Z",
-      "updated_at": "2026-11-26T03:55:11.571Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-healthcare_professional-prof-psy-wanjiku",
@@ -26057,7 +27233,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 55",
+        "Not yet activated at Day 56",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -26072,8 +27248,8 @@
         "patient_rating": 4.9,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-26T03:55:11.571Z",
-      "updated_at": "2026-11-26T03:55:11.571Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-healthcare_professional-prof-nutr-hassan",
@@ -26130,7 +27306,7 @@
         "Recency & Cohort Retention"
       ],
       "risk_flags": [
-        "Not yet activated at Day 55",
+        "Not yet activated at Day 56",
         "2 overdue milestone(s)"
       ],
       "recommended_actions": [
@@ -26145,8 +27321,8 @@
         "patient_rating": 4.88,
         "note": "Clinical Governance Quality View: Separated from patient consultation charts & chief complaints."
       },
-      "calculated_at": "2026-11-26T03:55:11.571Z",
-      "updated_at": "2026-11-26T03:55:11.571Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-courier-CR-7075",
@@ -26668,7 +27844,7 @@
           "weight_pct": 15,
           "score": 25,
           "available": true,
-          "rationale": "9 overdue onboarding milestone(s)."
+          "rationale": "10 overdue onboarding milestone(s)."
         },
         {
           "key": "retention",
@@ -26676,7 +27852,7 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 9 day(s) ago."
+          "rationale": "Last real platform activity 10 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -26684,16 +27860,16 @@
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 9",
-        "9 overdue milestone(s)"
+        "Not yet activated at Day 10",
+        "10 overdue milestone(s)"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-centre-1794852846846-106",
@@ -26735,7 +27911,7 @@
           "weight_pct": 15,
           "score": 25,
           "available": true,
-          "rationale": "9 overdue onboarding milestone(s)."
+          "rationale": "10 overdue onboarding milestone(s)."
         },
         {
           "key": "retention",
@@ -26743,7 +27919,7 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 9 day(s) ago."
+          "rationale": "Last real platform activity 10 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -26751,16 +27927,16 @@
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 9",
-        "9 overdue milestone(s)"
+        "Not yet activated at Day 10",
+        "10 overdue milestone(s)"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-pharmacy-1794852846871-547",
@@ -26802,7 +27978,7 @@
           "weight_pct": 15,
           "score": 25,
           "available": true,
-          "rationale": "9 overdue onboarding milestone(s)."
+          "rationale": "10 overdue onboarding milestone(s)."
         },
         {
           "key": "retention",
@@ -26810,7 +27986,7 @@
           "weight_pct": 15,
           "score": 82,
           "available": true,
-          "rationale": "Last real platform activity 9 day(s) ago."
+          "rationale": "Last real platform activity 10 day(s) ago."
         }
       ],
       "missing_dimensions": [
@@ -26818,16 +27994,16 @@
         "Service Quality & Complaints"
       ],
       "risk_flags": [
-        "Not yet activated at Day 9",
-        "9 overdue milestone(s)"
+        "Not yet activated at Day 10",
+        "10 overdue milestone(s)"
       ],
       "recommended_actions": [
         "Trigger guided activation outreach or check verification blockers.",
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-qa-clinic-001",
@@ -26877,21 +28053,23 @@
           "weight_pct": 15,
           "score": 95,
           "available": true,
-          "rationale": "Last real platform activity 2 day(s) ago."
+          "rationale": "Last real platform activity 3 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
+        "Not yet activated at Day 3",
         "1 overdue milestone(s)"
       ],
       "recommended_actions": [
+        "Trigger guided activation outreach or check verification blockers.",
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-qa-lab-001",
@@ -26941,21 +28119,23 @@
           "weight_pct": 15,
           "score": 95,
           "available": true,
-          "rationale": "Last real platform activity 2 day(s) ago."
+          "rationale": "Last real platform activity 3 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
+        "Not yet activated at Day 3",
         "1 overdue milestone(s)"
       ],
       "recommended_actions": [
+        "Trigger guided activation outreach or check verification blockers.",
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.347Z",
+      "updated_at": "2026-11-27T04:26:55.347Z"
     },
     {
       "id": "hs-pharmacy-qa-spec-001",
@@ -27005,29 +28185,31 @@
           "weight_pct": 15,
           "score": 95,
           "available": true,
-          "rationale": "Last real platform activity 2 day(s) ago."
+          "rationale": "Last real platform activity 3 day(s) ago."
         }
       ],
       "missing_dimensions": [
         "Service Quality & Complaints"
       ],
       "risk_flags": [
+        "Not yet activated at Day 3",
         "1 overdue milestone(s)"
       ],
       "recommended_actions": [
+        "Trigger guided activation outreach or check verification blockers.",
         "Resolve overdue onboarding checklist items via assigned owner team."
       ],
       "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
     },
     {
       "id": "hs-pharmacy-centre-1795581070334-268",
       "participant_type": "pharmacy",
       "participant_id": "centre-1795581070334-268",
       "participant_name": "QA Pona Verify Clinic",
-      "score": 71,
-      "previous_score": 71,
+      "score": 71.3,
+      "previous_score": 71.3,
       "score_delta": 0,
       "band": "Watch",
       "dimensions": [
@@ -27059,6 +28241,71 @@
           "key": "responsiveness",
           "label": "Responsiveness & SLA Compliance",
           "weight_pct": 15,
+          "score": 72,
+          "available": true,
+          "rationale": "1 overdue onboarding milestone(s)."
+        },
+        {
+          "key": "retention",
+          "label": "Recency & Cohort Retention",
+          "weight_pct": 15,
+          "score": 95,
+          "available": true,
+          "rationale": "Last real platform activity 1 day(s) ago."
+        }
+      ],
+      "missing_dimensions": [
+        "Core Activity & Activation",
+        "Service Quality & Complaints"
+      ],
+      "risk_flags": [
+        "1 overdue milestone(s)"
+      ],
+      "recommended_actions": [
+        "Resolve overdue onboarding checklist items via assigned owner team."
+      ],
+      "assigned_owner_team": "Pharmacy Operations",
+      "calculated_at": "2026-11-27T04:26:55.348Z",
+      "updated_at": "2026-11-27T04:26:55.348Z"
+    },
+    {
+      "id": "hs-customer-CUST-2026-5743",
+      "participant_type": "customer",
+      "participant_id": "CUST-2026-5743",
+      "participant_name": "Shieldtest",
+      "score": 68.8,
+      "previous_score": 68.8,
+      "score_delta": 0,
+      "band": "Watch",
+      "dimensions": [
+        {
+          "key": "core_activity",
+          "label": "Core Activity & Activation",
+          "weight_pct": 30,
+          "score": 55,
+          "available": true,
+          "rationale": "0 completed service(s) across 0 total activity record(s)."
+        },
+        {
+          "key": "engagement",
+          "label": "Onboarding & Feature Engagement",
+          "weight_pct": 20,
+          "score": 70,
+          "available": true,
+          "rationale": "4/16 milestones completed."
+        },
+        {
+          "key": "quality",
+          "label": "Service Quality & Complaints",
+          "weight_pct": 20,
+          "score": null,
+          "available": false,
+          "rationale": "No ratings or complaints yet — treated neutrally."
+        },
+        {
+          "key": "responsiveness",
+          "label": "Responsiveness & SLA Compliance",
+          "weight_pct": 15,
           "score": null,
           "available": false,
           "rationale": "No SLA breaches recorded — treated neutrally."
@@ -27073,7 +28320,6 @@
         }
       ],
       "missing_dimensions": [
-        "Core Activity & Activation",
         "Service Quality & Complaints",
         "Responsiveness & SLA Compliance"
       ],
@@ -27081,9 +28327,9 @@
       "recommended_actions": [
         "Continue scheduled Day-30/60/90 lifecycle progression."
       ],
-      "assigned_owner_team": "Pharmacy Operations",
-      "calculated_at": "2026-11-26T03:55:11.570Z",
-      "updated_at": "2026-11-26T03:55:11.570Z"
+      "assigned_owner_team": "Customer Success",
+      "calculated_at": "2026-11-27T04:26:55.346Z",
+      "updated_at": "2026-11-27T04:26:55.346Z"
     }
   ],
   "growthHealthWeightConfigs": [
@@ -29558,7 +30804,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-26T03:53:56.923Z"
+      "updated_at": "2026-11-27T04:24:56.395Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -29616,7 +30862,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-26T03:53:56.923Z"
+      "updated_at": "2026-11-27T04:24:56.395Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -29674,7 +30920,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-26T03:55:11.529Z"
+      "updated_at": "2026-11-27T04:24:56.395Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -29732,7 +30978,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-26T03:53:56.923Z"
+      "updated_at": "2026-11-27T04:24:56.395Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -29790,7 +31036,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-26T03:53:56.923Z"
+      "updated_at": "2026-11-27T04:24:56.395Z"
     },
     {
       "facility_id": "centre-1795581070334-268",
@@ -29848,7 +31094,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-26T03:53:56.923Z"
+      "updated_at": "2026-11-27T04:24:56.395Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -45317,5 +46563,10 @@
   "counsellingSosIncidents": [],
   "suicideRiskAssessments": [],
   "clientSafetyPlans": [],
-  "notifications": []
+  "notifications": [],
+  "stockMovementLedger": [],
+  "stocktakes": [],
+  "stockPurchaseOrders": [],
+  "stockIntelligenceConfigs": [],
+  "monthlyHealthSnapshots": []
 }
