@@ -120,6 +120,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [inviteDetails, setInviteDetails] = useState<any>(null);
   const [invitePassword, setInvitePassword] = useState('');
   const [inviteConfirmPassword, setInviteConfirmPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
+  const [showInvitePassword, setShowInvitePassword] = useState(false);
+  const [showInviteConfirmPassword, setShowInviteConfirmPassword] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
@@ -1419,29 +1423,49 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <label htmlFor="reset-new-password" className="block font-semibold text-slate-700 mb-1">
                       New Password (min 6 characters)
                     </label>
-                    <input
-                      id="reset-new-password"
-                      type="password"
-                      required
-                      value={resetNewPassword}
-                      onChange={(e) => setResetNewPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
-                    />
+                    <div className="relative">
+                      <input
+                        id="reset-new-password"
+                        type={showResetPassword ? 'text' : 'password'}
+                        required
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full min-h-[42px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPassword((prev) => !prev)}
+                        aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label htmlFor="reset-confirm-password" className="block font-semibold text-slate-700 mb-1">
                       Confirm New Password
                     </label>
-                    <input
-                      id="reset-confirm-password"
-                      type="password"
-                      required
-                      value={resetConfirmPassword}
-                      onChange={(e) => setResetConfirmPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
-                    />
+                    <div className="relative">
+                      <input
+                        id="reset-confirm-password"
+                        type={showResetConfirmPassword ? 'text' : 'password'}
+                        required
+                        value={resetConfirmPassword}
+                        onChange={(e) => setResetConfirmPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full min-h-[42px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetConfirmPassword((prev) => !prev)}
+                        aria-label={showResetConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showResetConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <button
                     type="submit"
@@ -1597,23 +1621,43 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Strong Password (min 8 chars, upper, lower, digit, symbol) *</label>
-                  <input
-                    type="password"
-                    required
-                    value={invitePassword}
-                    onChange={(e) => setInvitePassword(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showInvitePassword ? 'text' : 'password'}
+                      required
+                      value={invitePassword}
+                      onChange={(e) => setInvitePassword(e.target.value)}
+                      className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowInvitePassword((prev) => !prev)}
+                      aria-label={showInvitePassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showInvitePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Confirm Strong Password *</label>
-                  <input
-                    type="password"
-                    required
-                    value={inviteConfirmPassword}
-                    onChange={(e) => setInviteConfirmPassword(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showInviteConfirmPassword ? 'text' : 'password'}
+                      required
+                      value={inviteConfirmPassword}
+                      onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                      className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowInviteConfirmPassword((prev) => !prev)}
+                      aria-label={showInviteConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showInviteConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
                 <HoneypotFields controller={botDefense} />
                 <BotDefenseGuard controller={botDefense} />

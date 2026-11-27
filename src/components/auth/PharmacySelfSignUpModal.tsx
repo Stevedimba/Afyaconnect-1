@@ -234,6 +234,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const [adminPassword, setAdminPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showDirectorPassword, setShowDirectorPassword] = useState(false);
 
   // Step 3: Subscription Package & Billing Cycle (Dynamically fetched from SuperAdmin Profile)
   const [selectedPlan, setSelectedPlan] = useState<string>('standard');
@@ -2394,7 +2396,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -2408,13 +2411,21 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                     <input
-                      type={showPassword ? 'text' : 'password'}
+                      type={showConfirmPassword ? 'text' : 'password'}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      className="w-full pl-9 pr-9 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                       required
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -2547,13 +2558,23 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                           <label className="block font-semibold text-slate-800 mb-1">
                             Clinical Director Password (Optional)
                           </label>
-                          <input
-                            type="password"
-                            value={clinicalDirectorPassword}
-                            onChange={(e) => setClinicalDirectorPassword(e.target.value)}
-                            placeholder="Defaults to administrator password if blank"
-                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
-                          />
+                          <div className="relative">
+                            <input
+                              type={showDirectorPassword ? 'text' : 'password'}
+                              value={clinicalDirectorPassword}
+                              onChange={(e) => setClinicalDirectorPassword(e.target.value)}
+                              placeholder="Defaults to administrator password if blank"
+                              className="w-full pl-3 pr-9 py-2 border border-slate-300 rounded-lg bg-white text-slate-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowDirectorPassword((prev) => !prev)}
+                              aria-label={showDirectorPassword ? 'Hide clinical director password' : 'Show clinical director password'}
+                              className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                            >
+                              {showDirectorPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

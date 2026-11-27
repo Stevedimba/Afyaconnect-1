@@ -144,6 +144,7 @@ class BotDefenseEngine {
   private ipBans = new Map<string, BanRecord>();
   private apiBurstWindows = new Map<string, BurstWindow>();
   private authBurstWindows = new Map<string, BurstWindow>();
+  private violationStrikes = new Map<string, { count: number; lastAt: number }>();
   private globalAuthTimestamps: number[] = [];
   private recentEvents: BotDefenseEvent[] = [];
 
@@ -188,7 +189,26 @@ class BotDefenseEngine {
       win.timestamps = win.timestamps.filter((t) => now - t < 60_000);
       if (win.timestamps.length === 0) this.authBurstWindows.delete(ip);
     }
+    for (const [key, strike] of this.violationStrikes.entries()) {
+      if (now - strike.lastAt > 30 * 60 * 1000) {
+        this.violationStrikes.delete(key);
+      }
+    }
     this.globalAuthTimestamps = this.globalAuthTimestamps.filter((t) => now - t < 60_000);
+  }
+
+  /**
+   * Progressive violation cooldown policy:
+   * - 1st violation: 60 seconds
+   * - 2nd+ violation (within 30 minutes): 1800 seconds (30 minutes)
+   */
+  private getProgressiveCooldownSeconds(key: string): number {
+    const now = Date.now();
+    const prev = this.violationStrikes.get(key);
+    const reset = !prev || now - prev.lastAt > 30 * 60 * 1000;
+    const count = reset ? 1 : prev.count + 1;
+    this.violationStrikes.set(key, { count, lastAt: now });
+    return count === 1 ? 60 : 1800;
   }
 
   private recordEvent(ev: Omit<BotDefenseEvent, 'id' | 'timestamp'>): void {
@@ -311,13 +331,15 @@ class BotDefenseEngine {
     let maxFailures = 0;
 
     for (const key of keys) {
+      const isIpKey = key.startsWith('ip:');
       const prev = this.lockouts.get(key) || { failures: 0, lockedUntil: 0, lastFailureAt: 0 };
       const resetStreak = now - prev.lastFailureAt > 30 * 60 * 1000;
       const failures = resetStreak ? 1 : prev.failures + 1;
+      const threshold = isIpKey ? 10 : 5;
       let lockDurationSec = 0;
-      if (failures >= 12) lockDurationSec = 30 * 60;
-      else if (failures >= 8) lockDurationSec = 10 * 60;
-      else if (failures >= 5) lockDurationSec = 2 * 60;
+      if (failures >= threshold) {
+        lockDurationSec = this.getProgressiveCooldownSeconds(`auth:${key}`);
+      }
 
       const lockedUntil = lockDurationSec > 0 ? now + lockDurationSec * 1000 : prev.lockedUntil;
       this.lockouts.set(key, {
@@ -342,7 +364,7 @@ class BotDefenseEngine {
         reason_code: 'PROGRESSIVE_LOCKOUT',
         details: `Progressive lockout (${maxRetry}s) triggered after ${maxFailures} failed auth attempts (${reason}).`,
         user_agent: 'auth-tracker',
-        severity: maxFailures >= 8 ? 'critical' : 'high',
+        severity: maxRetry >= 300 ? 'critical' : 'high',
       });
     }
 
@@ -351,8 +373,11 @@ class BotDefenseEngine {
 
   public recordAuthSuccess(ip: string, identifier?: string): void {
     this.lockouts.delete(`ip:${ip}`);
+    this.violationStrikes.delete(`auth:ip:${ip}`);
     if (identifier && identifier.trim()) {
-      this.lockouts.delete(`id:${identifier.trim().toLowerCase()}`);
+      const norm = identifier.trim().toLowerCase();
+      this.lockouts.delete(`id:${norm}`);
+      this.violationStrikes.delete(`auth:id:${norm}`);
     }
   }
 
@@ -385,13 +410,14 @@ class BotDefenseEngine {
 
     const maxApiBurst5s = Number(process.env.DDOS_BURST_5S_MAX) || 80;
     if (apiWin.timestamps.length > maxApiBurst5s) {
-      this.banIp(ip, 120, 'High-velocity API flood (>80 req / 5s)');
+      const cooldownSec = this.getProgressiveCooldownSeconds(`ddos:${ip}`);
+      this.banIp(ip, cooldownSec, 'High-velocity API flood (>80 req / 5s)');
       this.stats.total_blocked_ddos++;
       this.recordEvent({
         ip,
         path: req.path,
         reason_code: 'DDOS_API_BURST',
-        details: `Blocked ${apiWin.timestamps.length} requests within 5 seconds on ${req.path}.`,
+        details: `Blocked ${apiWin.timestamps.length} requests within 5 seconds on ${req.path} (cooldown ${cooldownSec}s).`,
         user_agent: String(req.headers['user-agent'] || 'unknown'),
         severity: 'critical',
       });
@@ -399,8 +425,8 @@ class BotDefenseEngine {
         allowed: false,
         statusCode: 429,
         code: 'DDOS_BURST_BLOCKED',
-        message: 'Automated request flood detected. Temporary DDoS shield activated for 120 seconds.',
-        retryAfterSeconds: 120,
+        message: `Automated request flood detected. Temporary DDoS shield activated for ${cooldownSec} seconds.`,
+        retryAfterSeconds: cooldownSec,
       };
     }
 
@@ -425,13 +451,14 @@ class BotDefenseEngine {
 
       const maxAuthBurst30s = Number(process.env.AUTH_BURST_30S_MAX) || 18;
       if (authWin.timestamps.length > maxAuthBurst30s) {
-        this.banIp(ip, 180, 'Automated authentication flood (>18 attempts / 30s)');
+        const cooldownSec = this.getProgressiveCooldownSeconds(`ddos:${ip}`);
+        this.banIp(ip, cooldownSec, 'Automated authentication flood (>18 attempts / 30s)');
         this.stats.total_blocked_ddos++;
         this.recordEvent({
           ip,
           path: req.path,
           reason_code: 'AUTH_FLOOD_BLOCKED',
-          details: `Blocked rapid authentication flood (${authWin.timestamps.length} attempts in 30s).`,
+          details: `Blocked rapid authentication flood (${authWin.timestamps.length} attempts in 30s; cooldown ${cooldownSec}s).`,
           user_agent: String(req.headers['user-agent'] || 'unknown'),
           severity: 'critical',
         });
@@ -439,8 +466,8 @@ class BotDefenseEngine {
           allowed: false,
           statusCode: 429,
           code: 'AUTH_FLOOD_BLOCKED',
-          message: 'Too many authentication attempts from this network. Temporary shield active for 180 seconds.',
-          retryAfterSeconds: 180,
+          message: `Too many authentication attempts from this network. Temporary shield active for ${cooldownSec} seconds.`,
+          retryAfterSeconds: cooldownSec,
         };
       }
     }
@@ -619,26 +646,28 @@ class BotDefenseEngine {
     }
 
     // 5. Honeypot Trap Check
-    const hp1 = String(req.body?.website_url || payload.hp_website || '').trim();
-    const hp2 = String(req.body?.company_fax || payload.hp_fax || '').trim();
+    const hp1 = String(req.body?.afya_trap_field_a || payload.hp_website || '').trim();
+    const hp2 = String(req.body?.afya_trap_field_b || payload.hp_fax || '').trim();
     if (hp1.length > 0 || hp2.length > 0) {
+      const cooldownSec = this.getProgressiveCooldownSeconds(`bot:${ip}`);
       this.stats.honeypot_catches++;
       this.stats.total_blocked_bots++;
-      this.banIp(ip, 15 * 60, 'Honeypot form field triggered by automated bot');
+      this.banIp(ip, cooldownSec, 'Honeypot form field triggered by automated bot');
       this.recordEvent({
         ip,
         path: req.path,
         identifier,
         reason_code: 'HONEYPOT_TRIGGERED',
-        details: `Automated bot filled hidden honeypot field on ${req.path}; IP quarantined for 15 minutes.`,
+        details: `Automated bot filled hidden honeypot field on ${req.path}; IP paused for ${cooldownSec}s.`,
         user_agent: ua,
         severity: 'critical',
       });
       return {
         allowed: false,
-        statusCode: 403,
+        statusCode: 429,
         code: 'HONEYPOT_TRIGGERED',
-        message: 'Automated form submission blocked by AfyaConnect Bot Shield.',
+        message: `Automated form submission blocked. Please retry after ${cooldownSec} seconds.`,
+        retryAfterSeconds: cooldownSec,
       };
     }
 
@@ -896,6 +925,10 @@ class BotDefenseEngine {
     if (this.lockouts.delete(clean)) clearedLockouts++;
     if (this.lockouts.delete(`ip:${clean}`)) clearedLockouts++;
     if (this.lockouts.delete(`id:${clean.toLowerCase()}`)) clearedLockouts++;
+    this.violationStrikes.delete(`ddos:${clean}`);
+    this.violationStrikes.delete(`bot:${clean}`);
+    this.violationStrikes.delete(`auth:ip:${clean}`);
+    this.violationStrikes.delete(`auth:id:${clean.toLowerCase()}`);
     return { cleared_bans: clearedBans, cleared_lockouts: clearedLockouts };
   }
 }

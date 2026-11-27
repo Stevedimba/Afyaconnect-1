@@ -119,12 +119,20 @@ export function useBotDefense(autoInit = true): BotDefenseController {
     const onTouchStart = (e: TouchEvent) => {
       if (e.isTrusted) telemetryRef.current.touchEvents += 1;
     };
+    const onInput = (e: Event) => {
+      if (e.isTrusted) telemetryRef.current.keyPresses += 1;
+    };
+    const onClick = (e: MouseEvent) => {
+      if (e.isTrusted) telemetryRef.current.pointerMoves += 1;
+    };
 
     document.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
     document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
     document.addEventListener('keydown', onKeyDown, { passive: true, capture: true });
     document.addEventListener('focusin', onFocusIn, { passive: true, capture: true });
     document.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+    document.addEventListener('input', onInput, { passive: true, capture: true });
+    document.addEventListener('click', onClick, { passive: true, capture: true });
 
     return () => {
       document.removeEventListener('pointermove', onPointerMove, { capture: true } as EventListenerOptions);
@@ -132,6 +140,8 @@ export function useBotDefense(autoInit = true): BotDefenseController {
       document.removeEventListener('keydown', onKeyDown, { capture: true } as EventListenerOptions);
       document.removeEventListener('focusin', onFocusIn, { capture: true } as EventListenerOptions);
       document.removeEventListener('touchstart', onTouchStart, { capture: true } as EventListenerOptions);
+      document.removeEventListener('input', onInput, { capture: true } as EventListenerOptions);
+      document.removeEventListener('click', onClick, { capture: true } as EventListenerOptions);
     };
   }, []);
 
@@ -139,16 +149,10 @@ export function useBotDefense(autoInit = true): BotDefenseController {
   useEffect(() => {
     if (lockCountdown <= 0) return;
     const timer = setTimeout(() => {
-      setLockCountdown((prev) => {
-        const next = Math.max(0, prev - 1);
-        if (next === 0 && status === 'locked') {
-          setStatus(powNonceRef.current ? 'ready' : 'loading');
-        }
-        return next;
-      });
+      setLockCountdown((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearTimeout(timer);
-  }, [lockCountdown, status]);
+  }, [lockCountdown]);
 
   const recordUserInteraction = useCallback(() => {
     telemetryRef.current.focusEvents += 1;
@@ -224,6 +228,14 @@ export function useBotDefense(autoInit = true): BotDefenseController {
       refreshChallenge();
     }
   }, [autoInit, refreshChallenge]);
+
+  // Automatically unlock and issue a fresh challenge once cooldown hits 0
+  useEffect(() => {
+    if (status === 'locked' && lockCountdown === 0) {
+      setStatus('verifying');
+      void refreshChallenge();
+    }
+  }, [status, lockCountdown, refreshChallenge]);
 
   const consumeAndRefreshPayload = useCallback(
     async (overrideInteractiveAnswer?: string): Promise<BotDefensePayload> => {
@@ -319,26 +331,35 @@ export function useBotDefense(autoInit = true): BotDefenseController {
 }
 
 export const HoneypotFields: React.FC<{ controller: BotDefenseController }> = ({ controller }) => (
-  <div className="sr-only" aria-hidden="true">
-    <label htmlFor="hp-website-url">Website URL</label>
+  <div
+    aria-hidden="true"
+    className="pointer-events-none opacity-0 h-0 w-0 overflow-hidden absolute -left-[9999px]"
+  >
     <input
-      id="hp-website-url"
+      id="afya-hp-trap-a"
       type="text"
-      name="website_url"
+      name="afya_trap_field_a"
       value={controller.hpWebsite}
       onChange={(e) => controller.setHpWebsite(e.target.value)}
       tabIndex={-1}
-      autoComplete="off"
+      autoComplete="new-password"
+      data-lpignore="true"
+      data-1p-ignore="true"
+      data-bwignore="true"
+      data-form-type="other"
     />
-    <label htmlFor="hp-company-fax">Company Fax</label>
     <input
-      id="hp-company-fax"
+      id="afya-hp-trap-b"
       type="text"
-      name="company_fax"
+      name="afya_trap_field_b"
       value={controller.hpFax}
       onChange={(e) => controller.setHpFax(e.target.value)}
       tabIndex={-1}
-      autoComplete="off"
+      autoComplete="new-password"
+      data-lpignore="true"
+      data-1p-ignore="true"
+      data-bwignore="true"
+      data-form-type="other"
     />
   </div>
 );
@@ -385,7 +406,11 @@ export const BotDefenseGuard: React.FC<BotDefenseGuardProps> = ({
           <div className="min-w-0">
             <div className="font-semibold leading-tight truncate">
               {isLocked
-                ? `Security Shield Active · Retry in ${lockCountdown}s`
+                ? `Security Shield Active · Retry in ${
+                    lockCountdown >= 60
+                      ? `${Math.floor(lockCountdown / 60)}m ${lockCountdown % 60}s`
+                      : `${lockCountdown}s`
+                  }`
                 : status === 'ready'
                 ? 'Anti-Bot & DDoS Shield Verified'
                 : status === 'error'
@@ -393,7 +418,9 @@ export const BotDefenseGuard: React.FC<BotDefenseGuardProps> = ({
                 : 'Verifying Browser Integrity...'}
             </div>
             <div className={`text-[11px] leading-tight truncate ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
-              {challenge?.threat_mode === 'under_attack'
+              {isLocked
+                ? 'Temporary cooldown active (60s first, 30 mins on repeat)'
+                : challenge?.threat_mode === 'under_attack'
                 ? 'Under-Attack Shield Mode Active'
                 : challenge?.threat_mode === 'strict'
                 ? 'Strict Human Verification Mode'

@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-27T14:20:44.029Z",
+  "last_updated_at": "2026-11-27T15:04:47.038Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -3894,6 +3894,227 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-1795791886837-227",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000002",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/customer/auth/login-password; IP paused for 60s. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T15:04:46.837Z",
+      "ip_address": "203.0.113.104"
+    },
+    {
+      "id": "audit-fac-1795791821327-894",
+      "pharmacy_id": "qa-clinic-001",
+      "pharmacy_name": "QA AfyaCare Medical Clinic",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "PAYMENT_VERIFIED",
+      "severity": "medium",
+      "details": "SuperAdmin Platform SuperAdmin verified consultation payment CONP311525 for AC-2026-0102 (RCT-AC-2026-24027).",
+      "timestamp": "2026-11-27T15:03:41.327Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795791402508-17",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "799887766",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (\\bheadlesschrome\\b) attempting /api/customer/auth/send-otp. (Path: /api/customer/auth/send-otp, UA: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessC)",
+      "timestamp": "2026-11-27T14:56:42.508Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795791350994-836",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user3@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[PROGRESSIVE_LOCKOUT] Progressive lockout (60s) triggered after 5 failed auth attempts (CUSTOMER_NOT_FOUND). (Path: /api/auth/login, UA: auth-tracker)",
+      "timestamp": "2026-11-27T14:55:50.994Z",
+      "ip_address": "203.0.113.86"
+    },
+    {
+      "id": "audit-1795791346849-734",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000001",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/customer/auth/login-password; IP paused for 60s. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:55:46.849Z",
+      "ip_address": "203.0.113.85"
+    },
+    {
+      "id": "audit-1795791320933-689",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user2@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[PROGRESSIVE_LOCKOUT] Progressive lockout (60s) triggered after 5 failed auth attempts (CUSTOMER_NOT_FOUND). (Path: /api/auth/login, UA: auth-tracker)",
+      "timestamp": "2026-11-27T14:55:20.933Z",
+      "ip_address": "203.0.113.84"
+    },
+    {
+      "id": "audit-1795791316959-878",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000001",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/customer/auth/login-password; IP paused for 60s. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:55:16.959Z",
+      "ip_address": "203.0.113.83"
+    },
+    {
+      "id": "audit-1795791294028-132",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[PROGRESSIVE_LOCKOUT] Progressive lockout (60s) triggered after 5 failed auth attempts (CUSTOMER_NOT_FOUND). (Path: /api/auth/login, UA: auth-tracker)",
+      "timestamp": "2026-11-27T14:54:54.028Z",
+      "ip_address": "203.0.113.82"
+    },
+    {
+      "id": "audit-1795791291805-295",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000001",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/customer/auth/login-password; IP paused for 60s. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:54:51.805Z",
+      "ip_address": "203.0.113.81"
+    },
+    {
+      "id": "audit-1795791266132-905",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000001",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/customer/auth/login-password; IP paused for 60s. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:54:26.132Z",
+      "ip_address": "203.0.113.79"
+    },
+    {
+      "id": "audit-1795791233389-772",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:53:53.389Z",
+      "ip_address": "203.0.113.78"
+    },
+    {
+      "id": "audit-1795791232654-623",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:53:52.654Z",
+      "ip_address": "203.0.113.78"
+    },
+    {
+      "id": "audit-1795791231917-588",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:53:51.917Z",
+      "ip_address": "203.0.113.78"
+    },
+    {
+      "id": "audit-1795791231175-196",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:53:51.175Z",
+      "ip_address": "203.0.113.78"
+    },
+    {
+      "id": "audit-1795791230438-417",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "nonexistent-verify-user@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[CHALLENGE_SIGNATURE_MISMATCH] Rejected tampered security challenge signature on /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:53:50.438Z",
+      "ip_address": "203.0.113.78"
+    },
+    {
+      "id": "audit-1795791229683-351",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000001",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "critical",
+      "details": "[HONEYPOT_TRIGGERED] Automated bot filled hidden honeypot field on /api/customer/auth/login-password; IP paused for 60s. (Path: /api/customer/auth/login-password, UA: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like )",
+      "timestamp": "2026-11-27T14:53:49.683Z",
+      "ip_address": "203.0.113.77"
+    },
+    {
+      "id": "audit-1795791200900-434",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "+254700000001",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[BOT_UA_BLOCKED] Blocked automated client signature (EMPTY_OR_MISSING_UA) attempting /api/customer/auth/login-password. (Path: /api/customer/auth/login-password, UA: node)",
+      "timestamp": "2026-11-27T14:53:20.900Z",
+      "ip_address": "203.0.113.77"
+    },
     {
       "id": "audit-1795789243829-782",
       "pharmacy_id": "klinik_platform",
@@ -8787,17 +9008,52 @@
   "payment_submissions": [],
   "inAppNotifications": [
     {
+      "id": "notif-1795791821327-308",
+      "recipient_role": "professional",
+      "recipient_user_id": "qa-doc-user-1",
+      "recipient_professional_id": "qa-prof-doc-1",
+      "pharmacy_id": "qa-clinic-001",
+      "category": "info",
+      "title": "Consultation Payment Verified – Proceed (AC-2026-0102)",
+      "message": "Payment verified for Amina Hassan's VIDEO consultation on 2026-12-18 at 10:00. You may proceed with the consultation.",
+      "timestamp": "2026-11-27T15:03:41.327Z",
+      "read": false,
+      "action_label": "View Consultation →",
+      "target_tab": "centre:appointments",
+      "reference_id": "APPT-1795665311530-177",
+      "event_key": "consult_paid:APPT-1795665311530-177",
+      "notification_type": "consultation_payment_verified",
+      "workflow_type": "consultation_request",
+      "primary_owner_role": "Assigned Practitioner",
+      "escalation_role": "Clinical Operations",
+      "lifecycle_status": "NEW",
+      "priority": "info",
+      "reference_number": "AC-2026-0102",
+      "entity_name": "Dr. Grace Wanjiku · QA AfyaCare Medical Clinic",
+      "required_action": "Proceed with scheduled consultation",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "user-superadmin-prod",
+          "actor_name": "Platform SuperAdmin",
+          "actor_role": "superadmin",
+          "timestamp": "2026-11-27T15:03:41.327Z",
+          "details": "Proceed with scheduled consultation"
+        }
+      ]
+    },
+    {
       "id": "notif-1795665311530-489",
       "recipient_role": "superadmin",
       "recipient_roles": [
         "superadmin",
         "finance_officer"
       ],
-      "category": "action_required",
+      "category": "urgent",
       "title": "Consultation Payment Awaiting Verification (AC-2026-0102)",
       "message": "Amina Hassan submitted personal_mpesa ref CONP311525 (KES 2,000) for Dr. Grace Wanjiku at QA AfyaCare Medical Clinic.",
       "timestamp": "2026-11-26T03:55:11.530Z",
-      "read": false,
+      "read": true,
       "action_label": "Review Pending Payments →",
       "target_tab": "consultation_payments",
       "reference_id": "cpay-1795665311530-189",
@@ -8806,8 +9062,8 @@
       "workflow_type": "payment_verification",
       "primary_owner_role": "Finance / Super Admin",
       "escalation_role": "Finance Oversight",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "COMPLETED",
+      "priority": "urgent",
       "reference_number": "AC-2026-0102",
       "entity_name": "QA AfyaCare Medical Clinic · Dr. Grace Wanjiku",
       "required_action": "Verify transaction code against payment confirmation & confirm or reject",
@@ -8820,8 +9076,39 @@
           "actor_role": "patient",
           "timestamp": "2026-11-26T03:55:11.530Z",
           "details": "Verify transaction code against payment confirmation & confirm or reject"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
+        },
+        {
+          "event": "ACKNOWLEDGED",
+          "actor_id": "user-superadmin-prod",
+          "actor_name": "Platform SuperAdmin",
+          "actor_role": "superadmin",
+          "timestamp": "2026-11-27T15:03:38.707Z",
+          "details": "Notification read/acknowledged without marking task completed."
+        },
+        {
+          "event": "COMPLETED",
+          "actor_id": "user-superadmin-prod",
+          "actor_name": "Platform SuperAdmin",
+          "actor_role": "superadmin",
+          "timestamp": "2026-11-27T15:03:41.327Z",
+          "details": "Payment ref CONP311525 verified (RCT-AC-2026-24027)."
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner",
+      "acknowledged_at": "2026-11-27T15:03:38.707Z",
+      "acknowledged_by_id": "user-superadmin-prod",
+      "acknowledged_by_name": "Platform SuperAdmin",
+      "actioned_at": "2026-11-27T15:03:41.327Z",
+      "actioned_by_id": "user-superadmin-prod",
+      "actioned_by_name": "Platform SuperAdmin"
     },
     {
       "id": "notif-1795665311428-643",
@@ -8833,7 +9120,7 @@
         "clinical_director"
       ],
       "pharmacy_id": "qa-lab-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "Counselling Intake Request: COUN-2026-0102",
       "message": "New counselling booking (Intake Sessions (One-off charge)) received for CL-AFY-0001. Current status: Awaiting Consent.",
       "timestamp": "2026-11-26T03:55:11.428Z",
@@ -8843,8 +9130,8 @@
       "reference_id": "cbk-1795665311428-524",
       "notification_type": "new_clinical_task",
       "workflow_type": "clinical_task",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "COUN-2026-0102",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
       "sla_due_at": "2026-11-26T05:55:11.428Z",
@@ -8856,8 +9143,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-26T03:55:11.428Z",
           "details": "Counselling Intake Request: COUN-2026-0102"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795665311393-618",
@@ -8869,7 +9165,7 @@
         "clinical_director"
       ],
       "pharmacy_id": "qa-lab-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "Counselling Intake Request: COUN-2026-0101",
       "message": "New counselling booking (Intake Sessions (One-off charge)) received for CL-AFY-0001. Current status: Awaiting Intake.",
       "timestamp": "2026-11-26T03:55:11.393Z",
@@ -8879,8 +9175,8 @@
       "reference_id": "cbk-1795665311386-147",
       "notification_type": "new_clinical_task",
       "workflow_type": "clinical_task",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "COUN-2026-0101",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
       "sla_due_at": "2026-11-26T05:55:11.393Z",
@@ -8892,17 +9188,26 @@
           "actor_role": "system",
           "timestamp": "2026-11-26T03:55:11.393Z",
           "details": "Counselling Intake Request: COUN-2026-0101"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795581070368-755",
       "recipient_role": "superadmin",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Professional Centre Application",
       "message": "QA Pona Verify Clinic (AFPC-792, Nairobi) submitted onboarding application & KYC for SuperAdmin review.",
       "timestamp": "2026-11-25T04:31:10.368Z",
-      "read": false,
+      "read": true,
       "action_label": "Review Facility Application →",
       "target_tab": "tenants",
       "reference_id": "centre-1795581070334-268",
@@ -8911,8 +9216,8 @@
       "workflow_type": "facility_approval",
       "primary_owner_role": "Super Admin",
       "escalation_role": "Super Admin Oversight",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "AFPC-792",
       "entity_name": "QA Pona Verify Clinic",
       "required_action": "Verify licence/registration, inspect submission & approve or reject",
@@ -8925,8 +9230,28 @@
           "actor_role": "professional",
           "timestamp": "2026-11-25T04:31:10.368Z",
           "details": "Verify licence/registration, inspect submission & approve or reject"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
+        },
+        {
+          "event": "ACKNOWLEDGED",
+          "actor_id": "user-superadmin-prod",
+          "actor_name": "Platform SuperAdmin",
+          "actor_role": "superadmin",
+          "timestamp": "2026-11-27T15:03:48.181Z",
+          "details": "Notification read/acknowledged without marking task completed."
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner",
+      "acknowledged_at": "2026-11-27T15:03:48.181Z",
+      "acknowledged_by_id": "user-superadmin-prod",
+      "acknowledged_by_name": "Platform SuperAdmin"
     },
     {
       "id": "notif-1795411393725-559",
@@ -8942,7 +9267,7 @@
       "recipient_user_id": "qa-doc-user-1",
       "recipient_professional_id": "qa-prof-doc-1",
       "pharmacy_id": "qa-clinic-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "NEW CLINICAL RESULTS AWAITING REVIEW",
       "message": "Amina Wambui (Patient A) submitted Laboratory Report (PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT) linked to consultation APT-QA-2026-001 and DOC-LAB-2026-0137.",
       "timestamp": "2026-11-23T05:23:13.725Z",
@@ -8954,7 +9279,7 @@
       "notification_type": "clinical_results_submitted",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Dr. Grace Wanjiku",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "DOC-LAB-2026-0137",
       "entity_name": "QA AfyaCare Medical Clinic",
@@ -8973,8 +9298,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:13.725Z",
           "details": "Review patient clinical results & send guidance"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411393611-532",
@@ -9001,7 +9335,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Specialist Practitioner",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1018",
       "entity_name": "QA Karen Cardiology Specialist Hospital",
@@ -9015,8 +9349,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:13.611Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411393584-222",
@@ -9043,7 +9386,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Laboratory / Diagnostic Lead",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1017",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
@@ -9057,8 +9400,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:13.584Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411393522-355",
@@ -9069,7 +9421,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "pharmacy-1791962027266-876",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "Amina Wambui (Patient A) submitted Clinical Rx DOC-RX-2026-0140 (Tracking: TRK-2026-1016) for availability verification & quotation.",
       "timestamp": "2026-11-23T05:23:13.522Z",
@@ -9082,8 +9434,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "DOC-RX-2026-0140",
       "entity_name": "Nairobi Central Care Pharmacy",
       "required_action": "Review digital prescription & submit itemised quotation",
@@ -9101,8 +9453,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:13.522Z",
           "details": "Review digital prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411385920-502",
@@ -9118,7 +9479,7 @@
       "recipient_user_id": "qa-doc-user-1",
       "recipient_professional_id": "qa-prof-doc-1",
       "pharmacy_id": "qa-clinic-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "NEW CLINICAL RESULTS AWAITING REVIEW",
       "message": "Amina Wambui (Patient A) submitted Laboratory Report (PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT) linked to consultation APT-QA-2026-001 and DOC-LAB-2026-0133.",
       "timestamp": "2026-11-23T05:23:05.920Z",
@@ -9130,7 +9491,7 @@
       "notification_type": "clinical_results_submitted",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Dr. Grace Wanjiku",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "DOC-LAB-2026-0133",
       "entity_name": "QA AfyaCare Medical Clinic",
@@ -9149,8 +9510,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:05.920Z",
           "details": "Review patient clinical results & send guidance"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411385812-618",
@@ -9177,7 +9547,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Specialist Practitioner",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1015",
       "entity_name": "QA Karen Cardiology Specialist Hospital",
@@ -9191,8 +9561,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:05.812Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411385785-161",
@@ -9219,7 +9598,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Laboratory / Diagnostic Lead",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1014",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
@@ -9233,8 +9612,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:05.785Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411385724-848",
@@ -9245,7 +9633,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "pharmacy-1791962027266-876",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "Amina Wambui (Patient A) submitted Clinical Rx DOC-RX-2026-0136 (Tracking: TRK-2026-1013) for availability verification & quotation.",
       "timestamp": "2026-11-23T05:23:05.724Z",
@@ -9258,8 +9646,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "DOC-RX-2026-0136",
       "entity_name": "Nairobi Central Care Pharmacy",
       "required_action": "Review digital prescription & submit itemised quotation",
@@ -9277,8 +9665,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:23:05.724Z",
           "details": "Review digital prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411350759-611",
@@ -9294,7 +9691,7 @@
       "recipient_user_id": "qa-doc-user-1",
       "recipient_professional_id": "qa-prof-doc-1",
       "pharmacy_id": "qa-clinic-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "NEW CLINICAL RESULTS AWAITING REVIEW",
       "message": "Amina Wambui (Patient A) submitted Laboratory Report (PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT) linked to consultation APT-QA-2026-001 and DOC-LAB-2026-0129.",
       "timestamp": "2026-11-23T05:22:30.759Z",
@@ -9306,7 +9703,7 @@
       "notification_type": "clinical_results_submitted",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Dr. Grace Wanjiku",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "DOC-LAB-2026-0129",
       "entity_name": "QA AfyaCare Medical Clinic",
@@ -9325,8 +9722,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:30.759Z",
           "details": "Review patient clinical results & send guidance"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411350658-177",
@@ -9353,7 +9759,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Specialist Practitioner",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1012",
       "entity_name": "QA Karen Cardiology Specialist Hospital",
@@ -9367,8 +9773,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:30.658Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411350633-696",
@@ -9395,7 +9810,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Laboratory / Diagnostic Lead",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1011",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
@@ -9409,8 +9824,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:30.633Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411350580-546",
@@ -9421,7 +9845,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "pharmacy-1791962027266-876",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "Amina Wambui (Patient A) submitted Clinical Rx DOC-RX-2026-0132 (Tracking: TRK-2026-1010) for availability verification & quotation.",
       "timestamp": "2026-11-23T05:22:30.579Z",
@@ -9434,8 +9858,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "DOC-RX-2026-0132",
       "entity_name": "Nairobi Central Care Pharmacy",
       "required_action": "Review digital prescription & submit itemised quotation",
@@ -9453,8 +9877,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:30.579Z",
           "details": "Review digital prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411321624-510",
@@ -9470,7 +9903,7 @@
       "recipient_user_id": "qa-doc-user-1",
       "recipient_professional_id": "qa-prof-doc-1",
       "pharmacy_id": "qa-clinic-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "NEW CLINICAL RESULTS AWAITING REVIEW",
       "message": "Amina Wambui (Patient A) submitted Laboratory Report (PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT) linked to consultation APT-QA-2026-001 and DOC-LAB-2026-0125.",
       "timestamp": "2026-11-23T05:22:01.624Z",
@@ -9482,7 +9915,7 @@
       "notification_type": "clinical_results_submitted",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Dr. Grace Wanjiku",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "DOC-LAB-2026-0125",
       "entity_name": "QA AfyaCare Medical Clinic",
@@ -9501,8 +9934,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:01.624Z",
           "details": "Review patient clinical results & send guidance"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411321526-300",
@@ -9529,7 +9971,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Specialist Practitioner",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1009",
       "entity_name": "QA Karen Cardiology Specialist Hospital",
@@ -9543,8 +9985,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:01.526Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411321490-634",
@@ -9571,7 +10022,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Laboratory / Diagnostic Lead",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1008",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
@@ -9585,8 +10036,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:01.490Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411321440-443",
@@ -9597,7 +10057,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "pharmacy-1791962027266-876",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "Amina Wambui (Patient A) submitted Clinical Rx DOC-RX-2026-0128 (Tracking: TRK-2026-1007) for availability verification & quotation.",
       "timestamp": "2026-11-23T05:22:01.440Z",
@@ -9610,8 +10070,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "DOC-RX-2026-0128",
       "entity_name": "Nairobi Central Care Pharmacy",
       "required_action": "Review digital prescription & submit itemised quotation",
@@ -9629,8 +10089,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:22:01.440Z",
           "details": "Review digital prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411312273-675",
@@ -9646,7 +10115,7 @@
       "recipient_user_id": "qa-doc-user-1",
       "recipient_professional_id": "qa-prof-doc-1",
       "pharmacy_id": "qa-clinic-001",
-      "category": "action_required",
+      "category": "urgent",
       "title": "NEW CLINICAL RESULTS AWAITING REVIEW",
       "message": "Amina Wambui (Patient A) submitted Laboratory Report (PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT) linked to consultation APT-QA-2026-001 and DOC-LAB-2026-0121.",
       "timestamp": "2026-11-23T05:21:52.273Z",
@@ -9658,7 +10127,7 @@
       "notification_type": "clinical_results_submitted",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Dr. Grace Wanjiku",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "DOC-LAB-2026-0121",
       "entity_name": "QA AfyaCare Medical Clinic",
@@ -9677,8 +10146,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:52.273Z",
           "details": "Review patient clinical results & send guidance"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411312182-624",
@@ -9705,7 +10183,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Specialist Practitioner",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1006",
       "entity_name": "QA Karen Cardiology Specialist Hospital",
@@ -9719,8 +10197,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:52.181Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411312160-678",
@@ -9747,7 +10234,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Laboratory / Diagnostic Lead",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1005",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
@@ -9761,8 +10248,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:52.160Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411312116-519",
@@ -9773,7 +10269,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "pharmacy-1791962027266-876",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "Amina Wambui (Patient A) submitted Clinical Rx DOC-RX-2026-0124 (Tracking: TRK-2026-1004) for availability verification & quotation.",
       "timestamp": "2026-11-23T05:21:52.116Z",
@@ -9786,8 +10282,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "DOC-RX-2026-0124",
       "entity_name": "Nairobi Central Care Pharmacy",
       "required_action": "Review digital prescription & submit itemised quotation",
@@ -9805,8 +10301,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:52.116Z",
           "details": "Review digital prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411304511-139",
@@ -9833,7 +10338,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Specialist Practitioner",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1003",
       "entity_name": "QA Karen Cardiology Specialist Hospital",
@@ -9847,8 +10352,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:44.511Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411304493-615",
@@ -9875,7 +10389,7 @@
       "notification_type": "referral_submission_received",
       "workflow_type": "clinical_continuity",
       "primary_owner_role": "Laboratory / Diagnostic Lead",
-      "lifecycle_status": "NEW",
+      "lifecycle_status": "OVERDUE",
       "priority": "urgent",
       "reference_number": "TRK-2026-1002",
       "entity_name": "QA Nairobi Diagnostic Laboratory",
@@ -9889,8 +10403,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:44.493Z",
           "details": "Acknowledge receipt and respond to referral/investigation ticket"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-1795411304442-960",
@@ -9901,7 +10424,7 @@
         "pharmTech"
       ],
       "pharmacy_id": "pharmacy-1791962027266-876",
-      "category": "action_required",
+      "category": "urgent",
       "title": "New Prescription Ticket – Awaiting Response!",
       "message": "Amina Wambui (Patient A) submitted Clinical Rx DOC-RX-2026-0120 (Tracking: TRK-2026-1001) for availability verification & quotation.",
       "timestamp": "2026-11-23T05:21:44.442Z",
@@ -9914,8 +10437,8 @@
       "workflow_type": "prescription_quotation",
       "primary_owner_role": "Pharmacist",
       "escalation_role": "Pharmacy Administrator",
-      "lifecycle_status": "NEW",
-      "priority": "pending_review",
+      "lifecycle_status": "OVERDUE",
+      "priority": "urgent",
       "reference_number": "DOC-RX-2026-0120",
       "entity_name": "Nairobi Central Care Pharmacy",
       "required_action": "Review digital prescription & submit itemised quotation",
@@ -9933,8 +10456,17 @@
           "actor_role": "system",
           "timestamp": "2026-11-23T05:21:44.442Z",
           "details": "Review digital prescription & submit itemised quotation"
+        },
+        {
+          "event": "ESCALATED",
+          "actor_id": "system-sla-monitor",
+          "actor_name": "SLA Escalation Monitor",
+          "actor_role": "system",
+          "timestamp": "2026-11-27T15:03:30.538Z",
+          "details": "SLA window exceeded — escalated to supervisory owner"
         }
-      ]
+      ],
+      "escalation_reason": "SLA window exceeded — escalated to supervisory owner"
     },
     {
       "id": "notif-fac-1794852846846",
@@ -10757,6 +11289,16 @@
   "clinicalRecordShares": [],
   "customerReminders": [],
   "customerNotifications": [
+    {
+      "id": "notif-payok-1795791821320",
+      "customer_id": "user-new-patient",
+      "category": "payment",
+      "title": "Payment Verified & Booking Confirmed (AC-2026-0102)",
+      "message": "Your payment (CONP311525) of KES 2,000 was verified. Receipt: RCT-AC-2026-24027. Consultation with Dr. Grace Wanjiku on 2026-12-18 at 10:00 is CONFIRMED.",
+      "timestamp": "2026-11-27T15:03:41.319Z",
+      "read": false,
+      "reference_id": "APPT-1795665311530-177"
+    },
     {
       "id": "cnotif-g-1795753615354",
       "customer_id": "CUST-2026-5743",
@@ -28947,18 +29489,18 @@
       "payment_method": "personal_mpesa",
       "corporate_covered_kes": 0,
       "customer_copay_kes": 2000,
-      "payment_status": "pending_verification",
+      "payment_status": "paid",
       "payment_reference": "CONP311525",
       "payment_provider": "SasaPay",
       "paybill_number": "756756",
       "paybill_account": "500467",
       "payment_submission_id": "cpay-1795665311530-189",
-      "reservation_expires_at": "2026-11-26T05:55:11.530Z",
-      "status": "pending_payment_verification",
+      "status": "confirmed",
       "reason_notes": "",
       "video_link_history": [],
       "created_at": "2026-11-26T03:55:11.530Z",
-      "updated_at": "2026-11-26T03:55:11.530Z"
+      "updated_at": "2026-11-27T15:03:41.319Z",
+      "payment_receipt_number": "RCT-AC-2026-24027"
     },
     {
       "id": "qa-appt-1",
@@ -29028,7 +29570,7 @@
       "is_locked": false,
       "addenda": [],
       "created_at": "2026-11-26T03:55:11.530Z",
-      "updated_at": "2026-11-26T03:55:11.530Z"
+      "updated_at": "2026-11-27T15:03:41.319Z"
     }
   ],
   "consultationMessages": [
@@ -29041,6 +29583,16 @@
       "sender_name": "QA AfyaCare Medical Clinic",
       "message_text": "Booking AC-2026-0102 received. Payment reference CONP311525 is pending SuperAdmin verification; your slot is temporarily reserved.",
       "sent_at": "2026-11-26T03:55:11.530Z"
+    },
+    {
+      "id": "cmsg-ver-1795791821319",
+      "appointment_id": "APPT-1795665311530-177",
+      "facility_id": "qa-clinic-001",
+      "sender_type": "system",
+      "sender_id": "user-superadmin-prod",
+      "sender_name": "AfyaConnect Billing Verification",
+      "message_text": "Payment reference CONP311525 verified (Receipt: RCT-AC-2026-24027). Consultation AC-2026-0102 is now CONFIRMED.",
+      "sent_at": "2026-11-27T15:03:41.319Z"
     }
   ],
   "corporateClients": [],
@@ -29067,7 +29619,7 @@
       "is_pnd_active": false,
       "status": "active",
       "created_at": "2026-11-16T09:25:38.143Z",
-      "updated_at": "2026-11-17T14:53:57.450Z"
+      "updated_at": "2026-11-27T15:03:39.266Z"
     },
     {
       "id": "WAL-FACILITY-pharmacy-1791962027266-876",
@@ -29086,7 +29638,7 @@
       "is_pnd_active": false,
       "status": "active",
       "created_at": "2026-11-16T09:25:38.273Z",
-      "updated_at": "2026-11-17T14:53:57.451Z"
+      "updated_at": "2026-11-27T15:03:39.640Z"
     },
     {
       "id": "WAL-PLATFORM-klinik_platform",
@@ -29097,15 +29649,15 @@
       "facility_type": "platform",
       "currency": "KES",
       "pending_settlement_kes": 0,
-      "available_balance_kes": 15,
+      "available_balance_kes": 95,
       "disputed_amount_kes": 0,
       "reserved_withdrawal_kes": 0,
-      "total_balance_kes": 15,
-      "withdrawable_balance_kes": 15,
+      "total_balance_kes": 95,
+      "withdrawable_balance_kes": 95,
       "is_pnd_active": false,
       "status": "active",
       "created_at": "2026-11-16T09:25:38.273Z",
-      "updated_at": "2026-11-16T09:26:11.276Z"
+      "updated_at": "2026-11-27T15:03:41.328Z"
     },
     {
       "id": "WAL-FACILITY-qa-lab-001",
@@ -29124,10 +29676,381 @@
       "is_pnd_active": false,
       "status": "active",
       "created_at": "2026-11-26T03:55:11.521Z",
-      "updated_at": "2026-11-26T03:55:11.522Z"
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792052382244-166",
+      "wallet_code": "WLT-FAC-44-166",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792052382244-166",
+      "owner_name": "Test Clinic Pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.975Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792052536325-925",
+      "wallet_code": "WLT-FAC-25-925",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792052536325-925",
+      "owner_name": "Growth Care Pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.975Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792052540522-726",
+      "wallet_code": "WLT-FAC-22-726",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792052540522-726",
+      "owner_name": "Starter Care Pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792052544712-941",
+      "wallet_code": "WLT-FAC-12-941",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792052544712-941",
+      "owner_name": "Pro Care Pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792052601229-290",
+      "wallet_code": "WLT-FAC-29-290",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792052601229-290",
+      "owner_name": "Nairobi Apex Chemist",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792309783765-804",
+      "wallet_code": "WLT-FAC-65-804",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792309783765-804",
+      "owner_name": "Nairobi Highland Chemist",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792310337303-173",
+      "wallet_code": "WLT-FAC-03-173",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792310337303-173",
+      "owner_name": "acacia pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792311297854-704",
+      "wallet_code": "WLT-FAC-54-704",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792311297854-704",
+      "owner_name": "Goodlife Chemist 432",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792311660432-792",
+      "wallet_code": "WLT-FAC-32-792",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792311660432-792",
+      "owner_name": "Savannah Pharmacy Westlands",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792665874298-256",
+      "wallet_code": "WLT-FAC-98-256",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792665874298-256",
+      "owner_name": "Greenspan Care Pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1792746746008-932",
+      "wallet_code": "WLT-FAC-08-932",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1792746746008-932",
+      "owner_name": "Nature pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-centre-1794852846821-458",
+      "wallet_code": "WLT-FAC-21-458",
+      "owner_type": "facility",
+      "owner_id": "centre-1794852846821-458",
+      "owner_name": "QA Individual Practice",
+      "facility_type": "professional_centre",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-centre-1794852846846-106",
+      "wallet_code": "WLT-FAC-46-106",
+      "owner_type": "facility",
+      "owner_id": "centre-1794852846846-106",
+      "owner_name": "QA Multi Wellness Centre",
+      "facility_type": "professional_centre",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-pharmacy-1794852846871-547",
+      "wallet_code": "WLT-FAC-71-547",
+      "owner_type": "facility",
+      "owner_id": "pharmacy-1794852846871-547",
+      "owner_name": "QA Pharmacy",
+      "facility_type": "pharmacy",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-qa-clinic-001",
+      "wallet_code": "WLT-FAC-IC-001",
+      "owner_type": "facility",
+      "owner_id": "qa-clinic-001",
+      "owner_name": "QA AfyaCare Medical Clinic",
+      "facility_type": "professional_centre",
+      "currency": "KES",
+      "pending_settlement_kes": 1920,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 1920,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:41.328Z"
+    },
+    {
+      "id": "WAL-FACILITY-qa-spec-001",
+      "wallet_code": "WLT-FAC-EC-001",
+      "owner_type": "facility",
+      "owner_id": "qa-spec-001",
+      "owner_name": "QA Karen Cardiology Specialist Hospital",
+      "facility_type": "professional_centre",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
+    },
+    {
+      "id": "WAL-FACILITY-centre-1795581070334-268",
+      "wallet_code": "WLT-FAC-34-268",
+      "owner_type": "facility",
+      "owner_id": "centre-1795581070334-268",
+      "owner_name": "QA Pona Verify Clinic",
+      "facility_type": "professional_centre",
+      "currency": "KES",
+      "pending_settlement_kes": 0,
+      "available_balance_kes": 0,
+      "disputed_amount_kes": 0,
+      "reserved_withdrawal_kes": 0,
+      "total_balance_kes": 0,
+      "withdrawable_balance_kes": 0,
+      "is_pnd_active": false,
+      "status": "active",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:39.266Z"
     }
   ],
   "walletLedgerEntries": [
+    {
+      "id": "LEDG-1795791821328-3635",
+      "entry_ref": "ALLOC-1795791821328-5803-CR-16",
+      "transaction_group_id": "ALLOC-1795791821328-5803",
+      "wallet_id": "WAL-PLATFORM-klinik_platform",
+      "owner_type": "platform",
+      "owner_id": "klinik_platform",
+      "owner_name": "AfyaConnect Platform Treasury (Klinik Telehealth)",
+      "bucket": "platform_revenue",
+      "entry_type": "credit",
+      "amount_kes": 80,
+      "balance_after_kes": 95,
+      "category": "platform_commission",
+      "source_type": "consultation_appointment",
+      "source_id": "APPT-1795665311530-177",
+      "external_reference": "CONP311525",
+      "narration": "AfyaConnect 4% platform commission from QA AfyaCare Medical Clinic (APPT-1795665311530-177)",
+      "created_by_id": "system",
+      "created_by_role": "system",
+      "created_at": "2026-11-27T15:03:41.328Z"
+    },
+    {
+      "id": "LEDG-1795791821328-4200",
+      "entry_ref": "ALLOC-1795791821328-5803-CR-15",
+      "transaction_group_id": "ALLOC-1795791821328-5803",
+      "wallet_id": "WAL-FACILITY-qa-clinic-001",
+      "owner_type": "facility",
+      "owner_id": "qa-clinic-001",
+      "owner_name": "QA AfyaCare Medical Clinic",
+      "bucket": "pending_settlement",
+      "entry_type": "credit",
+      "amount_kes": 1920,
+      "balance_after_kes": 1920,
+      "category": "customer_payment_allocation",
+      "source_type": "consultation_appointment",
+      "source_id": "APPT-1795665311530-177",
+      "external_reference": "CONP311525",
+      "narration": "Verified consultation AC-2026-0102 fee (RCT-AC-2026-24027)",
+      "created_by_id": "system",
+      "created_by_role": "system",
+      "metadata": {
+        "gross_kes": 2000,
+        "platform_fee_kes": 80,
+        "delivery_fee_kes": 0,
+        "commission_pct": 4
+      },
+      "created_at": "2026-11-27T15:03:41.328Z"
+    },
     {
       "id": "LEDG-1794927237450-7870",
       "entry_ref": "REL24H-1794927237450-4175-CR-14",
@@ -29430,6 +30353,29 @@
   "walletHolds": [],
   "settlementTransactions": [
     {
+      "id": "SETTLE-1795791821328-2719",
+      "settlement_ref": "STL-821328-78",
+      "wallet_id": "WAL-FACILITY-qa-clinic-001",
+      "owner_type": "facility",
+      "owner_id": "qa-clinic-001",
+      "owner_name": "QA AfyaCare Medical Clinic",
+      "source_payment_id": "cpay-1795665311530-189",
+      "source_type": "consultation_appointment",
+      "source_id": "APPT-1795665311530-177",
+      "gross_amount_kes": 2000,
+      "platform_fee_kes": 80,
+      "rider_share_kes": 0,
+      "net_wallet_credit_kes": 1920,
+      "holding_hours": 24,
+      "hold_started_at": "2026-11-27T15:03:41.328Z",
+      "release_eligible_at": "2026-11-28T15:03:41.328Z",
+      "status": "pending_settlement",
+      "dispute_hold_kes": 0,
+      "retry_count": 0,
+      "created_at": "2026-11-27T15:03:41.328Z",
+      "updated_at": "2026-11-27T15:03:41.328Z"
+    },
+    {
       "id": "SETTLE-1794821171277-3570",
       "settlement_ref": "STL-171277-94",
       "wallet_id": "WAL-FACILITY-pharmacy-1791962027266-876",
@@ -29588,6 +30534,499 @@
       "updated_by_name": "AfyaConnect Finance Policy",
       "created_at": "2026-11-26T03:55:11.522Z",
       "updated_at": "2026-11-26T03:55:11.522Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792052382244-166",
+      "facility_id": "pharmacy-1792052382244-166",
+      "facility_name": "Test Clinic Pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-44-166",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.975Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.975Z",
+      "updated_at": "2026-11-27T15:03:38.975Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792052536325-925",
+      "facility_id": "pharmacy-1792052536325-925",
+      "facility_name": "Growth Care Pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-25-925",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.975Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.975Z",
+      "updated_at": "2026-11-27T15:03:38.975Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792052540522-726",
+      "facility_id": "pharmacy-1792052540522-726",
+      "facility_name": "Starter Care Pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-22-726",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792052544712-941",
+      "facility_id": "pharmacy-1792052544712-941",
+      "facility_name": "Pro Care Pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-12-941",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792052601229-290",
+      "facility_id": "pharmacy-1792052601229-290",
+      "facility_name": "Nairobi Apex Chemist",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-29-290",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792309783765-804",
+      "facility_id": "pharmacy-1792309783765-804",
+      "facility_name": "Nairobi Highland Chemist",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-65-804",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792310337303-173",
+      "facility_id": "pharmacy-1792310337303-173",
+      "facility_name": "acacia pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-03-173",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792311297854-704",
+      "facility_id": "pharmacy-1792311297854-704",
+      "facility_name": "Goodlife Chemist 432",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-54-704",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792311660432-792",
+      "facility_id": "pharmacy-1792311660432-792",
+      "facility_name": "Savannah Pharmacy Westlands",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-32-792",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792665874298-256",
+      "facility_id": "pharmacy-1792665874298-256",
+      "facility_name": "Greenspan Care Pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-98-256",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1792746746008-932",
+      "facility_id": "pharmacy-1792746746008-932",
+      "facility_name": "Nature pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-08-932",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-centre-1794852846821-458",
+      "facility_id": "centre-1794852846821-458",
+      "facility_name": "QA Individual Practice",
+      "facility_type": "professional_centre",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-21-458",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-centre-1794852846846-106",
+      "facility_id": "centre-1794852846846-106",
+      "facility_name": "QA Multi Wellness Centre",
+      "facility_type": "professional_centre",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-46-106",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-pharmacy-1794852846871-547",
+      "facility_id": "pharmacy-1794852846871-547",
+      "facility_name": "QA Pharmacy",
+      "facility_type": "pharmacy",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-71-547",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-qa-clinic-001",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "facility_type": "professional_centre",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-IC-001",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-qa-spec-001",
+      "facility_id": "qa-spec-001",
+      "facility_name": "QA Karen Cardiology Specialist Hospital",
+      "facility_type": "professional_centre",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-EC-001",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
+    },
+    {
+      "id": "FBP-centre-1795581070334-268",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "facility_type": "professional_centre",
+      "corporate_billing_enabled": true,
+      "corporate_agreement_ref": "AGR-34-268",
+      "fee_structure": "percentage",
+      "corporate_commission_pct": 5,
+      "corporate_fixed_fee_kes": 0,
+      "monthly_subscription_fee_kes": 0,
+      "customer_order_commission_pct": 5,
+      "consultation_commission_pct": 10,
+      "billing_frequency": "monthly",
+      "invoice_due_days": 14,
+      "credit_limit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "pnd_trigger_threshold_kes": 0,
+      "auto_pnd_on_breach": true,
+      "auto_lift_pnd_on_clearance": true,
+      "partial_debt_recovery_pct": 100,
+      "version_no": 1,
+      "effective_from": "2026-11-27T15:03:38.976Z",
+      "updated_by_id": "system",
+      "updated_by_name": "AfyaConnect Finance Policy",
+      "created_at": "2026-11-27T15:03:38.976Z",
+      "updated_at": "2026-11-27T15:03:38.976Z"
     }
   ],
   "platformFeeRuleHistory": [],
@@ -29603,7 +31042,7 @@
       "grace_period_days": 7,
       "overdraft_allowed": false,
       "credit_status": "in_good_standing",
-      "updated_at": "2026-11-17T14:53:57.451Z"
+      "updated_at": "2026-11-27T15:03:39.640Z"
     },
     {
       "id": "FCRED-qa-lab-001",
@@ -29616,7 +31055,228 @@
       "grace_period_days": 7,
       "overdraft_allowed": false,
       "credit_status": "in_good_standing",
-      "updated_at": "2026-11-26T03:55:11.522Z"
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792052382244-166",
+      "facility_id": "pharmacy-1792052382244-166",
+      "facility_name": "Test Clinic Pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792052536325-925",
+      "facility_id": "pharmacy-1792052536325-925",
+      "facility_name": "Growth Care Pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792052540522-726",
+      "facility_id": "pharmacy-1792052540522-726",
+      "facility_name": "Starter Care Pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792052544712-941",
+      "facility_id": "pharmacy-1792052544712-941",
+      "facility_name": "Pro Care Pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792052601229-290",
+      "facility_id": "pharmacy-1792052601229-290",
+      "facility_name": "Nairobi Apex Chemist",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792309783765-804",
+      "facility_id": "pharmacy-1792309783765-804",
+      "facility_name": "Nairobi Highland Chemist",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792310337303-173",
+      "facility_id": "pharmacy-1792310337303-173",
+      "facility_name": "acacia pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792311297854-704",
+      "facility_id": "pharmacy-1792311297854-704",
+      "facility_name": "Goodlife Chemist 432",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792311660432-792",
+      "facility_id": "pharmacy-1792311660432-792",
+      "facility_name": "Savannah Pharmacy Westlands",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792665874298-256",
+      "facility_id": "pharmacy-1792665874298-256",
+      "facility_name": "Greenspan Care Pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1792746746008-932",
+      "facility_id": "pharmacy-1792746746008-932",
+      "facility_name": "Nature pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-centre-1794852846821-458",
+      "facility_id": "centre-1794852846821-458",
+      "facility_name": "QA Individual Practice",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-centre-1794852846846-106",
+      "facility_id": "centre-1794852846846-106",
+      "facility_name": "QA Multi Wellness Centre",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-pharmacy-1794852846871-547",
+      "facility_id": "pharmacy-1794852846871-547",
+      "facility_name": "QA Pharmacy",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-qa-clinic-001",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-qa-spec-001",
+      "facility_id": "qa-spec-001",
+      "facility_name": "QA Karen Cardiology Specialist Hospital",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
+    },
+    {
+      "id": "FCRED-centre-1795581070334-268",
+      "facility_id": "centre-1795581070334-268",
+      "facility_name": "QA Pona Verify Clinic",
+      "approved_credit_limit_kes": 50000,
+      "current_debt_kes": 0,
+      "overdue_debt_kes": 0,
+      "available_credit_kes": 50000,
+      "grace_period_days": 7,
+      "overdraft_allowed": false,
+      "credit_status": "in_good_standing",
+      "updated_at": "2026-11-27T15:03:39.205Z"
     }
   ],
   "facilityDebtLedger": [],
@@ -29626,6 +31286,19 @@
   "facilityAccountRestrictions": [],
   "financialReconciliationItems": [],
   "financeAuditLogs": [
+    {
+      "id": "FAUDIT-1795791821328-4809",
+      "event_type": "PAYMENT_ALLOCATED_TO_PENDING_SETTLEMENT",
+      "actor_id": "system",
+      "actor_name": "Payment Gateway Allocator",
+      "actor_role": "system",
+      "facility_id": "qa-clinic-001",
+      "entity_type": "settlement_transaction",
+      "entity_id": "SETTLE-1795791821328-2719",
+      "summary": "Allocated KES 2000 -> Facility Pending: KES 1920, Platform Fee: KES 80, Delivery Reserved: KES 0.",
+      "ip_address": "127.0.0.1",
+      "created_at": "2026-11-27T15:03:41.328Z"
+    },
     {
       "id": "FAUDIT-1794821171277-6464",
       "event_type": "PAYMENT_ALLOCATED_TO_PENDING_SETTLEMENT",
@@ -30908,7 +32581,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T14:19:43.247Z"
+      "updated_at": "2026-11-27T15:04:29.795Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -30966,7 +32639,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T14:19:43.247Z"
+      "updated_at": "2026-11-27T15:04:29.795Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -31024,7 +32697,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T14:19:43.247Z"
+      "updated_at": "2026-11-27T15:04:29.795Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -31082,7 +32755,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T14:19:43.247Z"
+      "updated_at": "2026-11-27T15:04:29.795Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -31140,7 +32813,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T14:19:43.247Z"
+      "updated_at": "2026-11-27T15:04:29.795Z"
     },
     {
       "facility_id": "centre-1795581070334-268",
@@ -31198,7 +32871,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T14:19:43.247Z"
+      "updated_at": "2026-11-27T15:04:29.795Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -31288,7 +32961,21 @@
     "updated_by_name": "AfyaConnect Commercial Policy",
     "updated_at": "2026-01-01T00:00:00.000Z"
   },
-  "marketplaceFeeAudits": [],
+  "marketplaceFeeAudits": [
+    {
+      "id": "mpfee-1795791821327-798",
+      "appointment_id": "APPT-1795665311530-177",
+      "facility_id": "qa-clinic-001",
+      "facility_name": "QA AfyaCare Medical Clinic",
+      "booking_source": "afyaconnect_marketplace",
+      "gross_amount_kes": 2000,
+      "fee_pct_applied": 4,
+      "platform_fee_kes": 80,
+      "net_facility_kes": 1920,
+      "gateway_note": "AfyaConnect charges 3%–5% (default 4%) only on bookings acquired via the AfyaConnect Customer Marketplace. Independent clinic bookings remain 0% platform commission unless explicitly contracted; standard payment gateway charges are itemized separately.",
+      "created_at": "2026-11-27T15:03:41.328Z"
+    }
+  ],
   "centreRoleDefinitions": [
     {
       "id": "role-def-centre-owner",
@@ -33881,7 +35568,7 @@
       "amount_kes": 2000,
       "transaction_date": "2026-11-26",
       "transaction_time": "03:55",
-      "status": "PENDING_VERIFICATION",
+      "status": "VERIFIED",
       "verification_mode": "manual",
       "internal_notes": [],
       "audit_trail": [
@@ -33892,10 +35579,22 @@
           "actor_role": "patient",
           "details": "Submitted personal_mpesa ref CONP311525 for KES 2,000. Slot reserved until 2026-11-26T05:55:11.530Z.",
           "timestamp": "2026-11-26T03:55:11.530Z"
+        },
+        {
+          "action": "PAYMENT_VERIFIED",
+          "actor_id": "user-superadmin-prod",
+          "actor_name": "Platform SuperAdmin",
+          "actor_role": "superadmin",
+          "details": "Verified payment ref CONP311525. Receipt RCT-AC-2026-24027 issued. Note: Verified by SuperAdmin",
+          "timestamp": "2026-11-27T15:03:41.319Z"
         }
       ],
       "submitted_at": "2026-11-26T03:55:11.530Z",
-      "updated_at": "2026-11-26T03:55:11.530Z"
+      "updated_at": "2026-11-27T15:03:41.319Z",
+      "receipt_number": "RCT-AC-2026-24027",
+      "reviewed_by_id": "user-superadmin-prod",
+      "reviewed_by_name": "Platform SuperAdmin",
+      "reviewed_at": "2026-11-27T15:03:41.319Z"
     }
   ],
   "suspiciousPaymentFlags": [],
