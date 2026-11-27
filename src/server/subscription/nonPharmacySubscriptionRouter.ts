@@ -470,7 +470,8 @@ nonPharmacySubscriptionRouter.post('/api/non-pharmacy-subscriptions/superadmin/p
     included_branches: Math.max(1, Number(body.included_branches || 1)),
     extra_practitioner_fee_kes: Number(body.extra_practitioner_fee_kes ?? 500),
     extra_branch_fee_kes: Number(body.extra_branch_fee_kes ?? 1000),
-    trial_days_default: Math.max(0, Number(body.trial_days_default ?? 14)),
+    trial_days_default:
+      cleanCode === 'individual_professional' ? Math.max(0, Number(body.trial_days_default ?? 14)) : 0,
     grace_period_days_default: Math.max(0, Number(body.grace_period_days_default ?? 7)),
     sms_monthly_credits: Number(body.sms_monthly_credits || 100),
     whatsapp_monthly_credits: Number(body.whatsapp_monthly_credits || 100),
@@ -539,11 +540,24 @@ nonPharmacySubscriptionRouter.patch(
       'sort_order',
     ] as const;
 
+    if (
+      req.body.trial_days_default !== undefined &&
+      plan.code !== 'individual_professional' &&
+      Number(req.body.trial_days_default) > 0
+    ) {
+      return res.status(400).json({
+        error: 'Free trial applies only to the Individual Professional plan.',
+      });
+    }
+
     updatable.forEach((k) => {
       if (req.body[k] !== undefined) {
         (plan as any)[k] = req.body[k];
       }
     });
+    if (plan.code !== 'individual_professional') {
+      plan.trial_days_default = 0;
+    }
     plan.updated_at = new Date().toISOString();
 
     // Grandfathering Rule: existing active subscribers retain their grandfathered_snapshot terms until next renewal or explicit migration!

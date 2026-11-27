@@ -95,7 +95,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
 
   // Facility Action Modals (Trial / Migrate & Override / Suspend)
   const [trialTarget, setTrialTarget] = useState<FacilitySubscription | null>(null);
-  const [trialDraft, setTrialDraft] = useState({ plan_code: 'professional_centre', trial_days: '14' });
+  const [trialDraft, setTrialDraft] = useState({ plan_code: 'individual_professional', trial_days: '14' });
 
   const [migrateTarget, setMigrateTarget] = useState<FacilitySubscription | null>(null);
   const [migrateDraft, setMigrateDraft] = useState({
@@ -639,7 +639,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                     <p>Extra practitioner: KES {plan.extra_practitioner_fee_kes.toLocaleString()}/mo</p>
                     <p>Extra branch: KES {plan.extra_branch_fee_kes.toLocaleString()}/mo</p>
                     <p>
-                      Trial: {plan.trial_days_default}d · Grace: {plan.grace_period_days_default}d
+                      Trial:{' '}
+                      {plan.code === 'individual_professional' ? `${plan.trial_days_default}d` : 'Not Eligible'} · Grace:{' '}
+                      {plan.grace_period_days_default}d
                     </p>
                   </div>
 
@@ -889,16 +891,18 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex flex-wrap justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTrialTarget(sub);
-                                setTrialDraft({ plan_code: sub.plan_code, trial_days: '14' });
-                              }}
-                              className="px-2.5 py-1 border border-slate-300 rounded-md font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              Trial
-                            </button>
+                            {sub.plan_code === 'individual_professional' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTrialTarget(sub);
+                                  setTrialDraft({ plan_code: 'individual_professional', trial_days: '14' });
+                                }}
+                                className="px-2.5 py-1 border border-slate-300 rounded-md font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                Trial
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1474,10 +1478,14 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                   <input
                     type="number"
                     min="0"
-                    value={planDraft.trial_days_default ?? 14}
+                    disabled={editingPlan?.code !== 'individual_professional'}
+                    value={editingPlan?.code === 'individual_professional' ? (planDraft.trial_days_default ?? 14) : 0}
                     onChange={(e) => setPlanDraft({ ...planDraft, trial_days_default: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums disabled:bg-slate-100 disabled:text-slate-500"
                   />
+                  {editingPlan?.code !== 'individual_professional' && (
+                    <p className="text-[10px] text-slate-500 mt-1">Free trial applies only to the Individual plan.</p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Grace Period Days</label>
@@ -1723,12 +1731,17 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                   onChange={(e) => setTrialDraft({ ...trialDraft, plan_code: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
-                  {plans.map((p) => (
-                    <option key={p.code} value={p.code}>
-                      {p.name}
-                    </option>
-                  ))}
+                  {plans
+                    .filter((p) => p.code === 'individual_professional')
+                    .map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.name}
+                      </option>
+                    ))}
                 </select>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Free trial applies exclusively to the Individual Professional plan.
+                </p>
               </div>
               <div>
                 <label className="block font-semibold mb-1">Trial Duration (Days)</label>

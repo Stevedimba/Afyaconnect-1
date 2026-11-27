@@ -74,6 +74,17 @@ export class ProfessionalSubscriptionEngine {
     const db = storageManager.getState();
     if (!db.nonPharmacySubscriptionPlans || db.nonPharmacySubscriptionPlans.length === 0) {
       db.nonPharmacySubscriptionPlans = JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_PLANS));
+    } else {
+      // Enforce policy: free trial applies exclusively to the Individual Professional plan
+      db.nonPharmacySubscriptionPlans.forEach((plan) => {
+        if (plan.code === 'individual_professional') {
+          if (!plan.trial_days_default || plan.trial_days_default <= 0) {
+            plan.trial_days_default = 14;
+          }
+        } else if (plan.trial_days_default !== 0) {
+          plan.trial_days_default = 0;
+        }
+      });
     }
     if (!db.nonPharmacySubscriptionFeatures || db.nonPharmacySubscriptionFeatures.length === 0) {
       db.nonPharmacySubscriptionFeatures = JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_FEATURES));
@@ -387,8 +398,13 @@ export class ProfessionalSubscriptionEngine {
     }
 
     const pricing = this.computeCyclePrice(plan, cycle);
-    const trialDays = params.trial_days || plan.trial_days_default || 14;
     const isTrial = Boolean(params.start_free_trial);
+    if (isTrial && plan.code !== 'individual_professional') {
+      throw new Error(
+        'FREE_TRIAL_INDIVIDUAL_PLAN_ONLY: Free trial is only available for the Individual Professional plan.'
+      );
+    }
+    const trialDays = params.trial_days || plan.trial_days_default || 14;
     const periodDays = isTrial ? trialDays : cycleDurationDays(cycle);
     const renewalIso = addDaysIso(now, periodDays);
     const graceDays = plan.grace_period_days_default || 7;
@@ -1753,7 +1769,12 @@ export class ProfessionalSubscriptionEngine {
       throw new Error('Non-pharmacy facility not found.');
     }
 
-    const plan = this.getPlanByCodeOrId(params.plan_code || sub?.plan_code || 'professional_centre');
+    const plan = this.getPlanByCodeOrId(params.plan_code || sub?.plan_code || 'individual_professional');
+    if (plan.code !== 'individual_professional') {
+      throw new Error(
+        'FREE_TRIAL_INDIVIDUAL_PLAN_ONLY: Free trial is only available for the Individual Professional plan.'
+      );
+    }
     const days = Math.max(1, Math.min(90, Number(params.trial_days) || 14));
     const now = nowIso();
     const trialEnds = addDaysIso(now, days);

@@ -439,6 +439,24 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     );
   }, [facilityType, nonPharmacyPlans, selectedPlan, practiceMode]);
 
+  const isIndividualTrialEligible = Boolean(
+    facilityType === 'professional_centre' &&
+      currentNonPharmacyPlan?.code === 'individual_professional' &&
+      Number(currentNonPharmacyPlan.trial_days_default || 0) > 0
+  );
+
+  const effectiveFreeTrial = isIndividualTrialEligible && startFreeTrial;
+
+  useEffect(() => {
+    if (!isIndividualTrialEligible) {
+      if (startFreeTrial) setStartFreeTrial(false);
+      if (paymentReference.startsWith('TRIAL-')) {
+        setPaymentReference('');
+        setPaymentStatus('pending');
+      }
+    }
+  }, [isIndividualTrialEligible, startFreeTrial, paymentReference]);
+
   // Current package from SuperAdmin profile
   const currentPackage: PackageDefinition | undefined = React.useMemo(() => {
     if (!superadminPackages) return undefined;
@@ -452,7 +470,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   // Dynamic price from SuperAdmin profile (monthly, quarterly, or annual)
   const currentPrice: number = React.useMemo(() => {
     if (facilityType === 'professional_centre' && currentNonPharmacyPlan) {
-      if (startFreeTrial) return 0;
+      if (effectiveFreeTrial) return 0;
       const raw =
         billingCycle === 'annual'
           ? currentNonPharmacyPlan.annual_price_kes
@@ -470,7 +488,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
     // Baseline fallback
     return billingCycle === 'annual' ? 35000 : 3500;
-  }, [facilityType, currentNonPharmacyPlan, startFreeTrial, currentPackage, billingCycle]);
+  }, [facilityType, currentNonPharmacyPlan, effectiveFreeTrial, currentPackage, billingCycle]);
 
   const selectedCategory: ProfessionalCategory | undefined = React.useMemo(() => {
     return (
@@ -1071,7 +1089,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
     }
 
     if (targetStep > 5) {
-      if (facilityType === 'professional_centre' && startFreeTrial) {
+      if (effectiveFreeTrial) {
         return true;
       }
       if (paymentMethod === 'card') {
@@ -1092,7 +1110,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
   const handleNext = () => {
     if (step === 5) {
-      if (facilityType === 'professional_centre' && startFreeTrial) {
+      if (effectiveFreeTrial) {
         setPaymentStatus('completed');
         setPaymentReference(`TRIAL-${Date.now().toString().slice(-6)}`);
         prefillSchedule3Fields();
@@ -1173,7 +1191,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         superintendent_reg_number: superintendentRegNumber.trim(),
         subscription_plan: selectedPlan,
         subscription_plan_code: facilityType === 'professional_centre' ? selectedPlan : undefined,
-        start_free_trial: facilityType === 'professional_centre' ? startFreeTrial : false,
+        start_free_trial: effectiveFreeTrial,
         billing_cycle: billingCycle,
         admin_name: adminName.trim(),
         admin_email: adminEmail.trim().toLowerCase(),
@@ -1197,7 +1215,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             acknowledges_privacy_and_dpa: agreeOdpcPrivacy,
           },
         },
-        payment: startFreeTrial && facilityType === 'professional_centre'
+        payment: effectiveFreeTrial
           ? {
               reference: paymentReference || `TRIAL-${Date.now().toString().slice(-6)}`,
               method: 'mpesa',
@@ -2839,7 +2857,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     })}
                   </div>
 
-                  {currentNonPharmacyPlan && currentNonPharmacyPlan.trial_days_default > 0 && (
+                  {isIndividualTrialEligible && currentNonPharmacyPlan ? (
                     <label className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-start gap-2.5 cursor-pointer text-xs text-slate-800">
                       <input
                         type="checkbox"
@@ -2856,7 +2874,11 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         </p>
                       </div>
                     </label>
-                  )}
+                  ) : currentNonPharmacyPlan ? (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+                      <span className="font-semibold text-slate-800">Upfront activation payment required:</span> Free trial applies exclusively to the <span className="font-semibold text-slate-800">Individual Professional</span> plan.
+                    </div>
+                  ) : null}
                 </div>
               ) : loadingPackages && !superadminPackages ? (
                 <div className="py-12 text-center space-y-2 bg-slate-50 rounded-xl border border-slate-200">
@@ -3258,13 +3280,13 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <CreditCard className="w-5 h-5 text-emerald-600" />
                     <span>
-                      {facilityType === 'professional_centre' && startFreeTrial
+                      {effectiveFreeTrial
                         ? `Step 5: ${currentNonPharmacyPlan?.trial_days_default || 14}-Day Free Trial Activation`
                         : 'Step 5: Mandatory Activation Subscription Payment'}
                     </span>
                   </h3>
                   <p className="text-slate-500 text-xs mt-0.5">
-                    {facilityType === 'professional_centre' && startFreeTrial
+                    {effectiveFreeTrial
                       ? 'Your trial activates upon SuperAdmin KYC review with zero upfront charge.'
                       : facilityType === 'professional_centre'
                         ? 'Payment must be completed and verified before your Professional Centre profile becomes active.'
@@ -3280,10 +3302,10 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                 </div>
               </div>
 
-              {facilityType === 'professional_centre' && startFreeTrial && (
+              {effectiveFreeTrial && (
                 <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-1.5">
                   <p className="font-bold">
-                    Free Trial Selected: {currentNonPharmacyPlan?.name || 'Professional Centre'} ({currentNonPharmacyPlan?.trial_days_default || 14} days)
+                    Free Trial Selected: {currentNonPharmacyPlan?.name || 'Individual Professional'} ({currentNonPharmacyPlan?.trial_days_default || 14} days)
                   </p>
                   <p>
                     Click <strong>Continue</strong> below to review your compliance acknowledgments and submit your application for SuperAdmin approval.
@@ -3292,7 +3314,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
               )}
 
               {/* Payment Method Selector */}
-              {!(facilityType === 'professional_centre' && startFreeTrial) && (
+              {!effectiveFreeTrial && (
                 <>
               <div className="grid grid-cols-3 gap-3">
                 <button
@@ -3753,7 +3775,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   <div className="font-bold text-emerald-950 flex items-center gap-1.5">
                     <CreditCard className="w-4 h-4 text-emerald-700" />
                     <span>
-                      {facilityType === 'professional_centre' && startFreeTrial
+                      {effectiveFreeTrial
                         ? `${currentNonPharmacyPlan?.trial_days_default || 14}-Day Free Trial Enrollment`
                         : 'Activation Payment Reference Submitted'}
                     </span>
@@ -3762,17 +3784,17 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     <div><strong>Amount Due Now:</strong> KES {currentPrice.toLocaleString()}</div>
                     <div>
                       <strong>Method:</strong>{' '}
-                      {facilityType === 'professional_centre' && startFreeTrial
+                      {effectiveFreeTrial
                         ? 'FREE TRIAL'
                         : paymentMethod.toUpperCase()}
                     </div>
-                    {!(facilityType === 'professional_centre' && startFreeTrial) && (
+                    {!effectiveFreeTrial && (
                       <div><strong>Receipt / Reference:</strong> <span className="font-mono">{paymentReference || 'Pending Verification'}</span></div>
                     )}
                     <div>
                       <strong>Status:</strong>{' '}
                       <span className="font-bold text-emerald-800">
-                        {facilityType === 'professional_centre' && startFreeTrial
+                        {effectiveFreeTrial
                           ? 'FREE TRIAL (PENDING KYC APPROVAL)'
                           : 'PENDING SUPERADMIN VERIFICATION'}
                       </span>

@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-27T04:29:50.306Z",
+  "last_updated_at": "2026-11-27T14:21:07.806Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2309,6 +2309,219 @@
         "klinik_countersignature": "Klinik Telehealth Limited (AfyaConnect Automated Execution Ledger)",
         "integrity_hash": "7aa0d8d7434fc717f10a9d8fb46e54b478e2863e1b616d56dd68d0a4e6221233"
       }
+    },
+    {
+      "id": "centre-1795789267776-123",
+      "pharmacy_code": "AFPC-470",
+      "facility_type": "professional_centre",
+      "practice_mode": "individual",
+      "licensing_body": "KMPDC / Regulatory Council",
+      "name": "Test Clinic individual_professional 1795789267773",
+      "registration_number": "AFPC/2026/8072",
+      "phone": "+254712345678",
+      "email": "test-individual_professional-1795789267773@example.com",
+      "address": "Medical Plaza",
+      "county": "Nairobi County",
+      "delivery_radius_km": 0,
+      "is_24_hours": false,
+      "delivery_available": false,
+      "delivery_fee": 0,
+      "status": "pending_approval",
+      "approval_status": "pending_approval",
+      "pasted_payment_confirmation": "FREE_TRIAL",
+      "subscription_plan": "individual_professional",
+      "communication_profile_type": "PHARMACY_STANDARD",
+      "superintendent_name": "Dr. Test Admin",
+      "superintendent_reg_number": "PENDING",
+      "administrator_name": "Dr. Test Admin",
+      "administrator_email": "admin-individual_professional-1795789267773@example.com",
+      "administrator_phone": "+254712345678",
+      "clinical_director_name": "Dr. Test Admin",
+      "clinical_director_reg_number": "PENDING",
+      "clinical_director_licensing_body": "KMPDC",
+      "clinical_director_email": "admin-individual_professional-1795789267773@example.com",
+      "clinical_director_phone": "+254712345678",
+      "kyc_status": "pending",
+      "kyc_documents": {
+        "ppb_license": {
+          "id": "kyc-ppb_license-1795789267776",
+          "name": "PPB LICENSE",
+          "doc_type": "ppb_license",
+          "file_name": "license.pdf",
+          "file_size_kb": 120,
+          "uploaded_at": "2026-11-27T14:21:07.776Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795789267776-123/kyc/ppb_license/download",
+          "mime_type": "application/pdf"
+        },
+        "superintendent_license": {
+          "id": "kyc-superintendent_license-1795789267776",
+          "name": "SUPERINTENDENT LICENSE",
+          "doc_type": "superintendent_license",
+          "file_name": "prac.pdf",
+          "file_size_kb": 120,
+          "uploaded_at": "2026-11-27T14:21:07.776Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795789267776-123/kyc/superintendent_license/download",
+          "mime_type": "application/pdf"
+        },
+        "incorporation_cert": {
+          "id": "kyc-incorporation_cert-1795789267776",
+          "name": "INCORPORATION CERT",
+          "doc_type": "incorporation_cert",
+          "file_name": "inc.pdf",
+          "file_size_kb": 120,
+          "uploaded_at": "2026-11-27T14:21:07.776Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795789267776-123/kyc/incorporation_cert/download",
+          "mime_type": "application/pdf"
+        },
+        "kra_pin": {
+          "id": "kyc-kra_pin-1795789267776",
+          "name": "KRA PIN",
+          "doc_type": "kra_pin",
+          "file_name": "kra.pdf",
+          "file_size_kb": 120,
+          "uploaded_at": "2026-11-27T14:21:07.776Z",
+          "status": "pending",
+          "document_url": "/api/pharmacies/centre-1795789267776-123/kyc/kra_pin/download",
+          "mime_type": "application/pdf"
+        }
+      },
+      "payment_record": {
+        "payment_id": "pay-1795789267776-948",
+        "reference": "TRIAL-123456",
+        "method": "mpesa",
+        "phone_number": "+254712345678",
+        "amount_kes": 0,
+        "plan": "individual_professional",
+        "billing_cycle": "monthly",
+        "status": "submitted_for_review",
+        "confirmation_notes": "FREE_TRIAL",
+        "pasted_confirmation_raw": "FREE_TRIAL",
+        "paid_at": "2026-11-27T14:21:07.776Z"
+      },
+      "consultation_config": {
+        "physical_enabled": true,
+        "phone_enabled": true,
+        "video_enabled": true,
+        "chat_enabled": true,
+        "operating_days": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "start_time": "08:00",
+        "end_time": "18:00",
+        "default_slot_duration_minutes": 30,
+        "slot_interval_minutes": 30,
+        "reschedule_window_hours": 6,
+        "cancellation_window_hours": 12,
+        "reschedule_policy": "Patients may reschedule at least 6 hours prior to appointment time.",
+        "cancellation_policy": "Cancellations permitted up to 12 hours before consultation start.",
+        "break_periods": [],
+        "public_holidays": [],
+        "temporary_closures": [],
+        "max_appointments_per_day": 24,
+        "min_booking_notice_hours": 0,
+        "max_advance_booking_days": 90,
+        "payment_reservation_ttl_minutes": 120,
+        "video_provider": "Practitioner Managed (Teams / Meet / Zoom)",
+        "phone_telephony_mode": "rp_digital",
+        "updated_at": "2026-11-27T14:21:07.777Z"
+      },
+      "consultation_rooms": [
+        {
+          "id": "room-1795789267777-1",
+          "name": "Consultation Room 1",
+          "floor_or_wing": "Ground Floor",
+          "is_active": true
+        }
+      ],
+      "communications": {
+        "voice_enabled": true,
+        "did_number": "+254 20 796 3679",
+        "did_provider": "RP Digital Phone",
+        "did_provider_id": "RP-DID-AFPC-470",
+        "voice_mode": "dedicated",
+        "sms_enabled": true,
+        "sms_mode": "shared",
+        "sms_sender": "AFYACARE",
+        "whatsapp_enabled": true,
+        "whatsapp_number": "+254 700 000 111",
+        "whatsapp_business_account_id": "WABA-AFPC-470",
+        "whatsapp_phone_number_id": "WABA-PHONE-AFPC-470",
+        "whatsapp_mode": "shared",
+        "status": "active",
+        "last_test_at": "2026-11-27T14:21:07.776Z",
+        "last_test_status": "success",
+        "usage": {
+          "sms_count": 0,
+          "whatsapp_count": 0,
+          "voice_minutes": 0,
+          "calls_count": 0,
+          "failed_count": 0
+        }
+      },
+      "branches": [
+        {
+          "id": "branch-centre-1795789267776-123-main",
+          "tenant_id": "centre-1795789267776-123",
+          "branch_code": "AFPC-470-HQ",
+          "name": "Test Clinic individual_professional 1795789267773 (Main Clinic)",
+          "premise_license_number": "PENDING-VERIFICATION",
+          "supervising_pharmacist_name": "Dr. Test Admin",
+          "county": "Nairobi County",
+          "address": "Main Wing",
+          "phone": "+254712345678",
+          "email": "test-individual_professional-1795789267773@example.com",
+          "status": "pending_inspection",
+          "created_at": "2026-11-27T14:21:07.776Z"
+        }
+      ],
+      "created_at": "2026-11-27T14:21:07.776Z",
+      "updated_at": "2026-11-27T14:21:07.776Z",
+      "partner_acceptance": {
+        "acceptance_reference": "AFYA-ACP-AFPC-470-267777",
+        "facility_legal_name": "Test Clinic individual_professional 1795789267773",
+        "facility_registration_number": "AFPC/2026/8072",
+        "schedule1_facility_category": "Professional or Multi-Professional Centre",
+        "authorised_representative": "Dr. Test Admin",
+        "designation": "Director",
+        "official_email": "admin-individual_professional-1795789267773@example.com",
+        "electronic_signature": "Dr. Test Admin",
+        "terms_accepted": true,
+        "terms_version": "1.0",
+        "terms_effective_date": "2026-11-20",
+        "terms_pdf_url": "/assets/aistudio/FACILITY___PHARMACY_PARTNER_TERMS_OF_SERVICE_f2bc5ed2.pdf",
+        "privacy_accepted": true,
+        "privacy_version": "1.0",
+        "privacy_effective_date": "2026-11-20",
+        "privacy_pdf_url": "/assets/aistudio/FACILITY_PRIVACY_POLICY_AND_DATA_PROTECTION_NOTICE_3242d78a.pdf",
+        "declarations_confirmed": {
+          "authorised_to_represent": true,
+          "accurate_documents_supplied": true,
+          "licences_held_or_obtained_before_activation": true,
+          "read_understood_partner_terms": true,
+          "agrees_category_obligations": true,
+          "acknowledges_privacy_and_dpa": true
+        },
+        "schedule2_commercial_summary": {
+          "subscription_package": "INDIVIDUAL_PROFESSIONAL",
+          "billing_cycle": "monthly",
+          "amount_kes": 0,
+          "platform_commission_note": "Per approved commercial schedule & platform tariff",
+          "effective_date": "2026-11-27"
+        },
+        "accepted_at": "2026-11-27T14:21:07.777Z",
+        "accepted_ip": "127.0.0.1",
+        "accepted_user_agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36",
+        "klinik_countersignature": "Klinik Telehealth Limited (AfyaConnect Automated Execution Ledger)",
+        "integrity_hash": "a8eb1e46bbc853942d175de6e106add412af6a3359034f11ab4a044851028cd9"
+      }
     }
   ],
   "users": [
@@ -2941,6 +3154,19 @@
       "temp_password": "Password123!",
       "must_change_password": false,
       "created_at": "2026-11-27T04:26:55.307Z"
+    },
+    {
+      "id": "user-centre-1795789267777-968",
+      "pharmacy_id": "centre-1795789267776-123",
+      "name": "Dr. Test Admin",
+      "email": "admin-individual_professional-1795789267773@example.com",
+      "phone": "+254712345678",
+      "role": "professional",
+      "status": "suspended",
+      "mfa_enabled": true,
+      "temp_password": "Password123!",
+      "must_change_password": false,
+      "created_at": "2026-11-27T14:21:07.776Z"
     }
   ],
   "patients": [
@@ -3894,6 +4120,136 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-fac-1795789267806-103",
+      "pharmacy_id": "centre-1795789267776-123",
+      "pharmacy_name": "Test Clinic individual_professional 1795789267773",
+      "user_id": "user-centre-1795789267777-968",
+      "user_name": "Dr. Test Admin",
+      "user_role": "professional",
+      "event": "SETTINGS_UPDATED",
+      "severity": "high",
+      "details": "Registered new professional_centre (individual) \"Test Clinic individual_professional 1795789267773\" (AFPC-470). Pending SuperAdmin verification.",
+      "timestamp": "2026-11-27T14:21:07.806Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-partner-acp-1795789267777-235",
+      "pharmacy_id": "centre-1795789267776-123",
+      "pharmacy_name": "Test Clinic individual_professional 1795789267773",
+      "user_id": "user-centre-1795789267777-968",
+      "user_name": "Dr. Test Admin",
+      "user_role": "admin",
+      "event": "CONSENT_GRANTED",
+      "severity": "info",
+      "details": "Executed Schedule 3 Partner Acceptance (AFYA-ACP-AFPC-470-267777) for Facility Terms v1.0 & Facility Privacy Policy v1.0 [SHA-256: a8eb1e46bbc85394...]",
+      "timestamp": "2026-11-27T14:21:07.777Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789243829-782",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-individual_professional-1795789243824@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:43.829Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789243115-379",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-professional_centre-1795789243111@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:43.115Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789242385-72",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-professional_centre_plus-1795789242382@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:42.385Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789241660-925",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-enterprise_network-1795789241654@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:41.660Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789221922-707",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-individual_professional-1795789221919@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:21.922Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789221196-708",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-professional_centre-1795789221193@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:21.196Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789220475-608",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-professional_centre_plus-1795789220469@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:20.475Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795789219757-626",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "bot-defense-shield",
+      "user_name": "test-enterprise_network-1795789219748@example.com",
+      "user_role": "superadmin",
+      "event": "ACCESS_BLOCKED",
+      "severity": "high",
+      "details": "[ZERO_HUMAN_TELEMETRY] Blocked login POST with zero keyboard, pointer, touch, or focus activity. (Path: /api/facilities/register, UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36)",
+      "timestamp": "2026-11-27T14:20:19.757Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1795753790105-259",
       "pharmacy_id": "klinik_platform",
@@ -8272,6 +8628,38 @@
   ],
   "invoices": [
     {
+      "id": "inv-1795789267806-850",
+      "invoice_number": "INV-1004",
+      "pharmacy_id": "centre-1795789267776-123",
+      "pharmacy_name": "Test Clinic individual_professional 1795789267773",
+      "customer_name": "Dr. Test Admin",
+      "customer_phone": "+254712345678",
+      "customer_email": "test-individual_professional-1795789267773@example.com",
+      "items": [
+        {
+          "id": "item-1795789267806",
+          "description": "AfyaConnect Professional Centre (INDIVIDUAL_PROFESSIONAL) Onboarding",
+          "quantity": 1,
+          "unit_price_kes": 0,
+          "total_kes": 0
+        }
+      ],
+      "subtotal_kes": 0,
+      "tax_kes": 0,
+      "discount_kes": 0,
+      "total_kes": 0,
+      "amount_paid_kes": 0,
+      "balance_due_kes": 0,
+      "currency": "KES",
+      "status": "ISSUED",
+      "due_date": "2026-11-27",
+      "notes": "Onboarding reference: TRIAL-123456",
+      "created_by_id": "user-centre-1795789267777-968",
+      "created_by_name": "Dr. Test Admin",
+      "created_at": "2026-11-27T14:21:07.776Z",
+      "updated_at": "2026-11-27T14:21:07.776Z"
+    },
+    {
       "id": "inv-1795581070368-405",
       "invoice_number": "INV-1003",
       "pharmacy_id": "centre-1795581070334-268",
@@ -8405,6 +8793,31 @@
   "callbackProcessingRecords": [],
   "reconciliationExceptions": [],
   "paymentSubmissions": [
+    {
+      "id": "sub-pay-1795789267806-336",
+      "pharmacy_id": "centre-1795789267776-123",
+      "pharmacy_name": "Test Clinic individual_professional 1795789267773",
+      "pharmacy_code": "AFPC-470",
+      "invoice_id": "inv-1795789267806-850",
+      "invoice_number": "INV-1004",
+      "submission_type": "UPGRADE",
+      "current_plan": "individual_professional",
+      "target_plan": "individual_professional",
+      "billing_cycle": "monthly",
+      "payment_method": "SASAPAY_MPESA",
+      "amount_expected": 0,
+      "amount_paid": 0,
+      "currency": "KES",
+      "transaction_reference": "TRIAL-123456",
+      "transaction_date": "2026-11-27",
+      "payer_name": "Dr. Test Admin",
+      "payer_phone": "+254712345678",
+      "evidence_notes": "FREE_TRIAL",
+      "status": "PENDING_REVIEW",
+      "submitted_by_id": "user-centre-1795789267777-968",
+      "submitted_by_name": "Dr. Test Admin",
+      "submitted_at": "2026-11-27T14:21:07.776Z"
+    },
     {
       "id": "sub-pay-1795581070368-513",
       "pharmacy_id": "centre-1795581070334-268",
@@ -8682,6 +9095,53 @@
   },
   "payment_submissions": [],
   "inAppNotifications": [
+    {
+      "id": "notif-1795789267806-394",
+      "recipient_role": "superadmin",
+      "category": "action_required",
+      "title": "New Professional Centre Application",
+      "message": "Test Clinic individual_professional 1795789267773 (AFPC-470, Nairobi County) submitted onboarding application & KYC for SuperAdmin review.",
+      "timestamp": "2026-11-27T14:21:07.806Z",
+      "read": false,
+      "action_label": "Review Facility Application →",
+      "target_tab": "tenants",
+      "reference_id": "centre-1795789267776-123",
+      "event_key": "facility_app:centre-1795789267776-123",
+      "notification_type": "facility_approval",
+      "workflow_type": "facility_approval",
+      "primary_owner_role": "Super Admin",
+      "escalation_role": "Super Admin Oversight",
+      "lifecycle_status": "NEW",
+      "priority": "pending_review",
+      "reference_number": "AFPC-470",
+      "entity_name": "Test Clinic individual_professional 1795789267773",
+      "required_action": "Verify licence/registration, inspect submission & approve or reject",
+      "sla_due_at": "2026-11-27T16:21:07.806Z",
+      "audit_trail": [
+        {
+          "event": "CREATED",
+          "actor_id": "user-centre-1795789267777-968",
+          "actor_name": "Dr. Test Admin",
+          "actor_role": "professional",
+          "timestamp": "2026-11-27T14:21:07.806Z",
+          "details": "Verify licence/registration, inspect submission & approve or reject"
+        }
+      ]
+    },
+    {
+      "id": "sub-notif-1795789267805-265",
+      "recipient_role": "admin",
+      "pharmacy_id": "centre-1795789267776-123",
+      "category": "info",
+      "workflow_type": "governance_info",
+      "action_label": "View Subscription →",
+      "title": "Free Trial Active (14 Days)",
+      "message": "Your Individual Professional free trial is active until 2026-12-11.",
+      "target_tab": "settings",
+      "reference_id": "npsub-1795789267805-953",
+      "timestamp": "2026-11-27T14:21:07.805Z",
+      "read": false
+    },
     {
       "id": "notif-1795665311530-489",
       "recipient_role": "superadmin",
@@ -14302,6 +14762,40 @@
     }
   ],
   "userConsents": [
+    {
+      "id": "cons-fpt-1795789267777-916",
+      "user_id": "user-centre-1795789267777-968",
+      "user_name": "Dr. Test Admin",
+      "user_email": "admin-individual_professional-1795789267773@example.com",
+      "user_phone": "+254712345678",
+      "policy_type": "facility_partner_terms",
+      "policy_version": "1.0",
+      "consent_purpose": "Schedule 3 Partner Acceptance (AFYA-ACP-AFPC-470-267777) — Professional or Multi-Professional Centre · Signature: Dr. Test Admin",
+      "consent_status": "granted",
+      "marketing_consent": false,
+      "source": "registration",
+      "order_or_ticket_id": "AFYA-ACP-AFPC-470-267777",
+      "ip_address": "127.0.0.1",
+      "user_agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36",
+      "accepted_at": "2026-11-27T14:21:07.777Z"
+    },
+    {
+      "id": "cons-fpp-1795789267777-202",
+      "user_id": "user-centre-1795789267777-968",
+      "user_name": "Dr. Test Admin",
+      "user_email": "admin-individual_professional-1795789267773@example.com",
+      "user_phone": "+254712345678",
+      "policy_type": "facility_privacy_policy",
+      "policy_version": "1.0",
+      "consent_purpose": "Facility Privacy Policy & DPA Acceptance (AFYA-ACP-AFPC-470-267777) — Professional or Multi-Professional Centre",
+      "consent_status": "granted",
+      "marketing_consent": false,
+      "source": "registration",
+      "order_or_ticket_id": "AFYA-ACP-AFPC-470-267777",
+      "ip_address": "127.0.0.1",
+      "user_agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0 Safari/537.36",
+      "accepted_at": "2026-11-27T14:21:07.777Z"
+    },
     {
       "id": "cons-hd-1795753615308-3",
       "user_id": "user-cust-1795753615307",
@@ -28548,6 +29042,45 @@
   ],
   "professionals": [
     {
+      "id": "prof-1795789267806-260",
+      "facility_id": "centre-1795789267776-123",
+      "facility_name": "Test Clinic individual_professional 1795789267773",
+      "branch_id": "branch-centre-1795789267776-123-main",
+      "branch_name": "Test Clinic individual_professional 1795789267773 (Main Clinic)",
+      "user_id": "user-centre-1795789267777-968",
+      "category_id": "cat-gp-doctor",
+      "category_name": "General Practitioner (Doctor)",
+      "category_slug": "general_practitioner",
+      "full_name": "Dr. Test Admin",
+      "title": "General Practitioner (Doctor)",
+      "bio": "Licensed General Practitioner (Doctor) at Test Clinic individual_professional 1795789267773.",
+      "qualifications": [
+        "MBChB / Registered Practitioner"
+      ],
+      "registration_number": "PENDING",
+      "licensing_body": "KMPDC",
+      "years_experience": 5,
+      "specializations": [
+        "General Practitioner (Doctor)"
+      ],
+      "languages": [
+        "English",
+        "Swahili"
+      ],
+      "consultation_fee_kes": 1500,
+      "physical_enabled": true,
+      "phone_enabled": true,
+      "video_enabled": true,
+      "chat_enabled": true,
+      "is_clinical_director": true,
+      "verification_status": "pending_review",
+      "status": "active",
+      "email": "admin-individual_professional-1795789267773@example.com",
+      "phone": "+254712345678",
+      "created_at": "2026-11-27T14:21:07.776Z",
+      "updated_at": "2026-11-27T14:21:07.776Z"
+    },
+    {
       "id": "prof-1795581070367-237",
       "facility_id": "centre-1795581070334-268",
       "facility_name": "QA Pona Verify Clinic",
@@ -28738,6 +29271,19 @@
     }
   ],
   "professionalCredentials": [
+    {
+      "id": "cred-1795789267806",
+      "professional_id": "prof-1795789267806-260",
+      "facility_id": "centre-1795789267776-123",
+      "credential_type": "practice_license",
+      "document_name": "Annual Practice License",
+      "license_number": "PENDING",
+      "issuing_body": "KMPDC",
+      "file_name": "prac.pdf",
+      "mime_type": "application/pdf",
+      "review_status": "pending_review",
+      "uploaded_at": "2026-11-27T14:21:07.776Z"
+    },
     {
       "id": "cred-1795581070368",
       "professional_id": "prof-1795581070367-237",
@@ -29678,7 +30224,7 @@
       "included_branches": 1,
       "extra_practitioner_fee_kes": 500,
       "extra_branch_fee_kes": 1000,
-      "trial_days_default": 14,
+      "trial_days_default": 0,
       "grace_period_days_default": 7,
       "sms_monthly_credits": 500,
       "whatsapp_monthly_credits": 500,
@@ -29753,7 +30299,7 @@
       "included_branches": 2,
       "extra_practitioner_fee_kes": 500,
       "extra_branch_fee_kes": 1000,
-      "trial_days_default": 14,
+      "trial_days_default": 0,
       "grace_period_days_default": 7,
       "sms_monthly_credits": 1500,
       "whatsapp_monthly_credits": 1500,
@@ -29828,7 +30374,7 @@
       "included_branches": 10,
       "extra_practitioner_fee_kes": 500,
       "extra_branch_fee_kes": 1000,
-      "trial_days_default": 30,
+      "trial_days_default": 0,
       "grace_period_days_default": 14,
       "sms_monthly_credits": 5000,
       "whatsapp_monthly_credits": 5000,
@@ -30745,6 +31291,91 @@
       "marketplace_visible": false,
       "created_at": "2026-11-25T04:31:10.367Z",
       "updated_at": "2026-11-25T04:31:10.367Z"
+    },
+    {
+      "id": "npsub-1795789267805-953",
+      "facility_id": "centre-1795789267776-123",
+      "facility_name": "Test Clinic individual_professional 1795789267773",
+      "facility_code": "AFPC-470",
+      "facility_category": "individual",
+      "plan_id": "plan-np-individual",
+      "plan_code": "individual_professional",
+      "plan_name": "Individual Professional",
+      "status": "FREE TRIAL",
+      "billing_cycle": "monthly",
+      "currency": "KES",
+      "base_price_kes": 999,
+      "grandfathered_price_locked": true,
+      "grandfathered_snapshot": {
+        "plan_code": "individual_professional",
+        "plan_name": "Individual Professional",
+        "monthly_price_kes": 999,
+        "quarterly_price_kes": 2797,
+        "annual_price_kes": 9990,
+        "included_practitioners": 1,
+        "included_branches": 1,
+        "extra_practitioner_fee_kes": 500,
+        "extra_branch_fee_kes": 1000,
+        "features": {
+          "verified_professional_profile": true,
+          "marketplace_listing": true,
+          "appointment_scheduling": true,
+          "physical_consultation_booking": true,
+          "phone_consultation_booking": true,
+          "video_consultation_booking": true,
+          "chat_consultation_booking": true,
+          "patient_directory": true,
+          "basic_consultation_management": true,
+          "payment_collection": true,
+          "basic_revenue_reports": true,
+          "appointment_notifications": true,
+          "centralised_reception": false,
+          "staff_role_management": false,
+          "shared_calendar": false,
+          "multiple_service_categories": false,
+          "followup_management": false,
+          "payment_tracking": false,
+          "invoice_management": false,
+          "centre_level_analytics": false,
+          "customer_communication_tools": false,
+          "advanced_scheduling": false,
+          "room_resource_allocation": false,
+          "advanced_revenue_analytics": false,
+          "practitioner_performance_reporting": false,
+          "corporate_management": false,
+          "automated_reminders": false,
+          "advanced_followup_workflows": false,
+          "priority_support": false,
+          "multi_branch_management": false,
+          "centralised_admin": false,
+          "consolidated_reporting": false,
+          "advanced_role_permissions": false,
+          "corporate_institutional_billing": false,
+          "api_integrations": false,
+          "custom_configurations": false,
+          "dedicated_account_management": false,
+          "custom_onboarding": false
+        },
+        "locked_at": "2026-11-27T14:21:07.805Z"
+      },
+      "promo_discount_pct": 0,
+      "included_practitioners": 1,
+      "extra_practitioner_seats": 0,
+      "extra_practitioner_unit_fee_kes": 500,
+      "included_branches": 1,
+      "extra_branches": 0,
+      "extra_branch_unit_fee_kes": 1000,
+      "total_recurring_kes": 999,
+      "has_ever_activated": true,
+      "start_date": "2026-11-27T14:21:07.805Z",
+      "renewal_date": "2026-12-11T14:21:07.805Z",
+      "trial_ends_at": "2026-12-11T14:21:07.805Z",
+      "grace_period_days": 7,
+      "grace_ends_at": "2026-12-18T14:21:07.805Z",
+      "is_read_only_restricted": false,
+      "marketplace_visible": false,
+      "created_at": "2026-11-27T14:21:07.805Z",
+      "updated_at": "2026-11-27T14:21:07.805Z"
     }
   ],
   "facilitySubscriptionEntitlements": [
@@ -30804,7 +31435,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T04:24:56.395Z"
+      "updated_at": "2026-11-27T14:19:43.247Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -30862,7 +31493,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T04:24:56.395Z"
+      "updated_at": "2026-11-27T14:19:43.247Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -30920,7 +31551,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T04:24:56.395Z"
+      "updated_at": "2026-11-27T14:19:43.247Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -30978,7 +31609,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T04:24:56.395Z"
+      "updated_at": "2026-11-27T14:19:43.247Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -31036,7 +31667,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T04:24:56.395Z"
+      "updated_at": "2026-11-27T14:19:43.247Z"
     },
     {
       "facility_id": "centre-1795581070334-268",
@@ -31094,7 +31725,65 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T04:24:56.395Z"
+      "updated_at": "2026-11-27T14:19:43.247Z"
+    },
+    {
+      "facility_id": "centre-1795789267776-123",
+      "subscription_id": "npsub-1795789267805-953",
+      "plan_code": "individual_professional",
+      "plan_name": "Individual Professional",
+      "status": "FREE TRIAL",
+      "is_read_only_restricted": false,
+      "in_grace_period": false,
+      "grace_days_remaining": 0,
+      "marketplace_visible": false,
+      "practitioners_used": 0,
+      "practitioners_limit": 1,
+      "practitioners_remaining": 1,
+      "branches_used": 1,
+      "branches_limit": 1,
+      "branches_remaining": 0,
+      "features": {
+        "verified_professional_profile": true,
+        "marketplace_listing": true,
+        "appointment_scheduling": true,
+        "physical_consultation_booking": true,
+        "phone_consultation_booking": true,
+        "video_consultation_booking": true,
+        "chat_consultation_booking": true,
+        "patient_directory": true,
+        "basic_consultation_management": true,
+        "payment_collection": true,
+        "basic_revenue_reports": true,
+        "appointment_notifications": true,
+        "centralised_reception": false,
+        "staff_role_management": false,
+        "shared_calendar": false,
+        "multiple_service_categories": false,
+        "followup_management": false,
+        "payment_tracking": false,
+        "invoice_management": false,
+        "centre_level_analytics": false,
+        "customer_communication_tools": false,
+        "advanced_scheduling": false,
+        "room_resource_allocation": false,
+        "advanced_revenue_analytics": false,
+        "practitioner_performance_reporting": false,
+        "corporate_management": false,
+        "automated_reminders": false,
+        "advanced_followup_workflows": false,
+        "priority_support": false,
+        "multi_branch_management": false,
+        "centralised_admin": false,
+        "consolidated_reporting": false,
+        "advanced_role_permissions": false,
+        "corporate_institutional_billing": false,
+        "api_integrations": false,
+        "custom_configurations": false,
+        "dedicated_account_management": false,
+        "custom_onboarding": false
+      },
+      "updated_at": "2026-11-27T14:21:07.806Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -31155,6 +31844,23 @@
   "subscriptionChangeRequests": [],
   "subscriptionAuditLogs": [
     {
+      "id": "sub-audit-1795789267806-733",
+      "facility_id": "centre-1795789267776-123",
+      "facility_name": "Test Clinic individual_professional 1795789267773",
+      "subscription_id": "npsub-1795789267805-953",
+      "actor_id": "user-centre-1795789267777-968",
+      "actor_name": "Dr. Test Admin",
+      "actor_role": "professional",
+      "action": "TRIAL_SUBSCRIPTION_CREATED",
+      "details": "Initialized Individual Professional (monthly) in status FREE TRIAL.",
+      "after_state": {
+        "plan_code": "individual_professional",
+        "status": "FREE TRIAL",
+        "renewal_date": "2026-12-11T14:21:07.805Z"
+      },
+      "created_at": "2026-11-27T14:21:07.806Z"
+    },
+    {
       "id": "sub-audit-1795581070367-179",
       "facility_id": "centre-1795581070334-268",
       "facility_name": "QA Pona Verify Clinic",
@@ -31172,7 +31878,20 @@
       "created_at": "2026-11-25T04:31:10.367Z"
     }
   ],
-  "subscriptionNotifications": [],
+  "subscriptionNotifications": [
+    {
+      "id": "sub-notif-1795789267805-265",
+      "facility_id": "centre-1795789267776-123",
+      "facility_name": "Test Clinic individual_professional 1795789267773",
+      "subscription_id": "npsub-1795789267805-953",
+      "recipient_role": "facility_admin",
+      "notification_type": "trial_started",
+      "title": "Free Trial Active (14 Days)",
+      "message": "Your Individual Professional free trial is active until 2026-12-11.",
+      "is_read": false,
+      "created_at": "2026-11-27T14:21:07.805Z"
+    }
+  ],
   "marketplaceFeeConfig": {
     "id": "mp-fee-config-v1",
     "platform_sourced_fee_pct": 4,
@@ -33069,6 +33788,21 @@
       "assigned_by_name": "Dr. Dan Verify",
       "created_at": "2026-11-25T04:31:10.335Z",
       "updated_at": "2026-11-25T04:31:10.335Z"
+    },
+    {
+      "id": "fua-1795789267777-726",
+      "user_id": "user-centre-1795789267777-968",
+      "facility_id": "centre-1795789267776-123",
+      "facility_type": "PROFESSIONAL_CENTRE",
+      "role_code": "professional",
+      "department_ids": [],
+      "branch_ids": [],
+      "assigned_corporate_client_ids": [],
+      "status": "suspended",
+      "assigned_by_id": "user-centre-1795789267777-968",
+      "assigned_by_name": "Dr. Test Admin",
+      "created_at": "2026-11-27T14:21:07.777Z",
+      "updated_at": "2026-11-27T14:21:07.777Z"
     }
   ],
   "sensitiveRoleChangeRequests": [],

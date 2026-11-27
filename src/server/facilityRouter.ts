@@ -881,7 +881,25 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
       });
     }
 
-    const isNonPharmTrial = facType === 'professional_centre' && Boolean(start_free_trial);
+    const normalizedPlan =
+      facType === 'pharmacy'
+        ? entitlementEngine.normalizePlan(subscription_plan)
+        : professionalSubscriptionEngine.getPlanByCodeOrId(
+            subscription_plan_code || subscription_plan,
+            pMode === 'individual' ? 'individual' : 'professional_centre'
+          ).code;
+
+    const requestedFreeTrial = Boolean(start_free_trial);
+    if (requestedFreeTrial && (facType !== 'professional_centre' || normalizedPlan !== 'individual_professional')) {
+      return res.status(400).json({
+        error:
+          'Free trial is only available for the Individual Professional plan. Upfront activation payment is required for this package.',
+        code: 'FREE_TRIAL_INDIVIDUAL_PLAN_ONLY',
+      });
+    }
+
+    const isNonPharmTrial =
+      facType === 'professional_centre' && normalizedPlan === 'individual_professional' && requestedFreeTrial;
     const paymentRef = (payment?.reference || payment?.pasted_confirmation || payment?.confirmation_notes || '').trim();
     if (!isNonPharmTrial && (!payment || !paymentRef || Number(payment.amount_kes) <= 0)) {
       return res.status(400).json({ error: 'Activation payment details and transaction reference are required.' });
@@ -908,14 +926,6 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
     while (db.pharmacies.some((p) => p.pharmacy_code === facilityCode)) {
       facilityCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
     }
-
-    const normalizedPlan =
-      facType === 'pharmacy'
-        ? entitlementEngine.normalizePlan(subscription_plan)
-        : professionalSubscriptionEngine.getPlanByCodeOrId(
-            subscription_plan_code || subscription_plan,
-            pMode === 'individual' ? 'individual' : 'professional_centre'
-          ).code;
     const formattedKyc: Record<string, PharmacyKycDocument> = {};
     Object.entries(kyc_documents).forEach(([docKey, docVal]: [string, any]) => {
       if (docVal && (docVal.file_name || docVal.data_url)) {
