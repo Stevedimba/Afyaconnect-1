@@ -27,6 +27,21 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
 }) => {
   const branches = tenant.branches || [];
   const activeBranch = branch || branches[0];
+  const isCentre =
+    tenant.facility_type === 'professional_centre' ||
+    String(tenant.pharmacy_code || '').toUpperCase().startsWith('AFPC-');
+  const licensingBody =
+    tenant.clinical_director_licensing_body ||
+    tenant.licensing_body ||
+    'Regulatory Council';
+  const leadName = isCentre
+    ? tenant.clinical_director_name ||
+      activeBranch?.supervising_pharmacist_name ||
+      tenant.administrator_name ||
+      'Lead Practitioner'
+    : activeBranch?.supervising_pharmacist_name ||
+      tenant.superintendent_name ||
+      'Designated Pharmacist';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
@@ -36,7 +51,9 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
             <Building2 className="w-5 h-5 text-emerald-400 shrink-0" />
             <div className="min-w-0">
               <h3 className="text-sm font-bold tracking-tight truncate">
-                Physical Branch Outlets & PPB Premises Registry
+                {isCentre
+                  ? 'Clinical Practice Locations & Facility Registry'
+                  : 'Physical Branch Outlets & PPB Premises Registry'}
               </h3>
               <p className="text-[11px] text-slate-400 truncate">
                 {tenant.name} ({tenant.pharmacy_code})
@@ -89,7 +106,11 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
                         : 'bg-amber-100 text-amber-800'
                     }`}
                   >
-                    {activeBranch.status === 'active' ? '✓ PPB Active Premise' : activeBranch.status}
+                    {activeBranch.status === 'active'
+                      ? isCentre
+                        ? '✓ Active Verified Practice'
+                        : '✓ PPB Active Premise'
+                      : activeBranch.status.replace('_', ' ')}
                   </span>
                 </div>
                 <div className="text-xs text-slate-600 flex items-center gap-1.5 font-mono">
@@ -100,24 +121,36 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Premise Licence Number</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">
+                    {isCentre ? 'Facility / Practice Licence Number' : 'Premise Licence Number'}
+                  </span>
                   <div className="font-mono font-bold text-slate-900 text-xs">
                     {activeBranch.premise_license_number}
                   </div>
-                  <span className="text-[10px] text-emerald-600 font-medium">Verified by PPB County Inspector</span>
+                  <span className="text-[10px] text-emerald-600 font-medium">
+                    {isCentre
+                      ? `Verified under ${licensingBody} Registry`
+                      : 'Verified by PPB County Inspector'}
+                  </span>
                 </div>
 
                 <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Supervising Pharmacist</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">
+                    {isCentre ? 'Clinical Director / Lead Practitioner' : 'Supervising Pharmacist'}
+                  </span>
                   <div className="font-bold text-slate-900 text-xs flex items-center gap-1">
                     <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    {activeBranch.supervising_pharmacist_name}
+                    {leadName}
                   </div>
-                  <span className="text-[10px] text-slate-500 font-mono">KPA / PSK Good Standing Current</span>
+                  <span className="text-[10px] text-slate-500 font-mono">
+                    {isCentre ? `${licensingBody} Good Standing Current` : 'KPA / PSK Good Standing Current'}
+                  </span>
                 </div>
 
                 <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Branch Direct Phone</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">
+                    {isCentre ? 'Location Direct Phone' : 'Branch Direct Phone'}
+                  </span>
                   <div className="font-mono text-slate-800 text-xs flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-slate-400" />
                     {activeBranch.phone}
@@ -125,7 +158,9 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
                 </div>
 
                 <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Branch Official Email</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400">
+                    {isCentre ? 'Location Official Email' : 'Branch Official Email'}
+                  </span>
                   <div className="font-mono text-slate-800 text-xs flex items-center gap-1">
                     <Mail className="w-3.5 h-3.5 text-slate-400" />
                     {activeBranch.email}
@@ -133,25 +168,35 @@ export const BranchDetailsModal: React.FC<BranchDetailsModalProps> = ({
                 </div>
               </div>
 
-              {/* Inspection & Cold Chain Compliance */}
+              {/* Inspection & Compliance */}
               <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl text-blue-900 space-y-1">
                 <div className="font-bold text-xs flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-blue-700" />
-                  <span>PPB Telehealth Premise Compliance Check</span>
+                  <span>
+                    {isCentre
+                      ? `${licensingBody} Clinical Practice & Facility Compliance`
+                      : 'PPB Telehealth Premise Compliance Check'}
+                  </span>
                 </div>
                 <p className="text-[11px] text-blue-800 leading-relaxed">
-                  Branch outlet satisfies Cap 244 specifications: temperature & humidity telemetry recorded, cold-chain insulin storage certified, and digital lockbox for Class B controlled medication fulfillment.
+                  {isCentre
+                    ? `Practice facility satisfies ${licensingBody} clinical governance standards, practitioner credentialing, consultation confidentiality, and Kenya Data Protection Act (ODPC) safeguards for physical & telehealth sessions.`
+                    : 'Branch outlet satisfies Cap 244 specifications: temperature & humidity telemetry recorded, cold-chain insulin storage certified, and digital lockbox for Class B controlled medication fulfillment.'}
                 </p>
               </div>
             </div>
           ) : (
-            <div className="text-center py-6 text-slate-500">No physical branch records registered for this tenant.</div>
+            <div className="text-center py-6 text-slate-500">
+              {isCentre
+                ? 'No practice locations registered for this facility.'
+                : 'No physical branch records registered for this tenant.'}
+            </div>
           )}
         </div>
 
         <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
           <span className="text-[11px] font-mono text-slate-500">
-            Total Branches: {branches.length}
+            {isCentre ? 'Total Locations' : 'Total Branches'}: {branches.length}
           </span>
           <button
             onClick={onClose}

@@ -12506,15 +12506,30 @@ app.get('/api/tenants/:id/360', (req: AuthenticatedRequest, res: Response) => {
       channel_health: tenant.communications.status === 'active' ? 'HEALTHY' : 'DEGRADED',
       total_events_logged: tenantComms.length,
     },
-    licences_compliance: {
-      ppb_registration: tenant.registration_number,
-      status: tenant.status === 'active' ? 'VERIFIED_ACTIVE' : 'PENDING_APPROVAL',
-      supervising_pharmacist: tenantBranches[0]?.supervising_pharmacist_name || 'Designated Superintendent',
-      premise_license_number: tenantBranches[0]?.premise_license_number || 'PPB/PREM/2026/0014',
-      dpo_declared: true,
-      last_inspection_date: '2026-02-14',
-      next_annual_renewal_due: '2026-12-31',
-    },
+    licences_compliance: (() => {
+      const isCentre =
+        tenant.facility_type === 'professional_centre' ||
+        String(tenant.pharmacy_code || '').toUpperCase().startsWith('AFPC-');
+      const licensingBody =
+        tenant.clinical_director_licensing_body ||
+        tenant.licensing_body ||
+        (isCentre ? 'Regulatory Council' : 'PPB');
+      return {
+        is_centre: isCentre,
+        licensing_body: licensingBody,
+        ppb_registration: tenant.registration_number,
+        status: tenant.status === 'active' ? 'VERIFIED_ACTIVE' : 'PENDING_APPROVAL',
+        supervising_pharmacist: isCentre
+          ? tenant.clinical_director_name || tenantBranches[0]?.supervising_pharmacist_name || 'Clinical Director'
+          : tenantBranches[0]?.supervising_pharmacist_name || tenant.superintendent_name || 'Designated Superintendent',
+        premise_license_number: isCentre
+          ? tenantBranches[0]?.premise_license_number || tenant.registration_number || 'PENDING-VERIFICATION'
+          : tenantBranches[0]?.premise_license_number || tenant.registration_number || 'PPB/PREM/2026/0014',
+        dpo_declared: true,
+        last_inspection_date: '2026-02-14',
+        next_annual_renewal_due: '2026-12-31',
+      };
+    })(),
     security: {
       database_scoping: 'Isolated Schema Partition (AES-256)',
       kms_key_id: `arn:kms:afya-ke:tenant-${tenant.id}-key`,

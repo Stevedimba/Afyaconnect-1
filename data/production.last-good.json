@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-27T15:04:47.038Z",
+  "last_updated_at": "2026-11-27T16:27:52.255Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -2324,7 +2324,7 @@
       "avatar_url": "/src/assets/images/afyacare_brand_mark_1790238513603.jpg",
       "employee_id": "AFYA-HQ-001",
       "must_change_password": false,
-      "last_login": "2026-11-27T04:29:50.075Z",
+      "last_login": "2026-11-27T16:27:52.027Z",
       "temp_password": "DatalinK123*"
     },
     {
@@ -3894,6 +3894,45 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "audit-1795796872054-568",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-27T16:27:52.054Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795796833067-250",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-27T16:27:13.067Z",
+      "ip_address": "127.0.0.1"
+    },
+    {
+      "id": "audit-1795796795096-566",
+      "pharmacy_id": "klinik_platform",
+      "pharmacy_name": "Klinik Telehealth Platform",
+      "user_id": "user-superadmin-prod",
+      "user_name": "Platform SuperAdmin",
+      "user_role": "superadmin",
+      "event": "USER_LOGIN_SUCCESS",
+      "severity": "low",
+      "details": "User Platform SuperAdmin (superadmin) signed in successfully via PRODUCTION database (1st Login Requirement: NO)",
+      "timestamp": "2026-11-27T16:26:35.096Z",
+      "ip_address": "127.0.0.1"
+    },
     {
       "id": "audit-1795791886837-227",
       "pharmacy_id": "klinik_platform",
@@ -32581,7 +32620,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T15:04:29.795Z"
+      "updated_at": "2026-11-27T16:25:58.771Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -32639,7 +32678,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T15:04:29.795Z"
+      "updated_at": "2026-11-27T16:25:58.771Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -32697,7 +32736,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T15:04:29.795Z"
+      "updated_at": "2026-11-27T16:25:58.771Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -32755,7 +32794,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T15:04:29.795Z"
+      "updated_at": "2026-11-27T16:25:58.771Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -32813,7 +32852,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T15:04:29.795Z"
+      "updated_at": "2026-11-27T16:25:58.771Z"
     },
     {
       "facility_id": "centre-1795581070334-268",
@@ -32871,7 +32910,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-27T15:04:29.795Z"
+      "updated_at": "2026-11-27T16:25:58.771Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],

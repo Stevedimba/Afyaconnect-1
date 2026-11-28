@@ -23,6 +23,9 @@ export const ClickableHierarchyBreadcrumb: React.FC<ClickableHierarchyBreadcrumb
 }) => {
   const branchCount = activeTenant?.branches?.length || 1;
   const firstBranchName = activeTenant?.branches?.[0]?.name || 'Flagship Branch';
+  const isCentre =
+    activeTenant?.facility_type === 'professional_centre' ||
+    String(activeTenant?.pharmacy_code || '').toUpperCase().startsWith('AFPC-');
 
   const levels = [
     {
@@ -37,17 +40,17 @@ export const ClickableHierarchyBreadcrumb: React.FC<ClickableHierarchyBreadcrumb
     {
       id: 'tenant' as const,
       label: 'Tenant',
-      value: activeTenant ? activeTenant.name : 'All Pharmacies',
-      sub: activeTenant ? activeTenant.pharmacy_code : '4 Tenants',
+      value: activeTenant ? activeTenant.name : 'All Facilities',
+      sub: activeTenant ? activeTenant.pharmacy_code : 'All Tenants',
       icon: Store,
       activeColor: 'bg-emerald-700 text-white border-emerald-700',
       hoverColor: 'hover:bg-emerald-50 text-emerald-900 border-emerald-200 bg-emerald-50/60',
     },
     {
       id: 'branch' as const,
-      label: 'Branch',
-      value: activeTenant ? `${firstBranchName}` : 'Physical Outlets',
-      sub: `${branchCount} ${branchCount === 1 ? 'Outlet' : 'Outlets'}`,
+      label: isCentre ? 'Location' : 'Branch',
+      value: activeTenant ? `${firstBranchName}` : 'Physical Locations',
+      sub: `${branchCount} ${isCentre ? (branchCount === 1 ? 'Location' : 'Locations') : branchCount === 1 ? 'Outlet' : 'Outlets'}`,
       icon: MapPin,
       activeColor: 'bg-blue-700 text-white border-blue-700',
       hoverColor: 'hover:bg-blue-50 text-blue-900 border-blue-200 bg-blue-50/60',

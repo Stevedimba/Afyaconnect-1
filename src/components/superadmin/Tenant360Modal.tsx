@@ -46,6 +46,15 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
   const [resetUser, setResetUser] = useState<UserSession | null>(null);
   const [showResetModal, setShowResetModal] = useState(false);
 
+  const isCentre =
+    tenant.facility_type === 'professional_centre' ||
+    String(tenant.pharmacy_code || '').toUpperCase().startsWith('AFPC-');
+  const licensingBody =
+    data?.licences_compliance?.licensing_body ||
+    tenant.clinical_director_licensing_body ||
+    tenant.licensing_body ||
+    (isCentre ? 'Regulatory Council' : 'PPB');
+
   // Edit Mode state for Master Profile Details
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
@@ -166,11 +175,11 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
         <div className="border-b border-slate-200 bg-slate-50 px-3 sm:px-6 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-smooth shrink-0 text-xs py-2 touch-pan-x">
           {[
             { id: 'overview' as const, label: 'Tenant 360 Overview', icon: Building2 },
-            { id: 'branches' as const, label: `Branches (${data?.branches?.length || tenant.branches?.length || 1})`, icon: MapPin },
+            { id: 'branches' as const, label: `${isCentre ? 'Locations' : 'Branches'} (${data?.branches?.length || tenant.branches?.length || 1})`, icon: MapPin },
             { id: 'staff' as const, label: `Staff & Users (${data?.users?.length || 0})`, icon: Users },
             { id: 'clinical' as const, label: 'Patients & Chronic Care', icon: HeartPulse },
             { id: 'telecom' as const, label: 'Communications & RP Digital', icon: Radio },
-            { id: 'compliance' as const, label: 'Licences & PPB Compliance', icon: FileCheck2 },
+            { id: 'compliance' as const, label: isCentre ? 'Licences & Practice Compliance' : 'Licences & PPB Compliance', icon: FileCheck2 },
             { id: 'security' as const, label: 'Security & Backup Telemetry', icon: ShieldCheck },
             { id: 'audit' as const, label: 'Recent Tenant Activity', icon: Clock },
           ].map((tab) => {
@@ -207,11 +216,15 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                   {/* Top KPIs Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5">
-                      <span className="text-[10px] uppercase font-bold text-slate-400">Physical Branches</span>
+                      <span className="text-[10px] uppercase font-bold text-slate-400">
+                        {isCentre ? 'Practice Locations' : 'Physical Branches'}
+                      </span>
                       <div className="text-xl font-bold text-slate-900 font-mono">
                         {data.branches?.length || 1}
                       </div>
-                      <div className="text-[10px] text-emerald-600 font-medium">Licensed premises</div>
+                      <div className="text-[10px] text-emerald-600 font-medium">
+                        {isCentre ? 'Registered clinics' : 'Licensed premises'}
+                      </div>
                     </div>
                     <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5">
                       <span className="text-[10px] uppercase font-bold text-slate-400">Registered Staff</span>
@@ -293,7 +306,9 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                           <div className="font-semibold text-slate-900 mt-0.5">{data.organisation.name}</div>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 font-medium">PPB Retention License #</span>
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            {isCentre ? 'Facility / Practice License #' : 'PPB Retention License #'}
+                          </span>
                           <div className="font-mono font-bold text-slate-900 mt-0.5">{data.organisation.registration_number}</div>
                         </div>
                         <div>
@@ -305,11 +320,13 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                           <div className="text-slate-800 mt-0.5">{data.organisation.county}</div>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 font-medium">Physical Dispensary Address</span>
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            {isCentre ? 'Physical Facility Address' : 'Physical Dispensary Address'}
+                          </span>
                           <div className="text-slate-800 mt-0.5">{data.organisation.address}</div>
                         </div>
                         <div>
-                          <span className="text-[10px] text-slate-400 font-medium">Official Dispatch Contact</span>
+                          <span className="text-[10px] text-slate-400 font-medium">Official Contact Phone</span>
                           <div className="font-mono text-slate-800 mt-0.5">{data.organisation.phone}</div>
                         </div>
                       </div>
@@ -325,7 +342,9 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-500 font-bold mb-1">PPB License #</label>
+                          <label className="block text-[10px] text-slate-500 font-bold mb-1">
+                            {isCentre ? 'Facility License #' : 'PPB License #'}
+                          </label>
                           <input
                             type="text"
                             value={editRegNumber}
@@ -477,11 +496,17 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                     <div>
-                      <h3 className="font-bold text-slate-900 text-xs">Physical Branch Outlets</h3>
-                      <p className="text-[11px] text-slate-500">PPB licensed premises associated with this pharmacy tenant entity.</p>
+                      <h3 className="font-bold text-slate-900 text-xs">
+                        {isCentre ? 'Registered Practice Locations' : 'Physical Branch Outlets'}
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        {isCentre
+                          ? `Clinical locations verified under ${licensingBody} associated with this facility.`
+                          : 'PPB licensed premises associated with this pharmacy tenant entity.'}
+                      </p>
                     </div>
                     <span className="text-[11px] font-mono font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                      {data.branches?.length || 0} Registered Branches
+                      {data.branches?.length || 0} Registered {isCentre ? 'Locations' : 'Branches'}
                     </span>
                   </div>
 
@@ -491,21 +516,35 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="font-bold text-slate-900 text-sm">{branch.name}</div>
                           <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-emerald-100 text-emerald-800">
-                            {branch.status}
+                            {branch.status === 'active'
+                              ? isCentre
+                                ? 'Active Practice'
+                                : 'PPB Active Premise'
+                              : branch.status.replace('_', ' ')}
                           </span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                           <div>
-                            <span className="text-[10px] text-slate-400 uppercase font-semibold">Branch Code</span>
+                            <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                              {isCentre ? 'Location Code' : 'Branch Code'}
+                            </span>
                             <div className="font-mono font-bold text-slate-800">{branch.branch_code}</div>
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-400 uppercase font-semibold">Premise License #</span>
+                            <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                              {isCentre ? 'Practice Licence #' : 'Premise License #'}
+                            </span>
                             <div className="font-mono text-slate-800">{branch.premise_license_number}</div>
                           </div>
                           <div>
-                            <span className="text-[10px] text-slate-400 uppercase font-semibold">Supervising Pharmacist</span>
-                            <div className="font-medium text-slate-900">{branch.supervising_pharmacist_name}</div>
+                            <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                              {isCentre ? 'Clinical Director / Lead' : 'Supervising Pharmacist'}
+                            </span>
+                            <div className="font-medium text-slate-900">
+                              {isCentre
+                                ? tenant.clinical_director_name || branch.supervising_pharmacist_name
+                                : branch.supervising_pharmacist_name}
+                            </div>
                           </div>
                         </div>
                         <div className="text-[11px] text-slate-500 flex items-center gap-1 font-mono pt-1">
@@ -658,15 +697,21 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
                   <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3">
                     <h3 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
                       <FileCheck2 className="w-4 h-4 text-purple-600" />
-                      Statutory Licences & PPB Good Standing
+                      {isCentre
+                        ? `Statutory Licences & ${licensingBody} Good Standing`
+                        : 'Statutory Licences & PPB Good Standing'}
                     </h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">PPB Premise Status</span>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                          {isCentre ? 'Facility Practice Status' : 'PPB Premise Status'}
+                        </span>
                         <div className="font-bold text-emerald-700 mt-0.5">✓ {data.licences_compliance.status}</div>
                       </div>
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">Supervising Pharmacist</span>
+                        <span className="text-[10px] text-slate-400 uppercase font-semibold">
+                          {isCentre ? 'Clinical Director / Lead Practitioner' : 'Supervising Pharmacist'}
+                        </span>
                         <div className="font-semibold text-slate-900 mt-0.5">{data.licences_compliance.supervising_pharmacist}</div>
                       </div>
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">

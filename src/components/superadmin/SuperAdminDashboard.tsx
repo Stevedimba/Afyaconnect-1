@@ -1911,9 +1911,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
                   <tr>
-                    <th className="px-4 py-3">Pharmacy / Code</th>
+                    <th className="px-4 py-3">Facility / Code</th>
                     <th className="px-4 py-3">Plan</th>
-                    <th className="px-4 py-3">Branches</th>
+                    <th className="px-4 py-3">Branches / Locations</th>
                     <th className="px-4 py-3">Voice DID</th>
                     <th className="px-4 py-3">SMS Sender</th>
                     <th className="px-4 py-3">Status</th>
@@ -1947,7 +1947,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                       .map((pharmacy) => {
                     const isSelected = selectedPharmacy?.id === pharmacy.id;
                     const branchCount = pharmacy.branches?.length || 1;
-                    const isCentre = pharmacy.facility_type === 'professional_centre';
+                    const isCentre =
+                      pharmacy.facility_type === 'professional_centre' ||
+                      String(pharmacy.pharmacy_code || '').toUpperCase().startsWith('AFPC-');
                     return (
                       <tr
                         key={pharmacy.id}
@@ -2005,10 +2007,23 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                               setBranchDetailsActiveBranch(pharmacy.branches?.[0] || null);
                             }}
                             className="inline-flex items-center gap-1 font-mono font-semibold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer"
-                            title="Inspect physical premise licences for this branch"
+                            title={
+                              isCentre
+                                ? 'Inspect clinic / practice location & licensing'
+                                : 'Inspect PPB physical premise licences for this branch'
+                            }
                           >
                             <MapPin className="w-3.5 h-3.5" />
-                            <span>{branchCount} {branchCount === 1 ? 'outlet' : 'outlets'}</span>
+                            <span>
+                              {branchCount}{' '}
+                              {isCentre
+                                ? branchCount === 1
+                                  ? 'location'
+                                  : 'locations'
+                                : branchCount === 1
+                                ? 'outlet'
+                                : 'outlets'}
+                            </span>
                           </button>
                         </td>
                         <td className="px-4 py-3 font-mono text-slate-700">
