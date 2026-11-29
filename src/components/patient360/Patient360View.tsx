@@ -47,6 +47,11 @@ import { PatientCallManagerModal } from '../telephony/PatientCallManagerModal';
 import { UpgradePromptModal } from '../subscription/UpgradePromptModal';
 import { PatientFormModal } from '../patient/PatientFormModal';
 import { PatientAssignmentModal } from '../patient/PatientAssignmentModal';
+import {
+  ConsultationAudioScribePanel,
+  ReviewedConsultationDraft,
+} from '../clinical/ConsultationAudioScribePanel';
+import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
 
 interface Patient360ViewProps {
   patient: PatientRecord;
@@ -83,7 +88,18 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
 
   const [newNoteSubject, setNewNoteSubject] = useState('');
   const [newNoteContent, setNewNoteContent] = useState('');
+  const [newNotePlan, setNewNotePlan] = useState('');
   const [newNoteType, setNewNoteType] = useState<'mtm_review' | 'consultation' | 'adherence_counseling' | 'interaction_check' | 'follow_up'>('mtm_review');
+  const [newNoteAudioMeta, setNewNoteAudioMeta] = useState<{
+    audio_transcript?: string;
+    ai_generated_summary?: string;
+    ai_transcription_model?: string;
+    ai_summary_model?: string;
+    consultant_reviewed_at?: string;
+    consultant_edited?: boolean;
+    share_with_care_team?: boolean;
+    consultation_discipline?: 'medical' | 'counselling';
+  } | null>(null);
   const [isSubmittingNote, setIsSubmittingNote] = useState(false);
   const [showAddNoteModal, setShowAddNoteModal] = useState(false);
 
@@ -144,10 +160,14 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
       await api.addClinicalNote(patient.id, {
         subject: newNoteSubject,
         content: newNoteContent,
+        plan: newNotePlan.trim() || undefined,
         note_type: newNoteType,
+        ...(newNoteAudioMeta || {}),
       });
       setNewNoteSubject('');
       setNewNoteContent('');
+      setNewNotePlan('');
+      setNewNoteAudioMeta(null);
       setShowAddNoteModal(false);
       onRefresh();
       alert('Clinical consultation note saved to patient record and permanently audited.');
@@ -777,21 +797,37 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                   patient.clinical_notes.map((note) => (
                     <div key={note.id} className="p-4 rounded-xl border border-slate-200 bg-white space-y-2 text-xs">
                       <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-slate-900">{note.subject}</span>
                           <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                             {note.note_type.replace('_', ' ')}
                           </span>
+                          {note.consultant_reviewed_at && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Reviewed{note.consultant_edited ? ' & Edited' : ''}
+                            </span>
+                          )}
                         </div>
                         <span className="text-[11px] text-slate-400">
                           {new Date(note.created_at).toLocaleString()} by <strong>{note.author_name}</strong>
                         </span>
                       </div>
-                      <p className="text-slate-700 leading-relaxed">{note.content}</p>
+                      <p className="text-slate-700 leading-relaxed whitespace-pre-line">{note.content}</p>
                       {note.plan && (
                         <div className="mt-2 p-2 bg-emerald-50 rounded border border-emerald-200 text-emerald-900 text-[11px]">
                           <strong>Clinical Plan:</strong> {note.plan}
                         </div>
+                      )}
+                      {note.audio_transcript && (
+                        <details className="mt-2 p-2.5 bg-slate-50 rounded border border-slate-200 text-[11px]">
+                          <summary className="font-semibold text-slate-800 cursor-pointer">
+                            View Consultation Audio Transcript
+                          </summary>
+                          <p className="mt-1.5 text-slate-700 whitespace-pre-line leading-relaxed">
+                            {note.audio_transcript}
+                          </p>
+                        </details>
                       )}
                     </div>
                   ))
@@ -801,6 +837,20 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Cross-Professional Consultation History */}
+            <div className="space-y-3 pt-4 border-t border-slate-200">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Cross-Professional Consultation History &amp; Transcripts</h3>
+                <p className="text-xs text-slate-500">
+                  Consultant-reviewed doctor, counselling, and pharmacy consultation records shared across authorized care professionals.
+                </p>
+              </div>
+              <SharedClientHistoryList
+                records={(patient as any).shared_consultation_history || []}
+                emptyMessage="No cross-professional consultation notes recorded for this client yet."
+              />
             </div>
           </div>
         )}
@@ -1423,8 +1473,40 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
       {/* Add SOAP Note Modal */}
       {showAddNoteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-md w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-2xl w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto">
             <h3 className="text-sm font-bold text-slate-900">Add Clinical Consultation Note (SOAP)</h3>
+            <ConsultationAudioScribePanel
+              consultationType={newNoteType === 'adherence_counseling' ? 'counselling' : 'medical'}
+              facilityId={patient.pharmacy_id}
+              patientId={patient.id}
+              patientName={patient.name}
+              patientPhone={patient.phone}
+              allowDirectSave={true}
+              applyButtonLabel="Apply Reviewed Notes to SOAP Form"
+              onApplyToForm={(draft: ReviewedConsultationDraft) => {
+                setNewNoteSubject(draft.subjectOrTheme || draft.chiefComplaint || 'Clinical Consultation');
+                setNewNoteContent(draft.summaryNotes);
+                setNewNotePlan(draft.treatmentOrActionPlan || '');
+                setNewNoteAudioMeta({
+                  audio_transcript: draft.transcript,
+                  ai_generated_summary: draft.aiGeneratedSummary,
+                  ai_transcription_model: draft.aiTranscriptionModel,
+                  ai_summary_model: draft.aiSummaryModel,
+                  consultant_reviewed_at: draft.consultantReviewedAt,
+                  consultant_edited: draft.consultantEdited,
+                  share_with_care_team: draft.shareWithCareTeam,
+                  consultation_discipline: draft.consultationType,
+                });
+              }}
+              onSavedToProfile={() => {
+                setNewNoteSubject('');
+                setNewNoteContent('');
+                setNewNotePlan('');
+                setNewNoteAudioMeta(null);
+                setShowAddNoteModal(false);
+                onRefresh();
+              }}
+            />
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-600 mb-1 font-medium">Consultation Type</label>
@@ -1460,10 +1542,23 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs min-h-[80px]"
                 />
               </div>
+              <div>
+                <label className="block text-slate-600 mb-1 font-medium">Clinical Plan / Follow-Up (Optional)</label>
+                <input
+                  type="text"
+                  value={newNotePlan}
+                  onChange={(e) => setNewNotePlan(e.target.value)}
+                  placeholder="Follow-up instructions or therapy changes..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg min-h-[38px]"
+                />
+              </div>
             </div>
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
-                onClick={() => setShowAddNoteModal(false)}
+                onClick={() => {
+                  setShowAddNoteModal(false);
+                  setNewNoteAudioMeta(null);
+                }}
                 className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg min-h-[42px] sm:min-h-0 text-center cursor-pointer"
               >
                 Cancel

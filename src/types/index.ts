@@ -961,6 +961,59 @@ export interface CareTeamMember {
   contact_mode: 'in_app' | 'rp_digital_voice';
 }
 
+export interface ConsultationStructuredSummary {
+  subject_or_theme: string;
+  chief_complaint: string;
+  subjective_notes: string;
+  objective_findings: string;
+  assessment_diagnosis: string;
+  plan_and_follow_up: string;
+  patient_friendly_summary: string;
+  recommendations: string[];
+  clinical_summary_text: string;
+  risk_level: 'low' | 'moderate' | 'high';
+}
+
+export interface ConsultationTranscriptNoteRecord {
+  id: string;
+  patient_id: string;
+  customer_id?: string;
+  patient_reg_id?: string;
+  patient_name: string;
+  patient_phone?: string;
+  facility_id: string;
+  facility_name: string;
+  appointment_id?: string;
+  consultation_type: 'medical' | 'counselling';
+  modality?: string;
+  author_id: string;
+  author_name: string;
+  author_role: string;
+  author_discipline: string;
+  author_reg_number?: string;
+  subject_or_theme: string;
+  chief_complaint?: string;
+  clinical_findings?: string;
+  diagnosis_summary?: string;
+  treatment_plan?: string;
+  summary_notes: string;
+  patient_friendly_summary?: string;
+  recommendations?: string[];
+  risk_assessment_level?: 'low' | 'moderate' | 'high';
+  follow_up_date?: string;
+  audio_transcript?: string;
+  ai_generated_summary?: string;
+  ai_transcription_model?: string;
+  ai_summary_model?: string;
+  consultant_reviewed: boolean;
+  consultant_reviewed_at: string;
+  consultant_edited: boolean;
+  share_with_care_team: boolean;
+  linked_record_id?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ClinicalConsultationNote {
   id: string;
   patient_id: string;
@@ -968,11 +1021,20 @@ export interface ClinicalConsultationNote {
   author_id: string;
   author_name: string;
   author_role: Role;
+  author_discipline?: string;
+  facility_name?: string;
   created_at: string;
   note_type: 'mtm_review' | 'consultation' | 'adherence_counseling' | 'interaction_check' | 'follow_up';
   subject: string;
   content: string;
   plan?: string;
+  audio_transcript?: string;
+  ai_generated_summary?: string;
+  ai_transcription_model?: string;
+  ai_summary_model?: string;
+  consultant_reviewed_at?: string;
+  consultant_edited?: boolean;
+  consultation_discipline?: 'medical' | 'counselling';
 }
 
 export interface FollowUpSchedule {
@@ -1610,7 +1672,11 @@ export interface AuditLog {
     | 'EXPIRED_BATCH_BLOCKED'
     | 'PURCHASE_ORDER_CREATED'
     | 'PURCHASE_ORDER_RECEIVED'
-    | 'SECURITY_SETTING_CHANGED';
+    | 'SECURITY_SETTING_CHANGED'
+    | 'CONSULTATION_AUDIO_TRANSCRIBED'
+    | 'CONSULTATION_SUMMARY_REGENERATED'
+    | 'CONSULTATION_NOTE_REVIEWED_AND_SAVED'
+    | 'CROSS_PROFESSIONAL_HISTORY_VIEWED';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;
@@ -4237,6 +4303,13 @@ export interface ConsultationSessionRecord {
   prescribed_medications: Array<{ name: string; dosage: string; frequency: string; duration: string }>;
   follow_up_date?: string;
   follow_up_notes?: string;
+  audio_transcript?: string;
+  ai_generated_summary?: string;
+  ai_transcription_model?: string;
+  ai_summary_model?: string;
+  consultant_reviewed_at?: string;
+  consultant_edited?: boolean;
+  share_with_care_team?: boolean;
   session_status: 'scheduled' | 'active' | 'completed' | 'terminated';
   is_locked?: boolean;
   completed_at?: string;
@@ -5637,6 +5710,12 @@ export interface CentreClinicalRecord {
   reviewed_by_director_id?: string;
   reviewed_by_director_name?: string;
   reviewed_at?: string;
+  audio_transcript?: string;
+  ai_generated_summary?: string;
+  ai_transcription_model?: string;
+  ai_summary_model?: string;
+  consultant_reviewed_at?: string;
+  consultant_edited?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -5698,6 +5777,13 @@ export interface CentreCounsellingRecord {
   confidential_therapy_notes: string;
   risk_assessment_level: 'low' | 'moderate' | 'high';
   next_session_date?: string;
+  audio_transcript?: string;
+  ai_generated_summary?: string;
+  ai_transcription_model?: string;
+  ai_summary_model?: string;
+  consultant_reviewed_at?: string;
+  consultant_edited?: boolean;
+  share_with_care_team?: boolean;
   created_at: string;
   updated_at: string;
 }

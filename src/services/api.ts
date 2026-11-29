@@ -28,6 +28,8 @@ import {
   ConsultationSessionRecord,
   ConsultationMessageRecord,
   ConsultationMode,
+  ConsultationStructuredSummary,
+  ConsultationTranscriptNoteRecord,
   CorporateClient,
   CorporateMember,
   CorporateServiceEntitlement,
@@ -7268,6 +7270,12 @@ export const api = {
       treatment_plan?: string;
       follow_up_date?: string;
       follow_up_instructions?: string;
+      audio_transcript?: string;
+      ai_generated_summary?: string;
+      ai_transcription_model?: string;
+      ai_summary_model?: string;
+      consultant_reviewed_at?: string;
+      consultant_edited?: boolean;
     }
   ): Promise<{ success: boolean; record: CentreClinicalRecord }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/records`, {
@@ -7369,6 +7377,13 @@ export const api = {
       confidential_therapy_notes: string;
       risk_assessment_level?: 'low' | 'moderate' | 'high';
       next_session_date?: string;
+      audio_transcript?: string;
+      ai_generated_summary?: string;
+      ai_transcription_model?: string;
+      ai_summary_model?: string;
+      consultant_reviewed_at?: string;
+      consultant_edited?: boolean;
+      share_with_care_team?: boolean;
     }
   ): Promise<{ success: boolean; counselling_record: CentreCounsellingRecord }> {
     const res = await fetch(`/api/centre/${encodeURIComponent(facilityId)}/clinical/counselling`, {
@@ -8318,6 +8333,7 @@ export const api = {
     patient_summary: any;
     consultation_history: any[];
     clinical_records: any[];
+    shared_consultation_history?: any[];
     prescriptions: any[];
     lab_requests: any[];
     counselling_records: any[];
@@ -10475,6 +10491,113 @@ export const api = {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw buildAuthApiError(res, data);
+    return data;
+  },
+
+  async transcribeConsultationAudio(payload: {
+    audio_base64: string;
+    mime_type: string;
+    consultation_type: 'medical' | 'counselling';
+    facility_id?: string;
+    patient_id?: string;
+    appointment_id?: string;
+    patient_name?: string;
+    generate_summary?: boolean;
+  }): Promise<{
+    success: boolean;
+    reviewed_required: boolean;
+    persisted: boolean;
+    transcript: string;
+    summary: ConsultationStructuredSummary | null;
+    transcription_model: string;
+    summary_model?: string;
+    audio_size_bytes: number;
+    audio_mime_type: string;
+  }> {
+    const res = await fetch('/api/consultations/ai/transcribe', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async summarizeConsultationTranscript(payload: {
+    transcript: string;
+    consultation_type: 'medical' | 'counselling';
+    facility_id?: string;
+    patient_id?: string;
+    appointment_id?: string;
+    patient_name?: string;
+  }): Promise<{
+    success: boolean;
+    reviewed_required: boolean;
+    persisted: boolean;
+    summary: ConsultationStructuredSummary;
+    summary_model: string;
+  }> {
+    const res = await fetch('/api/consultations/ai/summarize', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async saveReviewedConsultationNote(payload: {
+    patient_id: string;
+    facility_id?: string;
+    appointment_id?: string;
+    consultation_type: 'medical' | 'counselling';
+    modality?: string;
+    subject_or_theme: string;
+    chief_complaint?: string;
+    clinical_findings?: string;
+    diagnosis_summary?: string;
+    treatment_plan?: string;
+    summary_notes: string;
+    patient_friendly_summary?: string;
+    recommendations?: string[];
+    risk_assessment_level?: 'low' | 'moderate' | 'high';
+    follow_up_date?: string;
+    audio_transcript?: string;
+    ai_generated_summary?: string;
+    ai_transcription_model?: string;
+    ai_summary_model?: string;
+    consultant_reviewed: boolean;
+    consultant_edited?: boolean;
+    share_with_care_team?: boolean;
+    patient_name?: string;
+    patient_phone?: string;
+  }): Promise<{ success: boolean; note: ConsultationTranscriptNoteRecord }> {
+    const res = await fetch('/api/consultations/notes/save', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSharedClientConsultationHistory(
+    patientId: string,
+    facilityId?: string
+  ): Promise<{
+    read_only: boolean;
+    patient_summary: { id: string; full_name: string; phone?: string; email?: string };
+    records: any[];
+  }> {
+    const qs = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
+    const res = await fetch(`/api/consultations/patients/${encodeURIComponent(patientId)}/history${qs}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
     return data;
   },
 

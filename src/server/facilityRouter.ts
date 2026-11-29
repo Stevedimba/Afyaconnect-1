@@ -4215,6 +4215,13 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
     prescribed_medications,
     follow_up_date,
     follow_up_notes,
+    audio_transcript,
+    ai_generated_summary,
+    ai_transcription_model,
+    ai_summary_model,
+    consultant_reviewed_at,
+    consultant_edited,
+    share_with_care_team,
   } = req.body || {};
 
   if (!status) return res.status(400).json({ error: 'status is required.' });
@@ -4360,6 +4367,12 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
       }
       if (diagnosis_summary !== undefined) session.diagnosis_summary = String(diagnosis_summary).trim();
       if (treatment_plan !== undefined) session.treatment_plan = String(treatment_plan).trim();
+      if (audio_transcript !== undefined) session.audio_transcript = String(audio_transcript).trim();
+      if (ai_generated_summary !== undefined) session.ai_generated_summary = String(ai_generated_summary).trim();
+      if (ai_transcription_model !== undefined) session.ai_transcription_model = ai_transcription_model;
+      if (ai_summary_model !== undefined) session.ai_summary_model = ai_summary_model;
+      if (consultant_reviewed_at !== undefined) session.consultant_reviewed_at = consultant_reviewed_at;
+      if (consultant_edited !== undefined) session.consultant_edited = Boolean(consultant_edited);
       session.customer_summary = appt.customer_summary;
       session.recommendations = appt.recommendations;
       session.prescribed_medications = appt.prescribed_medications;
@@ -4368,11 +4381,18 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
       session.updated_at = now;
     }
 
-    // Mirror locked record into CentreClinicalRecord for unified continuity of care (Module 8 & 9)
+    // Mirror locked record into CentreClinicalRecord & cross-professional ConsultationTranscriptNoteRecord
     db.centreClinicalRecords = db.centreClinicalRecords || [];
+    db.consultationTranscriptNotes = db.consultationTranscriptNotes || [];
+    const cleanTranscript = audio_transcript ? String(audio_transcript).trim() : session?.audio_transcript;
+    const cleanAiSummary = ai_generated_summary ? String(ai_generated_summary).trim() : session?.ai_generated_summary;
+    const isCounsellingSession = /psycholog|counsell|mental|therap/i.test(appt.professional_category || '');
+
+    let linkedClinRecId: string | undefined;
     if (!db.centreClinicalRecords.some((r) => r.appointment_id === appt.id)) {
+      linkedClinRecId = `clin-rec-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       db.centreClinicalRecords.unshift({
-        id: `clin-rec-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        id: linkedClinRecId,
         facility_id: appt.facility_id,
         patient_id: appt.customer_id,
         patient_name: appt.customer_name,
@@ -4391,6 +4411,52 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
         is_locked: true,
         completed_at: now,
         addenda: [],
+        audio_transcript: cleanTranscript,
+        ai_generated_summary: cleanAiSummary,
+        ai_transcription_model: ai_transcription_model || session?.ai_transcription_model,
+        ai_summary_model: ai_summary_model || session?.ai_summary_model,
+        consultant_reviewed_at: consultant_reviewed_at || session?.consultant_reviewed_at || now,
+        consultant_edited: consultant_edited !== undefined ? Boolean(consultant_edited) : session?.consultant_edited,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    if (!db.consultationTranscriptNotes.some((n) => n.appointment_id === appt.id)) {
+      db.consultationTranscriptNotes.unshift({
+        id: `ctn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        patient_id: appt.customer_id,
+        customer_id: appt.customer_id,
+        patient_name: appt.customer_name,
+        patient_phone: appt.customer_phone,
+        facility_id: appt.facility_id,
+        facility_name: appt.facility_name,
+        appointment_id: appt.id,
+        consultation_type: isCounsellingSession ? 'counselling' : 'medical',
+        modality: appt.consultation_mode,
+        author_id: user.id,
+        author_name: appt.professional_name || user.name,
+        author_role: user.role,
+        author_discipline: appt.professional_category || 'Healthcare Practitioner',
+        author_reg_number: appt.professional_reg_number,
+        subject_or_theme: session?.diagnosis_summary || diagnosis_summary || appt.reason_notes || 'Consultation Summary',
+        chief_complaint: appt.reason_notes || undefined,
+        clinical_findings: appt.customer_summary,
+        diagnosis_summary: session?.diagnosis_summary || diagnosis_summary || undefined,
+        treatment_plan: session?.treatment_plan || treatment_plan || appt.follow_up_notes || undefined,
+        summary_notes: session?.confidential_clinical_notes || String(confidential_clinical_notes || ''),
+        patient_friendly_summary: appt.customer_summary,
+        recommendations: appt.recommendations,
+        follow_up_date: appt.follow_up_date,
+        audio_transcript: cleanTranscript,
+        ai_generated_summary: cleanAiSummary,
+        ai_transcription_model: ai_transcription_model || session?.ai_transcription_model,
+        ai_summary_model: ai_summary_model || session?.ai_summary_model,
+        consultant_reviewed: true,
+        consultant_reviewed_at: consultant_reviewed_at || session?.consultant_reviewed_at || now,
+        consultant_edited: Boolean(consultant_edited ?? session?.consultant_edited ?? true),
+        share_with_care_team: share_with_care_team !== undefined ? Boolean(share_with_care_team) : true,
+        linked_record_id: linkedClinRecId,
         created_at: now,
         updated_at: now,
       });

@@ -29,6 +29,8 @@ import { CounsellingIntakeManagementView } from './CounsellingIntakeManagementVi
 import { CounsellingConsentAndNdaPanel } from './CounsellingConsentAndNdaPanel';
 import { CounsellingReportsAndEapPanel } from './CounsellingReportsAndEapPanel';
 import { EmergencySosCrisisCentre } from './EmergencySosCrisisCentre';
+import { ConsultationAudioScribePanel } from '../clinical/ConsultationAudioScribePanel';
+import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
 
 interface CounsellingManagementWorkspaceProps {
   facility: PharmacyTenant;
@@ -69,6 +71,47 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
   const [escalations, setEscalations] = useState<CounsellingSafeguardingAlert[]>([]);
   const [eapPackages, setEapPackages] = useState<CounsellingEapPackage[]>([]);
   const [metrics, setMetrics] = useState<any>(null);
+  const [activeClientScribe, setActiveClientScribe] = useState<{
+    patientId: string;
+    patientName: string;
+    patientPhone?: string;
+    loadingHistory: boolean;
+    historyError?: string;
+    historyRecords: any[];
+  } | null>(null);
+
+  const openClientSessionScribe = async (rec: any) => {
+    const pid = rec.customer_id || rec.id;
+    setActiveClientScribe({
+      patientId: pid,
+      patientName: rec.full_name || 'Counselling Client',
+      patientPhone: rec.phone,
+      loadingHistory: true,
+      historyRecords: [],
+    });
+    try {
+      const res = await api.getSharedClientConsultationHistory(pid, facility.id);
+      setActiveClientScribe((prev) =>
+        prev
+          ? {
+              ...prev,
+              loadingHistory: false,
+              historyRecords: res.records || [],
+            }
+          : null
+      );
+    } catch (err: any) {
+      setActiveClientScribe((prev) =>
+        prev
+          ? {
+              ...prev,
+              loadingHistory: false,
+              historyError: err?.message || 'Unable to load shared consultation history.',
+            }
+          : null
+      );
+    }
+  };
 
   const loadAll = async () => {
     setLoading(true);
@@ -268,6 +311,7 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
                     <th className="py-3 px-4">Intake Status</th>
                     <th className="py-3 px-4">Consents</th>
                     <th className="py-3 px-4">Bookings</th>
+                    {(isCounsellor || isClinicalManager) && <th className="py-3 px-4 text-right">Session Notes</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -292,6 +336,17 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums">{rec.signed_consents_count} signed</td>
                       <td className="py-3 px-4 font-mono tabular-nums">{rec.bookings_count}</td>
+                      {(isCounsellor || isClinicalManager) && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openClientSessionScribe(rec)}
+                            className="px-2.5 py-1 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded font-semibold cursor-pointer"
+                          >
+                            Audio Notes &amp; History
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -335,6 +390,63 @@ export const CounsellingManagementWorkspace: React.FC<CounsellingManagementWorks
           currentUser={currentUser}
           roleCode={roleCode}
         />
+      )}
+
+      {/* COUNSELLING SESSION AUDIO SCRIBE & SHARED CLIENT HISTORY MODAL */}
+      {activeClientScribe && (isCounsellor || isClinicalManager) && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Counselling Session Audio Scribe &amp; Client History · {activeClientScribe.patientName}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Transcribe counselling audio, review and edit summary notes before saving to the client profile, and inspect shared clinical history.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveClientScribe(null)}
+                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <ConsultationAudioScribePanel
+              consultationType="counselling"
+              facilityId={facility.id}
+              patientId={activeClientScribe.patientId}
+              patientName={activeClientScribe.patientName}
+              patientPhone={activeClientScribe.patientPhone}
+              allowDirectSave={true}
+              onSavedToProfile={() => {
+                api
+                  .getSharedClientConsultationHistory(activeClientScribe.patientId, facility.id)
+                  .then((res) => {
+                    setActiveClientScribe((prev) =>
+                      prev ? { ...prev, historyRecords: res.records || [] } : null
+                    );
+                  })
+                  .catch(() => {});
+              }}
+            />
+
+            <div className="space-y-2 pt-2 border-t border-slate-200">
+              <h4 className="font-bold text-slate-900">
+                Cross-Professional Client Consultation History ({activeClientScribe.historyRecords.length})
+              </h4>
+              {activeClientScribe.loadingHistory ? (
+                <p className="text-slate-500">Loading shared consultation history...</p>
+              ) : activeClientScribe.historyError ? (
+                <p className="text-rose-700">{activeClientScribe.historyError}</p>
+              ) : (
+                <SharedClientHistoryList records={activeClientScribe.historyRecords} />
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

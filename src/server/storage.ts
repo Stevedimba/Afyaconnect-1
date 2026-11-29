@@ -98,6 +98,7 @@ import {
   ConsultationAppointment,
   ConsultationSessionRecord,
   ConsultationMessageRecord,
+  ConsultationTranscriptNoteRecord,
   ConsultationPaymentSubmission,
   SuspiciousPaymentFlag,
   ConsultationPrescriptionPdfRecord,
@@ -377,6 +378,7 @@ export interface DatabaseState {
   consultationAppointments?: ConsultationAppointment[];
   consultationSessions?: ConsultationSessionRecord[];
   consultationMessages?: ConsultationMessageRecord[];
+  consultationTranscriptNotes?: ConsultationTranscriptNoteRecord[];
   consultationPaymentSubmissions?: ConsultationPaymentSubmission[];
   suspiciousPaymentFlags?: SuspiciousPaymentFlag[];
   consultationPrescriptions?: ConsultationPrescriptionPdfRecord[];
@@ -665,6 +667,7 @@ class StorageManager {
       consultationAppointments: [],
       consultationSessions: [],
       consultationMessages: [],
+      consultationTranscriptNotes: [],
       consultationPaymentSubmissions: [],
       suspiciousPaymentFlags: [],
       consultationPrescriptions: [],
@@ -862,6 +865,7 @@ class StorageManager {
       consultationAppointments: [],
       consultationSessions: [],
       consultationMessages: [],
+      consultationTranscriptNotes: [],
       consultationPaymentSubmissions: [],
       suspiciousPaymentFlags: [],
       consultationPrescriptions: [],
@@ -1175,6 +1179,7 @@ class StorageManager {
         if (!this.state.consultationAppointments) this.state.consultationAppointments = [];
         if (!this.state.consultationSessions) this.state.consultationSessions = [];
         if (!this.state.consultationMessages) this.state.consultationMessages = [];
+        if (!this.state.consultationTranscriptNotes) this.state.consultationTranscriptNotes = [];
         if (!this.state.consultationPaymentSubmissions) this.state.consultationPaymentSubmissions = [];
         if (!this.state.suspiciousPaymentFlags) this.state.suspiciousPaymentFlags = [];
         if (!this.state.consultationPrescriptions) this.state.consultationPrescriptions = [];

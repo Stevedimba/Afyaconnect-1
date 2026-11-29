@@ -27,6 +27,8 @@ import {
   PHARMACY_ONLY_ROLES,
 } from './CentreRbacEngine.ts';
 import { dispatchNotification } from '../notifications/notificationEngine.ts';
+import { buildSharedClientConsultationHistory } from '../consultationTranscriptionRouter.ts';
+import { SUMMARY_MODEL, TRANSCRIPTION_MODEL } from '../geminiConsultationAi.ts';
 
 interface AuthedReq extends Request {
   user?: UserSession;
@@ -1150,6 +1152,12 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/records', (req: AuthedRe
     treatment_plan = '',
     follow_up_date,
     follow_up_instructions,
+    audio_transcript,
+    ai_generated_summary,
+    ai_transcription_model,
+    ai_summary_model,
+    consultant_reviewed_at,
+    consultant_edited,
   } = req.body || {};
 
   if (!patient_id || !chief_complaint) {
@@ -1170,13 +1178,17 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/records', (req: AuthedRe
   }
 
   const db = centreRbacEngine.ensureRbacCollections();
+  if (!db.consultationTranscriptNotes) db.consultationTranscriptNotes = [];
   const reg = db.centrePatientRegistrations.find((p) => p.id === patient_id && p.facility_id === facilityId);
   const appt = appointment_id
     ? db.consultationAppointments.find((a) => a.id === appointment_id && a.facility_id === facilityId)
     : undefined;
   const myProf = db.professionals.find((p) => p.user_id === user!.id && p.facility_id === facilityId);
+  const facility = db.pharmacies.find((f) => f.id === facilityId);
 
   const now = new Date().toISOString();
+  const cleanTranscript = audio_transcript ? String(audio_transcript).trim() : undefined;
+  const cleanAiSummary = ai_generated_summary ? String(ai_generated_summary).trim() : undefined;
   const record: CentreClinicalRecord = {
     id: `clin-rec-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     facility_id: facilityId,
@@ -1199,11 +1211,52 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/records', (req: AuthedRe
     is_locked: record_type === 'consultation' ? true : false,
     completed_at: record_type === 'consultation' ? now : undefined,
     addenda: [],
+    audio_transcript: cleanTranscript,
+    ai_generated_summary: cleanAiSummary,
+    ai_transcription_model: ai_transcription_model || (cleanTranscript ? TRANSCRIPTION_MODEL : undefined),
+    ai_summary_model: ai_summary_model || (cleanAiSummary ? SUMMARY_MODEL : undefined),
+    consultant_reviewed_at: consultant_reviewed_at || (cleanTranscript || cleanAiSummary ? now : undefined),
+    consultant_edited: consultant_edited !== undefined ? Boolean(consultant_edited) : undefined,
     created_at: now,
     updated_at: now,
   };
 
   db.centreClinicalRecords.unshift(record);
+  db.consultationTranscriptNotes.unshift({
+    id: `ctn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    patient_id,
+    customer_id: reg?.customer_id || appt?.customer_id,
+    patient_reg_id: reg?.id,
+    patient_name: record.patient_name,
+    patient_phone: reg?.phone || appt?.customer_phone,
+    facility_id: facilityId,
+    facility_name: facility?.name || 'Clinical Centre',
+    appointment_id,
+    consultation_type: 'medical',
+    author_id: user!.id,
+    author_name: user!.name,
+    author_role: user!.role,
+    author_discipline: auth.context.practitioner_subtype || auth.context.role_display_name || 'Medical Practitioner',
+    author_reg_number: myProf?.registration_number,
+    subject_or_theme: record.diagnosis_summary || record.chief_complaint,
+    chief_complaint: record.chief_complaint,
+    clinical_findings: record.clinical_findings,
+    diagnosis_summary: record.diagnosis_summary,
+    treatment_plan: record.treatment_plan,
+    summary_notes: record.confidential_clinical_notes || record.clinical_findings || record.diagnosis_summary,
+    follow_up_date: record.follow_up_date,
+    audio_transcript: cleanTranscript,
+    ai_generated_summary: cleanAiSummary,
+    ai_transcription_model: record.ai_transcription_model,
+    ai_summary_model: record.ai_summary_model,
+    consultant_reviewed: true,
+    consultant_reviewed_at: record.consultant_reviewed_at || now,
+    consultant_edited: Boolean(record.consultant_edited ?? true),
+    share_with_care_team: true,
+    linked_record_id: record.id,
+    created_at: now,
+    updated_at: now,
+  });
   storageManager.saveImmediate();
   res.status(201).json({ success: true, record });
 });
@@ -1439,11 +1492,20 @@ centreRbacRouter.get('/api/centre/:facilityId/clinical/patients/:patientId/histo
       )
     : [];
 
+  const sharedConsultation = buildSharedClientConsultationHistory({
+    db: db as any,
+    rawPatientId: patientId,
+    requestingUser: user!,
+    requestingFacilityId: facilityId,
+    isMentalHealthAuthorised,
+  });
+
   res.json({
     read_only: true,
     patient_summary: {
       id: reg?.id || targetCustomerId,
       full_name: reg?.full_name || custProfile?.full_name || priorAppointments[0]?.customer_name || 'Client',
+      name: reg?.full_name || custProfile?.full_name || priorAppointments[0]?.customer_name || 'Client',
       phone: reg?.phone || custProfile?.phone || priorAppointments[0]?.customer_phone,
       email: reg?.email || custProfile?.email || priorAppointments[0]?.customer_email,
       date_of_birth: reg?.date_of_birth || custProfile?.dob,
@@ -1454,12 +1516,13 @@ centreRbacRouter.get('/api/centre/:facilityId/clinical/patients/:patientId/histo
     },
     consultation_history: consultationEntries,
     clinical_records: clinicalNotes,
+    shared_consultation_history: sharedConsultation.records,
     prescriptions,
     lab_requests: labRequests,
     counselling_records: counsellingRecords,
     counselling_access_notice: isMentalHealthAuthorised
       ? 'Authorised counselling/mental health access logged to immutable audit trail.'
-      : 'Sensitive counselling and mental health narratives are withheld outside authorised mental health scope.',
+      : 'Shared care-team consultation summaries are accessible across authorized professionals; restricted private therapy notes remain protected.',
   });
 });
 
@@ -1674,6 +1737,13 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/counselling', (req: Auth
     confidential_therapy_notes,
     risk_assessment_level = 'low',
     next_session_date,
+    audio_transcript,
+    ai_generated_summary,
+    ai_transcription_model,
+    ai_summary_model,
+    consultant_reviewed_at,
+    consultant_edited,
+    share_with_care_team = true,
   } = req.body || {};
 
   if (!patient_id || !session_theme || !confidential_therapy_notes) {
@@ -1694,9 +1764,13 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/counselling', (req: Auth
   }
 
   const db = centreRbacEngine.ensureRbacCollections();
+  if (!db.consultationTranscriptNotes) db.consultationTranscriptNotes = [];
   const reg = db.centrePatientRegistrations.find((p) => p.id === patient_id && p.facility_id === facilityId);
   const myProf = db.professionals.find((p) => p.user_id === user!.id && p.facility_id === facilityId);
+  const facility = db.pharmacies.find((f) => f.id === facilityId);
   const now = new Date().toISOString();
+  const cleanTranscript = audio_transcript ? String(audio_transcript).trim() : undefined;
+  const cleanAiSummary = ai_generated_summary ? String(ai_generated_summary).trim() : undefined;
 
   const note: CentreCounsellingRecord = {
     id: `ccoun-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
@@ -1713,11 +1787,51 @@ centreRbacRouter.post('/api/centre/:facilityId/clinical/counselling', (req: Auth
     confidential_therapy_notes: String(confidential_therapy_notes).trim(),
     risk_assessment_level,
     next_session_date,
+    audio_transcript: cleanTranscript,
+    ai_generated_summary: cleanAiSummary,
+    ai_transcription_model: ai_transcription_model || (cleanTranscript ? TRANSCRIPTION_MODEL : undefined),
+    ai_summary_model: ai_summary_model || (cleanAiSummary ? SUMMARY_MODEL : undefined),
+    consultant_reviewed_at: consultant_reviewed_at || (cleanTranscript || cleanAiSummary ? now : undefined),
+    consultant_edited: consultant_edited !== undefined ? Boolean(consultant_edited) : undefined,
+    share_with_care_team: Boolean(share_with_care_team),
     created_at: now,
     updated_at: now,
   };
 
   db.centreCounsellingRecords.unshift(note);
+  db.consultationTranscriptNotes.unshift({
+    id: `ctn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    patient_id,
+    customer_id: reg?.customer_id,
+    patient_reg_id: reg?.id,
+    patient_name: note.patient_name,
+    patient_phone: reg?.phone,
+    facility_id: facilityId,
+    facility_name: facility?.name || 'Counselling Centre',
+    appointment_id,
+    consultation_type: 'counselling',
+    modality,
+    author_id: user!.id,
+    author_name: user!.name,
+    author_role: user!.role,
+    author_discipline: auth.context.practitioner_subtype || auth.context.role_display_name || 'Counsellor',
+    author_reg_number: myProf?.registration_number,
+    subject_or_theme: note.session_theme,
+    summary_notes: note.confidential_therapy_notes,
+    risk_assessment_level: note.risk_assessment_level,
+    follow_up_date: note.next_session_date,
+    audio_transcript: cleanTranscript,
+    ai_generated_summary: cleanAiSummary,
+    ai_transcription_model: note.ai_transcription_model,
+    ai_summary_model: note.ai_summary_model,
+    consultant_reviewed: true,
+    consultant_reviewed_at: note.consultant_reviewed_at || now,
+    consultant_edited: Boolean(note.consultant_edited ?? true),
+    share_with_care_team: Boolean(share_with_care_team),
+    linked_record_id: note.id,
+    created_at: now,
+    updated_at: now,
+  });
   storageManager.saveImmediate();
   res.status(201).json({ success: true, counselling_record: note });
 });

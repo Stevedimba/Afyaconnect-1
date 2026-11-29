@@ -55,6 +55,11 @@ import {
 } from './PostConsultationDocumentsPanel';
 import { CounsellingManagementWorkspace } from '../counselling/CounsellingManagementWorkspace';
 import { ConsultationCrisisToolkit } from '../counselling/ConsultationCrisisToolkit';
+import {
+  ConsultationAudioScribePanel,
+  ReviewedConsultationDraft,
+} from '../clinical/ConsultationAudioScribePanel';
+import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -265,6 +270,15 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     follow_up_date: '',
     follow_up_notes: '',
   });
+  const [encounterAudioMeta, setEncounterAudioMeta] = useState<{
+    audio_transcript?: string;
+    ai_generated_summary?: string;
+    ai_transcription_model?: string;
+    ai_summary_model?: string;
+    consultant_reviewed_at?: string;
+    consultant_edited?: boolean;
+    share_with_care_team?: boolean;
+  } | null>(null);
   // External Video Link form (Module 2)
   const [videoForm, setVideoForm] = useState({
     video_platform: 'Google Meet' as 'Microsoft Teams' | 'Google Meet' | 'Zoom' | 'Other',
@@ -661,6 +675,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       const res = await api.getConsultationSession(appt.id);
       setEncounterSession(res.session);
       setEncounterMessages(res.messages || []);
+      setEncounterAudioMeta(
+        res.session?.audio_transcript
+          ? {
+              audio_transcript: res.session.audio_transcript,
+              ai_generated_summary: res.session.ai_generated_summary,
+              ai_transcription_model: res.session.ai_transcription_model,
+              ai_summary_model: res.session.ai_summary_model,
+              consultant_reviewed_at: res.session.consultant_reviewed_at,
+              consultant_edited: res.session.consultant_edited,
+              share_with_care_team: res.session.share_with_care_team,
+            }
+          : null
+      );
       setCompletionNotes({
         confidential_clinical_notes: res.session?.confidential_clinical_notes || '',
         customer_summary: res.session?.customer_summary || appt.customer_summary || '',
@@ -792,9 +819,11 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           .filter(Boolean),
         follow_up_date: completionNotes.follow_up_date || undefined,
         follow_up_notes: completionNotes.follow_up_notes || undefined,
+        ...(encounterAudioMeta || {}),
       });
       notifySuccess(`Consultation ${activeEncounterAppt.appointment_number} completed, locked, and summary published.`);
       setActiveEncounterAppt(null);
+      setEncounterAudioMeta(null);
       loadDashboard();
     } catch (err: any) {
       setErrorMsg(err.message);
@@ -3309,6 +3338,58 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 />
               )}
 
+              {/* Live Consultation Audio Scribe & Consultant-Reviewed Notes */}
+              {!isLockedCompleted && (
+                <ConsultationAudioScribePanel
+                  consultationType={/psycholog|counsell|mental|therap/i.test(disciplineName) ? 'counselling' : 'medical'}
+                  facilityId={facility.id}
+                  patientId={activeEncounterAppt.customer_id}
+                  patientName={activeEncounterAppt.customer_name}
+                  patientPhone={activeEncounterAppt.customer_phone}
+                  appointmentId={activeEncounterAppt.id}
+                  modality={activeEncounterAppt.consultation_mode}
+                  allowDirectSave={false}
+                  applyButtonLabel="Apply Reviewed Notes to Encounter Form"
+                  onApplyToForm={(draft: ReviewedConsultationDraft) => {
+                    const clinicalText = [
+                      draft.chiefComplaint ? `Presenting Concern: ${draft.chiefComplaint}` : '',
+                      draft.diagnosisOrFormulation ? `Assessment / Formulation: ${draft.diagnosisOrFormulation}` : '',
+                      draft.summaryNotes,
+                      draft.treatmentOrActionPlan ? `Plan: ${draft.treatmentOrActionPlan}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n');
+                    setCompletionNotes((prev) => ({
+                      ...prev,
+                      confidential_clinical_notes: clinicalText,
+                      customer_summary: draft.patientFriendlySummary || draft.summaryNotes,
+                      recommendations: draft.recommendationsText || prev.recommendations,
+                    }));
+                    setEncounterAudioMeta({
+                      audio_transcript: draft.transcript,
+                      ai_generated_summary: draft.aiGeneratedSummary,
+                      ai_transcription_model: draft.aiTranscriptionModel,
+                      ai_summary_model: draft.aiSummaryModel,
+                      consultant_reviewed_at: draft.consultantReviewedAt,
+                      consultant_edited: draft.consultantEdited,
+                      share_with_care_team: draft.shareWithCareTeam,
+                    });
+                    notifySuccess('Reviewed transcript and summary notes applied to encounter completion form.');
+                  }}
+                />
+              )}
+
+              {isLockedCompleted && encounterSession?.audio_transcript && (
+                <details className="border border-slate-200 rounded-xl p-3 bg-slate-50 text-xs">
+                  <summary className="font-semibold text-slate-800 cursor-pointer">
+                    View Saved Consultation Audio Transcript (Consultant Reviewed{encounterSession.consultant_edited ? ' & Edited' : ''})
+                  </summary>
+                  <p className="mt-2 text-slate-700 whitespace-pre-line leading-relaxed">
+                    {encounterSession.audio_transcript}
+                  </p>
+                </details>
+              )}
+
               {/* Clinical Documentation & Completion (Strictly Read-Only after Completion) */}
               <div className="space-y-2.5 pt-2 border-t border-slate-200">
                 <div>
@@ -3833,7 +3914,9 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-b border-slate-200 pb-3">
                   <div>
                     <span className="text-slate-500">Client Name</span>
-                    <p className="font-bold text-slate-900">{clientHistoryModal.data.patient_summary?.name}</p>
+                    <p className="font-bold text-slate-900">
+                      {clientHistoryModal.data.patient_summary?.full_name || clientHistoryModal.data.patient_summary?.name || 'Client'}
+                    </p>
                   </div>
                   <div>
                     <span className="text-slate-500">Phone</span>
@@ -3856,6 +3939,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                     {clientHistoryModal.data.counselling_access_notice}
                   </div>
                 )}
+
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-900">
+                    Cross-Professional Consultation History &amp; Transcripts ({(clientHistoryModal.data.shared_consultation_history || []).length})
+                  </h4>
+                  <SharedClientHistoryList
+                    records={clientHistoryModal.data.shared_consultation_history || []}
+                    emptyMessage="No cross-professional consultation notes or transcripts recorded for this client yet."
+                  />
+                </div>
 
                 <div className="space-y-2">
                   <h4 className="font-bold text-slate-900">Prior Consultations ({(clientHistoryModal.data.consultation_history || []).length})</h4>
@@ -3885,16 +3978,46 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   ) : (
                     <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                       {(clientHistoryModal.data.clinical_records || []).map((r: any) => (
-                        <div key={r.id} className="p-2.5 space-y-0.5">
+                        <div key={r.id} className="p-2.5 space-y-1">
                           <p className="font-semibold text-slate-900">
                             {r.diagnosis_summary} · <span className="font-mono text-[11px]">{r.created_at?.slice(0, 10)}</span>
                           </p>
                           <p className="text-slate-700">{r.confidential_clinical_notes}</p>
+                          {r.audio_transcript && (
+                            <details className="text-[11px] text-slate-600">
+                              <summary className="cursor-pointer font-semibold">View Consultation Transcript</summary>
+                              <p className="mt-1 p-2 bg-slate-50 rounded border border-slate-200 whitespace-pre-line">{r.audio_transcript}</p>
+                            </details>
+                          )}
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
+
+                {(clientHistoryModal.data.counselling_records || []).length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="font-bold text-slate-900">
+                      Counselling &amp; Therapy Notes ({(clientHistoryModal.data.counselling_records || []).length})
+                    </h4>
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {(clientHistoryModal.data.counselling_records || []).map((cr: any) => (
+                        <div key={cr.id} className="p-2.5 space-y-1">
+                          <p className="font-semibold text-slate-900">
+                            {cr.session_theme} · Session #{cr.session_number} ({cr.clinician_name})
+                          </p>
+                          <p className="text-slate-700">{cr.confidential_therapy_notes}</p>
+                          {cr.audio_transcript && (
+                            <details className="text-[11px] text-slate-600">
+                              <summary className="cursor-pointer font-semibold">View Therapy Transcript</summary>
+                              <p className="mt-1 p-2 bg-slate-50 rounded border border-slate-200 whitespace-pre-line">{cr.audio_transcript}</p>
+                            </details>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <h4 className="font-bold text-slate-900">Issued Prescriptions ({(clientHistoryModal.data.prescriptions || []).length})</h4>

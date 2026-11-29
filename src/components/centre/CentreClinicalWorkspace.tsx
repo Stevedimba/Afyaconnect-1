@@ -29,6 +29,11 @@ import {
 import { api } from '../../services/api';
 import { useCentreRbac } from '../../context/CentreRbacContext';
 import { ConsultationCrisisToolkit } from '../counselling/ConsultationCrisisToolkit';
+import {
+  ConsultationAudioScribePanel,
+  ReviewedConsultationDraft,
+} from '../clinical/ConsultationAudioScribePanel';
+import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
 
 interface CentreClinicalWorkspaceProps {
   facilityId: string;
@@ -162,6 +167,32 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
   });
   const [addendumSubmitting, setAddendumSubmitting] = useState(false);
 
+  // Audio Scribe metadata & Cross-Professional Shared History modal
+  const [encounterAudioMeta, setEncounterAudioMeta] = useState<{
+    audio_transcript?: string;
+    ai_generated_summary?: string;
+    ai_transcription_model?: string;
+    ai_summary_model?: string;
+    consultant_reviewed_at?: string;
+    consultant_edited?: boolean;
+  } | null>(null);
+  const [counsellingAudioMeta, setCounsellingAudioMeta] = useState<{
+    audio_transcript?: string;
+    ai_generated_summary?: string;
+    ai_transcription_model?: string;
+    ai_summary_model?: string;
+    consultant_reviewed_at?: string;
+    consultant_edited?: boolean;
+    share_with_care_team?: boolean;
+  } | null>(null);
+  const [sharedHistoryModal, setSharedHistoryModal] = useState<{
+    patientId: string;
+    patientName: string;
+    loading: boolean;
+    error?: string;
+    records: any[];
+  } | null>(null);
+
   const canReadPatients = can('patient_registration', 'READ') || can('patient_records', 'READ');
   const canCreatePatient = can('patient_registration', 'CREATE');
   const canUpdateTriage = can('patient_records', 'UPDATE') || can('patient_records', 'CREATE');
@@ -189,6 +220,28 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
   const notify = (msg: string) => {
     setSuccessMsg(msg);
     setTimeout(() => setSuccessMsg(null), 5000);
+  };
+
+  const openSharedClientHistory = async (patientId: string, patientName: string) => {
+    if (!patientId) return;
+    setSharedHistoryModal({ patientId, patientName, loading: true, records: [] });
+    try {
+      const res = await api.getSharedClientConsultationHistory(patientId, facilityId);
+      setSharedHistoryModal({
+        patientId,
+        patientName: res.patient_summary?.full_name || patientName,
+        loading: false,
+        records: res.records || [],
+      });
+    } catch (err: any) {
+      setSharedHistoryModal({
+        patientId,
+        patientName,
+        loading: false,
+        error: err?.message || 'Unable to load shared consultation history.',
+        records: [],
+      });
+    }
   };
 
   useEffect(() => {
@@ -358,8 +411,10 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         confidential_clinical_notes: encounterForm.confidential_clinical_notes.trim(),
         treatment_plan: encounterForm.treatment_plan.trim(),
         follow_up_date: encounterForm.follow_up_date || undefined,
+        ...(encounterAudioMeta || {}),
       });
       setShowEncounterModal(false);
+      setEncounterAudioMeta(null);
       setEncounterForm({
         patient_id: '',
         record_type: 'consultation',
@@ -448,8 +503,10 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         confidential_therapy_notes: counsellingForm.confidential_therapy_notes.trim(),
         risk_assessment_level: counsellingForm.risk_assessment_level,
         next_session_date: counsellingForm.next_session_date || undefined,
+        ...(counsellingAudioMeta || {}),
       });
       setShowCounsellingModal(false);
+      setCounsellingAudioMeta(null);
       setCounsellingForm({
         patient_id: '',
         modality: 'individual_therapy',
@@ -652,7 +709,16 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                       <td className="py-3 px-4 font-semibold uppercase text-[11px] text-slate-700">
                         {pt.intake_status.replace(/_/g, ' ')}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        {(canViewClinicalNotes || canReadEncounters || canReadCounselling) && (
+                          <button
+                            type="button"
+                            onClick={() => openSharedClientHistory(pt.id, pt.full_name)}
+                            className="px-2.5 py-1 border border-emerald-300 bg-emerald-50 text-emerald-800 rounded text-[11px] font-semibold hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                          >
+                            Shared History
+                          </button>
+                        )}
                         {canUpdateTriage && (
                           <button
                             type="button"
@@ -718,18 +784,32 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               })}
             </div>
 
-            <select
-              value={selectedPatientId}
-              onChange={(e) => setSelectedPatientId(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">All Accessible Patients</option>
-              {patients.map((pt) => (
-                <option key={pt.id} value={pt.id}>
-                  {pt.full_name} ({pt.patient_number})
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedPatientId}
+                onChange={(e) => setSelectedPatientId(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="">All Accessible Patients</option>
+                {patients.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.full_name} ({pt.patient_number})
+                  </option>
+                ))}
+              </select>
+              {selectedPatientId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pt = patients.find((p) => p.id === selectedPatientId);
+                    openSharedClientHistory(selectedPatientId, pt?.full_name || 'Client');
+                  }}
+                  className="px-3 py-1.5 border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 rounded-lg font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  View Shared Client History
+                </button>
+              )}
+            </div>
           </div>
 
           {/* 1. CLINICAL ENCOUNTERS */}
@@ -805,6 +885,31 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                       <p><strong className="text-slate-800">Diagnosis Summary:</strong> {rec.diagnosis_summary}</p>
                       <p><strong className="text-slate-800">Clinical Notes:</strong> {rec.confidential_clinical_notes}</p>
                       <p><strong className="text-slate-800">Treatment Plan:</strong> {rec.treatment_plan}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        {rec.consultant_reviewed_at && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Consultant Reviewed{rec.consultant_edited ? ' & Edited' : ''}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openSharedClientHistory(rec.patient_id, rec.patient_name)}
+                          className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          View Cross-Professional History
+                        </button>
+                      </div>
+                      {rec.audio_transcript && (
+                        <details className="border border-slate-200 rounded-lg p-2.5 bg-slate-50">
+                          <summary className="font-semibold text-slate-800 cursor-pointer text-[11px]">
+                            View Consultation Audio Transcript
+                          </summary>
+                          <p className="mt-1.5 text-[11px] text-slate-700 whitespace-pre-line leading-relaxed">
+                            {rec.audio_transcript}
+                          </p>
+                        </details>
+                      )}
                       {rec.addenda && rec.addenda.length > 0 && (
                         <div className="border-t border-slate-200 pt-2.5 space-y-2">
                           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
@@ -1048,6 +1153,31 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                       </div>
                       <p><strong>Session Theme:</strong> {rec.session_theme}</p>
                       <p><strong>Confidential Therapy Notes:</strong> {rec.confidential_therapy_notes}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        {rec.consultant_reviewed_at && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Consultant Reviewed{rec.consultant_edited ? ' & Edited' : ''}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openSharedClientHistory(rec.patient_id, rec.patient_name)}
+                          className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          View Cross-Professional History
+                        </button>
+                      </div>
+                      {rec.audio_transcript && (
+                        <details className="border border-slate-200 rounded-lg p-2.5 bg-slate-50">
+                          <summary className="font-semibold text-slate-800 cursor-pointer text-[11px]">
+                            View Therapy Audio Transcript
+                          </summary>
+                          <p className="mt-1.5 text-[11px] text-slate-700 whitespace-pre-line leading-relaxed">
+                            {rec.audio_transcript}
+                          </p>
+                        </details>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1332,13 +1462,52 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
       {/* MODAL: NEW CLINICAL ENCOUNTER */}
       {showEncounterModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Record Confidential Clinical Encounter</h3>
-              <button type="button" onClick={() => setShowEncounterModal(false)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEncounterModal(false);
+                  setEncounterAudioMeta(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
+            {(() => {
+              const selectedPt = patients.find((p) => p.id === encounterForm.patient_id);
+              return (
+                <ConsultationAudioScribePanel
+                  consultationType="medical"
+                  facilityId={facilityId}
+                  patientId={encounterForm.patient_id || undefined}
+                  patientName={selectedPt?.full_name}
+                  patientPhone={selectedPt?.phone}
+                  allowDirectSave={false}
+                  applyButtonLabel="Apply Reviewed Notes to Encounter Form"
+                  onApplyToForm={(draft: ReviewedConsultationDraft) => {
+                    setEncounterForm((prev) => ({
+                      ...prev,
+                      chief_complaint: draft.chiefComplaint || draft.subjectOrTheme || prev.chief_complaint,
+                      diagnosis_summary: draft.diagnosisOrFormulation || prev.diagnosis_summary,
+                      clinical_findings: draft.patientFriendlySummary || prev.clinical_findings,
+                      confidential_clinical_notes: draft.summaryNotes || prev.confidential_clinical_notes,
+                      treatment_plan: draft.treatmentOrActionPlan || prev.treatment_plan,
+                    }));
+                    setEncounterAudioMeta({
+                      audio_transcript: draft.transcript,
+                      ai_generated_summary: draft.aiGeneratedSummary,
+                      ai_transcription_model: draft.aiTranscriptionModel,
+                      ai_summary_model: draft.aiSummaryModel,
+                      consultant_reviewed_at: draft.consultantReviewedAt,
+                      consultant_edited: draft.consultantEdited,
+                    });
+                  }}
+                />
+              );
+            })()}
             <form onSubmit={handleCreateEncounter} className="space-y-3">
               <div>
                 <label className="block font-semibold mb-1">Patient *</label>
@@ -1408,7 +1577,14 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowEncounterModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowEncounterModal(false);
+                    setEncounterAudioMeta(null);
+                  }}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
@@ -1584,13 +1760,59 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
       {/* MODAL: COUNSELLING RECORD */}
       {showCounsellingModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-3 text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full p-6 space-y-3 max-h-[90vh] overflow-y-auto text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Confidential Therapy Note</h3>
-              <button type="button" onClick={() => setShowCounsellingModal(false)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCounsellingModal(false);
+                  setCounsellingAudioMeta(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
+            {(() => {
+              const selectedPt = patients.find((p) => p.id === counsellingForm.patient_id);
+              return (
+                <ConsultationAudioScribePanel
+                  consultationType="counselling"
+                  facilityId={facilityId}
+                  patientId={counsellingForm.patient_id || undefined}
+                  patientName={selectedPt?.full_name}
+                  patientPhone={selectedPt?.phone}
+                  modality={counsellingForm.modality}
+                  allowDirectSave={false}
+                  applyButtonLabel="Apply Reviewed Notes to Therapy Form"
+                  onApplyToForm={(draft: ReviewedConsultationDraft) => {
+                    const therapyBody = [
+                      draft.diagnosisOrFormulation ? `Formulation: ${draft.diagnosisOrFormulation}` : '',
+                      draft.summaryNotes,
+                      draft.treatmentOrActionPlan ? `Plan & Interventions: ${draft.treatmentOrActionPlan}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n');
+                    setCounsellingForm((prev) => ({
+                      ...prev,
+                      session_theme: draft.subjectOrTheme || prev.session_theme,
+                      confidential_therapy_notes: therapyBody || prev.confidential_therapy_notes,
+                      risk_assessment_level: draft.riskLevel || prev.risk_assessment_level,
+                    }));
+                    setCounsellingAudioMeta({
+                      audio_transcript: draft.transcript,
+                      ai_generated_summary: draft.aiGeneratedSummary,
+                      ai_transcription_model: draft.aiTranscriptionModel,
+                      ai_summary_model: draft.aiSummaryModel,
+                      consultant_reviewed_at: draft.consultantReviewedAt,
+                      consultant_edited: draft.consultantEdited,
+                      share_with_care_team: draft.shareWithCareTeam,
+                    });
+                  }}
+                />
+              );
+            })()}
             <form onSubmit={handleCreateCounselling} className="space-y-3">
               <div>
                 <label className="block font-semibold mb-1">Patient *</label>
@@ -1659,7 +1881,14 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowCounsellingModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCounsellingModal(false);
+                    setCounsellingAudioMeta(null);
+                  }}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
@@ -1839,6 +2068,40 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CROSS-PROFESSIONAL SHARED CLIENT HISTORY */}
+      {sharedHistoryModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-3xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Cross-Professional Consultation History · {sharedHistoryModal.patientName}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Consultant-reviewed doctor, counselling, and pharmacy clinical notes accessible across authorized care professionals.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSharedHistoryModal(null)}
+                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            {sharedHistoryModal.loading ? (
+              <div className="py-10 text-center text-slate-500">Loading shared consultation history...</div>
+            ) : sharedHistoryModal.error ? (
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">
+                {sharedHistoryModal.error}
+              </div>
+            ) : (
+              <SharedClientHistoryList records={sharedHistoryModal.records} />
+            )}
           </div>
         </div>
       )}

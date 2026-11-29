@@ -126,6 +126,11 @@ import { klinikInternalEngine } from './src/server/rbac/KlinikInternalEngine.ts'
 import { groupCeoRouter } from './src/server/rbac/groupCeoRouter.ts';
 import { groupCeoEngine } from './src/server/rbac/GroupCeoEngine.ts';
 import { clinicalContinuityRouter } from './src/server/clinicalContinuityRouter.ts';
+import {
+  buildSharedClientConsultationHistory,
+  consultationTranscriptionRouter,
+} from './src/server/consultationTranscriptionRouter.ts';
+import { SUMMARY_MODEL, TRANSCRIPTION_MODEL } from './src/server/geminiConsultationAi.ts';
 import { counsellingRouter } from './src/server/counsellingRouter.ts';
 import { counsellingCrisisRouter } from './src/server/counsellingCrisisRouter.ts';
 import {
@@ -796,6 +801,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
 
 app.use(customerRouter);
 app.use(clinicalContinuityRouter);
+app.use(consultationTranscriptionRouter);
 app.use(counsellingRouter);
 app.use(counsellingCrisisRouter);
 app.use(stockIntelligenceRouter);
@@ -5212,7 +5218,18 @@ app.get('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
     return res.json(sanitizedPatient);
   }
 
-  res.json(targetPatient);
+  const sharedHistory = buildSharedClientConsultationHistory({
+    db: storageManager.getState() as any,
+    rawPatientId: targetPatient.id,
+    requestingUser: user,
+    requestingFacilityId: targetPatient.pharmacy_id,
+    isMentalHealthAuthorised: false,
+  });
+
+  res.json({
+    ...targetPatient,
+    shared_consultation_history: sharedHistory.records,
+  });
 });
 
 // Create new patient (Admin, Pharmacist)
@@ -6594,10 +6611,26 @@ app.post('/api/patients/:id/clinical-notes', (req: AuthenticatedRequest, res: Re
   const patient = patients.find((p) => p.id === req.params.id);
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
 
-  const { subject, content, note_type, plan } = req.body;
+  const {
+    subject,
+    content,
+    note_type,
+    plan,
+    audio_transcript,
+    ai_generated_summary,
+    ai_transcription_model,
+    ai_summary_model,
+    consultant_reviewed_at,
+    consultant_edited,
+    consultation_discipline,
+  } = req.body;
   if (!subject || !content) return res.status(400).json({ error: 'Subject and content are required' });
 
   if (!patient.clinical_notes) patient.clinical_notes = [];
+  const now = new Date().toISOString();
+  const cleanTranscript = audio_transcript ? String(audio_transcript).trim() : undefined;
+  const cleanAiSummary = ai_generated_summary ? String(ai_generated_summary).trim() : undefined;
+  const fac = pharmacies.find((f) => f.id === patient.pharmacy_id);
 
   const newNote: ClinicalConsultationNote = {
     id: `note-${Date.now()}`,
@@ -6606,14 +6639,53 @@ app.post('/api/patients/:id/clinical-notes', (req: AuthenticatedRequest, res: Re
     author_id: user.id,
     author_name: user.name,
     author_role: user.role,
-    created_at: new Date().toISOString(),
+    author_discipline: user.role === 'pharmacist' ? 'Pharmacist' : 'Clinical Staff',
+    facility_name: fac?.name,
+    created_at: now,
     note_type: note_type || 'mtm_review',
     subject,
     content,
     plan,
+    audio_transcript: cleanTranscript,
+    ai_generated_summary: cleanAiSummary,
+    ai_transcription_model: ai_transcription_model || (cleanTranscript ? TRANSCRIPTION_MODEL : undefined),
+    ai_summary_model: ai_summary_model || (cleanAiSummary ? SUMMARY_MODEL : undefined),
+    consultant_reviewed_at: consultant_reviewed_at || (cleanTranscript || cleanAiSummary ? now : undefined),
+    consultant_edited: consultant_edited !== undefined ? Boolean(consultant_edited) : undefined,
+    consultation_discipline: consultation_discipline === 'counselling' ? 'counselling' : 'medical',
   };
 
   patient.clinical_notes.unshift(newNote);
+  const liveDb = storageManager.getState();
+  if (!liveDb.consultationTranscriptNotes) liveDb.consultationTranscriptNotes = [];
+  liveDb.consultationTranscriptNotes.unshift({
+    id: `ctn-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    patient_id: patient.id,
+    patient_name: patient.name,
+    patient_phone: patient.phone,
+    facility_id: patient.pharmacy_id,
+    facility_name: fac?.name || 'Pharmacy Practice',
+    consultation_type: newNote.consultation_discipline || 'medical',
+    author_id: user.id,
+    author_name: user.name,
+    author_role: user.role,
+    author_discipline: newNote.author_discipline || user.role,
+    subject_or_theme: subject,
+    treatment_plan: plan,
+    summary_notes: content,
+    audio_transcript: cleanTranscript,
+    ai_generated_summary: cleanAiSummary,
+    ai_transcription_model: newNote.ai_transcription_model,
+    ai_summary_model: newNote.ai_summary_model,
+    consultant_reviewed: true,
+    consultant_reviewed_at: newNote.consultant_reviewed_at || now,
+    consultant_edited: Boolean(newNote.consultant_edited ?? true),
+    share_with_care_team: true,
+    linked_record_id: newNote.id,
+    created_at: now,
+    updated_at: now,
+  });
+  storageManager.scheduleSave();
 
   logAuditEvent(
     patient.pharmacy_id,
