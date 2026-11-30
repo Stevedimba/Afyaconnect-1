@@ -37,6 +37,7 @@ import {
 } from './financeEngine.ts';
 import { centreRbacEngine, isProfessionalCentreFacility } from './rbac/CentreRbacEngine.ts';
 import { isCentreStaffRole } from '../data/defaultCentreRbac.ts';
+import { FinancialLedgerService } from './marketplace/FinancialLedgerService.ts';
 
 interface AuthedReq extends Request {
   user?: UserSession;
@@ -597,6 +598,20 @@ financeRouter.post('/api/finance/withdrawals/:withdrawalId/confirm-payout', (req
       payout_reference,
       actor: { id: user!.id, name: user!.name, role: user!.role },
     });
+    if (wr.owner_type === 'facility') {
+      try {
+        FinancialLedgerService.postProviderPayoutJournal({
+          payout_id: wr.id,
+          facility_id: wr.owner_id,
+          facility_name: wr.owner_name,
+          amount_kes: wr.net_payout_kes,
+          payout_reference: wr.payout_reference || payout_reference,
+          actor: { id: user!.id, name: user!.name },
+        });
+      } catch (glErr) {
+        console.error('[GL Payout Journal Warning]', glErr);
+      }
+    }
     res.json({ success: true, withdrawal: wr });
   } catch (err: any) {
     res.status(400).json({ error: err.message });

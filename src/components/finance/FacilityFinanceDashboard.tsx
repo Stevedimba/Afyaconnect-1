@@ -16,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { ThreeLayerDocumentViewerModal } from './ThreeLayerDocumentViewerModal';
 import {
   CorporateServiceFeeRecord,
   FacilityAccountRestriction,
@@ -122,6 +123,23 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
   });
 
   const [ledgerFilter, setLedgerFilter] = useState('all');
+  const [marketplaceOverview, setMarketplaceOverview] = useState<any>(null);
+  const [viewerBookingId, setViewerBookingId] = useState<string | null>(null);
+  const [savingTaxProfile, setSavingTaxProfile] = useState(false);
+  const [taxDraft, setTaxDraft] = useState({
+    legal_business_name: '',
+    kra_pin: '',
+    vat_registered: false,
+    vat_registration_number: '',
+    default_vat_classification: 'EX',
+    etims_participation_status: 'pending_setup',
+    etims_integration_status: 'Not Configured',
+    etims_control_unit_number: '',
+    etims_api_base_url: '',
+    client_id: '',
+    client_secret: '',
+    api_key: '',
+  });
 
   useEffect(() => {
     if (activeSubTab && activeSubTab.startsWith('finance')) {
@@ -134,8 +152,28 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await api.getFacilityFinanceSummary(facilityId);
+      const [res, mp] = await Promise.all([
+        api.getFacilityFinanceSummary(facilityId),
+        api.getProviderMarketplaceOverview(facilityId).catch(() => null),
+      ]);
       setData(res);
+      setMarketplaceOverview(mp);
+      if (mp?.tax_profile) {
+        setTaxDraft({
+          legal_business_name: mp.tax_profile.legal_business_name || '',
+          kra_pin: mp.tax_profile.kra_pin || '',
+          vat_registered: Boolean(mp.tax_profile.vat_registered),
+          vat_registration_number: mp.tax_profile.vat_registration_number || '',
+          default_vat_classification: mp.tax_profile.default_vat_classification || 'EX',
+          etims_participation_status: mp.tax_profile.etims_participation_status || 'pending_setup',
+          etims_integration_status: mp.tax_profile.etims_integration_status || 'Not Configured',
+          etims_control_unit_number: mp.tax_profile.etims_control_unit_number || '',
+          etims_api_base_url: mp.tax_profile.etims_api_base_url || '',
+          client_id: '',
+          client_secret: '',
+          api_key: '',
+        });
+      }
       const verifiedDest = (res.destinations || []).find((d: FinancePaymentDestination) => d.verification_status === 'verified');
       if (verifiedDest && !withdrawForm.destination_id) {
         setWithdrawForm((prev) => ({ ...prev, destination_id: verifiedDest.id }));
@@ -250,6 +288,55 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
   const handlePrintStatement = () => {
     if (!data) return;
     window.print();
+  };
+
+  const handleSaveTaxProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTaxProfile(true);
+    setErrorMsg(null);
+    try {
+      const payload: any = {
+        legal_business_name: taxDraft.legal_business_name.trim(),
+        kra_pin: taxDraft.kra_pin.trim().toUpperCase(),
+        vat_registered: taxDraft.vat_registered,
+        vat_registration_number: taxDraft.vat_registration_number.trim() || undefined,
+        default_vat_classification: taxDraft.default_vat_classification,
+        etims_participation_status: taxDraft.etims_participation_status,
+        etims_integration_status: taxDraft.etims_integration_status,
+        etims_control_unit_number: taxDraft.etims_control_unit_number.trim() || undefined,
+        etims_api_base_url: taxDraft.etims_api_base_url.trim() || undefined,
+      };
+      if (taxDraft.client_id.trim() || taxDraft.client_secret.trim() || taxDraft.api_key.trim()) {
+        payload.credentials_payload = {
+          ...(taxDraft.client_id.trim() ? { client_id: taxDraft.client_id.trim() } : {}),
+          ...(taxDraft.client_secret.trim() ? { client_secret: taxDraft.client_secret.trim() } : {}),
+          ...(taxDraft.api_key.trim() ? { api_key: taxDraft.api_key.trim() } : {}),
+        };
+      }
+      await api.updateProviderTaxProfile(facilityId, payload);
+      setTaxDraft((prev) => ({ ...prev, client_id: '', client_secret: '', api_key: '' }));
+      notify('Provider tax & eTIMS profile updated cleanly.');
+      await loadSummary();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update tax profile.');
+    } finally {
+      setSavingTaxProfile(false);
+    }
+  };
+
+  const handleDownloadProviderReport = async (
+    reportType: 'provider_settlement_report' | 'provider_etims_invoices',
+    format: 'csv' | 'excel' | 'pdf'
+  ) => {
+    try {
+      const ext = format === 'excel' ? 'xls' : format;
+      await api.downloadMarketplaceBinary(
+        `/api/marketplace/provider/${encodeURIComponent(facilityId)}/reports/export?report_type=${reportType}&format=${format}`,
+        `${reportType}-${facilityId.slice(0, 8)}.${ext}`
+      );
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Export failed.');
+    }
   };
 
   if (loading && !data) {
@@ -409,6 +496,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
           { id: 'finance:invoices', label: `Platform Invoices & Debt (${data.invoices.length})` },
           { id: 'finance:withdrawals', label: 'Withdrawals & Destinations' },
           { id: 'finance:statements', label: 'Statements & Credit Status' },
+          { id: 'finance:tax_etims', label: 'Tax, eTIMS & Invoices' },
         ].map((t) => (
           <button
             key={t.id}
@@ -1016,6 +1104,271 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
         </div>
       )}
 
+      {/* TAB 5: TAX, eTIMS & PROVIDER INVOICES */}
+      {subTab === 'finance:tax_etims' && (
+        <div className="space-y-6 text-xs">
+          {/* 7-Metric Provider Wallet Breakdown (Excludes Klinik Platform Fees) */}
+          {marketplaceOverview?.wallet_metrics && (
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Provider Settlement &amp; Collections Summary</h3>
+                  <p className="text-slate-500">
+                    Reflects your earned medical service revenue only. AfyaConnect platform fees billed by Klinik Ltd are excluded.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadProviderReport('provider_settlement_report', 'csv')}
+                    className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                  >
+                    Settlement CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadProviderReport('provider_settlement_report', 'excel')}
+                    className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                  >
+                    Settlement Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadProviderReport('provider_etims_invoices', 'pdf')}
+                    className="px-2.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                  >
+                    eTIMS Invoices PDF
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+                {[
+                  { label: 'Total Collections', value: marketplaceOverview.wallet_metrics.total_collections_kes, cls: 'text-slate-900' },
+                  { label: 'Provider Payable', value: marketplaceOverview.wallet_metrics.payable_balance_kes, cls: 'text-slate-900' },
+                  { label: 'Held Pending Settlement', value: marketplaceOverview.wallet_metrics.on_hold_kes, cls: 'text-amber-700' },
+                  { label: 'Available for Withdrawal', value: marketplaceOverview.wallet_metrics.available_for_withdrawal_kes, cls: 'text-emerald-700' },
+                  { label: 'Paid Out', value: marketplaceOverview.wallet_metrics.paid_out_kes, cls: 'text-slate-700' },
+                  { label: 'Refunded / Reversed', value: marketplaceOverview.wallet_metrics.refunds_reversals_kes, cls: 'text-rose-700' },
+                  { label: 'Disputed', value: marketplaceOverview.wallet_metrics.disputed_amounts_kes, cls: 'text-rose-700' },
+                ].map((m) => (
+                  <div key={m.label} className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                    <span className="text-[11px] text-slate-500 block leading-tight">{m.label}</span>
+                    <span className={`font-mono font-bold tabular-nums text-sm mt-1 block ${m.cls}`}>
+                      {fmtKes(m.value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Provider Tax & eTIMS Identity Form */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Tax &amp; eTIMS Configuration</h3>
+                <p className="text-slate-500">
+                  Your facility issues independent eTIMS medical tax invoices under your legal business identity and encrypted credentials.
+                </p>
+              </div>
+              {marketplaceOverview?.tax_profile && (
+                <span
+                  className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase w-fit ${
+                    marketplaceOverview.tax_profile.approval_status === 'approved'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : marketplaceOverview.tax_profile.approval_status === 'rejected' ||
+                          marketplaceOverview.tax_profile.approval_status === 'suspended'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  Tax Profile: {String(marketplaceOverview.tax_profile.approval_status).replace(/_/g, ' ')}
+                </span>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveTaxProfile} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Registered Legal Name *</label>
+                <input
+                  required
+                  value={taxDraft.legal_business_name}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, legal_business_name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">KRA PIN *</label>
+                <input
+                  required
+                  value={taxDraft.kra_pin}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, kra_pin: e.target.value.toUpperCase() })}
+                  placeholder="P051234567X"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Default VAT Classification</label>
+                <select
+                  value={taxDraft.default_vat_classification}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, default_vat_classification: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="EX">EX – Exempt Supply (Medical)</option>
+                  <option value="ZR">ZR – Zero-Rated Supply</option>
+                  <option value="B_16">B_16 – Standard Rated (16%)</option>
+                  <option value="NON_VAT">NON_VAT – Non-VAT Registered</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">VAT Registered</label>
+                <select
+                  value={taxDraft.vat_registered ? 'yes' : 'no'}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, vat_registered: e.target.value === 'yes' })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">VAT Registration No.</label>
+                <input
+                  value={taxDraft.vat_registration_number}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, vat_registration_number: e.target.value })}
+                  placeholder="Optional if VAT exempt/unregistered"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">eTIMS Participation</label>
+                <select
+                  value={taxDraft.etims_participation_status}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, etims_participation_status: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="api_integrated">API Integrated (Active eTIMS API/CU)</option>
+                  <option value="manual_upload_only">Manual Invoice Upload Only</option>
+                  <option value="pending_setup">Pending eTIMS Setup</option>
+                  <option value="exempt_non_etims">Exempt / Non-eTIMS</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">eTIMS Control Unit (CU) Number</label>
+                <input
+                  value={taxDraft.etims_control_unit_number}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, etims_control_unit_number: e.target.value })}
+                  placeholder="e.g. KRACU0300001234"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">eTIMS API Base URL (HTTPS)</label>
+                <input
+                  value={taxDraft.etims_api_base_url}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, etims_api_base_url: e.target.value })}
+                  placeholder="https://etims-provider-gateway.example/api/v1"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  New API Secret / CMC Key {marketplaceOverview?.tax_profile?.has_credentials ? '(Stored Encrypted)' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={taxDraft.client_secret}
+                  onChange={(e) => setTaxDraft({ ...taxDraft, client_secret: e.target.value })}
+                  placeholder="Leave blank to keep existing"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+              <div className="sm:col-span-3 flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={savingTaxProfile}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {savingTaxProfile ? 'Saving...' : 'Save Provider Tax & eTIMS Profile'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Provider Medical Service Invoices & Consolidated Receipts */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Provider Medical Service Tax Invoices</h3>
+                <p className="text-slate-500">
+                  Independent eTIMS invoices issued under your facility&apos;s identity, or pending manual upload / retry.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Booking Receipt</th>
+                    <th className="py-3 px-4">Patient</th>
+                    <th className="py-3 px-4">Service</th>
+                    <th className="py-3 px-4">Provider Taxable Amt</th>
+                    <th className="py-3 px-4">eTIMS Status</th>
+                    <th className="py-3 px-4">Invoice No / CU</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {!(marketplaceOverview?.invoices || []).length ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-slate-400">
+                        No medical service split invoices recorded for this facility yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (marketplaceOverview.invoices as any[]).map((inv) => (
+                      <tr key={inv.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{inv.receipt_number || inv.booking_id}</td>
+                        <td className="py-3 px-4">{inv.bill_to_name}</td>
+                        <td className="py-3 px-4">{inv.line_items?.[0]?.description || 'Medical Service'}</td>
+                        <td className="py-3 px-4 font-mono tabular-nums font-bold text-slate-900">{fmtKes(inv.total_kes)}</td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              inv.status === 'ISSUED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : inv.status === 'FAILED'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {inv.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                          {inv.invoice_number || 'Pending Issuance'}
+                          {inv.etims_control_unit_number ? ` · CU ${inv.etims_control_unit_number}` : ''}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setViewerBookingId(inv.booking_id)}
+                            className="px-3 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            View / Upload / Download
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: SUBMIT PAYMENT PROOF */}
       {payInvoiceTarget && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
@@ -1155,6 +1508,18 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
             </form>
           </div>
         </div>
+      )}
+
+      {viewerBookingId && (
+        <ThreeLayerDocumentViewerModal
+          bookingOrReceiptId={viewerBookingId}
+          viewerRole="provider"
+          facilityId={facilityId}
+          onClose={() => {
+            setViewerBookingId(null);
+            loadSummary();
+          }}
+        />
       )}
     </div>
   );

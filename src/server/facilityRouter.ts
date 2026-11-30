@@ -51,6 +51,13 @@ import {
   allocateVerifiedPaymentToWallet,
   processCompletedCorporateServiceFee,
 } from './financeEngine.ts';
+import { processVerifiedMarketplacePayment } from './marketplace/marketplaceOrchestrator.ts';
+import {
+  assertFacilityTaxProfileAllowsPaidTransactions,
+  upsertProviderTaxProfile,
+} from './marketplace/ETIMSIntegrationService.ts';
+import { SplitBillingService } from './marketplace/SplitBillingService.ts';
+import { SellerAllocationService } from './marketplace/SellerAllocationService.ts';
 import {
   DEFAULT_PLATFORM_SERVICE_CATEGORIES,
   DEFAULT_PROFESSIONAL_CATEGORIES,
@@ -1357,6 +1364,30 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
           db.professionals.unshift(apProfile);
           createdAdditionalProfessionals.push(apProfile);
         });
+      }
+    }
+
+    // Save onboarding Tax & Invoicing Profile (pending SuperAdmin tax approval)
+    if (req.body?.tax_invoicing_profile && typeof req.body.tax_invoicing_profile === 'object') {
+      try {
+        upsertProviderTaxProfile(
+          newFacilityId,
+          {
+            legal_business_name: trimmedName,
+            trading_name: trimmedName,
+            business_registration_number: registration_number || '',
+            professional_licence_number: superintendent_reg_number || registration_number || '',
+            licensing_body: licensing_body || (facType === 'pharmacy' ? 'PPB' : 'KMPDC'),
+            business_address: newFacility.address,
+            billing_contact_email: newFacility.email,
+            finance_contact_phone: newFacility.phone,
+            ...req.body.tax_invoicing_profile,
+          },
+          { id: newAdminId, name: newAdmin.name, role: adminRole },
+          false
+        );
+      } catch (taxErr) {
+        console.error('[Facility Register Tax Profile Warning]', taxErr);
       }
     }
 
@@ -2864,12 +2895,26 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     });
   }
 
+  // Provider Tax & Invoicing Approval Gate (only blocks if profile exists and is unapproved/suspended)
+  const taxGate = assertFacilityTaxProfileAllowsPaidTransactions(facility.id);
+  if (!taxGate.allowed) {
+    return res.status(403).json({
+      error: taxGate.reason,
+      code: 'TAX_PROFILE_APPROVAL_REQUIRED',
+    });
+  }
+
   const svc = service_id
     ? db.professionalServices.find((s) => s.id === service_id && s.facility_id === facility.id && s.is_active)
     : undefined;
 
   const grossFee = svc ? svc.fee_kes : prof.consultation_fee_kes;
   const durationMinutes = svc ? svc.duration_minutes : facConfig.default_slot_duration_minutes || 30;
+  const splitQuote = SplitBillingService.computeSplitQuote({
+    facility_id: facility.id,
+    medical_service_amount_kes: grossFee,
+    service_category: svc?.name || prof.category_name,
+  });
 
   const resolvedCustomerId = user.role === 'patient' ? user.id : customer_id || user.id;
   const resolvedCustomerName = customer_name || user.name || 'AfyaConnect Customer';
@@ -2886,8 +2931,8 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   let corporateClientName: string | undefined;
   let corporateMemberId: string | undefined;
   let corporateCoveredKes = 0;
-  let customerCopayKes = grossFee;
-  let finalFee = grossFee;
+  let customerCopayKes = splitQuote.total_patient_payable_kes;
+  let finalFee = splitQuote.total_patient_payable_kes;
   let paymentStatus: ConsultationAppointment['payment_status'] = 'pending_verification';
   let apptStatus: ConsultationAppointment['status'] = 'pending_payment_verification';
   let resolvedPayRef = payment_reference ? String(payment_reference).trim().toUpperCase() : '';
@@ -2981,7 +3026,8 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
   if (apptStatus === 'pending_payment_verification' && resolvedPayRef) {
     const normRef = normalizePaymentReference(resolvedPayRef);
     const dup = isDuplicatePaymentReference(normRef);
-    if (dup.duplicate) {
+    const allocDup = SellerAllocationService.checkDuplicateMpesaForNewBooking(apptId, resolvedPayRef);
+    if (dup.duplicate || allocDup.duplicate) {
       const flag: SuspiciousPaymentFlag = {
         id: `spflag-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
         transaction_reference: resolvedPayRef,
@@ -3106,6 +3152,9 @@ facilityRouter.post('/api/consultations/appointments', (req: AuthedReq, res: Res
     consultation_room: roomName,
     fee_kes: finalFee,
     gross_fee_kes: grossFee,
+    medical_service_fee_kes: splitQuote.medical_service_gross_kes,
+    platform_fee_kes: isCorporateAttempt ? 0 : splitQuote.platform_fee_gross_kes,
+    total_payable_kes: finalFee,
     payment_method: effectivePaymentMethod,
     corporate_client_id: corporateClientId,
     corporate_client_name: corporateClientName,
@@ -3463,7 +3512,7 @@ facilityRouter.get('/api/superadmin/consultation-payments', (req: AuthedReq, res
   });
 });
 
-facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', (req: AuthedReq, res: Response) => {
+facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', async (req: AuthedReq, res: Response) => {
   const actor = requireSuperAdmin(req, res);
   if (!actor) return;
 
@@ -3567,32 +3616,48 @@ facilityRouter.post('/api/superadmin/consultation-payments/:id/approve', (req: A
     `SuperAdmin ${actor.name} verified consultation payment ${sub.transaction_reference} for ${appt.appointment_number} (${receiptNumber}).`
   );
 
+  let marketplaceResult: any = null;
   try {
     const facility = db.pharmacies.find((f) => f.id === appt.facility_id);
-    const feeDecision = isNonPharmacyFacility(facility)
-      ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
-          facility_id: appt.facility_id,
-          appointment_id: appt.id,
-          booking_source: 'afyaconnect_marketplace',
-          gross_amount_kes: sub.amount_kes,
-        })
-      : undefined;
-    allocateVerifiedPaymentToWallet({
+    const medicalAmountKes =
+      appt.medical_service_fee_kes ||
+      appt.gross_fee_kes ||
+      sub.amount_kes;
+
+    marketplaceResult = await processVerifiedMarketplacePayment({
       source_payment_id: sub.id,
+      booking_id: appt.id,
+      booking_reference: appt.appointment_number,
       source_type: 'consultation_appointment',
-      source_id: appt.id,
       facility_id: appt.facility_id,
-      gross_amount_kes: sub.amount_kes,
-      external_reference: sub.transaction_reference,
-      narration: `Verified consultation ${appt.appointment_number} fee (${receiptNumber})`,
-      commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
+      facility_name: appt.facility_name,
+      facility_type: facility?.facility_type || 'professional_centre',
+      service_category: appt.professional_category || 'Consultation',
+      service_description: appt.service_name || `${appt.professional_category} Consultation`,
+      appointment_datetime_label: `${appt.scheduled_date} ${appt.scheduled_time}`,
+      patient_id: appt.customer_id,
+      patient_name: appt.customer_name,
+      patient_phone: appt.customer_phone,
+      patient_email: appt.customer_email,
+      payment_method: sub.payment_method === 'personal_dtb' ? 'DTB Bank Transfer' : 'M-Pesa',
+      mpesa_transaction_code: sub.transaction_reference,
+      medical_service_amount_kes: medicalAmountKes,
+      receipt_number_override: receiptNumber,
     });
   } catch (finErr) {
     console.error('[Finance Verified Consultation Payment Allocation Warning]', finErr);
   }
 
   storageManager.saveImmediate();
-  res.json({ success: true, submission: sub, appointment: appt, receipt_number: receiptNumber });
+  res.json({
+    success: true,
+    submission: sub,
+    appointment: appt,
+    receipt_number: marketplaceResult?.receipt?.receipt_number || receiptNumber,
+    booking_receipt_id: marketplaceResult?.receipt?.id,
+    provider_tax_invoice_id: marketplaceResult?.provider_invoice?.id,
+    klinik_tax_invoice_id: marketplaceResult?.klinik_invoice?.id,
+  });
 });
 
 facilityRouter.post('/api/superadmin/consultation-payments/:id/reject', (req: AuthedReq, res: Response) => {

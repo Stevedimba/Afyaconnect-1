@@ -42,6 +42,7 @@ import {
   SuspiciousPaymentFlag,
 } from '../../types';
 import { CorporateClientPortalView } from './CorporateClientPortalView';
+import { SuperAdminMarketplaceFinanceSuite } from './SuperAdminMarketplaceFinanceSuite';
 
 interface SuperAdminFinanceHubProps {
   activeSubTab?: string;
@@ -73,6 +74,11 @@ const FINANCE_TABS = [
   { id: 'finance:audit', label: 'Audit Logs' },
   { id: 'finance:settings', label: 'Finance Settings' },
   { id: 'finance:corporate_portal', label: 'Corporate Portal View' },
+  { id: 'finance:split_ledger', label: 'Split Billing & 8-Point Recon' },
+  { id: 'finance:gl_accounts', label: 'Double-Entry GL' },
+  { id: 'finance:etims', label: 'eTIMS Integrations' },
+  { id: 'finance:tax_approvals', label: 'Tax Approvals' },
+  { id: 'finance:refunds_cn', label: 'Split Refunds & Credit Notes' },
 ];
 
 export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
@@ -1759,6 +1765,28 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
       {/* 14. CORPORATE CLIENT PORTAL EMBED */}
       {subTab === 'finance:corporate_portal' && <CorporateClientPortalView />}
+
+      {/* 14B. MULTI-SELLER INVOICING, SPLIT BILLING, GL & eTIMS SUITE */}
+      {(subTab === 'finance:split_ledger' ||
+        subTab === 'finance:gl_accounts' ||
+        subTab === 'finance:etims' ||
+        subTab === 'finance:tax_approvals' ||
+        subTab === 'finance:refunds_cn') && (
+        <SuperAdminMarketplaceFinanceSuite
+          initialSection={
+            subTab === 'finance:gl_accounts'
+              ? 'gl_accounts'
+              : subTab === 'finance:etims'
+                ? 'etims'
+                : subTab === 'finance:tax_approvals'
+                  ? 'tax_approvals'
+                  : subTab === 'finance:refunds_cn'
+                    ? 'refunds_cn'
+                    : 'split_ledger'
+          }
+          pharmacies={pharmacies}
+        />
+      )}
 
       {/* 15. PENDING CONSULTATION PAYMENTS VERIFICATION CONSOLE */}
       {subTab === 'finance:consultation_payments' && (

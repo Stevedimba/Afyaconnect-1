@@ -1,7 +1,7 @@
 {
   "environment": "production",
   "initialized_at": "2026-10-14T07:09:56.125Z",
-  "last_updated_at": "2026-11-29T07:11:31.091Z",
+  "last_updated_at": "2026-11-30T22:36:28.259Z",
   "pharmacies": [
     {
       "id": "pharmacy-1791962027266-876",
@@ -33286,7 +33286,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-29T07:07:13.948Z"
+      "updated_at": "2026-11-30T22:36:24.975Z"
     },
     {
       "facility_id": "centre-1794852846846-106",
@@ -33344,7 +33344,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-29T07:07:13.948Z"
+      "updated_at": "2026-11-30T22:36:24.975Z"
     },
     {
       "facility_id": "qa-clinic-001",
@@ -33402,7 +33402,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-29T07:11:23.630Z"
+      "updated_at": "2026-11-30T22:36:24.975Z"
     },
     {
       "facility_id": "qa-lab-001",
@@ -33460,7 +33460,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-29T07:07:13.948Z"
+      "updated_at": "2026-11-30T22:36:24.975Z"
     },
     {
       "facility_id": "qa-spec-001",
@@ -33518,7 +33518,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-29T07:07:13.948Z"
+      "updated_at": "2026-11-30T22:36:24.975Z"
     },
     {
       "facility_id": "centre-1795581070334-268",
@@ -33576,7 +33576,7 @@
         "dedicated_account_management": false,
         "custom_onboarding": false
       },
-      "updated_at": "2026-11-29T07:07:13.948Z"
+      "updated_at": "2026-11-30T22:36:24.975Z"
     }
   ],
   "nonPharmacySubscriptionAddons": [],
@@ -49770,5 +49770,34 @@
       "created_at": "2026-11-29T07:07:42.049Z",
       "updated_at": "2026-11-29T07:07:42.049Z"
     }
-  ]
+  ],
+  "providerTaxProfiles": [],
+  "taxProfileAuditLogs": [],
+  "sellerAllocations": [],
+  "bookingReceipts": [],
+  "sellerTaxInvoices": [],
+  "etimsTransmissions": [],
+  "glAccounts": [],
+  "glJournalEntries": [],
+  "splitRefunds": [],
+  "taxCreditNotes": [],
+  "klinikTaxConfig": {
+    "id": "klinik-tax-config-default",
+    "legal_name": "Klinik Telehealth Ltd",
+    "marketplace_brand": "AfyaConnect Marketplace",
+    "kra_pin": "P052243106M",
+    "vat_registered": true,
+    "business_address": "Nairobi, Kenya",
+    "default_platform_vat_classification": "B_16",
+    "default_platform_vat_rate_pct": 16,
+    "platform_fee_vat_inclusive": true,
+    "fee_collection_model": "patient_surcharge",
+    "fee_pricing_mode": "percentage",
+    "default_platform_fee_pct": 15,
+    "default_platform_fee_fixed_kes": 0,
+    "etims_environment": "sandbox",
+    "etims_integration_status": "Not Configured",
+    "reconciliation_status": "Matched",
+    "updated_at": "2026-11-30T22:36:28.059Z"
+  }
 }

@@ -1,0 +1,771 @@
+import {
+  ETIMSTransmissionRecord,
+  EtimsIntegrationStatus,
+  EtimsTaxClassification,
+  KlinikTaxConfig,
+  ProviderTaxInvoicingProfile,
+  SellerTaxInvoiceRecord,
+  TaxProfileAuditLog,
+} from '../../types/index.ts';
+import { storageManager } from '../storage.ts';
+import {
+  decryptEtimsCredentials,
+  encryptEtimsCredentials,
+  getDefaultVatRateForCode,
+  redactKlinikTaxConfig,
+  redactProviderTaxProfile,
+  validateEtimsEndpointUrl,
+} from './cryptoTaxUtils.ts';
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function ensureMarketplaceCollections() {
+  const db = storageManager.getState();
+  if (!db.providerTaxProfiles) db.providerTaxProfiles = [];
+  if (!db.taxProfileAuditLogs) db.taxProfileAuditLogs = [];
+  if (!db.sellerAllocations) db.sellerAllocations = [];
+  if (!db.bookingReceipts) db.bookingReceipts = [];
+  if (!db.sellerTaxInvoices) db.sellerTaxInvoices = [];
+  if (!db.etimsTransmissions) db.etimsTransmissions = [];
+  if (!db.glAccounts) db.glAccounts = [];
+  if (!db.glJournalEntries) db.glJournalEntries = [];
+  if (!db.splitRefunds) db.splitRefunds = [];
+  if (!db.taxCreditNotes) db.taxCreditNotes = [];
+  return db;
+}
+
+export function getOrInitKlinikTaxConfig(): KlinikTaxConfig {
+  const db = ensureMarketplaceCollections();
+  if (!db.klinikTaxConfig) {
+    const envName = process.env.ETIMS_ENVIRONMENT === 'production' ? 'production' : 'sandbox';
+    const hasEnv = Boolean(
+      process.env.KLINIK_ETIMS_API_ENDPOINT &&
+        process.env.KLINIK_ETIMS_CLIENT_ID &&
+        process.env.KLINIK_ETIMS_CLIENT_SECRET
+    );
+    db.klinikTaxConfig = {
+      id: 'klinik-tax-config-default',
+      legal_name: 'Klinik Telehealth Ltd',
+      marketplace_brand: 'AfyaConnect Marketplace',
+      kra_pin: 'P052243106M',
+      vat_registered: true,
+      vat_registration_number: process.env.KLINIK_VAT_NUMBER || undefined,
+      business_address: 'Nairobi, Kenya',
+      default_platform_vat_classification: 'B_16',
+      default_platform_vat_rate_pct: 16,
+      platform_fee_vat_inclusive: true,
+      fee_collection_model: 'patient_surcharge',
+      fee_pricing_mode: 'percentage',
+      default_platform_fee_pct: 15,
+      default_platform_fee_fixed_kes: 0,
+      etims_environment: envName,
+      etims_integration_status: hasEnv ? 'Connected' : 'Not Configured',
+      etims_control_unit_number: process.env.KLINIK_ETIMS_CU_NUMBER || undefined,
+      etims_api_base_url: process.env.KLINIK_ETIMS_API_ENDPOINT || undefined,
+      reconciliation_status: 'Matched',
+      updated_at: nowIso(),
+    };
+    storageManager.scheduleSave();
+  }
+  return db.klinikTaxConfig;
+}
+
+export function appendTaxProfileAudit(params: {
+  facility_id: string;
+  target_type: 'klinik' | 'provider';
+  action: string;
+  actor: { id: string; name: string; role: string };
+  summary: string;
+  before_state?: Record<string, any>;
+  after_state?: Record<string, any>;
+}): TaxProfileAuditLog {
+  const db = ensureMarketplaceCollections();
+  const entry: TaxProfileAuditLog = {
+    id: `TAUD-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    facility_id: params.facility_id,
+    target_type: params.target_type,
+    action: params.action,
+    actor_id: params.actor.id,
+    actor_name: params.actor.name,
+    actor_role: params.actor.role,
+    summary: params.summary,
+    before_state: params.before_state,
+    after_state: params.after_state,
+    created_at: nowIso(),
+  };
+  db.taxProfileAuditLogs!.unshift(entry);
+  return entry;
+}
+
+export function updateKlinikTaxConfig(
+  updates: Partial<KlinikTaxConfig> & { credentials_payload?: Record<string, any> },
+  actor: { id: string; name: string; role: string }
+): KlinikTaxConfig {
+  const cfg = getOrInitKlinikTaxConfig();
+  const before = redactKlinikTaxConfig(cfg);
+
+  if (updates.legal_name !== undefined) cfg.legal_name = String(updates.legal_name).trim() || cfg.legal_name;
+  if (updates.marketplace_brand !== undefined) cfg.marketplace_brand = String(updates.marketplace_brand).trim() || cfg.marketplace_brand;
+  if (updates.kra_pin !== undefined) cfg.kra_pin = String(updates.kra_pin).trim().toUpperCase();
+  if (updates.vat_registered !== undefined) cfg.vat_registered = Boolean(updates.vat_registered);
+  if (updates.vat_registration_number !== undefined) cfg.vat_registration_number = String(updates.vat_registration_number).trim() || undefined;
+  if (updates.business_address !== undefined) cfg.business_address = String(updates.business_address).trim() || cfg.business_address;
+  if (updates.default_platform_vat_classification !== undefined) {
+    cfg.default_platform_vat_classification = updates.default_platform_vat_classification as EtimsTaxClassification;
+    if (updates.default_platform_vat_rate_pct === undefined) {
+      cfg.default_platform_vat_rate_pct = getDefaultVatRateForCode(cfg.default_platform_vat_classification, cfg.vat_registered);
+    }
+  }
+  if (updates.default_platform_vat_rate_pct !== undefined) {
+    cfg.default_platform_vat_rate_pct = Math.max(0, Number(updates.default_platform_vat_rate_pct));
+  }
+  if (updates.platform_fee_vat_inclusive !== undefined) {
+    cfg.platform_fee_vat_inclusive = Boolean(updates.platform_fee_vat_inclusive);
+  }
+  if (updates.fee_collection_model !== undefined) cfg.fee_collection_model = updates.fee_collection_model;
+  if (updates.fee_pricing_mode !== undefined) cfg.fee_pricing_mode = updates.fee_pricing_mode;
+  if (updates.default_platform_fee_pct !== undefined) {
+    cfg.default_platform_fee_pct = Math.max(0, Math.min(100, Number(updates.default_platform_fee_pct)));
+  }
+  if (updates.default_platform_fee_fixed_kes !== undefined) {
+    cfg.default_platform_fee_fixed_kes = Math.max(0, Number(updates.default_platform_fee_fixed_kes));
+  }
+  if (updates.etims_environment !== undefined) cfg.etims_environment = updates.etims_environment;
+  if (updates.etims_control_unit_number !== undefined) {
+    cfg.etims_control_unit_number = String(updates.etims_control_unit_number).trim() || undefined;
+  }
+  if (updates.etims_branch_id !== undefined) {
+    cfg.etims_branch_id = String(updates.etims_branch_id).trim() || undefined;
+  }
+  if (updates.etims_api_base_url !== undefined) {
+    const raw = String(updates.etims_api_base_url).trim();
+    if (raw) {
+      const check = validateEtimsEndpointUrl(raw);
+      if (!check.valid) {
+        throw new Error(check.reason || 'Invalid eTIMS endpoint URL.');
+      }
+      cfg.etims_api_base_url = raw;
+    } else {
+      cfg.etims_api_base_url = undefined;
+    }
+  }
+  if (updates.etims_integration_status !== undefined) {
+    cfg.etims_integration_status = updates.etims_integration_status as EtimsIntegrationStatus;
+  }
+  if (updates.credentials_payload && Object.keys(updates.credentials_payload).length > 0) {
+    cfg.etims_encrypted_credentials = encryptEtimsCredentials(updates.credentials_payload);
+  }
+  if (updates.reconciliation_status !== undefined) {
+    cfg.reconciliation_status = updates.reconciliation_status;
+  }
+
+  cfg.updated_by_id = actor.id;
+  cfg.updated_by_name = actor.name;
+  cfg.updated_at = nowIso();
+
+  appendTaxProfileAudit({
+    facility_id: 'klinik',
+    target_type: 'klinik',
+    action: 'KLINIK_TAX_CONFIG_UPDATED',
+    actor,
+    summary: `Updated Klinik Telehealth Ltd tax & eTIMS configuration (${cfg.etims_environment}, status: ${cfg.etims_integration_status}).`,
+    before_state: before,
+    after_state: redactKlinikTaxConfig(cfg),
+  });
+  storageManager.saveImmediate();
+  return redactKlinikTaxConfig(cfg);
+}
+
+export function getProviderTaxProfile(facilityId: string): ProviderTaxInvoicingProfile | undefined {
+  const db = ensureMarketplaceCollections();
+  return db.providerTaxProfiles!.find((p) => p.facility_id === facilityId);
+}
+
+export function upsertProviderTaxProfile(
+  facilityId: string,
+  payload: Partial<ProviderTaxInvoicingProfile> & { credentials_payload?: Record<string, any> },
+  actor: { id: string; name: string; role: string },
+  autoApprove = false
+): ProviderTaxInvoicingProfile {
+  const db = ensureMarketplaceCollections();
+  const fac = db.pharmacies.find((p) => p.id === facilityId);
+  let profile = db.providerTaxProfiles!.find((p) => p.facility_id === facilityId);
+  const ts = nowIso();
+  const before = profile ? redactProviderTaxProfile(profile) : undefined;
+
+  if (payload.etims_api_base_url) {
+    const check = validateEtimsEndpointUrl(payload.etims_api_base_url);
+    if (!check.valid) {
+      throw new Error(check.reason || 'Invalid provider eTIMS API endpoint URL.');
+    }
+  }
+
+  if (!profile) {
+    const defaultVatCode: EtimsTaxClassification =
+      payload.default_vat_classification || (fac?.facility_type === 'professional_centre' ? 'EX' : 'EX');
+    const vatReg = Boolean(payload.vat_registered);
+    profile = {
+      id: `PTAX-${facilityId}`,
+      facility_id: facilityId,
+      legal_business_name: String(payload.legal_business_name || fac?.name || 'Healthcare Provider').trim(),
+      trading_name: String(payload.trading_name || fac?.name || 'Healthcare Provider').trim(),
+      kra_pin: String(payload.kra_pin || '').trim().toUpperCase(),
+      business_registration_number: String(payload.business_registration_number || fac?.registration_number || '').trim(),
+      professional_licence_number: String(payload.professional_licence_number || fac?.superintendent_reg_number || '').trim(),
+      licensing_body: String(payload.licensing_body || fac?.licensing_body || (fac?.facility_type === 'professional_centre' ? 'KMPDC' : 'PPB')).trim(),
+      vat_registered: vatReg,
+      vat_registration_number: payload.vat_registration_number ? String(payload.vat_registration_number).trim() : undefined,
+      default_vat_classification: defaultVatCode,
+      default_vat_rate_pct:
+        payload.default_vat_rate_pct !== undefined
+          ? Number(payload.default_vat_rate_pct)
+          : getDefaultVatRateForCode(defaultVatCode, vatReg),
+      etims_participation_status: payload.etims_participation_status || 'pending_setup',
+      etims_integration_status: payload.etims_integration_status || 'Not Configured',
+      etims_control_unit_number: payload.etims_control_unit_number?.trim() || undefined,
+      etims_branch_id: payload.etims_branch_id?.trim() || undefined,
+      etims_environment: payload.etims_environment || 'sandbox',
+      etims_api_base_url: payload.etims_api_base_url?.trim() || undefined,
+      business_address: String(payload.business_address || fac?.address || 'Kenya').trim(),
+      billing_contact_email: String(payload.billing_contact_email || fac?.email || '').trim(),
+      finance_contact_phone: String(payload.finance_contact_phone || fac?.phone || '').trim(),
+      custom_fee_collection_model: payload.custom_fee_collection_model,
+      custom_fee_pricing_mode: payload.custom_fee_pricing_mode,
+      custom_platform_fee_pct: payload.custom_platform_fee_pct,
+      custom_platform_fee_fixed_kes: payload.custom_platform_fee_fixed_kes,
+      approval_status: autoApprove ? 'approved' : 'pending_approval',
+      approved_by_id: autoApprove ? actor.id : undefined,
+      approved_by_name: autoApprove ? actor.name : undefined,
+      approved_at: autoApprove ? ts : undefined,
+      created_at: ts,
+      updated_at: ts,
+    };
+    if (payload.credentials_payload && Object.keys(payload.credentials_payload).length > 0) {
+      profile.etims_encrypted_credentials = encryptEtimsCredentials(payload.credentials_payload);
+    }
+    db.providerTaxProfiles!.push(profile);
+  } else {
+    if (payload.legal_business_name !== undefined) profile.legal_business_name = String(payload.legal_business_name).trim();
+    if (payload.trading_name !== undefined) profile.trading_name = String(payload.trading_name).trim();
+    if (payload.kra_pin !== undefined) profile.kra_pin = String(payload.kra_pin).trim().toUpperCase();
+    if (payload.business_registration_number !== undefined) {
+      profile.business_registration_number = String(payload.business_registration_number).trim();
+    }
+    if (payload.professional_licence_number !== undefined) {
+      profile.professional_licence_number = String(payload.professional_licence_number).trim();
+    }
+    if (payload.licensing_body !== undefined) profile.licensing_body = String(payload.licensing_body).trim();
+    if (payload.vat_registered !== undefined) profile.vat_registered = Boolean(payload.vat_registered);
+    if (payload.vat_registration_number !== undefined) {
+      profile.vat_registration_number = String(payload.vat_registration_number).trim() || undefined;
+    }
+    if (payload.default_vat_classification !== undefined) {
+      profile.default_vat_classification = payload.default_vat_classification;
+      if (payload.default_vat_rate_pct === undefined) {
+        profile.default_vat_rate_pct = getDefaultVatRateForCode(profile.default_vat_classification, profile.vat_registered);
+      }
+    }
+    if (payload.default_vat_rate_pct !== undefined) profile.default_vat_rate_pct = Math.max(0, Number(payload.default_vat_rate_pct));
+    if (payload.etims_participation_status !== undefined) profile.etims_participation_status = payload.etims_participation_status;
+    if (payload.etims_integration_status !== undefined) {
+      if (['superadmin', 'finance_officer'].includes(actor.role)) {
+        profile.etims_integration_status = payload.etims_integration_status;
+      }
+    }
+    if (payload.etims_control_unit_number !== undefined) {
+      profile.etims_control_unit_number = String(payload.etims_control_unit_number).trim() || undefined;
+    }
+    if (payload.etims_branch_id !== undefined) {
+      profile.etims_branch_id = String(payload.etims_branch_id).trim() || undefined;
+    }
+    if (payload.etims_environment !== undefined) profile.etims_environment = payload.etims_environment;
+    if (payload.etims_api_base_url !== undefined) {
+      profile.etims_api_base_url = String(payload.etims_api_base_url).trim() || undefined;
+    }
+    if (payload.business_address !== undefined) profile.business_address = String(payload.business_address).trim();
+    if (payload.billing_contact_email !== undefined) profile.billing_contact_email = String(payload.billing_contact_email).trim();
+    if (payload.finance_contact_phone !== undefined) profile.finance_contact_phone = String(payload.finance_contact_phone).trim();
+    if (['superadmin', 'finance_officer'].includes(actor.role)) {
+      if (payload.custom_fee_collection_model !== undefined) profile.custom_fee_collection_model = payload.custom_fee_collection_model;
+      if (payload.custom_fee_pricing_mode !== undefined) profile.custom_fee_pricing_mode = payload.custom_fee_pricing_mode;
+      if (payload.custom_platform_fee_pct !== undefined) profile.custom_platform_fee_pct = payload.custom_platform_fee_pct;
+      if (payload.custom_platform_fee_fixed_kes !== undefined) profile.custom_platform_fee_fixed_kes = payload.custom_platform_fee_fixed_kes;
+    }
+    if (payload.credentials_payload && Object.keys(payload.credentials_payload).length > 0) {
+      profile.etims_encrypted_credentials = encryptEtimsCredentials(payload.credentials_payload);
+      if (profile.etims_integration_status === 'Not Configured') {
+        profile.etims_integration_status = 'Pending Verification';
+      }
+    }
+    if (autoApprove && ['superadmin', 'finance_officer'].includes(actor.role)) {
+      profile.approval_status = 'approved';
+      profile.approved_by_id = actor.id;
+      profile.approved_by_name = actor.name;
+      profile.approved_at = ts;
+      profile.rejection_reason = undefined;
+    }
+    profile.updated_at = ts;
+  }
+
+  appendTaxProfileAudit({
+    facility_id: facilityId,
+    target_type: 'provider',
+    action: before ? 'PROVIDER_TAX_PROFILE_UPDATED' : 'PROVIDER_TAX_PROFILE_CREATED',
+    actor,
+    summary: `${before ? 'Updated' : 'Created'} tax & invoicing profile for ${profile.legal_business_name} (KRA PIN: ${profile.kra_pin || 'Pending'}, VAT: ${profile.default_vat_classification}).`,
+    before_state: before,
+    after_state: redactProviderTaxProfile(profile),
+  });
+  storageManager.saveImmediate();
+  return redactProviderTaxProfile(profile);
+}
+
+export function reviewProviderTaxProfile(params: {
+  facility_id: string;
+  decision: 'approve' | 'reject' | 'suspend';
+  etims_integration_status?: EtimsIntegrationStatus;
+  rejection_reason?: string;
+  actor: { id: string; name: string; role: string };
+}): ProviderTaxInvoicingProfile {
+  const db = ensureMarketplaceCollections();
+  const profile = db.providerTaxProfiles!.find((p) => p.facility_id === params.facility_id);
+  if (!profile) {
+    throw new Error('Provider Tax & Invoicing profile not found.');
+  }
+  const before = redactProviderTaxProfile(profile);
+  const ts = nowIso();
+
+  if (params.decision === 'approve') {
+    if (!profile.kra_pin || profile.kra_pin.length < 5) {
+      throw new Error('Cannot approve provider tax profile without a valid KRA PIN.');
+    }
+    if (!profile.legal_business_name) {
+      throw new Error('Cannot approve provider tax profile without Legal Business Name.');
+    }
+    profile.approval_status = 'approved';
+    profile.approved_by_id = params.actor.id;
+    profile.approved_by_name = params.actor.name;
+    profile.approved_at = ts;
+    profile.rejection_reason = undefined;
+    if (params.etims_integration_status) {
+      profile.etims_integration_status = params.etims_integration_status;
+    }
+  } else if (params.decision === 'reject') {
+    if (!params.rejection_reason || params.rejection_reason.trim().length < 5) {
+      throw new Error('A detailed rejection reason is mandatory.');
+    }
+    profile.approval_status = 'rejected';
+    profile.rejection_reason = params.rejection_reason.trim();
+  } else {
+    profile.approval_status = 'suspended';
+    profile.etims_integration_status = 'Suspended';
+    profile.rejection_reason = params.rejection_reason?.trim() || 'Suspended by SuperAdmin compliance review';
+  }
+
+  profile.updated_at = ts;
+  appendTaxProfileAudit({
+    facility_id: params.facility_id,
+    target_type: 'provider',
+    action: `PROVIDER_TAX_PROFILE_${params.decision.toUpperCase()}`,
+    actor: params.actor,
+    summary: `${params.decision.toUpperCase()} tax profile for ${profile.legal_business_name}${params.rejection_reason ? ` (${params.rejection_reason})` : ''}.`,
+    before_state: before,
+    after_state: redactProviderTaxProfile(profile),
+  });
+  storageManager.saveImmediate();
+  return redactProviderTaxProfile(profile);
+}
+
+/**
+ * Checks if a facility is eligible to accept paid bookings requiring tax invoicing.
+ * Preserves backward compatibility for legacy active facilities created before Tax & Invoicing onboarding
+ * unless a profile explicitly exists and is pending_approval / rejected / suspended.
+ */
+export function assertFacilityTaxProfileAllowsPaidTransactions(facilityId: string): {
+  allowed: boolean;
+  reason?: string;
+} {
+  const db = ensureMarketplaceCollections();
+  const profile = db.providerTaxProfiles!.find((p) => p.facility_id === facilityId);
+  if (!profile) {
+    // Allow legacy active facilities unless a pending/rejected/suspended profile gate exists
+    return { allowed: true };
+  }
+  if (profile.approval_status !== 'approved') {
+    return {
+      allowed: false,
+      reason: `Provider Tax & Invoicing configuration for ${profile.legal_business_name} is "${profile.approval_status}". SuperAdmin tax approval is required before accepting paid marketplace transactions.`,
+    };
+  }
+  return { allowed: true };
+}
+
+export interface EtimsTransportResponse {
+  acknowledged: boolean;
+  status_code?: number;
+  invoice_number?: string;
+  control_unit_number?: string;
+  qr_payload?: string;
+  scu_signature?: string;
+  acknowledgement_ref?: string;
+  error_message?: string;
+  raw_summary?: string;
+}
+
+export type EtimsTransportFn = (params: {
+  invoice: SellerTaxInvoiceRecord;
+  endpoint_url: string;
+  environment: 'sandbox' | 'production';
+  credentials: Record<string, any> | null;
+}) => Promise<EtimsTransportResponse>;
+
+let customTestTransport: EtimsTransportFn | null = null;
+
+export function setCustomEtimsTransportForTesting(fn: EtimsTransportFn | null) {
+  customTestTransport = fn;
+}
+
+export class ETIMSIntegrationService {
+  /**
+   * Attempts authentic transmission of a single SellerTaxInvoiceRecord to KRA eTIMS.
+   * NEVER fabricates invoice numbers, CU numbers, or QR codes when integration is absent or fails.
+   */
+  static async submitInvoiceToEtims(
+    invoiceId: string,
+    actor: { id: string; name: string; role: string } = { id: 'system', name: 'eTIMS Dispatcher', role: 'system' }
+  ): Promise<{ invoice: SellerTaxInvoiceRecord; transmission?: ETIMSTransmissionRecord; issued: boolean }> {
+    const db = ensureMarketplaceCollections();
+    const invoice = db.sellerTaxInvoices!.find((i) => i.id === invoiceId);
+    if (!invoice) {
+      throw new Error('Tax invoice not found.');
+    }
+    if (invoice.status === 'ISSUED') {
+      return { invoice, issued: true };
+    }
+
+    const ts = nowIso();
+    let status: EtimsIntegrationStatus = 'Not Configured';
+    let environment: 'sandbox' | 'production' = 'sandbox';
+    let endpointUrl: string | undefined;
+    let cuNumber: string | undefined;
+    let encryptedCreds: string | undefined;
+    let participationStatus: string = 'active_etims';
+
+    if (invoice.issuer_type === 'platform') {
+      const kCfg = getOrInitKlinikTaxConfig();
+      status = kCfg.etims_integration_status;
+      environment = kCfg.etims_environment;
+      endpointUrl = kCfg.etims_api_base_url || process.env.KLINIK_ETIMS_API_ENDPOINT;
+      cuNumber = kCfg.etims_control_unit_number || process.env.KLINIK_ETIMS_CU_NUMBER;
+      encryptedCreds = kCfg.etims_encrypted_credentials;
+    } else {
+      const pCfg = db.providerTaxProfiles!.find((p) => p.facility_id === invoice.seller_id);
+      if (pCfg) {
+        status = pCfg.etims_integration_status;
+        environment = pCfg.etims_environment;
+        endpointUrl = pCfg.etims_api_base_url;
+        cuNumber = pCfg.etims_control_unit_number;
+        encryptedCreds = pCfg.etims_encrypted_credentials;
+        participationStatus = pCfg.etims_participation_status;
+      }
+    }
+
+    // If provider operates via manual upload workflow
+    if (invoice.issuer_type === 'provider' && participationStatus === 'manual_upload_only') {
+      invoice.status = 'PENDING_MANUAL_UPLOAD';
+      invoice.failure_reason = 'Provider configured for manual tax invoice upload; awaiting provider upload & SuperAdmin verification.';
+      invoice.updated_at = ts;
+      storageManager.saveImmediate();
+      return { invoice, issued: false };
+    }
+
+    // If not Connected or no endpoint configured -> stay PENDING_ETIMS_ISSUANCE cleanly (NO fake numbers!)
+    if (status !== 'Connected') {
+      invoice.status = 'PENDING_ETIMS_ISSUANCE';
+      invoice.failure_reason = `eTIMS status is "${status}". Waiting for active eTIMS connection.`;
+      invoice.updated_at = ts;
+      storageManager.saveImmediate();
+      return { invoice, issued: false };
+    }
+
+    // Validate credentials & URL before outbound call (unless custom test transport injected)
+    const creds = decryptEtimsCredentials(encryptedCreds) ||
+      (invoice.issuer_type === 'platform' && process.env.KLINIK_ETIMS_CLIENT_ID
+        ? {
+            client_id: process.env.KLINIK_ETIMS_CLIENT_ID,
+            client_secret: process.env.KLINIK_ETIMS_CLIENT_SECRET,
+          }
+        : null);
+
+    if (!customTestTransport) {
+      if (!endpointUrl) {
+        invoice.status = 'PENDING_ETIMS_ISSUANCE';
+        invoice.failure_reason = 'eTIMS API endpoint URL is not configured.';
+        invoice.updated_at = ts;
+        storageManager.saveImmediate();
+        return { invoice, issued: false };
+      }
+      const urlCheck = validateEtimsEndpointUrl(endpointUrl);
+      if (!urlCheck.valid) {
+        invoice.status = 'FAILED';
+        invoice.failure_reason = urlCheck.reason || 'Blocked eTIMS endpoint URL.';
+        invoice.updated_at = ts;
+        storageManager.saveImmediate();
+        return { invoice, issued: false };
+      }
+    }
+
+    invoice.status = 'SUBMITTED';
+    invoice.etims_submitted_at = ts;
+    invoice.retry_count += 1;
+    invoice.updated_at = ts;
+
+    let transportRes: EtimsTransportResponse;
+    try {
+      if (customTestTransport) {
+        transportRes = await customTestTransport({
+          invoice,
+          endpoint_url: endpointUrl || 'https://etims-sandbox.kra.go.ke/api/v1/trnsSales/saveSales',
+          environment,
+          credentials: creds,
+        });
+      } else {
+        const resp = await fetch(endpointUrl!, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(creds?.api_key ? { 'X-API-Key': String(creds.api_key) } : {}),
+            ...(creds?.bearer_token ? { Authorization: `Bearer ${String(creds.bearer_token)}` } : {}),
+          },
+          body: JSON.stringify({
+            tin: invoice.seller_kra_pin,
+            bhfId: cuNumber || '00',
+            invcNo: invoice.id,
+            custNm: invoice.bill_to_name,
+            salesTyCd: 'N',
+            rcptTyCd: 'S',
+            pmtTyCd: '05',
+            cfmDt: ts,
+            totAmt: invoice.total_kes,
+            taxAmtB: invoice.vat_amount_kes,
+            itemList: invoice.line_items,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        const data: any = await resp.json().catch(() => ({}));
+        if (resp.ok && (data.resultCd === '000' || data.acknowledged === true) && data.invoice_number && data.qr_payload) {
+          transportRes = {
+            acknowledged: true,
+            status_code: resp.status,
+            invoice_number: String(data.invoice_number),
+            control_unit_number: String(data.control_unit_number || cuNumber || ''),
+            qr_payload: String(data.qr_payload),
+            scu_signature: data.scu_signature ? String(data.scu_signature) : undefined,
+            acknowledgement_ref: String(data.acknowledgement_ref || data.resultDt || `ACK-${Date.now()}`),
+            raw_summary: String(data.resultMsg || 'eTIMS Acknowledged'),
+          };
+        } else {
+          transportRes = {
+            acknowledged: false,
+            status_code: resp.status,
+            error_message: data.resultMsg || data.error || `HTTP ${resp.status} from eTIMS endpoint`,
+            raw_summary: JSON.stringify(data).slice(0, 240),
+          };
+        }
+      }
+    } catch (err: any) {
+      transportRes = {
+        acknowledged: false,
+        error_message: err?.message || 'Network or timeout error calling eTIMS endpoint',
+      };
+    }
+
+    const txRecord: ETIMSTransmissionRecord = {
+      id: `ETX-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      invoice_id: invoice.id,
+      issuer_type: invoice.issuer_type,
+      seller_id: invoice.seller_id,
+      seller_name: invoice.seller_legal_name,
+      environment,
+      endpoint_url: endpointUrl,
+      attempt_number: invoice.retry_count,
+      request_payload_summary: {
+        kra_pin: invoice.seller_kra_pin,
+        total_kes: invoice.total_kes,
+        vat_kes: invoice.vat_amount_kes,
+        vat_classification: invoice.vat_classification,
+      },
+      response_status_code: transportRes.status_code,
+      response_summary: transportRes.raw_summary,
+      acknowledgement_ref: transportRes.acknowledgement_ref,
+      returned_invoice_number: transportRes.invoice_number,
+      returned_cu_number: transportRes.control_unit_number,
+      returned_qr_payload: transportRes.qr_payload,
+      status: transportRes.acknowledged ? 'ACKNOWLEDGED' : 'FAILED',
+      error_message: transportRes.error_message,
+      created_at: nowIso(),
+    };
+    db.etimsTransmissions!.unshift(txRecord);
+
+    if (
+      transportRes.acknowledged &&
+      transportRes.invoice_number &&
+      transportRes.control_unit_number &&
+      transportRes.qr_payload
+    ) {
+      invoice.status = 'ISSUED';
+      invoice.invoice_number = transportRes.invoice_number;
+      invoice.etims_control_unit_number = transportRes.control_unit_number;
+      invoice.etims_qr_payload = transportRes.qr_payload;
+      invoice.etims_scu_receipt_signature = transportRes.scu_signature;
+      invoice.etims_acknowledgement_ref = transportRes.acknowledgement_ref;
+      invoice.etims_acknowledged_at = nowIso();
+      invoice.failure_reason = undefined;
+      invoice.is_immutable = true;
+      invoice.audit_history.push({
+        action: 'ETIMS_ACKNOWLEDGED_ISSUED',
+        actor_id: actor.id,
+        actor_name: actor.name,
+        actor_role: actor.role,
+        details: `Authentic eTIMS invoice issued: ${invoice.invoice_number} (CU: ${invoice.etims_control_unit_number}).`,
+        timestamp: nowIso(),
+      });
+
+      if (invoice.issuer_type === 'platform') {
+        getOrInitKlinikTaxConfig().last_successful_transmission_at = nowIso();
+        getOrInitKlinikTaxConfig().last_error_message = undefined;
+      } else {
+        const pCfg = db.providerTaxProfiles!.find((p) => p.facility_id === invoice.seller_id);
+        if (pCfg) {
+          pCfg.last_successful_transmission_at = nowIso();
+          pCfg.last_error_message = undefined;
+        }
+      }
+      storageManager.saveImmediate();
+      return { invoice, transmission: txRecord, issued: true };
+    } else {
+      invoice.status = 'FAILED';
+      invoice.failure_reason = transportRes.error_message || 'eTIMS did not return authentic invoice acknowledgement.';
+      invoice.audit_history.push({
+        action: 'ETIMS_SUBMISSION_FAILED',
+        actor_id: actor.id,
+        actor_name: actor.name,
+        actor_role: actor.role,
+        details: `Submission attempt #${invoice.retry_count} failed: ${invoice.failure_reason}`,
+        timestamp: nowIso(),
+      });
+      if (invoice.issuer_type === 'platform') {
+        getOrInitKlinikTaxConfig().last_error_message = invoice.failure_reason;
+      } else {
+        const pCfg = db.providerTaxProfiles!.find((p) => p.facility_id === invoice.seller_id);
+        if (pCfg) pCfg.last_error_message = invoice.failure_reason;
+      }
+      storageManager.saveImmediate();
+      return { invoice, transmission: txRecord, issued: false };
+    }
+  }
+
+  /**
+   * Provider uploads an authentic externally generated KRA eTIMS PDF/invoice when API integration is manual.
+   * Requires SuperAdmin verification before marking ISSUED.
+   */
+  static submitManualProviderInvoiceUpload(params: {
+    invoice_id: string;
+    facility_id: string;
+    external_invoice_number: string;
+    control_unit_number: string;
+    qr_payload?: string;
+    file_url: string;
+    file_name: string;
+    actor: { id: string; name: string; role: string };
+  }): SellerTaxInvoiceRecord {
+    const db = ensureMarketplaceCollections();
+    const inv = db.sellerTaxInvoices!.find(
+      (i) => i.id === params.invoice_id && i.issuer_type === 'provider'
+    );
+    if (!inv) throw new Error('Provider tax invoice not found.');
+    if (inv.seller_id !== params.facility_id) {
+      throw new Error('Cross-tenant violation: Cannot upload invoice for another provider.');
+    }
+    if (inv.is_immutable && inv.status === 'ISSUED') {
+      throw new Error('Issued tax invoice is immutable and cannot be overwritten.');
+    }
+    if (!params.external_invoice_number.trim() || !params.control_unit_number.trim()) {
+      throw new Error('Provider eTIMS invoice number and Control Unit number are required.');
+    }
+    inv.invoice_number = params.external_invoice_number.trim();
+    inv.etims_control_unit_number = params.control_unit_number.trim();
+    inv.etims_qr_payload = params.qr_payload?.trim() || undefined;
+    inv.manual_upload_url = params.file_url;
+    inv.manual_upload_filename = params.file_name;
+    inv.manual_upload_verified = false;
+    inv.status = 'MANUAL_UPLOADED_PENDING_VERIFICATION';
+    inv.failure_reason = undefined;
+    inv.updated_at = nowIso();
+    inv.audit_history.push({
+      action: 'MANUAL_ETIMS_UPLOAD_SUBMITTED',
+      actor_id: params.actor.id,
+      actor_name: params.actor.name,
+      actor_role: params.actor.role,
+      details: `Provider uploaded external tax invoice ${inv.invoice_number} (CU: ${inv.etims_control_unit_number}) pending SuperAdmin verification.`,
+      timestamp: nowIso(),
+    });
+    storageManager.saveImmediate();
+    return inv;
+  }
+
+  static verifyManualProviderInvoiceUpload(params: {
+    invoice_id: string;
+    approve: boolean;
+    notes?: string;
+    actor: { id: string; name: string; role: string };
+  }): SellerTaxInvoiceRecord {
+    const db = ensureMarketplaceCollections();
+    const inv = db.sellerTaxInvoices!.find(
+      (i) => i.id === params.invoice_id && i.issuer_type === 'provider'
+    );
+    if (!inv) throw new Error('Provider tax invoice not found.');
+    if (inv.status !== 'MANUAL_UPLOADED_PENDING_VERIFICATION') {
+      throw new Error('Invoice is not awaiting manual upload verification.');
+    }
+    const ts = nowIso();
+    if (params.approve) {
+      inv.manual_upload_verified = true;
+      inv.manual_upload_verified_by_id = params.actor.id;
+      inv.manual_upload_verified_by_name = params.actor.name;
+      inv.manual_upload_verified_at = ts;
+      inv.etims_acknowledged_at = ts;
+      inv.etims_acknowledgement_ref = `MANUAL-VERIFIED-${Date.now()}`;
+      inv.status = 'ISSUED';
+      inv.is_immutable = true;
+      inv.audit_history.push({
+        action: 'MANUAL_ETIMS_VERIFIED_ISSUED',
+        actor_id: params.actor.id,
+        actor_name: params.actor.name,
+        actor_role: params.actor.role,
+        details: `SuperAdmin verified uploaded provider tax invoice ${inv.invoice_number}. ${params.notes || ''}`,
+        timestamp: ts,
+      });
+    } else {
+      inv.manual_upload_verified = false;
+      inv.status = 'PENDING_MANUAL_UPLOAD';
+      inv.invoice_number = undefined;
+      inv.etims_control_unit_number = undefined;
+      inv.etims_qr_payload = undefined;
+      inv.failure_reason = params.notes || 'Uploaded tax invoice rejected during compliance review.';
+      inv.audit_history.push({
+        action: 'MANUAL_ETIMS_REJECTED',
+        actor_id: params.actor.id,
+        actor_name: params.actor.name,
+        actor_role: params.actor.role,
+        details: `Manual upload rejected: ${inv.failure_reason}`,
+        timestamp: ts,
+      });
+    }
+    inv.updated_at = ts;
+    storageManager.saveImmediate();
+    return inv;
+  }
+}

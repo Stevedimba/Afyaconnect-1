@@ -80,6 +80,9 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
     mimeType?: string;
   } | null>(null);
 
+  const [taxProfile, setTaxProfile] = useState<any>(null);
+  const [taxReviewLoading, setTaxReviewLoading] = useState(false);
+
   useEffect(() => {
     if (!isOpen || !pharmacy?.id) return;
     let active = true;
@@ -107,6 +110,14 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
       })
       .finally(() => {
         if (active) setBundleLoading(false);
+      });
+    api
+      .getProviderMarketplaceOverview(pharmacy.id)
+      .then((mp) => {
+        if (active) setTaxProfile(mp?.tax_profile || null);
+      })
+      .catch(() => {
+        if (active) setTaxProfile(null);
       });
     return () => {
       active = false;
@@ -1137,6 +1148,101 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                 </div>
               </div>
             )}
+            </div>
+          )}
+
+          {/* Section 4B: PROVIDER TAX & eTIMS COMPLIANCE GATE */}
+          {(activeSectionTab === 'all' || activeSectionTab === 'legal') && (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                <div className="font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Multi-Seller Tax &amp; eTIMS Compliance Profile</span>
+                </div>
+                {taxProfile && (
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase w-fit ${
+                      taxProfile.approval_status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : taxProfile.approval_status === 'rejected' || taxProfile.approval_status === 'suspended'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {String(taxProfile.approval_status).replace(/_/g, ' ')}
+                  </span>
+                )}
+              </div>
+
+              {taxProfile ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white border border-slate-200 rounded-lg p-3">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase text-slate-500 block">Legal Name</span>
+                      <span className="font-semibold text-slate-900">{taxProfile.legal_business_name || pharmacy.name}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-mono uppercase text-slate-500 block">KRA PIN</span>
+                      <span className="font-mono font-bold text-slate-900">{taxProfile.kra_pin || 'Not Set'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-mono uppercase text-slate-500 block">VAT Class</span>
+                      <span className="font-mono font-semibold text-slate-900">
+                        {taxProfile.default_vat_classification} ({taxProfile.vat_registered ? taxProfile.vat_registration_number || 'VAT Reg' : 'Non-VAT'})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-mono uppercase text-slate-500 block">eTIMS Status</span>
+                      <span className="font-mono font-semibold text-slate-900">
+                        {taxProfile.etims_participation_status}
+                        {taxProfile.etims_control_unit_number ? ` (${taxProfile.etims_control_unit_number})` : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={taxReviewLoading}
+                      onClick={async () => {
+                        setTaxReviewLoading(true);
+                        try {
+                          const updated = await api.reviewProviderTaxProfile(pharmacy.id, { decision: 'reject' });
+                          setTaxProfile(updated.tax_profile);
+                        } catch (err: any) {
+                          setErrorMsg(err.message || 'Failed to reject tax profile');
+                        } finally {
+                          setTaxReviewLoading(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 border border-rose-300 text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      Reject Tax Profile
+                    </button>
+                    <button
+                      type="button"
+                      disabled={taxReviewLoading}
+                      onClick={async () => {
+                        setTaxReviewLoading(true);
+                        try {
+                          const updated = await api.reviewProviderTaxProfile(pharmacy.id, { decision: 'approve' });
+                          setTaxProfile(updated.tax_profile);
+                        } catch (err: any) {
+                          setErrorMsg(err.message || 'Failed to approve tax profile');
+                        } finally {
+                          setTaxReviewLoading(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      Approve Tax Profile
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-slate-600">
+                  No dedicated Provider Tax &amp; eTIMS profile submitted yet (auto-initialized upon facility approval or configurable in Finance Hub &gt; Tax Approvals).
+                </p>
+              )}
             </div>
           )}
 

@@ -11,6 +11,7 @@ import {
 import { CustomerOrder, CustomerConsultation, UserSession } from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
+import { ThreeLayerDocumentViewerModal } from '../finance/ThreeLayerDocumentViewerModal';
 
 interface CustomerPaymentsViewProps {
   currentUser: UserSession;
@@ -25,6 +26,7 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
   const [consultations, setConsultations] = useState<CustomerConsultation[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
   const [search, setSearch] = useState('');
+  const [viewerReceiptBookingId, setViewerReceiptBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     loadPayments();
@@ -65,19 +67,26 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
         amount: totalAmount,
         status: o.payment_status === 'paid' || o.payment_status === 'partial_paid' ? 'Completed' : 'Pending',
         date: o.created_at,
+        receiptLookupId: null as string | null,
       };
     }),
     ...appointments.map((a) => ({
       id: a.id,
-      ref: a.payment_reference || a.appointment_number,
+      ref: a.booking_receipt_number || a.payment_reference || a.appointment_number,
       title: `Consultation with ${a.professional_name} (${a.facility_name})`,
       subtitle: a.corporate_client_name
         ? `${a.consultation_mode.toUpperCase()} · Corporate (${a.corporate_client_name}) Covered KES ${(a.corporate_covered_kes || 0).toLocaleString()} / Co-pay KES ${(a.customer_copay_kes || 0).toLocaleString()}`
-        : `${a.consultation_mode.toUpperCase()} · ${a.professional_category}`,
+        : `${a.consultation_mode.toUpperCase()} · ${a.professional_category}${
+            a.medical_service_fee_kes !== undefined && a.platform_fee_kes !== undefined
+              ? ` · Medical: KES ${Number(a.medical_service_fee_kes).toLocaleString()} · Platform Fee: KES ${Number(a.platform_fee_kes).toLocaleString()}`
+              : ''
+          }`,
       type: a.corporate_client_name ? 'Consultation (Corporate)' : 'Consultation Fee',
-      amount: a.fee_kes ?? 0,
+      amount: a.total_payable_kes ?? a.fee_kes ?? 0,
       status: ['paid', 'corporate_billed', 'partial_paid'].includes(a.payment_status) ? 'Completed' : 'Pending',
       date: a.created_at,
+      receiptLookupId:
+        a.booking_receipt_id || ['paid', 'corporate_billed', 'partial_paid'].includes(a.payment_status) ? a.id : null,
     })),
     ...consultations.map((c) => ({
       id: c.id,
@@ -88,6 +97,7 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
       amount: c.fee_amount ?? c.fee_kes ?? 0,
       status: 'Completed',
       date: c.created_at,
+      receiptLookupId: null as string | null,
     })),
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
@@ -154,12 +164,13 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
                 <th className="py-3 px-4">Amount (KES)</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4 text-right">Documents</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
                     No transactions found.
                   </td>
                 </tr>
@@ -174,7 +185,7 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-4 text-slate-500">{t.type}</td>
-                    <td className="py-3 px-4 font-extrabold text-slate-900">KES {t.amount.toLocaleString()}</td>
+                    <td className="py-3 px-4 font-extrabold text-slate-900 font-mono tabular-nums">KES {t.amount.toLocaleString()}</td>
                     <td className="py-3 px-4">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                         t.status === 'Completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
@@ -182,7 +193,21 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
                         {t.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500">{new Date(t.date).toLocaleDateString()}</td>
+                    <td className="py-3 px-4 text-slate-500 font-mono tabular-nums">{new Date(t.date).toLocaleDateString()}</td>
+                    <td className="py-3 px-4 text-right">
+                      {t.receiptLookupId ? (
+                        <button
+                          type="button"
+                          onClick={() => setViewerReceiptBookingId(t.receiptLookupId)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>Receipt &amp; Tax Invoices</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">—</span>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -190,6 +215,14 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
           </table>
         </div>
       </div>
+
+      {viewerReceiptBookingId && (
+        <ThreeLayerDocumentViewerModal
+          bookingOrReceiptId={viewerReceiptBookingId}
+          viewerRole="patient"
+          onClose={() => setViewerReceiptBookingId(null)}
+        />
+      )}
     </div>
   );
 };

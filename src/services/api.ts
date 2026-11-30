@@ -10601,9 +10601,270 @@ export const api = {
     return data;
   },
 
+  // ==========================================
+  // MULTI-SELLER INVOICING, SPLIT BILLING & eTIMS FRAMEWORK
+  // ==========================================
+
+  async getMarketplaceSplitQuote(params: {
+    facility_id: string;
+    medical_service_amount_kes: number;
+    service_category?: string;
+  }): Promise<{
+    quote: any;
+    sellers: {
+      provider: { id: string; legal_name: string; trading_name: string; vat_classification: string };
+      platform: { id: string; legal_name: string; brand_name: string; vat_classification: string };
+    };
+  }> {
+    const qs = new URLSearchParams({
+      facility_id: params.facility_id,
+      medical_service_amount_kes: String(params.medical_service_amount_kes),
+    });
+    if (params.service_category) qs.set('service_category', params.service_category);
+    const res = await fetch(`/api/marketplace/split-quote?${qs.toString()}`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getMarketplaceReceipts(): Promise<{ receipts: any[] }> {
+    const res = await fetch('/api/marketplace/receipts', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getMarketplaceReceiptBundle(receiptOrBookingId: string): Promise<{
+    receipt: any;
+    provider_invoice: any;
+    klinik_invoice: any;
+    provider_invoice_reference: any;
+    klinik_invoice_reference: any;
+  }> {
+    const res = await fetch(`/api/marketplace/receipts/${encodeURIComponent(receiptOrBookingId)}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getMarketplaceTaxInvoice(invoiceId: string): Promise<{ invoice: any }> {
+    const res = await fetch(`/api/marketplace/tax-invoices/${encodeURIComponent(invoiceId)}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async downloadMarketplaceBinary(url: string, fallbackFilename: string): Promise<void> {
+    const res = await fetch(url, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || res.statusText || 'Download failed.');
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get('Content-Disposition') || '';
+    const match = disp.match(/filename="([^"]+)"/);
+    const filename = match?.[1] || fallbackFilename;
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+  },
+
+  async getProviderMarketplaceOverview(facilityId: string): Promise<any> {
+    const res = await fetch(`/api/marketplace/provider/${encodeURIComponent(facilityId)}/overview`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateProviderTaxProfile(facilityId: string, payload: any): Promise<{ success: boolean; tax_profile: any }> {
+    const res = await fetch(`/api/marketplace/provider/${encodeURIComponent(facilityId)}/tax-profile`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitManualProviderInvoiceUpload(
+    facilityId: string,
+    invoiceId: string,
+    payload: {
+      external_invoice_number: string;
+      control_unit_number: string;
+      qr_payload?: string;
+      file_url?: string;
+      file_name?: string;
+    }
+  ): Promise<{ success: boolean; invoice: any }> {
+    const res = await fetch(
+      `/api/marketplace/provider/${encodeURIComponent(facilityId)}/tax-invoices/${encodeURIComponent(invoiceId)}/manual-upload`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async retryProviderTaxInvoiceEtims(facilityId: string, invoiceId: string): Promise<any> {
+    const res = await fetch(
+      `/api/marketplace/provider/${encodeURIComponent(facilityId)}/tax-invoices/${encodeURIComponent(invoiceId)}/retry-etims`,
+      { method: 'POST', headers: getHeaders() }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getSuperAdminMarketplaceOverview(filters?: Record<string, string>): Promise<any> {
+    const qs = new URLSearchParams();
+    Object.entries(filters || {}).forEach(([k, v]) => {
+      if (v) qs.set(k, v);
+    });
+    const res = await fetch(`/api/marketplace/superadmin/overview?${qs.toString()}`, {
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateKlinikTaxConfig(payload: any): Promise<{ success: boolean; klinik_tax_config: any }> {
+    const res = await fetch('/api/marketplace/superadmin/klinik-tax-config', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reviewProviderTaxProfile(
+    facilityId: string,
+    payload: {
+      decision: 'approve' | 'reject' | 'suspend';
+      etims_integration_status?: string;
+      rejection_reason?: string;
+    }
+  ): Promise<{ success: boolean; tax_profile: any }> {
+    const res = await fetch(
+      `/api/marketplace/superadmin/provider-tax-profiles/${encodeURIComponent(facilityId)}/review`,
+      {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async superAdminUpsertProviderTaxProfile(facilityId: string, payload: any): Promise<{ success: boolean; tax_profile: any }> {
+    const res = await fetch(
+      `/api/marketplace/superadmin/provider-tax-profiles/${encodeURIComponent(facilityId)}`,
+      {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async retrySuperAdminEtimsInvoice(invoiceId: string): Promise<any> {
+    const res = await fetch(`/api/marketplace/superadmin/etims/retry/${encodeURIComponent(invoiceId)}`, {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async verifyManualProviderEtimsInvoice(
+    invoiceId: string,
+    payload: { approve: boolean; notes?: string }
+  ): Promise<{ success: boolean; invoice: any }> {
+    const res = await fetch(`/api/marketplace/superadmin/etims/verify-manual/${encodeURIComponent(invoiceId)}`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async executeMarketplaceSplitRefund(payload: {
+    booking_id: string;
+    refund_type: string;
+    provider_refund_kes?: number;
+    platform_refund_kes?: number;
+    refund_reason: string;
+    refund_transaction_reference?: string;
+  }): Promise<any> {
+    const res = await fetch('/api/marketplace/superadmin/refunds', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async postMarketplaceExpenseJournal(payload: {
+    expense_account_code: string;
+    clearing_account_code?: string;
+    amount_kes: number;
+    description: string;
+    facility_id?: string;
+    reference?: string;
+  }): Promise<any> {
+    const res = await fetch('/api/marketplace/superadmin/ledger/expense', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async runMarketplaceHistoricalMigration(): Promise<any> {
+    const res = await fetch('/api/marketplace/superadmin/migration/backfill-historical', {
+      method: 'POST',
+      headers: getHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
   getSession,
   clearSession,
 };
 
 export { supabase, getSupabaseClient, testSupabaseConnection } from './supabaseClient';
+
 

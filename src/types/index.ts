@@ -4274,6 +4274,14 @@ export interface ConsultationAppointment {
   follow_up_notes?: string;
   is_clinical_record_locked?: boolean;
   completed_at?: string;
+  medical_service_fee_kes?: number;
+  platform_fee_kes?: number;
+  total_payable_kes?: number;
+  booking_receipt_id?: string;
+  booking_receipt_number?: string;
+  provider_tax_invoice_id?: string;
+  klinik_tax_invoice_id?: string;
+  seller_allocation_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -8049,6 +8057,428 @@ export interface StockIntelligenceOverview {
   };
   config: PharmacyStockIntelligenceConfig;
 }
+
+// ==============================================================================
+// AFYACONNECT MULTI-SELLER INVOICING, SPLIT BILLING & eTIMS FRAMEWORK
+// ==============================================================================
+
+export type EtimsTaxClassification = 'EX' | 'ZR' | 'B_16' | 'NON_VAT' | 'OTHER';
+
+export type EtimsIntegrationStatus =
+  | 'Connected'
+  | 'Not Configured'
+  | 'Pending Verification'
+  | 'Failed'
+  | 'Suspended';
+
+export type EtimsParticipationStatus =
+  | 'active_etims'
+  | 'manual_upload_only'
+  | 'exempt_below_threshold'
+  | 'pending_setup';
+
+export type SplitFeePricingMode = 'percentage' | 'fixed' | 'percentage_plus_fixed';
+
+export type SplitCollectionModel = 'patient_surcharge' | 'provider_commission';
+
+export interface KlinikTaxConfig {
+  id: string;
+  legal_name: string;
+  marketplace_brand: string;
+  kra_pin: string;
+  vat_registered: boolean;
+  vat_registration_number?: string;
+  business_address: string;
+  default_platform_vat_classification: EtimsTaxClassification;
+  default_platform_vat_rate_pct: number;
+  platform_fee_vat_inclusive: boolean;
+  fee_collection_model: SplitCollectionModel;
+  fee_pricing_mode: SplitFeePricingMode;
+  default_platform_fee_pct: number;
+  default_platform_fee_fixed_kes: number;
+  etims_environment: 'sandbox' | 'production';
+  etims_integration_status: EtimsIntegrationStatus;
+  etims_control_unit_number?: string;
+  etims_api_base_url?: string;
+  etims_branch_id?: string;
+  etims_encrypted_credentials?: string;
+  has_credentials?: boolean;
+  last_successful_transmission_at?: string;
+  last_error_message?: string;
+  reconciliation_status: 'Matched' | 'Needs Review' | 'Unreconciled';
+  updated_by_id?: string;
+  updated_by_name?: string;
+  updated_at: string;
+}
+
+export interface ProviderTaxInvoicingProfile {
+  id: string;
+  facility_id: string;
+  legal_business_name: string;
+  trading_name: string;
+  kra_pin: string;
+  business_registration_number: string;
+  professional_licence_number: string;
+  licensing_body: string;
+  vat_registered: boolean;
+  vat_registration_number?: string;
+  default_vat_classification: EtimsTaxClassification;
+  default_vat_rate_pct: number;
+  etims_participation_status: EtimsParticipationStatus;
+  etims_integration_status: EtimsIntegrationStatus;
+  etims_control_unit_number?: string;
+  etims_branch_id?: string;
+  etims_environment: 'sandbox' | 'production';
+  etims_api_base_url?: string;
+  etims_encrypted_credentials?: string;
+  has_credentials?: boolean;
+  business_address: string;
+  billing_contact_email: string;
+  finance_contact_phone: string;
+  custom_fee_collection_model?: SplitCollectionModel;
+  custom_fee_pricing_mode?: SplitFeePricingMode;
+  custom_platform_fee_pct?: number;
+  custom_platform_fee_fixed_kes?: number;
+  approval_status: 'pending_approval' | 'approved' | 'rejected' | 'suspended';
+  approved_by_id?: string;
+  approved_by_name?: string;
+  approved_at?: string;
+  rejection_reason?: string;
+  last_successful_transmission_at?: string;
+  last_error_message?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaxProfileAuditLog {
+  id: string;
+  facility_id: string;
+  target_type: 'klinik' | 'provider';
+  action: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  summary: string;
+  before_state?: Record<string, any>;
+  after_state?: Record<string, any>;
+  created_at: string;
+}
+
+export interface SellerAllocationLine {
+  seller_type: 'provider' | 'platform';
+  seller_id: string;
+  seller_name: string;
+  seller_pin: string;
+  gross_amount_kes: number;
+  net_amount_ex_vat_kes: number;
+  vat_amount_kes: number;
+  vat_rate_pct: number;
+  vat_code: EtimsTaxClassification;
+  etims_provider_status: EtimsIntegrationStatus;
+  accounting_category: 'provider_payable' | 'platform_revenue';
+}
+
+export interface SellerAllocationRecord {
+  id: string;
+  allocation_number: string;
+  source_payment_id: string;
+  booking_id: string;
+  booking_reference: string;
+  source_type: 'consultation_appointment' | 'customer_order';
+  facility_id: string;
+  facility_name: string;
+  facility_type: string;
+  service_category: string;
+  patient_id: string;
+  patient_name: string;
+  patient_phone?: string;
+  patient_email?: string;
+  payment_method: string;
+  mpesa_transaction_code: string;
+  normalized_mpesa_code: string;
+  payment_status: 'pending_verification' | 'succeeded' | 'failed' | 'refunded' | 'partially_refunded' | 'disputed';
+  fee_collection_model: SplitCollectionModel;
+  total_collected_kes: number;
+  provider_gross_kes: number;
+  provider_net_ex_vat_kes: number;
+  provider_vat_kes: number;
+  provider_payable_kes: number;
+  platform_fee_gross_kes: number;
+  platform_fee_ex_vat_kes: number;
+  platform_output_vat_kes: number;
+  gateway_fee_kes: number;
+  sellers: SellerAllocationLine[];
+  receipt_id?: string;
+  receipt_number?: string;
+  provider_tax_invoice_id?: string;
+  klinik_tax_invoice_id?: string;
+  ledger_journal_id?: string;
+  settlement_id?: string;
+  is_historical_migration?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsolidatedBookingReceipt {
+  id: string;
+  receipt_number: string; // AFC-2026-XXXXXX
+  is_tax_invoice: false;
+  issued_at: string;
+  booking_id: string;
+  booking_reference: string;
+  source_type: 'consultation_appointment' | 'customer_order';
+  allocation_id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_phone: string;
+  patient_email?: string;
+  provider_id: string;
+  provider_display_name: string;
+  provider_legal_name: string;
+  service_description: string;
+  appointment_datetime_label: string;
+  line_items: Array<{
+    description: string;
+    seller_name: string;
+    seller_type: 'provider' | 'platform';
+    amount_kes: number;
+  }>;
+  total_paid_kes: number;
+  medical_service_amount_kes: number;
+  platform_fee_kes: number;
+  provider_payable_kes: number;
+  klinik_platform_revenue_kes: number;
+  klinik_vat_inclusive: boolean;
+  payment_method: string;
+  mpesa_transaction_code: string;
+  payment_status: 'Successful' | 'Pending' | 'Refunded' | 'Partially Refunded';
+  terms_notice: string;
+  provider_tax_invoice_id: string;
+  klinik_tax_invoice_id: string;
+  email_sent_to?: string;
+  email_sent_at?: string;
+  created_at: string;
+}
+
+export type SellerTaxInvoiceStatus =
+  | 'PENDING_ETIMS_ISSUANCE'
+  | 'SUBMITTED'
+  | 'ISSUED'
+  | 'PENDING_MANUAL_UPLOAD'
+  | 'MANUAL_UPLOADED_PENDING_VERIFICATION'
+  | 'FAILED'
+  | 'CREDIT_NOTE_ISSUED'
+  | 'PARTIALLY_CREDITED';
+
+export interface SellerTaxInvoiceLine {
+  description: string;
+  quantity: number;
+  unit_price_kes: number;
+  subtotal_ex_vat_kes: number;
+  vat_rate_pct: number;
+  vat_amount_kes: number;
+  total_kes: number;
+  vat_classification: EtimsTaxClassification;
+}
+
+export interface SellerTaxInvoiceRecord {
+  id: string;
+  issuer_type: 'provider' | 'platform';
+  seller_id: string; // facility_id or 'klinik'
+  seller_legal_name: string;
+  seller_trading_name?: string;
+  seller_kra_pin: string;
+  seller_vat_number?: string;
+  seller_licence_label?: string;
+  seller_address: string;
+  invoice_number?: string; // Strictly assigned ONLY upon authentic eTIMS ack or verified manual upload
+  etims_control_unit_number?: string;
+  etims_qr_payload?: string;
+  etims_scu_receipt_signature?: string;
+  etims_acknowledgement_ref?: string;
+  etims_submitted_at?: string;
+  etims_acknowledged_at?: string;
+  manual_upload_url?: string;
+  manual_upload_filename?: string;
+  manual_upload_verified?: boolean;
+  manual_upload_verified_by_id?: string;
+  manual_upload_verified_by_name?: string;
+  manual_upload_verified_at?: string;
+  booking_id: string;
+  booking_reference: string;
+  receipt_id: string;
+  receipt_number: string;
+  allocation_id: string;
+  bill_to_name: string;
+  bill_to_phone?: string;
+  bill_to_email?: string;
+  bill_to_pin?: string;
+  issue_date: string;
+  line_items: SellerTaxInvoiceLine[];
+  subtotal_ex_vat_kes: number;
+  vat_amount_kes: number;
+  total_kes: number;
+  vat_classification: EtimsTaxClassification;
+  vat_classification_label: string;
+  mpesa_reference: string;
+  seller_note: string;
+  status: SellerTaxInvoiceStatus;
+  failure_reason?: string;
+  retry_count: number;
+  is_immutable: boolean;
+  version: number;
+  credit_note_ids: string[];
+  audit_history: Array<{
+    action: string;
+    actor_id: string;
+    actor_name: string;
+    actor_role: string;
+    details: string;
+    timestamp: string;
+  }>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ETIMSTransmissionRecord {
+  id: string;
+  invoice_id: string;
+  issuer_type: 'provider' | 'platform';
+  seller_id: string;
+  seller_name: string;
+  environment: 'sandbox' | 'production';
+  endpoint_url?: string;
+  attempt_number: number;
+  request_payload_summary: Record<string, any>;
+  response_status_code?: number;
+  response_summary?: string;
+  acknowledgement_ref?: string;
+  returned_invoice_number?: string;
+  returned_cu_number?: string;
+  returned_qr_payload?: string;
+  status: 'PENDING' | 'ACKNOWLEDGED' | 'FAILED';
+  error_message?: string;
+  created_at: string;
+}
+
+export type GLAccountType = 'ASSET' | 'LIABILITY' | 'REVENUE' | 'EXPENSE';
+
+export interface GLAccount {
+  code: string;
+  name: string;
+  account_type: GLAccountType;
+  normal_balance: 'DEBIT' | 'CREDIT';
+  description: string;
+}
+
+export interface GLJournalLine {
+  account_code: string;
+  account_name: string;
+  account_type: GLAccountType;
+  debit_kes: number;
+  credit_kes: number;
+  seller_type?: 'provider' | 'platform';
+  seller_id?: string;
+  narration?: string;
+}
+
+export interface GLJournalEntry {
+  id: string;
+  journal_number: string;
+  posting_date: string;
+  source_type:
+    | 'booking_payment'
+    | 'provider_payout'
+    | 'gateway_charge'
+    | 'sms_notification_charge'
+    | 'split_refund'
+    | 'payment_dispute'
+    | 'dispute_release'
+    | 'historical_migration';
+  source_id: string;
+  booking_id?: string;
+  booking_reference?: string;
+  facility_id?: string;
+  mpesa_reference?: string;
+  description: string;
+  lines: GLJournalLine[];
+  total_debit_kes: number;
+  total_credit_kes: number;
+  is_balanced: boolean;
+  created_by_id: string;
+  created_by_name: string;
+  created_at: string;
+}
+
+export type SplitRefundType =
+  | 'full_refund'
+  | 'partial_provider_refund'
+  | 'platform_fee_refund'
+  | 'combined_refund'
+  | 'payment_reversal'
+  | 'disputed_payment';
+
+export interface TaxCreditNoteRecord {
+  id: string;
+  credit_note_number: string;
+  seller_type: 'provider' | 'platform';
+  seller_id: string;
+  seller_legal_name: string;
+  seller_kra_pin: string;
+  original_invoice_id: string;
+  original_invoice_number?: string;
+  split_refund_id: string;
+  booking_id: string;
+  booking_reference: string;
+  receipt_number: string;
+  amount_ex_vat_kes: number;
+  vat_adjustment_kes: number;
+  total_credit_kes: number;
+  reason: string;
+  etims_credit_note_ref?: string;
+  status: 'PENDING_ETIMS_CREDIT_NOTE' | 'ISSUED' | 'MANUAL_ADJUSTMENT_REQUIRED';
+  approved_by_id: string;
+  approved_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SplitRefundRecord {
+  id: string;
+  refund_reference: string;
+  refund_type: SplitRefundType;
+  original_booking_id: string;
+  original_booking_reference: string;
+  original_receipt_id: string;
+  original_receipt_number: string;
+  original_provider_invoice_id?: string;
+  original_provider_invoice_number?: string;
+  original_klinik_invoice_id?: string;
+  original_klinik_invoice_number?: string;
+  allocation_id: string;
+  facility_id: string;
+  facility_name: string;
+  patient_id: string;
+  patient_name: string;
+  refunded_seller: 'provider' | 'platform' | 'both';
+  provider_refund_kes: number;
+  platform_refund_gross_kes: number;
+  platform_refund_ex_vat_kes: number;
+  platform_vat_adjustment_kes: number;
+  total_refund_kes: number;
+  refund_reason: string;
+  approval_officer_id: string;
+  approval_officer_name: string;
+  refund_transaction_reference: string;
+  provider_credit_note_id?: string;
+  provider_credit_note_number?: string;
+  klinik_credit_note_id?: string;
+  klinik_credit_note_number?: string;
+  journal_entry_id?: string;
+  status: 'COMPLETED' | 'PENDING_TAX_ADJUSTMENT';
+  created_at: string;
+}
+
 
 
 

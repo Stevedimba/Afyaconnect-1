@@ -248,6 +248,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 
   // Step 4: Mandatory Regulatory KYC Verification Documents (All 4 Required)
   const [kycDocs, setKycDocs] = useState<Record<string, UploadedKycFile>>({});
+  const [kraPinNumber, setKraPinNumber] = useState('');
+  const [vatRegistered, setVatRegistered] = useState(false);
+  const [vatRegistrationNumber, setVatRegistrationNumber] = useState('');
+  const [vatClassification, setVatClassification] = useState<'EX' | 'ZR' | 'B_16' | 'NON_VAT'>('EX');
+  const [etimsParticipationStatus, setEtimsParticipationStatus] = useState<'pending_setup' | 'api_integrated' | 'manual_upload_only' | 'exempt_non_etims'>('pending_setup');
+  const [etimsControlUnitNumber, setEtimsControlUnitNumber] = useState('');
 
   // Step 5: Mandatory Activation Payment
   const [paymentMethod, setPaymentMethod] = useState<'mpesa' | 'card' | 'bank_transfer'>('mpesa');
@@ -1200,6 +1206,15 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
         admin_phone: adminPhone.trim() || facilityPhone.trim(),
         admin_password: adminPassword,
         kyc_documents: kycDocs,
+        tax_invoicing_profile: {
+          legal_business_name: pharmacyName.trim(),
+          kra_pin: kraPinNumber.trim().toUpperCase(),
+          vat_registered: vatRegistered,
+          vat_registration_number: vatRegistrationNumber.trim() || undefined,
+          default_vat_classification: vatClassification,
+          etims_participation_status: etimsParticipationStatus,
+          etims_control_unit_number: etimsControlUnitNumber.trim() || undefined,
+        },
         partner_acceptance: {
           terms_accepted: agreePpbCompliance,
           privacy_accepted: agreeOdpcPrivacy,
@@ -3288,6 +3303,88 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                       </label>
                     </div>
                   )}
+                </div>
+              </div>
+
+              {/* Tax & eTIMS Invoicing Profile (Multi-Seller Compliance) */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 text-xs">
+                <div>
+                  <div className="font-bold text-slate-900">Tax &amp; eTIMS Invoicing Profile (Multi-Seller Compliance)</div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Your facility remains the legal seller of record for medical &amp; pharmacy services. Enter your KRA tax coordinates for independent eTIMS invoicing.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">KRA PIN Number</label>
+                    <input
+                      type="text"
+                      value={kraPinNumber}
+                      onChange={(e) => setKraPinNumber(e.target.value.toUpperCase())}
+                      placeholder="e.g. P051234567X"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">VAT Classification</label>
+                    <select
+                      value={vatClassification}
+                      onChange={(e) => setVatClassification(e.target.value as any)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                    >
+                      <option value="EX">EX – Exempt Supply (Medical)</option>
+                      <option value="ZR">ZR – Zero-Rated Supply</option>
+                      <option value="B_16">B_16 – Standard Rated (16%)</option>
+                      <option value="NON_VAT">NON_VAT – Non-VAT Registered</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">eTIMS Mode</label>
+                    <select
+                      value={etimsParticipationStatus}
+                      onChange={(e) => setEtimsParticipationStatus(e.target.value as any)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                    >
+                      <option value="pending_setup">Pending eTIMS Setup</option>
+                      <option value="api_integrated">API / Control Unit Integrated</option>
+                      <option value="manual_upload_only">Manual Invoice Upload Only</option>
+                      <option value="exempt_non_etims">Exempt / Non-eTIMS</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      id="signup-vat-reg"
+                      type="checkbox"
+                      checked={vatRegistered}
+                      onChange={(e) => setVatRegistered(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-emerald-600"
+                    />
+                    <label htmlFor="signup-vat-reg" className="font-semibold text-slate-700 cursor-pointer">
+                      VAT Registered Entity
+                    </label>
+                  </div>
+                  {vatRegistered && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">VAT Registration Number</label>
+                      <input
+                        type="text"
+                        value={vatRegistrationNumber}
+                        onChange={(e) => setVatRegistrationNumber(e.target.value)}
+                        placeholder="VAT Reg No."
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">eTIMS CU Number (Optional)</label>
+                    <input
+                      type="text"
+                      value={etimsControlUnitNumber}
+                      onChange={(e) => setEtimsControlUnitNumber(e.target.value)}
+                      placeholder="e.g. KRACU0300001234"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
                 </div>
               </div>
             </div>

@@ -35,6 +35,7 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { CustomerCounsellingPortalPanel } from '../counselling/CustomerCounsellingPortalPanel';
+import { ThreeLayerDocumentViewerModal } from '../finance/ThreeLayerDocumentViewerModal';
 
 interface EnrichedPublicProfessional extends ProfessionalProfile {
   facility_county: string;
@@ -132,6 +133,8 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const [pendingPayMethod, setPendingPayMethod] = useState<'personal_mpesa' | 'personal_dtb'>('personal_mpesa');
   const [pendingPayError, setPendingPayError] = useState<string | null>(null);
   const [payingPending, setPayingPending] = useState(false);
+  const [splitQuote, setSplitQuote] = useState<any>(null);
+  const [receiptViewerId, setReceiptViewerId] = useState<string | null>(null);
 
   useEffect(() => {
     setViewMode(initialView);
@@ -223,6 +226,29 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const currentFeeKes = selectedService
     ? selectedService.fee_kes
     : activeBookingProf?.consultation_fee_kes || 0;
+  const patientTotalPayableKes = splitQuote?.total_patient_payable_kes ?? currentFeeKes;
+
+  useEffect(() => {
+    if (!activeBookingProf || currentFeeKes <= 0) {
+      setSplitQuote(null);
+      return;
+    }
+    let active = true;
+    api
+      .getMarketplaceSplitQuote({
+        facility_id: activeBookingProf.facility_id,
+        medical_service_amount_kes: currentFeeKes,
+      })
+      .then((res) => {
+        if (active) setSplitQuote(res.quote);
+      })
+      .catch(() => {
+        if (active) setSplitQuote(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeBookingProf?.facility_id, currentFeeKes]);
 
   const handleVerifyCorporate = async () => {
     if (!activeBookingProf) return;
@@ -236,7 +262,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
       const res = await api.verifyCorporateEligibility({
         facility_id: activeBookingProf.facility_id,
         service_category: 'consultations',
-        gross_amount_kes: currentFeeKes,
+        gross_amount_kes: patientTotalPayableKes,
         phone: corpPhone.trim() || undefined,
         email: corpEmail.trim() || undefined,
       });
@@ -819,8 +845,16 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
                     <div className="text-xs text-slate-500 flex flex-wrap items-center gap-3 tabular-nums">
                       <span>
-                        Fee: <strong className="text-slate-800">KES {appt.fee_kes.toLocaleString()}</strong>
+                        Total: <strong className="text-slate-800 font-mono">KES {(appt.total_payable_kes ?? appt.fee_kes).toLocaleString()}</strong>
                       </span>
+                      {appt.medical_service_fee_kes !== undefined && appt.platform_fee_kes !== undefined && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono text-[11px] text-slate-600">
+                            Medical KES {Number(appt.medical_service_fee_kes).toLocaleString()} + Platform KES {Number(appt.platform_fee_kes).toLocaleString()}
+                          </span>
+                        </>
+                      )}
                       {appt.corporate_client_name && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -833,11 +867,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       )}
                       <span aria-hidden="true">·</span>
                       <span>Payment: {appt.payment_status.replace(/_/g, ' ')}</span>
-                      {appt.payment_receipt_number && (
+                      {(appt.booking_receipt_number || appt.payment_receipt_number) && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono text-emerald-700 font-semibold">
-                            Receipt: {appt.payment_receipt_number}
+                            Receipt: {appt.booking_receipt_number || appt.payment_receipt_number}
                           </span>
                         </>
                       )}
@@ -928,6 +962,17 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         </button>
                       );
                     })()}
+
+                    {(appt.booking_receipt_id || ['paid', 'corporate_billed', 'partial_paid'].includes(appt.payment_status)) && (
+                      <button
+                        type="button"
+                        onClick={() => setReceiptViewerId(appt.id)}
+                        className="px-3 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Receipt &amp; Tax Invoices</span>
+                      </button>
+                    )}
 
                     {['pending_payment', 'pending_payment_verification', 'payment_rejected', 'confirmed', 'awaiting_consultation'].includes(appt.status) && (
                       <button
@@ -1064,11 +1109,32 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
               {/* Payment Switch: Personal vs Corporate */}
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">Consultation Fee</span>
-                  <span className="text-sm font-bold text-slate-900 tabular-nums">
-                    KES {currentFeeKes.toLocaleString()}
-                  </span>
+                <div className="space-y-1.5 border-b border-slate-200 pb-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600">
+                      Medical Service ({activeBookingProf.facility_name})
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      KES {(splitQuote?.medical_service_gross_kes ?? currentFeeKes).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-600">
+                      AfyaConnect Platform Fee (Klinik Ltd · VAT incl.)
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      KES {(splitQuote?.platform_fee_gross_kes ?? 0).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200">
+                    <span className="text-xs font-bold text-slate-900">Total Payable</span>
+                    <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
+                      KES {patientTotalPayableKes.toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">
+                    Medical care is provided and invoiced by {activeBookingProf.facility_name}. Klinik Telehealth invoices only the AfyaConnect platform fee.
+                  </p>
                 </div>
 
                 <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
@@ -1130,11 +1196,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       {personalChannel === 'personal_mpesa' ? (
                         <div>
                           <span className="font-bold text-emerald-800 block mb-0.5">M-Pesa Paybill · Powered by SasaPay</span>
-                          Pay <strong>KES {currentFeeKes.toLocaleString()}</strong> to <strong>Paybill 756756</strong> (Account: <strong>500467</strong> · Klinik Telehealth Limited), then enter your M-Pesa confirmation code below. Your booking will be verified by AfyaConnect Billing or automated SasaPay/M-Pesa callback.
+                          Pay <strong>KES {patientTotalPayableKes.toLocaleString()}</strong> to <strong>Paybill 756756</strong> (Account: <strong>500467</strong> · Klinik Telehealth Limited), then enter your M-Pesa confirmation code below. Your booking will be verified by AfyaConnect Billing or automated SasaPay/M-Pesa callback.
                         </div>
                       ) : (
                         <div>
-                          Transfer <strong>KES {currentFeeKes.toLocaleString()}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
+                          Transfer <strong>KES {patientTotalPayableKes.toLocaleString()}</strong> to <strong>DTB Greenspan · A/C 0982834001</strong>, then submit your bank reference &amp; proof of payment below for verification.
                         </div>
                       )}
                     </div>
@@ -1189,7 +1255,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">Amount (KES)</label>
                         <input
                           type="text"
-                          value={currentFeeKes.toLocaleString()}
+                          value={patientTotalPayableKes.toLocaleString()}
                           readOnly
                           className="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold tabular-nums text-slate-800"
                         />
@@ -1652,6 +1718,14 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
             </form>
           </div>
         </div>
+      )}
+
+      {receiptViewerId && (
+        <ThreeLayerDocumentViewerModal
+          bookingOrReceiptId={receiptViewerId}
+          viewerRole="patient"
+          onClose={() => setReceiptViewerId(null)}
+        />
       )}
     </div>
   );

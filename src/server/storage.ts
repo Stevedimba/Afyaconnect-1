@@ -206,6 +206,17 @@ import {
   PersistedPurchaseOrder,
   PharmacyStockIntelligenceConfig,
   MonthlyHealthScoreSnapshot,
+  KlinikTaxConfig,
+  ProviderTaxInvoicingProfile,
+  TaxProfileAuditLog,
+  SellerAllocationRecord,
+  ConsolidatedBookingReceipt,
+  SellerTaxInvoiceRecord,
+  ETIMSTransmissionRecord,
+  GLAccount,
+  GLJournalEntry,
+  SplitRefundRecord,
+  TaxCreditNoteRecord,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
@@ -468,6 +479,17 @@ export interface DatabaseState {
   clinicalDocumentAccessLogs?: ClinicalDocumentAccessLogRecord[];
   documentNotifications?: DocumentNotificationRecord[];
   counsellingRateCards?: CounsellingRateCardEntry[];
+  klinikTaxConfig?: KlinikTaxConfig;
+  providerTaxProfiles?: ProviderTaxInvoicingProfile[];
+  taxProfileAuditLogs?: TaxProfileAuditLog[];
+  sellerAllocations?: SellerAllocationRecord[];
+  bookingReceipts?: ConsolidatedBookingReceipt[];
+  sellerTaxInvoices?: SellerTaxInvoiceRecord[];
+  etimsTransmissions?: ETIMSTransmissionRecord[];
+  glAccounts?: GLAccount[];
+  glJournalEntries?: GLJournalEntry[];
+  splitRefunds?: SplitRefundRecord[];
+  taxCreditNotes?: TaxCreditNoteRecord[];
   counsellingRateCardSettings?: CounsellingRateCardSettings[];
   counsellingNegotiatedRates?: CounsellingCorporateNegotiatedRate[];
   counsellingRateCardAuditLogs?: CounsellingRateCardAuditLog[];
@@ -709,6 +731,16 @@ class StorageManager {
       subscriptionChangeRequests: [],
       subscriptionAuditLogs: [],
       subscriptionNotifications: [],
+      providerTaxProfiles: [],
+      taxProfileAuditLogs: [],
+      sellerAllocations: [],
+      bookingReceipts: [],
+      sellerTaxInvoices: [],
+      etimsTransmissions: [],
+      glAccounts: [],
+      glJournalEntries: [],
+      splitRefunds: [],
+      taxCreditNotes: [],
       marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
       marketplaceFeeAudits: [],
       centreRoleDefinitions: JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS)),
@@ -907,6 +939,16 @@ class StorageManager {
       subscriptionChangeRequests: [],
       subscriptionAuditLogs: [],
       subscriptionNotifications: [],
+      providerTaxProfiles: [],
+      taxProfileAuditLogs: [],
+      sellerAllocations: [],
+      bookingReceipts: [],
+      sellerTaxInvoices: [],
+      etimsTransmissions: [],
+      glAccounts: [],
+      glJournalEntries: [],
+      splitRefunds: [],
+      taxCreditNotes: [],
       marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
       marketplaceFeeAudits: [],
       centreRoleDefinitions: JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS)),
@@ -1231,6 +1273,16 @@ class StorageManager {
           this.state.marketplaceFeeConfig = JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG));
         }
         if (!this.state.marketplaceFeeAudits) this.state.marketplaceFeeAudits = [];
+        if (!this.state.providerTaxProfiles) this.state.providerTaxProfiles = [];
+        if (!this.state.taxProfileAuditLogs) this.state.taxProfileAuditLogs = [];
+        if (!this.state.sellerAllocations) this.state.sellerAllocations = [];
+        if (!this.state.bookingReceipts) this.state.bookingReceipts = [];
+        if (!this.state.sellerTaxInvoices) this.state.sellerTaxInvoices = [];
+        if (!this.state.etimsTransmissions) this.state.etimsTransmissions = [];
+        if (!this.state.glAccounts) this.state.glAccounts = [];
+        if (!this.state.glJournalEntries) this.state.glJournalEntries = [];
+        if (!this.state.splitRefunds) this.state.splitRefunds = [];
+        if (!this.state.taxCreditNotes) this.state.taxCreditNotes = [];
         if (!this.state.centreRoleDefinitions || this.state.centreRoleDefinitions.length === 0) {
           this.state.centreRoleDefinitions = JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS));
         }

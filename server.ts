@@ -109,6 +109,13 @@ import { growthRouter } from './src/server/growthRouter.ts';
 import { corporateRouter } from './src/server/corporateRouter.ts';
 import { facilityRouter } from './src/server/facilityRouter.ts';
 import { financeRouter } from './src/server/financeRouter.ts';
+import { marketplaceBillingRouter } from './src/server/marketplace/marketplaceBillingRouter.ts';
+import { processVerifiedMarketplacePayment } from './src/server/marketplace/marketplaceOrchestrator.ts';
+import {
+  getProviderTaxProfile,
+  reviewProviderTaxProfile,
+  upsertProviderTaxProfile,
+} from './src/server/marketplace/ETIMSIntegrationService.ts';
 import { nonPharmacySubscriptionRouter } from './src/server/subscription/nonPharmacySubscriptionRouter.ts';
 import {
   isNonPharmacyFacility,
@@ -725,6 +732,7 @@ app.use(growthRouter);
 app.use(corporateRouter);
 app.use(facilityRouter);
 app.use(financeRouter);
+app.use(marketplaceBillingRouter);
 app.use(nonPharmacySubscriptionRouter);
 app.use(centreRbacRouter);
 app.use(klinikInternalRouter);
@@ -740,6 +748,7 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/payments/mpesa/query',
   '/api/pharmacies/self-signup',
   '/api/pharmacies/public-lookup',
+  '/api/marketplace/split-quote',
   '/api/payments/sasapay/callback',
   '/api/telephony/webhook',
   '/api/telephony/webhook/rpdigital',
@@ -2732,6 +2741,30 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
     };
     paymentSubmissions.unshift(newPaymentSubmission);
 
+    // Save onboarding Tax & Invoicing Profile (pending SuperAdmin tax approval)
+    if (req.body?.tax_invoicing_profile && typeof req.body.tax_invoicing_profile === 'object') {
+      try {
+        upsertProviderTaxProfile(
+          newPharmacyId,
+          {
+            legal_business_name: trimmedName,
+            trading_name: trimmedName,
+            business_registration_number: registration_number || '',
+            professional_licence_number: superintendent_reg_number.trim(),
+            licensing_body: 'PPB',
+            business_address: newPharmacy.address,
+            billing_contact_email: newPharmacy.email,
+            finance_contact_phone: newPharmacy.phone,
+            ...req.body.tax_invoicing_profile,
+          },
+          { id: newAdmin.id, name: newAdmin.name, role: 'admin' },
+          false
+        );
+      } catch (taxErr) {
+        console.error('[Self-Signup Tax Profile Warning]', taxErr);
+      }
+    }
+
     logAuditEvent(
       newPharmacyId,
       newAdmin.id,
@@ -2797,6 +2830,36 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
   if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
   const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
+
+  // Tax & Invoicing Approval Gate when onboarding tax profile exists
+  const existingTaxProfile = getProviderTaxProfile(pharmacy.id);
+  if (existingTaxProfile) {
+    if (existingTaxProfile.approval_status === 'rejected' || existingTaxProfile.approval_status === 'suspended') {
+      return res.status(400).json({
+        error: `Cannot activate facility while Tax & Invoicing profile is ${existingTaxProfile.approval_status}. Please update or approve the tax profile first.`,
+      });
+    }
+    if (existingTaxProfile.approval_status === 'pending_approval') {
+      if (req.body?.approve_tax_profile === false) {
+        return res.status(400).json({
+          error: 'SuperAdmin must approve the Provider Tax & Invoicing configuration before activating this facility for paid transactions.',
+        });
+      }
+      try {
+        if (existingTaxProfile.kra_pin && existingTaxProfile.kra_pin.length >= 5) {
+          reviewProviderTaxProfile({
+            facility_id: pharmacy.id,
+            decision: 'approve',
+            actor: { id: user.id, name: user.name, role: user.role },
+          });
+        }
+      } catch (taxApproveErr: any) {
+        return res.status(400).json({
+          error: taxApproveErr?.message || 'Tax profile validation failed during facility approval.',
+        });
+      }
+    }
+  }
 
   pharmacy.status = 'active';
   pharmacy.approval_status = 'approved';
@@ -4062,7 +4125,7 @@ app.post('/api/payments/sasapay/initiate', async (req: AuthenticatedRequest, res
 });
 
 // 6. SasaPay Callback Webhook (Dedicated HTTPS Endpoint with HMAC-SHA512 Security)
-app.post('/api/payments/sasapay/callback', (req: Request, res: Response) => {
+app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) => {
   const receivedAt = new Date().toISOString();
   try {
     const rawSignature = (req.headers['x-sasapay-signature'] as string) || '';
@@ -4228,23 +4291,29 @@ app.post('/api/payments/sasapay/callback', (req: Request, res: Response) => {
 
             try {
               const fac = liveDb.pharmacies.find((f) => f.id === matchedAppt.facility_id);
-              const feeDecision = isNonPharmacyFacility(fac)
-                ? professionalSubscriptionEngine.calculateAndAuditMarketplaceFee({
-                    facility_id: matchedAppt.facility_id,
-                    appointment_id: matchedAppt.id,
-                    booking_source: 'afyaconnect_marketplace',
-                    gross_amount_kes: matchedConsultSub.amount_kes,
-                  })
-                : undefined;
-              allocateVerifiedPaymentToWallet({
+              const splitMedicalKes =
+                matchedAppt.medical_service_fee_kes ||
+                matchedAppt.gross_fee_kes ||
+                matchedConsultSub.amount_kes;
+              await processVerifiedMarketplacePayment({
                 source_payment_id: matchedConsultSub.id,
+                booking_id: matchedAppt.id,
+                booking_reference: matchedAppt.appointment_number,
                 source_type: 'consultation_appointment',
-                source_id: matchedAppt.id,
                 facility_id: matchedAppt.facility_id,
-                gross_amount_kes: matchedConsultSub.amount_kes,
-                external_reference: sasapayCode || matchedConsultSub.transaction_reference,
-                narration: `Auto-verified consultation ${matchedAppt.appointment_number} (${receiptNumber})`,
-                commission_pct_override: feeDecision ? feeDecision.fee_pct : undefined,
+                facility_name: matchedAppt.facility_name,
+                facility_type: fac?.facility_type || 'professional_centre',
+                service_category: matchedAppt.professional_category || 'Consultation',
+                service_description: matchedAppt.service_name || `${matchedAppt.professional_category} Consultation`,
+                appointment_datetime_label: `${matchedAppt.scheduled_date} ${matchedAppt.scheduled_time}`,
+                patient_id: matchedAppt.customer_id,
+                patient_name: matchedAppt.customer_name,
+                patient_phone: matchedAppt.customer_phone,
+                patient_email: matchedAppt.customer_email,
+                payment_method: 'M-Pesa (SasaPay)',
+                mpesa_transaction_code: sasapayCode || matchedConsultSub.transaction_reference,
+                medical_service_amount_kes: splitMedicalKes,
+                receipt_number_override: receiptNumber,
               });
             } catch (allocErr) {
               console.error('[SasaPay Consultation Auto-Allocation Warning]', allocErr);
