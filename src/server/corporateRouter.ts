@@ -14,6 +14,7 @@ import {
   UserSession,
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
+import { calculateAgeYears } from './compliance/PatientPrivacyService.ts';
 import {
   calculateFacilityCorporateFee,
   checkCorporateCreditExposureAllowed,
@@ -1348,7 +1349,28 @@ corporateRouter.get('/api/corporate/transactions', (req: AuthedReq, res: Respons
     txs = txs.filter((t) => t.created_at.startsWith(req.query.month as string));
   }
 
-  res.json({ transactions: txs });
+  const fullDb = storageManager.getState();
+  const minorIds = new Set<string>(
+    (fullDb.minorGuardianConsents || []).map((mc) => mc.minor_customer_id || '').filter(Boolean)
+  );
+  (fullDb.customerProfiles || []).forEach((p) => {
+    const age = calculateAgeYears(p.dob);
+    if (age !== null && age < 18) minorIds.add(p.id);
+  });
+  (fullDb.customerDependants || []).forEach((d) => {
+    const age = calculateAgeYears(d.dob);
+    if (age !== null && age < 18) minorIds.add(d.id);
+  });
+
+  // Strict exclusion of minor records and clinical diagnoses from corporate client views
+  const sanitizedTxs = txs
+    .filter((t) => !minorIds.has(t.corporate_member_id || '') && !minorIds.has((t as any).patient_id || '') && !minorIds.has((t as any).customer_id || ''))
+    .map((t) => {
+      const { clinical_notes, diagnosis, prescription_details, ...safeTx } = t as any;
+      return safeTx;
+    });
+
+  res.json({ transactions: sanitizedTxs, privacy_isolation_applied: true });
 });
 
 corporateRouter.get('/api/corporate/invoices', (req: AuthedReq, res: Response) => {
@@ -1522,7 +1544,18 @@ corporateRouter.get('/api/corporate/analytics', (req: AuthedReq, res: Response) 
   }
 
   const monthFilter = typeof req.query.month === 'string' && req.query.month ? req.query.month : '';
-  const filteredTxs = monthFilter ? txs.filter((t) => t.created_at.startsWith(monthFilter)) : txs;
+  const fullDb = storageManager.getState();
+  const minorIds = new Set<string>(
+    (fullDb.minorGuardianConsents || []).map((mc) => mc.minor_customer_id || '').filter(Boolean)
+  );
+  (fullDb.customerProfiles || []).forEach((p) => {
+    const age = calculateAgeYears(p.dob);
+    if (age !== null && age < 18) minorIds.add(p.id);
+  });
+  const nonMinorTxs = txs.filter(
+    (t) => !minorIds.has(t.corporate_member_id || '') && !minorIds.has((t as any).patient_id || '') && !minorIds.has((t as any).customer_id || '')
+  );
+  const filteredTxs = monthFilter ? nonMinorTxs.filter((t) => t.created_at.startsWith(monthFilter)) : nonMinorTxs;
 
   const totalCreditLimit = clients.reduce((s, c) => s + c.credit_limit_kes, 0);
   const totalOutstanding = clients.reduce((s, c) => s + c.current_balance_kes, 0);

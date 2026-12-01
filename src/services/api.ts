@@ -10861,6 +10861,498 @@ export const api = {
     return data;
   },
 
+  // ==========================================
+  // DATA PROTECTION, PRIVACY, CONSENT & PROVIDER DPA FRAMEWORK
+  // ==========================================
+
+  async transitionCompliancePolicyStatus(
+    slug: string,
+    versionId: string,
+    nextStatus: 'draft' | 'under_review' | 'approved' | 'published' | 'superseded' | 'archived',
+    reviewNotes?: string
+  ): Promise<{ success: boolean; version: any }> {
+    const res = await fetch(`/api/compliance/policies/${encodeURIComponent(slug)}/transition`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ version_id: versionId, next_status: nextStatus, review_notes: reviewNotes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getResponsibilityMatrix(): Promise<{ success: boolean; matrix: any[] }> {
+    const res = await fetch('/api/compliance/responsibility-matrix', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return { ...data, matrix: data.rows || data.matrix || [] };
+  },
+
+  async updateResponsibilityMatrixRow(id: string, payload: any): Promise<{ success: boolean; row: any }> {
+    const res = await fetch(`/api/compliance/responsibility-matrix/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getComplianceProviderDpas(): Promise<{ success: boolean; dpas: any[] }> {
+    const res = await fetch('/api/compliance/provider-dpas', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getFacilityDpa(facilityId: string): Promise<{
+    success: boolean;
+    dpa: any;
+    clauses: any[];
+    sub_processors: any[];
+  }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dpa`, { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async acceptFacilityDpa(
+    facilityId: string,
+    payload: {
+      provider_legal_name?: string;
+      provider_kra_pin?: string;
+      provider_odpc_registration?: string;
+      accepted_by_name: string;
+      accepted_by_designation: string;
+      electronic_signature: string;
+      clauses_acknowledged: boolean;
+    }
+  ): Promise<{ success: boolean; dpa: any }> {
+    const res = await fetch(`/api/facilities/${encodeURIComponent(facilityId)}/dpa/accept`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateComplianceProviderDpaStatus(
+    facilityId: string,
+    payload: { status: string; reason?: string }
+  ): Promise<{ success: boolean; dpa: any }> {
+    const res = await fetch(`/api/compliance/provider-dpas/${encodeURIComponent(facilityId)}/status`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateFacilityDpaSecurityControl(
+    facilityId: string,
+    payload: { control_id: string; implementation_state?: string; verification_status?: string; notes?: string }
+  ): Promise<{ success: boolean; dpa: any }> {
+    const res = await fetch(`/api/compliance/provider-dpas/${encodeURIComponent(facilityId)}/security-control`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        ...payload,
+        implementation_state: payload.implementation_state || payload.verification_status,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  getProviderDpaPdfUrl(facilityId: string): string {
+    const session = getSession();
+    const q = session?.id ? `?user_id=${encodeURIComponent(session.id)}` : '';
+    return `/api/compliance/provider-dpa/${encodeURIComponent(facilityId)}/pdf${q}`;
+  },
+
+  async getComplianceSubProcessors(): Promise<{ success: boolean; sub_processors: any[]; version: string }> {
+    const res = await fetch('/api/compliance/sub-processors', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async createComplianceSubProcessor(payload: any): Promise<{ success: boolean; sub_processor: any; propagation: any }> {
+    const res = await fetch('/api/compliance/sub-processors', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateComplianceSubProcessor(id: string, payload: any): Promise<{ success: boolean; sub_processor: any; propagation: any }> {
+    const res = await fetch(`/api/compliance/sub-processors/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getPatientTouchpointStatus(): Promise<{
+    success: boolean;
+    acknowledged: any[];
+    pending_touchpoints: string[];
+    metadata: Record<string, { title: string; summary: string; controller_label: string; clinical_notice: boolean }>;
+  }> {
+    const res = await fetch('/api/patient/privacy/touchpoint-status', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async acknowledgePatientTouchpoint(payload: {
+    touchpoint: string;
+    context_facility_id?: string;
+    context_facility_name?: string;
+  }): Promise<{ success: boolean; record: any }> {
+    const res = await fetch('/api/patient/privacy/touchpoints/acknowledge', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getPatientPrivacyPreferences(): Promise<{
+    success: boolean;
+    marketing: { sms: boolean; email: boolean; whatsapp: boolean; any_opted_in: boolean; last_updated_at?: string };
+    research: { opted_in: boolean; research_scope: 'none' | 'anonymous_aggregate' | 'pseudonymised'; ai_training_opted_in: boolean; last_updated_at?: string };
+    minor_consents: any[];
+    consent_history: any[];
+    accepted_document_versions: any[];
+    touchpoints: any[];
+    account_status: string;
+  }> {
+    const res = await fetch('/api/patient/privacy/preferences', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return {
+      ...data,
+      consent_history: data.consent_history || [],
+      accepted_document_versions: data.accepted_document_versions || data.accepted_documents || [],
+      touchpoints: data.touchpoints || data.acknowledged_touchpoints || [],
+    };
+  },
+
+  async updatePatientPrivacyPreferences(payload: {
+    marketing_channels?: { sms?: boolean; email?: boolean; whatsapp?: boolean };
+    withdraw_all_marketing?: boolean;
+    research_consent?: boolean;
+    research_scope?: 'none' | 'anonymous_aggregate' | 'pseudonymised';
+    withdrawal_reason?: string;
+  }): Promise<any> {
+    const res = await fetch('/api/patient/privacy/preferences', {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async checkMarketingDispatch(payload: {
+    user_id: string;
+    customer_id?: string;
+    channel: 'sms' | 'email' | 'whatsapp';
+  }): Promise<{ success: boolean; allowed: boolean; reason?: string }> {
+    const res = await fetch('/api/compliance/marketing/check-dispatch', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async submitMinorGuardianConsent(payload: any): Promise<{ success: boolean; minor_consent: any }> {
+    const res = await fetch('/api/patient/privacy/minor-consent', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getComplianceMinorConsents(): Promise<{ success: boolean; minor_consents: any[] }> {
+    const res = await fetch('/api/compliance/minor-consents', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reviewMinorGuardianConsent(
+    id: string,
+    payload: { consent_status: 'approved_after_review' | 'declined' | 'withdrawn'; review_notes?: string }
+  ): Promise<{ success: boolean; minor_consent: any }> {
+    const res = await fetch(`/api/compliance/minor-consents/${encodeURIComponent(id)}/review`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify({ decision: payload.consent_status, review_notes: payload.review_notes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getPatientPersonalDataExport(): Promise<{ success: boolean; bundle?: any; export?: any }> {
+    const res = await fetch('/api/patient/privacy/data-export', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return { ...data, bundle: data.export || data.bundle };
+  },
+
+  getPatientPersonalDataExportPdfUrl(): string {
+    const session = getSession();
+    const q = session?.id ? `?user_id=${encodeURIComponent(session.id)}` : '';
+    return `/api/patient/privacy/data-export/pdf${q}`;
+  },
+
+  async closeMyPatientAccount(reason?: string): Promise<any> {
+    const res = await fetch('/api/customer/account/delete', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ confirm_closure: true, reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getRetentionRules(): Promise<{ success: boolean; rules: any[]; expiry_alerts?: any[] }> {
+    const res = await fetch('/api/compliance/retention-rules', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateRetentionRule(id: string, payload: any): Promise<{ success: boolean; rule: any }> {
+    const res = await fetch(`/api/compliance/retention-rules/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getLegalHolds(): Promise<{ success: boolean; holds: any[]; legal_holds?: any[] }> {
+    const res = await fetch('/api/compliance/legal-holds', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return { ...data, holds: data.legal_holds || data.holds || [] };
+  },
+
+  async placeLegalHold(payload: {
+    category_code: string;
+    target_record_type: string;
+    target_record_id: string;
+    patient_or_facility_id?: string;
+    reason: string;
+    authority_or_case_ref?: string;
+  }): Promise<{ success: boolean; hold: any; legal_hold?: any }> {
+    const res = await fetch('/api/compliance/legal-holds', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return { ...data, hold: data.legal_hold || data.hold };
+  },
+
+  async releaseLegalHold(id: string, releaseNotes?: string): Promise<{ success: boolean; hold: any }> {
+    const res = await fetch(`/api/compliance/legal-holds/${encodeURIComponent(id)}/release`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ release_notes: releaseNotes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async executeRecordDeletion(payload: {
+    category_code: string;
+    target_record_type: string;
+    target_record_id: string;
+    subject_id?: string;
+    subject_name?: string;
+    action_taken?: string;
+    notes?: string;
+  }): Promise<any> {
+    const res = await fetch('/api/compliance/retention/execute-deletion', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getDeletionCertificates(): Promise<{ success: boolean; certificates: any[] }> {
+    const res = await fetch('/api/compliance/deletion-certificates', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  getDeletionCertificatePdfUrl(certId: string): string {
+    return `/api/compliance/deletion-certificates/${encodeURIComponent(certId)}/pdf`;
+  },
+
+  async getDataBreaches(): Promise<{ success: boolean; breaches: any[] }> {
+    const res = await fetch('/api/compliance/breaches', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async reportDataBreach(payload: any): Promise<{ success: boolean; breach: any }> {
+    const res = await fetch('/api/compliance/breaches', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateDataBreachContainment(id: string, payload: any): Promise<{ success: boolean; breach: any }> {
+    const res = await fetch(`/api/compliance/breaches/${encodeURIComponent(id)}/containment`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async notifyBreachProvider(id: string, notes?: string): Promise<{ success: boolean; breach: any }> {
+    const res = await fetch(`/api/compliance/breaches/${encodeURIComponent(id)}/notify-provider`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ notes }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async notifyBreachOdpc(id: string, odpcReferenceNumber?: string): Promise<{ success: boolean; breach: any }> {
+    const res = await fetch(`/api/compliance/breaches/${encodeURIComponent(id)}/notify-odpc`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ odpc_reference_number: odpcReferenceNumber }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async notifyBreachPatients(id: string, channel?: string): Promise<{ success: boolean; breach: any }> {
+    const res = await fetch(`/api/compliance/breaches/${encodeURIComponent(id)}/notify-patients`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ channel }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getComplianceDpias(): Promise<{ success: boolean; dpias: any[] }> {
+    const res = await fetch('/api/compliance/dpias', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateComplianceDpia(id: string, payload: any): Promise<{ success: boolean; dpia: any }> {
+    const res = await fetch(`/api/compliance/dpias/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getLegalReconciliationMatrix(): Promise<{ success: boolean; matrix: any[] }> {
+    const res = await fetch('/api/compliance/reconciliation', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getOutstandingLegalDecisions(): Promise<{ success: boolean; decisions: any[] }> {
+    const res = await fetch('/api/compliance/decisions', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async updateOutstandingLegalDecision(
+    id: string,
+    payload: { status: 'pending_superadmin_approval' | 'approved_and_resolved'; resolution_notes?: string }
+  ): Promise<{ success: boolean; decision: any }> {
+    const res = await fetch(`/api/compliance/decisions/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  async getComplianceDashboardOverview(): Promise<{
+    success: boolean;
+    metrics: any;
+    indicators: Array<{ key: string; label: string; state: 'GREEN' | 'AMBER' | 'RED' | 'GREY'; value: string; detail: string }>;
+  }> {
+    const res = await fetch('/api/compliance/dashboard/overview', { headers: getHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  },
+
+  getComplianceDashboardPdfUrl(): string {
+    return '/api/compliance/dashboard/export-pdf';
+  },
+
+  getComplianceDashboardExcelUrl(): string {
+    return '/api/compliance/dashboard/export-excel';
+  },
+
   getSession,
   clearSession,
 };

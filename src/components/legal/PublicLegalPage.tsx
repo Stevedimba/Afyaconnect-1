@@ -47,6 +47,30 @@ const SLUG_LABELS: Record<LegalDocumentSlug, { title: string; short: string }> =
     title: 'Facility Privacy & Data Notice',
     short: 'Facility Privacy',
   },
+  'patient-privacy-notice': {
+    title: 'Patient Privacy Notice',
+    short: 'Patient Privacy',
+  },
+  'patient-consent-policy': {
+    title: 'Patient Consent Policy',
+    short: 'Patient Consent',
+  },
+  'provider-dpa': {
+    title: 'Healthcare Provider Data Processing Agreement (DPA)',
+    short: 'Provider DPA',
+  },
+  'sub-processor-register': {
+    title: 'Schedule 1: Sub-Processor Register',
+    short: 'Sub-Processors',
+  },
+  'data-retention-policy': {
+    title: 'Data Retention & Disposal Policy',
+    short: 'Data Retention',
+  },
+  'data-breach-policy': {
+    title: 'Personal Data Breach Management Policy',
+    short: 'Breach Policy',
+  },
 };
 
 export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({
@@ -244,17 +268,15 @@ export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({
                 )}
               </div>
 
-              {(doc.pdf_url || summary?.pdf_url) && (
-                <a
-                  href={doc.pdf_url || summary?.pdf_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Open / Download Official PDF</span>
-                </a>
-              )}
+              <a
+                href={doc.pdf_url || summary?.pdf_url || `/api/legal/documents/${slug}/pdf?version=${encodeURIComponent(doc.version)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Download Official PDF</span>
+              </a>
 
               {versionHistory.length > 0 && (
                 <div className="pt-2 border-t border-slate-100 space-y-1.5">

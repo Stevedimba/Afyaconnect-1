@@ -558,6 +558,9 @@ export const AppShell: React.FC<AppShellProps> = ({
         canCentre('audit_logs', 'READ')
           ? { id: 'centre:audit_logs', label: 'Audit Logs', icon: <ShieldCheck className="w-4 h-4" /> }
           : null,
+        (canCentre('settings', 'READ') || canCentre('facility_management', 'READ') || canCentre('audit_logs', 'READ'))
+          ? { id: 'centre:compliance_dpa', label: 'Data Protection & DPA', icon: <Lock className="w-4 h-4" /> }
+          : null,
         canCentre('settings', 'READ') || canCentre('facility_management', 'READ')
           ? { id: 'settings', label: 'Organisation Governance', icon: <Settings className="w-4 h-4" /> }
           : null,

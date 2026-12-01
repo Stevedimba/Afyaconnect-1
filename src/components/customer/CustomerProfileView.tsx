@@ -26,6 +26,7 @@ import {
   PrivacyRequestType,
 } from '../../types';
 import { api } from '../../services/api';
+import { PatientPrivacyRightsCentre } from './PatientPrivacyRightsCentre';
 
 interface CustomerProfileViewProps {
   customer: CustomerProfile | null;
@@ -630,191 +631,13 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
       {/* SECTION 4: PRIVACY, CONSENTS & DATA SUBJECT RIGHTS (KENYA ODPC) */}
       {activeSection === 'privacy' && (
-        <div className="space-y-6 max-w-4xl">
-          {/* Consent Records & Marketing Opt-Out */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  <span>Consent History &amp; Communication Preferences</span>
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Review your recorded Terms, Privacy, Health Data, and Marketing consents under Kenya Data Protection Act, 2019.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await api.withdrawConsent({
-                      policy_type: 'marketing_communications',
-                      reason: 'Customer opted out via Privacy & Consents portal',
-                    });
-                    setFeedback({
-                      type: 'success',
-                      message: 'Optional marketing consent withdrawn. Promotional updates have been disabled.',
-                    });
-                    await loadPrivacyData();
-                  } catch (err: any) {
-                    setFeedback({ type: 'error', message: err.message || 'Failed to withdraw consent' });
-                  }
-                }}
-                className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold cursor-pointer self-start sm:self-auto"
-              >
-                Withdraw Marketing Consent
-              </button>
-            </div>
-
-            {consents.length === 0 ? (
-              <p className="text-xs text-slate-500">No consent events recorded for this account yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
-                    <tr>
-                      <th className="px-3 py-2">Policy / Purpose</th>
-                      <th className="px-3 py-2">Version</th>
-                      <th className="px-3 py-2">Source</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2">Timestamp</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {consents.map((c) => (
-                      <tr key={c.id}>
-                        <td className="px-3 py-2">
-                          <div className="font-semibold text-slate-900 capitalize">
-                            {c.policy_type.replace(/_/g, ' ')}
-                          </div>
-                          <div className="text-[10px] text-slate-500">{c.consent_purpose}</div>
-                        </td>
-                        <td className="px-3 py-2 font-mono">v{c.policy_version}</td>
-                        <td className="px-3 py-2 capitalize">{c.source}</td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              c.consent_status === 'granted'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {c.consent_status}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-[11px] text-slate-500">
-                          {new Date(c.withdrawn_at || c.accepted_at).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Submit Data Subject Rights Request */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
-            <div>
-              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-                <Lock className="w-4 h-4 text-sky-600" />
-                <span>Exercise Your Data Subject Rights (ODPC)</span>
-              </h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Submit formal requests for data access, correction, erasure, consent withdrawal, restriction, portability, or privacy complaints. Note: Pharmacy/clinical dispensing records may be subject to statutory healthcare retention requirements.
-              </p>
-            </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (dsrDetails.trim().length < 5) return;
-                setIsSubmittingDsr(true);
-                try {
-                  await api.submitPrivacyRequest({
-                    request_type: dsrType,
-                    details: dsrDetails.trim(),
-                  });
-                  setDsrDetails('');
-                  setFeedback({
-                    type: 'success',
-                    message: 'Privacy & Data Subject Rights request submitted. Klinik DPO & SuperAdmin will verify and respond.',
-                  });
-                  await loadPrivacyData();
-                } catch (err: any) {
-                  setFeedback({ type: 'error', message: err.message || 'Failed to submit privacy request' });
-                } finally {
-                  setIsSubmittingDsr(false);
-                }
-              }}
-              className="space-y-3 text-xs"
-            >
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Right / Request Type *</label>
-                <select
-                  value={dsrType}
-                  onChange={(e) => setDsrType(e.target.value as PrivacyRequestType)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs"
-                >
-                  <option value="access_data">Request Access to My Personal &amp; Health Data</option>
-                  <option value="correct_data">Request Correction of Inaccurate Data</option>
-                  <option value="delete_data">Request Account / Data Deletion</option>
-                  <option value="withdraw_consent">Withdraw Non-Essential Processing Consent</option>
-                  <option value="restrict_processing">Request Restriction of Processing</option>
-                  <option value="data_portability">Request Portable Export of My Records</option>
-                  <option value="privacy_complaint">Lodge a Privacy / Data Protection Complaint</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Request Details *</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={dsrDetails}
-                  onChange={(e) => setDsrDetails(e.target.value)}
-                  placeholder="Specify the records, corrections, or complaint details..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isSubmittingDsr || dsrDetails.trim().length < 5}
-                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"
-              >
-                {isSubmittingDsr ? 'Submitting...' : 'Submit Privacy Request'}
-              </button>
-            </form>
-
-            {privacyRequests.length > 0 && (
-              <div className="pt-4 border-t border-slate-100 space-y-2.5">
-                <h4 className="text-xs font-bold text-slate-700 uppercase">My Submitted Privacy Requests</h4>
-                {privacyRequests.map((req) => (
-                  <div key={req.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-slate-900">
-                        {req.request_code} · {req.request_type.replace(/_/g, ' ')}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold uppercase">
-                        {req.status.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    <p className="text-slate-700">{req.details}</p>
-                    {req.lawful_retention_basis && (
-                      <div className="p-2 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-950">
-                        <strong>Statutory Retention Basis:</strong> {req.lawful_retention_basis}
-                      </div>
-                    )}
-                    {req.response_summary && (
-                      <div className="p-2 rounded bg-white border border-slate-200 text-[11px] text-slate-700">
-                        <strong>Compliance Response:</strong> {req.response_summary}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <PatientPrivacyRightsCentre
+          currentUser={currentUser}
+          consents={consents}
+          privacyRequests={privacyRequests}
+          onRefresh={loadPrivacyData}
+          onFeedback={setFeedback}
+        />
       )}
 
       {/* ADD DEPENDANT MODAL */}

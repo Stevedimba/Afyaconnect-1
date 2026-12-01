@@ -5,6 +5,10 @@ import {
   LegalDocumentVersion,
   LegalPolicySection,
 } from '../types';
+import {
+  DATA_PROTECTION_DOCUMENT_SUMMARIES,
+  DATA_PROTECTION_DOCUMENT_VERSIONS,
+} from './defaultDataProtectionConfig';
 
 export const DEFAULT_COMPLIANCE_SETTINGS: ComplianceSettings = {
   id: 'compliance-settings-global',
@@ -27,9 +31,9 @@ export const PRIVACY_POLICY_SECTIONS: LegalPolicySection[] = [
   {
     id: 'pp-1',
     number: '1',
-    title: 'Introduction',
+    title: 'Introduction & Contracting Entity',
     content:
-      'Welcome to AfyaConnect, a healthcare technology and digital pharmacy platform operated by Klinik Telehealth ("Klinik", "we", "our", or "us"). AfyaConnect connects patients and customers with licensed pharmacies, qualified healthcare professionals, and delivery partners across Kenya. We are committed to protecting your privacy and safeguarding your personal and health information in accordance with the Constitution of Kenya (Article 31), the Data Protection Act, 2019, the Data Protection (General) Regulations, 2021, the Health Act, 2017, the Pharmacy and Poisons Act (Cap. 244), and other applicable Kenyan laws.',
+      'Welcome to AfyaConnect, a healthcare technology and multi-seller digital health marketplace operated by Klinik Telehealth Limited ("Klinik", "we", "our", or "us"). AfyaConnect connects patients and customers with independent licensed pharmacies, hospitals, clinics, qualified healthcare professionals, counsellors, and delivery partners across Kenya. We process personal and sensitive health data in accordance with the Constitution of Kenya (Article 31), the Data Protection Act, 2019, the Data Protection (General) Regulations, 2021, the Health Act, 2017, the Pharmacy and Poisons Act (Cap. 244), and applicable ODPC guidance. Depending on the service: Klinik Telehealth Limited acts as Data Controller for your platform account, security, support, and platform service fee invoicing; your chosen Healthcare Provider acts as independent Data Controller for clinical assessments, diagnoses, prescriptions, and treatment; and Klinik processes clinical workspace records strictly under the executed Provider Data Processing Agreement (DPA). See also the layered AfyaConnect Patient Privacy Notice.',
   },
   {
     id: 'pp-2',
@@ -124,9 +128,9 @@ export const PRIVACY_POLICY_SECTIONS: LegalPolicySection[] = [
   {
     id: 'pp-5',
     number: '5',
-    title: 'Customer Consent (Unbundled, Specific & Withdrawable)',
+    title: 'Customer Consent (Unbundled, Specific, Granular & Withdrawable)',
     content:
-      'Your consent on AfyaConnect is never bundled or coerced. Acceptance of the Terms of Service and Privacy Policy is separate from optional marketing communications. You may withdraw optional consent at any time via your Customer Profile → My Data & Privacy section or by contacting our DPO/Support team.',
+      'Your consent on AfyaConnect is never bundled or coerced. Acceptance of the Terms of Service and Privacy notices is strictly separated from: (a) Optional Marketing Communications (per-channel SMS, Email, and WhatsApp preferences, unticked by default); and (b) Optional Research & Product Improvement Consent (explicitly distinguishing strictly anonymised/aggregated operational analytics from pseudonymised quality audits; identifiable health data and consultation audio transcripts are NEVER used to train external AI models without separate explicit consent and a verified lawful basis). You may withdraw optional consent at any time via My Profile → Privacy & Data Rights or by contacting our DPO/Support team.',
   },
   {
     id: 'pp-6',
@@ -218,16 +222,16 @@ export const TERMS_OF_SERVICE_SECTIONS: LegalPolicySection[] = [
   {
     id: 'tos-2',
     number: '2',
-    title: 'Platform Operating Model & Allocation of Responsibilities',
+    title: 'Platform Operating Model, Multi-Seller Contracting & Allocation of Responsibilities',
     content:
-      'AfyaConnect coordinates four distinct ecosystem roles: (a) Klinik provides and maintains the digital technology marketplace, verification workflows, audit logging, and designated payment rails; (b) Participating Licensed Pharmacies verify prescriptions, determine clinical suitability, price and supply products, maintain batch quality, and handle pharmacy-level complaints; (c) Independent Healthcare Professionals provide medical consultations and issue clinical guidance; and (d) Contracted Delivery / Fleet Partners transport sealed consignments from pharmacies to customers. IMPORTANT BALANCED RESPONSIBILITY CLAUSE: These operational allocations do not exclude, waive, or limit any independent statutory or legal responsibility that Klinik, a participating pharmacy, a healthcare professional, or a delivery partner may have under Kenyan law.',
+      'AfyaConnect is a healthcare marketplace operated by Klinik Telehealth Limited. Klinik does not directly practise medicine or dispense pharmaceuticals. Your contract for clinical care or medicine supply is directly with the independent licensed Healthcare Provider identified on your booking receipt and provider eTIMS tax invoice; Klinik contracts with you for platform booking, payment coordination, and matching services (covered by Klinik’s separate platform fee invoice). Four distinct roles apply: (a) Klinik Telehealth Limited operates the marketplace platform, security controls, and platform billing; (b) Participating Licensed Pharmacies verify prescriptions, supply products, and handle pharmacy-level clinical care; (c) Independent Healthcare Professionals & Counsellors conduct consultations and issue clinical guidance; and (d) Contracted Delivery Partners transport sealed parcels without clinical record access. IMPORTANT BALANCED RESPONSIBILITY CLAUSE: These operational allocations do not exclude, waive, or limit any independent statutory responsibility under Kenyan law, and personal data protection is further governed by the AfyaConnect Privacy Policy and Patient Privacy Notice.',
   },
   {
     id: 'tos-3',
     number: '3',
-    title: 'Eligibility & Customer Accounts',
+    title: 'Eligibility, Minors & Customer Accounts',
     content:
-      'You must be at least 18 years old and legally capable of entering contracts under Kenyan law to create a Customer account. You are responsible for maintaining the confidentiality of your credentials and OTP codes and for keeping delivery contact details accurate. Facility staff and courier credentials are strictly separated from Customer accounts.',
+      'Adult registration is available to individuals aged 18 years or above. Where care or dependant profiles involve minors under 18 years of age, verified parent or lawful guardian authorisation (and clinical/legal safeguarding review where applicable) is required in accordance with Section 33 of the Kenya Data Protection Act, 2019. You are responsible for safeguarding your login credentials and OTP codes. Facility staff and courier credentials are strictly separated from Customer accounts.',
   },
   {
     id: 'tos-4',
@@ -1089,22 +1093,22 @@ export const DEFAULT_LEGAL_DOCUMENT_SUMMARIES: LegalDocumentSummary[] = [
     slug: 'privacy-policy',
     title: 'AfyaConnect Privacy Policy',
     subtitle: 'Protection of Personal & Sensitive Health Information under Kenya DPA 2019',
-    current_version: '1.0',
-    effective_date: '2023-07-10',
-    last_updated_date: '2026-11-12',
+    current_version: '1.1',
+    effective_date: '2026-11-30',
+    last_updated_date: '2026-11-30',
     jurisdiction: 'Republic of Kenya',
-    updated_at: '2026-11-12T00:00:00.000Z',
+    updated_at: '2026-11-30T00:00:00.000Z',
   },
   {
     id: 'doc-terms-of-service',
     slug: 'terms-of-service',
     title: 'AfyaConnect Terms of Service',
     subtitle: 'Platform Operating Rules, Clinical Pharmacy Independence & Balanced Liability',
-    current_version: '1.0',
-    effective_date: '2026-11-12',
-    last_updated_date: '2026-11-12',
+    current_version: '1.1',
+    effective_date: '2026-11-30',
+    last_updated_date: '2026-11-30',
     jurisdiction: 'Republic of Kenya',
-    updated_at: '2026-11-12T00:00:00.000Z',
+    updated_at: '2026-11-30T00:00:00.000Z',
   },
   {
     id: 'doc-return-refund-policy',
@@ -1141,6 +1145,7 @@ export const DEFAULT_LEGAL_DOCUMENT_SUMMARIES: LegalDocumentSummary[] = [
     pdf_url: FACILITY_PRIVACY_POLICY_PDF_URL,
     updated_at: '2026-11-20T00:00:00.000Z',
   },
+  ...DATA_PROTECTION_DOCUMENT_SUMMARIES,
 ];
 
 export const DEFAULT_LEGAL_DOCUMENT_VERSIONS: LegalDocumentVersion[] = [
@@ -1148,33 +1153,33 @@ export const DEFAULT_LEGAL_DOCUMENT_VERSIONS: LegalDocumentVersion[] = [
     id: 'ver-pp-1.0',
     slug: 'privacy-policy',
     document_title: 'AfyaConnect Privacy Policy',
-    version: '1.0',
+    version: '1.1',
     status: 'published',
-    effective_date: '2023-07-10',
-    last_updated_date: '2026-11-12',
-    change_summary: 'Approved baseline Kenya Data Protection Act 2019 Privacy Policy.',
+    effective_date: '2026-11-30',
+    last_updated_date: '2026-11-30',
+    change_summary: 'Reconciled legal entity to Klinik Telehealth Limited, added Data Controller/Processor allocation, unbundled Research vs Marketing consent, and cross-referenced multi-seller invoicing & Patient Privacy Notice.',
     is_material_change: false,
     requires_reconsent: false,
     approved_by_name: 'Legal & Compliance Governance',
-    published_at: '2026-11-12T00:00:00.000Z',
+    published_at: '2026-11-30T00:00:00.000Z',
     sections: PRIVACY_POLICY_SECTIONS,
-    created_at: '2026-11-12T00:00:00.000Z',
+    created_at: '2026-11-30T00:00:00.000Z',
   },
   {
     id: 'ver-tos-1.0',
     slug: 'terms-of-service',
     document_title: 'AfyaConnect Terms of Service',
-    version: '1.0',
+    version: '1.1',
     status: 'published',
-    effective_date: '2026-11-12',
-    last_updated_date: '2026-11-12',
-    change_summary: 'Approved baseline Terms of Service including balanced operating allocation.',
+    effective_date: '2026-11-30',
+    last_updated_date: '2026-11-30',
+    change_summary: 'Cross-referenced multi-seller contracting, Patient Privacy Notice, and minor/guardian rules under DPA 2019.',
     is_material_change: false,
     requires_reconsent: false,
     approved_by_name: 'Legal & Compliance Governance',
-    published_at: '2026-11-12T00:00:00.000Z',
+    published_at: '2026-11-30T00:00:00.000Z',
     sections: TERMS_OF_SERVICE_SECTIONS,
-    created_at: '2026-11-12T00:00:00.000Z',
+    created_at: '2026-11-30T00:00:00.000Z',
   },
   {
     id: 'ver-rr-1.0',
@@ -1226,6 +1231,7 @@ export const DEFAULT_LEGAL_DOCUMENT_VERSIONS: LegalDocumentVersion[] = [
     sections: FACILITY_PRIVACY_POLICY_SECTIONS,
     created_at: '2026-11-20T00:00:00.000Z',
   },
+  ...DATA_PROTECTION_DOCUMENT_VERSIONS,
 ];
 
 export function renderPolicyTextWithSettings(text: string, settings: ComplianceSettings): string {

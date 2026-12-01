@@ -48,6 +48,11 @@ import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import { rpDigitalTelephonyService } from './telephony/RPDigitalTelephonyService.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 import {
+  acceptFacilityDpa,
+  assertFacilityHasActiveDPA,
+  ensureProviderDpasSynced,
+} from './compliance/ProviderDPAService.ts';
+import {
   allocateVerifiedPaymentToWallet,
   processCompletedCorporateServiceFee,
 } from './financeEngine.ts';
@@ -1486,12 +1491,35 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
 
     storageManager.saveImmediate();
 
+    ensureProviderDpasSynced();
+    let providerDpaRecord: any = undefined;
+    if (req.body?.dpa_accepted === true || partner_acceptance?.accepted === true) {
+      try {
+        providerDpaRecord = acceptFacilityDpa({
+          facilityId: newFacilityId,
+          actor: newAdmin,
+          provider_legal_name: trimmedName,
+          accepted_by_name: newAdmin.name,
+          accepted_by_designation: partner_acceptance?.designation || 'Authorised Signatory / Director',
+          electronic_signature: partner_acceptance?.electronic_signature || newAdmin.name,
+          clauses_acknowledged: true,
+          ip_address: req.ip || '127.0.0.1',
+          user_agent: (req.headers['user-agent'] as string) || 'AfyaConnect Facility Registration',
+        });
+      } catch (dpaErr) {
+        console.error('[Facility Register DPA Accept Warning]', dpaErr);
+      }
+    } else {
+      providerDpaRecord = storageManager.getState().providerDpaAgreements?.find((d) => d.facility_id === newFacilityId);
+    }
+
     res.status(201).json({
       success: true,
       facility: newFacility,
       pharmacy: newFacility,
       user: newAdmin,
       partner_acceptance: executedAcceptance,
+      provider_dpa: providerDpaRecord,
       professional: createdProfessional,
       additional_professionals: createdAdditionalProfessionals,
       non_pharmacy_subscription: createdNonPharmacySub?.subscription,
@@ -1886,6 +1914,15 @@ facilityRouter.post('/api/facilities/:facilityId/professionals', (req: AuthedReq
   const db = ensureFacilityCollections();
   const facility = db.pharmacies.find((p) => p.id === facilityId);
   if (!facility) return res.status(404).json({ error: 'Facility not found.' });
+
+  const dpaGate = assertFacilityHasActiveDPA(facilityId);
+  if (!dpaGate.allowed) {
+    return res.status(403).json({
+      error: dpaGate.error,
+      code: 'PROVIDER_DPA_REQUIRED',
+      dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+    });
+  }
 
   // Subscription Lifecycle & Practitioner Seat Quota Enforcement
   const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
@@ -2565,6 +2602,15 @@ facilityRouter.post('/api/facilities/:facilityId/services', (req: AuthedReq, res
   } = req.body || {};
 
   if (!name) return res.status(400).json({ error: 'Service name is required.' });
+
+  const dpaGate = assertFacilityHasActiveDPA(facilityId);
+  if (!dpaGate.allowed) {
+    return res.status(403).json({
+      error: dpaGate.error,
+      code: 'PROVIDER_DPA_REQUIRED',
+      dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+    });
+  }
 
   const opGate = professionalSubscriptionEngine.checkOperationalWriteAllowed(facilityId);
   if (!opGate.allowed) {
@@ -3905,6 +3951,15 @@ facilityRouter.post('/api/consultations/appointments/:id/prescriptions', (req: A
     return res.status(auth.status).json({ error: auth.error, code: auth.code });
   }
 
+  const dpaGate = assertFacilityHasActiveDPA(appt.facility_id);
+  if (!dpaGate.allowed) {
+    return res.status(403).json({
+      error: dpaGate.error,
+      code: 'PROVIDER_DPA_REQUIRED',
+      dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+    });
+  }
+
   const prof = db.professionals.find((p) => p.id === appt.professional_id);
   const discipline = prof?.category_name || auth.context.practitioner_subtype || appt.professional_category;
   if (['Counsellor', 'Psychologist', 'Nutritionist & Dietitian'].includes(discipline)) {
@@ -4312,6 +4367,17 @@ facilityRouter.patch('/api/consultations/appointments/:id/status', (req: AuthedR
   // Customers can only cancel or reschedule their own pending/confirmed appointments
   if (isOwningCustomer && !['cancelled', 'rescheduled'].includes(status)) {
     return res.status(403).json({ error: 'Only the assigned practitioner or facility may complete consultations.' });
+  }
+
+  if (!isOwningCustomer) {
+    const dpaGate = assertFacilityHasActiveDPA(appt.facility_id);
+    if (!dpaGate.allowed) {
+      return res.status(403).json({
+        error: dpaGate.error,
+        code: 'PROVIDER_DPA_REQUIRED',
+        dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+      });
+    }
   }
 
   if (!isOwningCustomer) {

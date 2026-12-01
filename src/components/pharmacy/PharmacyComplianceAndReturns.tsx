@@ -21,6 +21,7 @@ import {
   UserSession,
 } from '../../types';
 import { api, getSession } from '../../services/api';
+import { ProviderDpaCompliancePanel } from '../facility/ProviderDpaCompliancePanel';
 
 interface PharmacyComplianceAndReturnsProps {
   activePharmacy?: PharmacyTenant | null;
@@ -36,7 +37,7 @@ export const PharmacyComplianceAndReturns: React.FC<PharmacyComplianceAndReturns
   const currentUser = propUser || getSession();
   const pharmacyId = activePharmacy?.id || currentUser.pharmacy_id;
 
-  const [subTab, setSubTab] = useState<'profile' | 'returns' | 'refunds'>('profile');
+  const [subTab, setSubTab] = useState<'profile' | 'dpa' | 'returns' | 'refunds'>('profile');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -258,6 +259,16 @@ export const PharmacyComplianceAndReturns: React.FC<PharmacyComplianceAndReturns
         </button>
         <button
           type="button"
+          onClick={() => setSubTab('dpa')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            subTab === 'dpa' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Lock className="w-3.5 h-3.5" />
+          <span>Data Protection &amp; DPA</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab('returns')}
           className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
             subTab === 'returns' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
@@ -277,6 +288,15 @@ export const PharmacyComplianceAndReturns: React.FC<PharmacyComplianceAndReturns
           <span>Refund Settlement Ledger ({refunds.length})</span>
         </button>
       </div>
+
+      {subTab === 'dpa' && pharmacyId && (
+        <ProviderDpaCompliancePanel
+          facilityId={pharmacyId}
+          facilityName={activePharmacy?.name}
+          currentUser={currentUser}
+          onUpdated={onRefreshParent}
+        />
+      )}
 
       {feedback && (
         <div

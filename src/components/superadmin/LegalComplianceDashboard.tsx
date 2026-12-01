@@ -19,6 +19,7 @@ import {
   AlertOctagon,
   Eye,
   Clock,
+  Globe,
 } from 'lucide-react';
 import {
   AuditLog,
@@ -38,34 +39,49 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { DEFAULT_COMPLIANCE_SETTINGS } from '../../data/defaultLegalPolicies';
+import {
+  DataProtectionOverviewTab,
+  ProviderDpasAndSubProcessorsTab,
+} from './DataProtectionGovernanceTabs';
+import {
+  MinorSafeguardingReviewPanel,
+  RetentionHoldsAndCertificatesPanel,
+  DataBreachRegisterTab,
+} from './RetentionBreachComplianceTabs';
 
 type ComplianceSectionId =
+  | 'overview'
   | 'policies'
   | 'consents'
+  | 'provider_dpas'
   | 'pharmacies'
   | 'courier'
   | 'privacy_requests'
   | 'returns'
   | 'refunds'
   | 'audit_logs'
-  | 'settings';
+  | 'settings'
+  | 'breaches';
 
 const SECTION_TABS: Array<{ id: ComplianceSectionId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'overview', label: 'Overview & Roles', icon: ShieldCheck },
   { id: 'policies', label: 'A. Policy Management', icon: FileText },
-  { id: 'consents', label: 'B. Consent Register', icon: UserCheck },
+  { id: 'consents', label: 'B. Consent & Minors', icon: UserCheck },
+  { id: 'provider_dpas', label: 'Provider DPAs & Sub-processors', icon: Globe },
   { id: 'pharmacies', label: 'C. Pharmacy Compliance', icon: Building2 },
   { id: 'courier', label: 'D. Courier Compliance', icon: Truck },
-  { id: 'privacy_requests', label: 'E. Data Protection Register', icon: Lock },
+  { id: 'privacy_requests', label: 'E. Data Protection & Retention', icon: Lock },
   { id: 'returns', label: 'F. Returns & Quality', icon: RotateCcw },
   { id: 'refunds', label: 'G. Refund & Disputes', icon: CreditCard },
   { id: 'audit_logs', label: 'H. Audit Logs', icon: ScrollText },
   { id: 'settings', label: 'I. Compliance Settings', icon: Settings },
+  { id: 'breaches', label: 'J. Breach Register (24h/48h/72h)', icon: AlertOctagon },
 ];
 
 export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }> = ({
   onRefreshParent,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<ComplianceSectionId>('policies');
+  const [activeSubTab, setActiveSubTab] = useState<ComplianceSectionId>('overview');
   const [loading, setLoading] = useState<boolean>(true);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -255,6 +271,22 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
     }
   };
 
+  const handleTransitionPolicy = async (
+    ver: LegalDocumentVersion,
+    nextStatus: 'under_review' | 'approved' | 'archived'
+  ) => {
+    setSaving(true);
+    try {
+      await api.transitionCompliancePolicyStatus(ver.slug, ver.id, nextStatus);
+      showToast('success', `${ver.document_title} v${ver.version} moved to ${nextStatus}.`);
+      await loadAll();
+    } catch (err: any) {
+      showToast('error', err.message || 'Workflow transition failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleVerifyPharmacy = async (
     pharmacyId: string,
     status: PharmacyComplianceProfile['compliance_status']
@@ -378,7 +410,9 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
   });
 
   const currentSlugVersions = policyVersions.filter((v) => v.slug === selectedSlug);
-  const currentDraftVersion = currentSlugVersions.find((v) => v.status === 'draft');
+  const currentDraftVersion = currentSlugVersions.find(
+    (v) => v.status === 'draft' || v.status === 'under_review' || v.status === 'approved'
+  );
 
   return (
     <div className="space-y-5">
@@ -468,7 +502,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
         </div>
       )}
 
-      {/* 9-Tab Sub-Navigation */}
+      {/* Sub-Navigation */}
       <div className="bg-white border border-slate-200 rounded-xl p-2 overflow-x-auto">
         <div className="flex items-center gap-1 min-w-max">
           {SECTION_TABS.map((t) => {
@@ -494,14 +528,19 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       </div>
 
       {/* ================================================================ */}
-      {/* A. POLICY MANAGEMENT                                             */}
+      {/* OVERVIEW, ROLES, DPIAS & LEGAL RECONCILIATION MATRIX              */}
+      {/* ================================================================ */}
+      {activeSubTab === 'overview' && <DataProtectionOverviewTab onToast={showToast} />}
+
+      {/* ================================================================ */}
+      {/* A. POLICY MANAGEMENT (ALL 11 LEGAL DOCUMENTS)                    */}
       {/* ================================================================ */}
       {activeSubTab === 'policies' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-4 space-y-3">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 max-h-[520px] overflow-y-auto">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Select Platform Policy
+                Select Platform Legal Document (11)
               </h3>
               {(
                 [
@@ -510,12 +549,22 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
                   { slug: 'return-refund-policy', title: 'Return, Cancellation & Refund Policy' },
                   { slug: 'facility-partner-terms', title: 'Facility & Pharmacy Partner Terms of Service' },
                   { slug: 'facility-privacy-policy', title: 'Facility Privacy Policy & Data Protection Notice' },
+                  { slug: 'patient-privacy-notice', title: 'Patient Privacy Notice' },
+                  { slug: 'patient-consent-policy', title: 'Patient Consent Policy' },
+                  { slug: 'provider-dpa', title: 'Provider Data Processing Agreement (22 Clauses)' },
+                  { slug: 'sub-processor-register', title: 'Schedule 1 Sub-processor Register' },
+                  { slug: 'data-retention-policy', title: 'Data Retention & Disposal Policy' },
+                  { slug: 'data-breach-policy', title: 'Personal Data Breach Policy (24h/48h/72h)' },
                 ] as Array<{ slug: LegalDocumentSlug; title: string }>
               ).map((item) => {
                 const pub = policyVersions.find(
                   (v) => v.slug === item.slug && v.status === 'published'
                 );
-                const dr = policyVersions.find((v) => v.slug === item.slug && v.status === 'draft');
+                const dr = policyVersions.find(
+                  (v) =>
+                    v.slug === item.slug &&
+                    (v.status === 'draft' || v.status === 'under_review' || v.status === 'approved')
+                );
                 return (
                   <button
                     key={item.slug}
@@ -571,15 +620,37 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
                       Effective: <span className="font-mono">{ver.effective_date}</span>
                     </div>
                     <div className="text-[11px] text-slate-500">{ver.change_summary}</div>
-                    {ver.status === 'draft' && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmPublishModal(ver)}
-                        className="w-full mt-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-[11px] flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
-                      >
-                        <Send className="w-3 h-3" />
-                        <span>Publish v{ver.version}</span>
-                      </button>
+                    {(ver.status === 'draft' || ver.status === 'under_review' || ver.status === 'approved') && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {ver.status === 'draft' && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleTransitionPolicy(ver, 'under_review')}
+                            className="flex-1 py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-lg text-[11px] cursor-pointer whitespace-nowrap"
+                          >
+                            Submit Review
+                          </button>
+                        )}
+                        {ver.status === 'under_review' && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleTransitionPolicy(ver, 'approved')}
+                            className="flex-1 py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg text-[11px] cursor-pointer whitespace-nowrap"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setConfirmPublishModal(ver)}
+                          className="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-[11px] flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Publish v{ver.version}</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -728,107 +799,122 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       )}
 
       {/* ================================================================ */}
-      {/* B. CONSENT REGISTER                                              */}
+      {/* B. CONSENT REGISTER & MINOR SAFEGUARDING                         */}
       {/* ================================================================ */}
       {activeSubTab === 'consents' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Immutable Consent Audit Register ({filteredConsents.length})
-              </h3>
-              <p className="text-xs text-slate-500">
-                Append-only log of registration, checkout, re-consent, and marketing opt-in/withdrawal events.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  value={consentQuery}
-                  onChange={(e) => setConsentQuery(e.target.value)}
-                  placeholder="Search user, email or phone..."
-                  className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
-                />
+        <div className="space-y-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Immutable Consent Audit Register ({filteredConsents.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Append-only log of registration, checkout, re-consent, and marketing opt-in/withdrawal events.
+                </p>
               </div>
-              <select
-                value={consentTypeFilter}
-                onChange={(e) => setConsentTypeFilter(e.target.value)}
-                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">All Policy Types</option>
-                <option value="terms_of_service">Terms of Service</option>
-                <option value="privacy_policy">Privacy Policy</option>
-                <option value="return_refund_policy">Return &amp; Refund Policy</option>
-                <option value="health_data_processing">Health Data Processing</option>
-                <option value="marketing_communications">Marketing Communications</option>
-              </select>
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={consentQuery}
+                    onChange={(e) => setConsentQuery(e.target.value)}
+                    placeholder="Search user, email or phone..."
+                    className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <select
+                  value={consentTypeFilter}
+                  onChange={(e) => setConsentTypeFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">All Policy Types</option>
+                  <option value="terms_of_service">Terms of Service</option>
+                  <option value="privacy_policy">Privacy Policy</option>
+                  <option value="return_refund_policy">Return &amp; Refund Policy</option>
+                  <option value="patient_privacy_notice">Patient Privacy Notice</option>
+                  <option value="health_data_processing">Health Data Processing</option>
+                  <option value="research_analytics">Research &amp; Analytics</option>
+                  <option value="marketing_sms">Marketing (SMS)</option>
+                  <option value="marketing_email">Marketing (Email)</option>
+                  <option value="marketing_whatsapp">Marketing (WhatsApp)</option>
+                  <option value="marketing_communications">Marketing Communications</option>
+                  <option value="provider_dpa">Provider DPA</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-3.5 py-2.5">Timestamp</th>
+                    <th className="px-3.5 py-2.5">User / Contact</th>
+                    <th className="px-3.5 py-2.5">Policy Type &amp; Version</th>
+                    <th className="px-3.5 py-2.5">Status</th>
+                    <th className="px-3.5 py-2.5">Source</th>
+                    <th className="px-3.5 py-2.5">IP Address</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredConsents.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        No consent events recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredConsents.map((c) => (
+                      <tr key={c.id} className="hover:bg-slate-50">
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] tabular-nums text-slate-600">
+                          {new Date(c.accepted_at).toLocaleString()}
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <div className="font-semibold text-slate-900">{c.user_name || c.user_id}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            {c.user_email || c.user_phone || '—'}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <span className="font-semibold text-slate-800">{c.policy_type}</span>
+                          <span className="ml-1.5 font-mono text-[11px] text-slate-500">
+                            v{c.policy_version}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <span
+                            className={`font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border ${
+                              c.consent_status === 'granted'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-rose-50 text-rose-800 border-rose-200'
+                            }`}
+                          >
+                            {c.consent_status}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-slate-600">
+                          {c.source}
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-500">
+                          {c.ip_address || '127.0.0.1'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
-                <tr>
-                  <th className="px-3.5 py-2.5">Timestamp</th>
-                  <th className="px-3.5 py-2.5">User / Contact</th>
-                  <th className="px-3.5 py-2.5">Policy Type &amp; Version</th>
-                  <th className="px-3.5 py-2.5">Status</th>
-                  <th className="px-3.5 py-2.5">Source</th>
-                  <th className="px-3.5 py-2.5">IP Address</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredConsents.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                      No consent events recorded yet.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredConsents.map((c) => (
-                    <tr key={c.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] tabular-nums text-slate-600">
-                        {new Date(c.accepted_at).toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <div className="font-semibold text-slate-900">{c.user_name || c.user_id}</div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          {c.user_email || c.user_phone || '—'}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <span className="font-semibold text-slate-800">{c.policy_type}</span>
-                        <span className="ml-1.5 font-mono text-[11px] text-slate-500">
-                          v{c.policy_version}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <span
-                          className={`font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border ${
-                            c.consent_status === 'granted'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-rose-50 text-rose-800 border-rose-200'
-                          }`}
-                        >
-                          {c.consent_status}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase text-slate-600">
-                        {c.source}
-                      </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-500">
-                        {c.ip_address || '127.0.0.1'}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <MinorSafeguardingReviewPanel onToast={showToast} />
         </div>
       )}
+
+      {/* ================================================================ */}
+      {/* PROVIDER DPAs & SCHEDULE 1 SUB-PROCESSOR REGISTER                */}
+      {/* ================================================================ */}
+      {activeSubTab === 'provider_dpas' && <ProviderDpasAndSubProcessorsTab onToast={showToast} />}
 
       {/* ================================================================ */}
       {/* C. PHARMACY COMPLIANCE                                           */}
@@ -1132,162 +1218,166 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       )}
 
       {/* ================================================================ */}
-      {/* E. DATA PROTECTION & PRIVACY REQUESTS (DSR)                      */}
+      {/* E. DATA PROTECTION, PRIVACY REQUESTS (DSR), RETENTION & HOLDS    */}
       {/* ================================================================ */}
       {activeSubTab === 'privacy_requests' && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Data Subject Rights &amp; Privacy Request Register ({privacyRequests.length})
-            </h3>
-            <p className="text-xs text-slate-500">
-              Verify requester identity before fulfilling access/deletion requests. Statutory retention refusals require an explicit Kenyan legal retention justification.
-            </p>
-          </div>
+        <div className="space-y-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Data Subject Rights &amp; Privacy Request Register ({privacyRequests.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Verify requester identity before fulfilling access/deletion requests. Statutory retention refusals require an explicit Kenyan legal retention justification.
+              </p>
+            </div>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
-                <tr>
-                  <th className="px-3.5 py-2.5">Code / Due Date</th>
-                  <th className="px-3.5 py-2.5">Requester</th>
-                  <th className="px-3.5 py-2.5">Request Type</th>
-                  <th className="px-3.5 py-2.5">Identity Verified</th>
-                  <th className="px-3.5 py-2.5">Status</th>
-                  <th className="px-3.5 py-2.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {privacyRequests.length === 0 ? (
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                      No data subject privacy requests submitted yet.
-                    </td>
+                    <th className="px-3.5 py-2.5">Code / Due Date</th>
+                    <th className="px-3.5 py-2.5">Requester</th>
+                    <th className="px-3.5 py-2.5">Request Type</th>
+                    <th className="px-3.5 py-2.5">Identity Verified</th>
+                    <th className="px-3.5 py-2.5">Status</th>
+                    <th className="px-3.5 py-2.5 text-right">Action</th>
                   </tr>
-                ) : (
-                  privacyRequests.map((pr) => (
-                    <tr key={pr.id} className="hover:bg-slate-50">
-                      <td className="px-3.5 py-2.5 font-mono tabular-nums">
-                        <div className="font-bold text-slate-900">{pr.request_code}</div>
-                        <div className="text-[11px] text-slate-500">Due: {pr.due_date?.slice(0, 10)}</div>
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <div className="font-semibold text-slate-900">{pr.requester_name}</div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          {pr.requester_email || pr.requester_phone}
-                        </div>
-                      </td>
-                      <td className="px-3.5 py-2.5 font-semibold text-slate-800">
-                        {pr.request_type.replace(/_/g, ' ')}
-                      </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px]">
-                        {pr.identity_verified ? (
-                          <span className="text-emerald-700 font-bold">VERIFIED</span>
-                        ) : (
-                          <span className="text-amber-700 font-bold">PENDING</span>
-                        )}
-                      </td>
-                      <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase">
-                        {pr.status}
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedDsr(pr);
-                            setDsrStatus(pr.status);
-                            setDsrRetentionBasis(pr.lawful_retention_basis || '');
-                            setDsrResponseSummary(pr.response_summary || '');
-                          }}
-                          className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer"
-                        >
-                          Manage
-                        </button>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {privacyRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                        No data subject privacy requests submitted yet.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    privacyRequests.map((pr) => (
+                      <tr key={pr.id} className="hover:bg-slate-50">
+                        <td className="px-3.5 py-2.5 font-mono tabular-nums">
+                          <div className="font-bold text-slate-900">{pr.request_code}</div>
+                          <div className="text-[11px] text-slate-500">Due: {pr.due_date?.slice(0, 10)}</div>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <div className="font-semibold text-slate-900">{pr.requester_name}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">
+                            {pr.requester_email || pr.requester_phone}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 font-semibold text-slate-800">
+                          {pr.request_type.replace(/_/g, ' ')}
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px]">
+                          {pr.identity_verified ? (
+                            <span className="text-emerald-700 font-bold">VERIFIED</span>
+                          ) : (
+                            <span className="text-amber-700 font-bold">PENDING</span>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-[11px] uppercase">
+                          {pr.status}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDsr(pr);
+                              setDsrStatus(pr.status);
+                              setDsrRetentionBasis(pr.lawful_retention_basis || '');
+                              setDsrResponseSummary(pr.response_summary || '');
+                            }}
+                            className="px-2.5 py-1 bg-slate-900 text-white rounded text-[11px] font-semibold cursor-pointer"
+                          >
+                            Manage
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
 
-          {selectedDsr && (
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="font-bold text-slate-900">
-                  {selectedDsr.request_code} · {selectedDsr.request_type.replace(/_/g, ' ')}
+            {selectedDsr && (
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-slate-900">
+                    {selectedDsr.request_code} · {selectedDsr.request_type.replace(/_/g, ' ')}
+                  </div>
+                  {!selectedDsr.identity_verified && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleUpdateDsr(true)}
+                      className="px-3 py-1 bg-emerald-600 text-white rounded font-semibold cursor-pointer"
+                    >
+                      Mark Identity Verified
+                    </button>
+                  )}
                 </div>
-                {!selectedDsr.identity_verified && (
+                <p className="text-slate-700 bg-white p-2.5 rounded border border-slate-200">
+                  {selectedDsr.details}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Status</label>
+                    <select
+                      value={dsrStatus}
+                      onChange={(e) => setDsrStatus(e.target.value as any)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="SUBMITTED">SUBMITTED</option>
+                      <option value="IDENTITY_VERIFIED">IDENTITY_VERIFIED</option>
+                      <option value="UNDER_REVIEW">UNDER_REVIEW</option>
+                      <option value="COMPLETED">COMPLETED</option>
+                      <option value="PARTIALLY_FULFILLED">PARTIALLY_FULFILLED</option>
+                      <option value="REJECTED_STATUTORY_RETENTION">REJECTED_STATUTORY_RETENTION</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Lawful Retention Basis (Required if refusing/limiting deletion)
+                    </label>
+                    <input
+                      type="text"
+                      value={dsrRetentionBasis}
+                      onChange={(e) => setDsrRetentionBasis(e.target.value)}
+                      placeholder="e.g. Pharmacy & Poisons Act Cap. 244 prescription retention & KRA tax archive"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1">Response to Requester</label>
+                    <textarea
+                      rows={2}
+                      value={dsrResponseSummary}
+                      onChange={(e) => setDsrResponseSummary(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDsr(null)}
+                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => handleUpdateDsr(true)}
-                    className="px-3 py-1 bg-emerald-600 text-white rounded font-semibold cursor-pointer"
+                    onClick={() => handleUpdateDsr(false)}
+                    className="px-4 py-1.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
                   >
-                    Mark Identity Verified
+                    Save DSR Decision
                   </button>
-                )}
-              </div>
-              <p className="text-slate-700 bg-white p-2.5 rounded border border-slate-200">
-                {selectedDsr.details}
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Status</label>
-                  <select
-                    value={dsrStatus}
-                    onChange={(e) => setDsrStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  >
-                    <option value="SUBMITTED">SUBMITTED</option>
-                    <option value="IDENTITY_VERIFIED">IDENTITY_VERIFIED</option>
-                    <option value="UNDER_REVIEW">UNDER_REVIEW</option>
-                    <option value="COMPLETED">COMPLETED</option>
-                    <option value="PARTIALLY_FULFILLED">PARTIALLY_FULFILLED</option>
-                    <option value="REJECTED_STATUTORY_RETENTION">REJECTED_STATUTORY_RETENTION</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Lawful Retention Basis (Required if refusing/limiting deletion)
-                  </label>
-                  <input
-                    type="text"
-                    value={dsrRetentionBasis}
-                    onChange={(e) => setDsrRetentionBasis(e.target.value)}
-                    placeholder="e.g. Pharmacy & Poisons Act Cap. 244 prescription retention & KRA tax archive"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Response to Requester</label>
-                  <textarea
-                    rows={2}
-                    value={dsrResponseSummary}
-                    onChange={(e) => setDsrResponseSummary(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  />
                 </div>
               </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedDsr(null)}
-                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleUpdateDsr(false)}
-                  className="px-4 py-1.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  Save DSR Decision
-                </button>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          <RetentionHoldsAndCertificatesPanel onToast={showToast} />
         </div>
       )}
 
@@ -1718,6 +1808,13 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
             </button>
           </div>
         </form>
+      )}
+
+      {/* ================================================================ */}
+      {/* J. PERSONAL DATA BREACH REGISTER (24h/48h/72h)                   */}
+      {/* ================================================================ */}
+      {activeSubTab === 'breaches' && (
+        <DataBreachRegisterTab pharmacies={pharmacyList} onToast={showToast} />
       )}
 
       {/* Modal: Explicit Publish Confirmation */}

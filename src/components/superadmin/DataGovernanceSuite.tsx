@@ -106,7 +106,7 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
             </h2>
           </div>
           <p className="text-xs text-slate-300 mt-1">
-            Kenya Data Protection Act 2019 (ODPC) compliance, privileged patient export controls, DSR workflows & residency verification.
+            Kenya Data Protection Act 2019 (ODPC) compliance, privileged patient export controls, DSR workflows &amp; cross-border safeguards.
           </p>
         </div>
 
@@ -125,8 +125,8 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
           { id: 'dsr' as const, label: `Data Subject Requests (${dsrList.length})`, icon: UserCheck },
           { id: 'export' as const, label: `Privileged Exports (${exportsList.length})`, icon: Download },
           { id: 'consent' as const, label: 'Consent Governance', icon: FileCheck2 },
-          { id: 'retention' as const, label: '7-Year Health Retention', icon: Clock },
-          { id: 'residency' as const, label: 'In-Country Data Residency', icon: Globe },
+          { id: 'retention' as const, label: '12-Category Retention Matrix', icon: Clock },
+          { id: 'residency' as const, label: 'Cross-Border & Infrastructure Posture', icon: Globe },
           { id: 'breach' as const, label: 'Breach Management & 72h Clock', icon: AlertOctagon },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -331,59 +331,59 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
               <h3 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-blue-600" />
-                Kenya Statutory Health Data Retention Schedule (7-Year Schedule)
+                Configurable 12-Category Kenyan Statutory Retention Matrix
               </h3>
               <p className="text-slate-600 leading-relaxed">
-                Pursuant to the Pharmacy and Poisons Act Cap 244 and ODPC Health Telemetry guidelines, clinical prescription and dispensing archives are held for 7 years from the date of the last active clinical dispensing transaction.
+                AfyaConnect enforces category-specific retention windows rather than a single universal duration. Clinical, pharmaceutical, minor, financial/eTIMS tax, consent, and audit records are governed individually under the Health Act 2017, Pharmacy and Poisons Act (Cap. 244), Tax Procedures Act, and Kenya DPA 2019, subject to active Legal Holds and Cryptographic Deletion Certificates. Edit live category thresholds in <strong>Legal &amp; Compliance → E. Data Protection Register</strong>.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Clinical Records Retention</span>
-                <div className="text-base font-bold text-slate-900 font-mono">7 Years</div>
-                <span className="text-[10px] text-emerald-600 font-medium">Cap 244 Mandated</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400">Pharmaceutical &amp; Clinical Records</span>
+                <div className="text-base font-bold text-slate-900 font-mono tabular-nums">Configurable (Statutory Min)</div>
+                <span className="text-[10px] text-slate-600 font-medium">Cap. 244 / Health Act 2017 · Legal Counsel Verification</span>
               </div>
               <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Telecom & IVR Cache</span>
-                <div className="text-base font-bold text-slate-900 font-mono">90 Days</div>
-                <span className="text-[10px] text-slate-500">Auto-Purged After Delivery</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400">eTIMS &amp; Financial Ledgers</span>
+                <div className="text-base font-bold text-slate-900 font-mono tabular-nums">5 Years (Tax Baseline)</div>
+                <span className="text-[10px] text-slate-600">Kenya Tax Procedures Act · Locked on Account Closure</span>
               </div>
               <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400">Immutable Audit Logs</span>
-                <div className="text-base font-bold text-slate-900 font-mono">10 Years</div>
-                <span className="text-[10px] text-purple-600 font-medium">Cryptographic WORM Archive</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400">Consent &amp; Legal Hold Ledger</span>
+                <div className="text-base font-bold text-slate-900 font-mono tabular-nums">Hold-Protected Disposal</div>
+                <span className="text-[10px] text-slate-600 font-medium">Blocks Erasure Until Hold Release + DEL-CERT Issued</span>
               </div>
             </div>
           </div>
         )}
 
-        {/* SUBTAB 5: RESIDENCY */}
+        {/* SUBTAB 5: RESIDENCY & CROSS-BORDER */}
         {subTab === 'residency' && (
           <div className="space-y-4 text-xs">
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-emerald-950 text-xs flex items-center gap-1.5">
-                  <Globe className="w-4 h-4 text-emerald-700" />
-                  Kenya In-Country Data Residency Attestation (ODPC Section 48 & 49)
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold text-amber-950 text-xs flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-amber-700" />
+                  Cross-Border Transfer &amp; Hosting Verification Posture (Kenya DPA 2019 s.48–49)
                 </h3>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-200 text-emerald-900">
-                  100% In-Country
+                <span className="font-mono text-[10px] font-bold uppercase text-amber-900 whitespace-nowrap shrink-0">
+                  Verification Pending
                 </span>
               </div>
-              <p className="text-emerald-900 leading-relaxed">
-                All patient health records, biometric signatures, vitals telemetry, and prescription archives are stored strictly within the sovereign territory of the Republic of Kenya.
+              <p className="text-amber-900 leading-relaxed">
+                Klinik Telehealth Limited does not assert an unverified 100% Kenyan hosting footprint where cloud sub-processors, messaging gateways, or AI clinical transcription APIs operate cross-border. All cross-border transfers are catalogued in the dynamic <strong>Schedule 1 Sub-processor Register</strong> and require Kenya DPA 2019 Section 48/49 safeguards (adequacy, standard data protection clauses, or explicit consent for sensitive health data).
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1 font-mono">
-                <span className="text-[10px] uppercase font-bold text-slate-400 font-sans">Primary Cloud Region</span>
-                <div className="font-bold text-slate-900">Nairobi Local Zone (Kenya DC-1)</div>
-                <div className="text-[10px] text-slate-500">Latency: 4ms · Sovereign Boundary Enforced</div>
+              <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
+                <span className="text-[10px] uppercase font-bold text-slate-400">Primary Hosting Infrastructure</span>
+                <div className="font-bold text-slate-900 font-mono">[Pending Infrastructure Verification]</div>
+                <div className="text-[10px] text-slate-500">Verify physical server region &amp; ODPC registration in Outstanding Legal Decisions</div>
               </div>
-              <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1 font-mono">
-                <span className="text-[10px] uppercase font-bold text-slate-400 font-sans">Disaster Recovery Hot Standby</span>
-                <div className="font-bold text-slate-900">Safaricom Cloud Mombasa DC-2</div>
-                <div className="text-[10px] text-slate-500">Continuous Block-Level Replication</div>
+              <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
+                <span className="text-[10px] uppercase font-bold text-slate-400">Section 48 Transfer Safeguards</span>
+                <div className="font-bold text-slate-900">TLS 1.3 + Encryption + Schedule 1 Register</div>
+                <div className="text-[10px] text-slate-500">AI models contractually barred from training on patient health data</div>
               </div>
             </div>
           </div>

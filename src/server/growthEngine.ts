@@ -201,6 +201,10 @@ function addDaysIso(baseIso: string, days: number): string {
 }
 
 function getMarketingOptInForCustomer(db: DatabaseState, userId: string, customerId: string): boolean {
+  const profile = (db.customerProfiles || []).find((p) => p.id === customerId || p.user_id === userId);
+  if (profile?.account_status === 'closed_by_data_subject') {
+    return false;
+  }
   const consents = (db.userConsents || []).filter(
     (c) =>
       (c.user_id === userId || c.customer_id === customerId) &&
@@ -212,7 +216,13 @@ function getMarketingOptInForCustomer(db: DatabaseState, userId: string, custome
     return Boolean((patient?.consent as any)?.marketing_consent);
   }
   const latest = consents.sort((a, b) => new Date(b.accepted_at).getTime() - new Date(a.accepted_at).getTime())[0];
-  return latest.consent_status === 'granted' && Boolean(latest.marketing_consent);
+  if (latest.consent_status !== 'granted' || !latest.marketing_consent) return false;
+  if (latest.marketing_channels) {
+    return Boolean(
+      latest.marketing_channels.sms || latest.marketing_channels.email || latest.marketing_channels.whatsapp
+    );
+  }
+  return true;
 }
 
 function hasOpenComplaint(

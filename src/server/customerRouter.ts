@@ -39,6 +39,8 @@ import {
   botDefenseEngine,
   extractClientIp,
 } from './botDefenseFramework.ts';
+import { assertFacilityHasActiveDPA } from './compliance/ProviderDPAService.ts';
+import { calculateAgeYears, createOrUpdateMinorGuardianConsent } from './compliance/PatientPrivacyService.ts';
 
 export const customerRouter = Router();
 
@@ -651,7 +653,17 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     chronic_conditions = [],
     terms_accepted,
     privacy_accepted,
-    marketing_consent,
+    account_privacy_accepted,
+    health_processing_accepted,
+    marketing_consent = false,
+    marketing_channels,
+    research_consent = false,
+    research_scope = 'none',
+    guardian_name,
+    guardian_relationship,
+    guardian_phone,
+    guardian_id_number_last4,
+    escalate_clinical_legal_review = false,
     consent_version = '2026.1',
     consent_timestamp,
   } = req.body;
@@ -803,11 +815,18 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     })),
     adherence_rate: 100,
     consent: {
-      privacy_notice_acknowledged: privacy_accepted !== false,
-      healthcare_processing: terms_accepted !== false,
-      sms_consent: true,
-      whatsapp_consent: Boolean(marketing_consent),
-      marketing_consent: Boolean(marketing_consent),
+      privacy_notice_acknowledged: privacy_accepted !== false && account_privacy_accepted !== false,
+      healthcare_processing: terms_accepted !== false && health_processing_accepted !== false,
+      sms_consent: Boolean(marketing_channels?.sms ?? marketing_consent),
+      whatsapp_consent: Boolean(marketing_channels?.whatsapp ?? marketing_consent),
+      email_marketing_consent: Boolean(marketing_channels?.email ?? marketing_consent),
+      marketing_consent: Boolean(
+        marketing_channels?.sms || marketing_channels?.email || marketing_channels?.whatsapp || marketing_consent
+      ),
+      research_consent: Boolean(research_consent),
+      research_scope: research_consent
+        ? (research_scope === 'pseudonymised' || research_scope === 'pseudonymised_research' ? 'pseudonymised' : 'anonymous_aggregate')
+        : 'none',
       sponsor_consent: false,
       consent_date: consent_timestamp || now,
       version: consent_version || '2026.1',
@@ -817,7 +836,45 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
   };
   patients.push(newPatient);
 
-  // 4. Append immutable UserConsentRecord entries for Terms, Privacy, Health Processing & Optional Marketing
+  // 4. Granular Marketing & Research Consent (all strictly opt-in / unticked by default) + Minor/Guardian Detection
+  const resolvedChannels = {
+    sms: Boolean(marketing_channels?.sms ?? marketing_consent),
+    email: Boolean(marketing_channels?.email ?? marketing_consent),
+    whatsapp: Boolean(marketing_channels?.whatsapp ?? marketing_consent),
+  };
+  const anyMarketingGranted = resolvedChannels.sms || resolvedChannels.email || resolvedChannels.whatsapp;
+  const resolvedResearchGranted = Boolean(research_consent);
+  const resolvedResearchScope: 'none' | 'anonymous_aggregate' | 'pseudonymised' = resolvedResearchGranted
+    ? (research_scope === 'pseudonymised' || research_scope === 'pseudonymised_research' ? 'pseudonymised' : 'anonymous_aggregate')
+    : 'none';
+
+  const ageYears = calculateAgeYears(newProfile.dob);
+  const isMinor = ageYears !== null && ageYears < 18;
+  let minorConsentRecord: any = null;
+  if (isMinor) {
+    minorConsentRecord = createOrUpdateMinorGuardianConsent({
+      minor_user_id: userId,
+      minor_customer_id: customerId,
+      minor_name: resolvedName,
+      minor_dob: newProfile.dob,
+      guardian_name: guardian_name || 'Pending Guardian Verification',
+      guardian_relationship: guardian_relationship || 'Parent',
+      guardian_phone: guardian_phone || normalizedPhone || 'Pending',
+      guardian_id_number_last4,
+      service_context: 'registration',
+      escalate_clinical_legal_review:
+        Boolean(escalate_clinical_legal_review) || !guardian_name || !guardian_phone,
+      escalation_reason:
+        !guardian_name || !guardian_phone
+          ? 'Minor (< 18) registered without full guardian verification details — escalated for Clinical & Legal review.'
+          : escalate_clinical_legal_review
+          ? 'Manual Clinical & Legal Safeguarding Review requested during minor registration.'
+          : undefined,
+    });
+    (newPatient.consent as any).minor_safeguard_active = true;
+  }
+
+  // 5. Append immutable UserConsentRecord entries (Separating Account/Platform, Healthcare, Marketing Channels, Research)
   const dbState = storageManager.getState();
   if (!dbState.userConsents) dbState.userConsents = [];
   const baseConsentMeta = {
@@ -827,6 +884,7 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     user_email: normalizedEmail,
     user_phone: normalizedPhone,
     source: 'registration' as const,
+    touchpoint: 'registration' as const,
     ip_address: req.ip || '127.0.0.1',
     user_agent: (req.headers['user-agent'] as string) || 'AfyaConnect Customer Portal',
     accepted_at: consent_timestamp || now,
@@ -836,43 +894,64 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
       id: `cons-tos-${Date.now()}-1`,
       ...baseConsentMeta,
       policy_type: 'terms_of_service',
-      policy_version: consent_version || '1.0',
+      policy_version: consent_version || '1.1',
       consent_purpose: 'Acceptance of AfyaConnect Terms of Service',
       consent_status: 'granted',
       marketing_consent: false,
     });
   }
-  if (privacy_accepted !== false) {
+  if (privacy_accepted !== false && account_privacy_accepted !== false) {
     dbState.userConsents.unshift({
-      id: `cons-pp-${Date.now()}-2`,
+      id: `cons-acct-${Date.now()}-2`,
+      ...baseConsentMeta,
+      policy_type: 'account_platform_privacy',
+      policy_version: consent_version || '1.0',
+      consent_purpose: 'Acknowledgement of Account & Platform Privacy Notice (Klinik Telehealth Limited Controller)',
+      consent_status: 'granted',
+      marketing_consent: false,
+    });
+    dbState.userConsents.unshift({
+      id: `cons-pp-${Date.now()}-3`,
       ...baseConsentMeta,
       policy_type: 'privacy_policy',
-      policy_version: consent_version || '1.0',
+      policy_version: consent_version || '1.1',
       consent_purpose: 'Acknowledgement of AfyaConnect Privacy Policy',
       consent_status: 'granted',
       marketing_consent: false,
     });
+  }
+  if (health_processing_accepted !== false && privacy_accepted !== false) {
     dbState.userConsents.unshift({
-      id: `cons-hd-${Date.now()}-3`,
+      id: `cons-hd-${Date.now()}-4`,
       ...baseConsentMeta,
       policy_type: 'health_data_processing',
       policy_version: consent_version || '1.0',
-      consent_purpose: 'Explicit consent for processing sensitive personal health data (Kenya DPA s.44)',
+      consent_purpose: 'Explicit consent for healthcare delivery & sensitive health data processing (Kenya DPA s.44)',
       consent_status: 'granted',
       marketing_consent: false,
     });
   }
-  if (marketing_consent) {
-    dbState.userConsents.unshift({
-      id: `cons-mkt-${Date.now()}-3`,
-      ...baseConsentMeta,
-      policy_type: 'marketing_communications',
-      policy_version: consent_version || '1.0',
-      consent_purpose: 'Optional promotional SMS, email, and WhatsApp communications',
-      consent_status: 'granted',
-      marketing_consent: true,
-    });
-  }
+  dbState.userConsents.unshift({
+    id: `cons-mkt-${Date.now()}-5`,
+    ...baseConsentMeta,
+    policy_type: 'marketing_communications',
+    policy_version: consent_version || '1.0',
+    consent_purpose: 'Optional promotional SMS, email, and WhatsApp communications',
+    consent_status: anyMarketingGranted ? 'granted' : 'declined',
+    marketing_consent: anyMarketingGranted,
+    marketing_channels: resolvedChannels,
+  });
+  dbState.userConsents.unshift({
+    id: `cons-res-${Date.now()}-6`,
+    ...baseConsentMeta,
+    policy_type: 'research_product_improvement',
+    policy_version: consent_version || '1.0',
+    consent_purpose: 'Optional de-identified research & product improvement analytics (no unconsented AI training on identifiable health data)',
+    consent_status: resolvedResearchGranted ? 'granted' : 'declined',
+    marketing_consent: false,
+    research_scope: resolvedResearchScope,
+    ai_training_opted_in: false,
+  });
 
   recordAuthAuditLog(
     preferred_pharmacy_id || 'klinik_platform',
@@ -881,7 +960,7 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     'patient',
     'CUSTOMER_REGISTERED',
     'low',
-    `New customer profile registered (${customerId}). Essential terms consent accepted (${consent_timestamp || now}, v${consent_version}); optional marketing consent: ${Boolean(marketing_consent)}.`,
+    `New customer profile registered (${customerId}, minor=${isMinor}). Account/health notices accepted; marketing(SMS=${resolvedChannels.sms},Email=${resolvedChannels.email},WA=${resolvedChannels.whatsapp}); research=${resolvedResearchScope}.`,
     req.ip || '127.0.0.1'
   );
 
@@ -894,7 +973,7 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     event_type: 'customer.registered',
     source_system: 'customer_registration',
     source_record_id: userId,
-    metadata: { county: newProfile.county, marketing_consent: Boolean(marketing_consent) },
+    metadata: { county: newProfile.county, marketing_consent: anyMarketingGranted, is_minor: isMinor },
   }).catch(() => {});
 
   if (identifier) otpStore.delete(identifier.toString().trim().toLowerCase());
@@ -906,6 +985,9 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     message: 'Customer account created successfully.',
     user: newUser,
     profile: newProfile,
+    age_years: ageYears,
+    is_minor: isMinor,
+    minor_consent: minorConsentRecord,
     token: `cust-token-${userId}-${Date.now()}`,
   });
 });
@@ -977,6 +1059,15 @@ customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddlewar
     });
   }
 
+  const profile = customerProfiles.find((p) => p.user_id === patientUser.id || p.id === patientUser.associated_patient_id);
+
+  if (profile?.account_status === 'closed_by_data_subject') {
+    return res.status(403).json({
+      error: 'This AfyaConnect account was closed at your request. Login access is terminated while statutory clinical and tax records remain securely locked.',
+      code: 'ACCOUNT_CLOSED_BY_DATA_SUBJECT',
+    });
+  }
+
   if (patientUser.status === 'suspended') {
     return res.status(403).json({
       error: 'Your customer account is currently suspended. Please contact AfyaConnect support.',
@@ -986,8 +1077,6 @@ customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddlewar
   botDefenseEngine.recordAuthSuccess(clientIp, normalizedId);
   patientUser.last_login = new Date().toISOString();
   storageManager.saveImmediate();
-
-  const profile = customerProfiles.find((p) => p.user_id === patientUser.id || p.id === patientUser.associated_patient_id);
 
   res.json({
     success: true,
@@ -1095,14 +1184,21 @@ customerRouter.post('/api/customer/auth/login-otp', botAuthDefenseMiddleware, (r
     storageManager.saveImmediate();
   }
 
+  const profile = customerProfiles.find((p) => p.user_id === matchedUser.id || p.id === matchedUser.associated_patient_id);
+
+  if (profile?.account_status === 'closed_by_data_subject') {
+    return res.status(403).json({
+      error: 'This AfyaConnect account was closed at your request. Login access is terminated while statutory clinical and tax records remain securely locked.',
+      code: 'ACCOUNT_CLOSED_BY_DATA_SUBJECT',
+    });
+  }
+
   if (matchedUser.status === 'suspended') {
     return res.status(403).json({ error: 'Your customer account is currently suspended. Please contact customer care.' });
   }
 
   matchedUser.last_login = new Date().toISOString();
   storageManager.saveImmediate();
-
-  const profile = customerProfiles.find((p) => p.user_id === matchedUser.id || p.id === matchedUser.associated_patient_id);
 
   // Consume OTP
   otpStore.delete(normalizedId);
@@ -1414,9 +1510,30 @@ customerRouter.post('/api/customer/dependants', (req: Request, res: Response) =>
   };
 
   customerDependants.push(newDependant);
+
+  const depAge = calculateAgeYears(newDependant.dob);
+  let minorConsent: any = undefined;
+  if (depAge !== null && depAge < 18) {
+    minorConsent = createOrUpdateMinorGuardianConsent({
+      minor_user_id: actor.id,
+      minor_customer_id: customer_id,
+      minor_name: newDependant.name,
+      minor_dob: newDependant.dob,
+      guardian_user_id: actor.id,
+      guardian_name: actor.name,
+      guardian_relationship: relationship === 'Child' ? 'Parent' : 'Legal Guardian',
+      guardian_phone: actor.phone || 'Verified Account Holder',
+      service_context: 'dependant_profile',
+      escalate_clinical_legal_review: !guardian_consent,
+      escalation_reason: !guardian_consent
+        ? 'Minor dependant added without explicit guardian consent confirmation — escalated for Clinical & Legal review.'
+        : undefined,
+    });
+  }
+
   storageManager.saveImmediate();
 
-  res.status(201).json({ success: true, dependant: newDependant });
+  res.status(201).json({ success: true, dependant: newDependant, is_minor: depAge !== null && depAge < 18, minor_consent: minorConsent });
 });
 
 /**
@@ -1744,6 +1861,15 @@ customerRouter.post('/api/customer/prescriptions/:id/quote', (req: Request, res:
   }
   if (actor.role !== 'superadmin' && rx.pharmacy_id !== actor.pharmacy_id) {
     return res.status(403).json({ error: 'FORBIDDEN: Prescription belongs to another pharmacy facility.' });
+  }
+
+  const dpaGate = assertFacilityHasActiveDPA(rx.pharmacy_id);
+  if (!dpaGate.allowed) {
+    return res.status(403).json({
+      error: dpaGate.error,
+      code: 'PROVIDER_DPA_REQUIRED',
+      dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+    });
   }
 
   // 1. Product fees as shared by pharmacy

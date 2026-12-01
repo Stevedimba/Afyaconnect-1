@@ -36,6 +36,7 @@ import {
 import { api } from '../../services/api';
 import { CustomerCounsellingPortalPanel } from '../counselling/CustomerCounsellingPortalPanel';
 import { ThreeLayerDocumentViewerModal } from '../finance/ThreeLayerDocumentViewerModal';
+import { ContextualPrivacyNoticeCard } from './ContextualPrivacyNoticeCard';
 
 interface EnrichedPublicProfessional extends ProfessionalProfile {
   facility_county: string;
@@ -601,6 +602,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
       {viewMode === 'directory' ? (
         <>
+          <ContextualPrivacyNoticeCard touchpoint="first_booking" />
           {/* Filter Controls */}
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -778,6 +780,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
       ) : (
         /* MY CONSULTATIONS & ACTIVE SESSIONS VIEW */
         <div className="space-y-4">
+          <ContextualPrivacyNoticeCard touchpoint="first_consultation" />
           <CustomerCounsellingPortalPanel
             mode="my_cases"
             customer={customer}

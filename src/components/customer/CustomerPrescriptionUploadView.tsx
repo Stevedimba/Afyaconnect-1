@@ -54,6 +54,7 @@ import {
   deriveAuthoritativeLifecycleState,
   getCustomerLifecycleBadgeClass,
 } from '../../utils/orderLifecycle';
+import { ContextualPrivacyNoticeCard } from './ContextualPrivacyNoticeCard';
 
 interface CustomerPrescriptionUploadViewProps {
   customer: CustomerProfile | null;
@@ -734,6 +735,12 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
           </button>
         </div>
       </div>
+
+      <ContextualPrivacyNoticeCard
+        touchpoint="prescription_upload"
+        facilityId={targetPharmacyId}
+        facilityName={allPharmacies.find((p) => p.id === targetPharmacyId)?.name}
+      />
 
       {uploadNotice && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center gap-2">

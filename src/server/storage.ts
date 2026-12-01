@@ -217,12 +217,32 @@ import {
   GLJournalEntry,
   SplitRefundRecord,
   TaxCreditNoteRecord,
+  DataProcessingRoleMatrixRow,
+  ProviderDPAAgreement,
+  SubProcessorRecord,
+  PatientTouchpointAcknowledgement,
+  MinorGuardianConsentRecord,
+  DataRetentionPolicyRule,
+  LegalHoldRecord,
+  DeletionCertificationRecord,
+  DataBreachIncident,
+  DPIARecord,
+  LegalReconciliationItem,
+  OutstandingLegalDecision,
 } from '../types';
 import {
   DEFAULT_COMPLIANCE_SETTINGS,
   DEFAULT_LEGAL_DOCUMENT_SUMMARIES,
   DEFAULT_LEGAL_DOCUMENT_VERSIONS,
 } from '../data/defaultLegalPolicies';
+import {
+  DEFAULT_DATA_RETENTION_RULES,
+  DEFAULT_DPIA_RECORDS,
+  DEFAULT_LEGAL_RECONCILIATION_MATRIX,
+  DEFAULT_OUTSTANDING_LEGAL_DECISIONS,
+  DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX,
+  DEFAULT_SUB_PROCESSORS,
+} from '../data/defaultDataProtectionConfig';
 import {
   DEFAULT_JOURNEY_DEFINITIONS,
   DEFAULT_JOURNEY_MILESTONES,
@@ -508,6 +528,18 @@ export interface DatabaseState {
   stockPurchaseOrders?: PersistedPurchaseOrder[];
   stockIntelligenceConfigs?: PharmacyStockIntelligenceConfig[];
   monthlyHealthSnapshots?: MonthlyHealthScoreSnapshot[];
+  processingResponsibilityMatrix?: DataProcessingRoleMatrixRow[];
+  providerDpaAgreements?: ProviderDPAAgreement[];
+  subProcessors?: SubProcessorRecord[];
+  consentTouchpoints?: PatientTouchpointAcknowledgement[];
+  minorGuardianConsents?: MinorGuardianConsentRecord[];
+  dataRetentionRules?: DataRetentionPolicyRule[];
+  legalHolds?: LegalHoldRecord[];
+  deletionCertificates?: DeletionCertificationRecord[];
+  dataBreachIncidents?: DataBreachIncident[];
+  dpiaRecords?: DPIARecord[];
+  legalReconciliationMatrix?: LegalReconciliationItem[];
+  outstandingLegalDecisions?: OutstandingLegalDecision[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -807,6 +839,18 @@ class StorageManager {
       stockPurchaseOrders: [],
       stockIntelligenceConfigs: [],
       monthlyHealthSnapshots: [],
+      processingResponsibilityMatrix: JSON.parse(JSON.stringify(DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX)),
+      providerDpaAgreements: [],
+      subProcessors: JSON.parse(JSON.stringify(DEFAULT_SUB_PROCESSORS)),
+      consentTouchpoints: [],
+      minorGuardianConsents: [],
+      dataRetentionRules: JSON.parse(JSON.stringify(DEFAULT_DATA_RETENTION_RULES)),
+      legalHolds: [],
+      deletionCertificates: [],
+      dataBreachIncidents: [],
+      dpiaRecords: JSON.parse(JSON.stringify(DEFAULT_DPIA_RECORDS)),
+      legalReconciliationMatrix: JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX)),
+      outstandingLegalDecisions: JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS)),
     };
   }
 
@@ -1015,6 +1059,18 @@ class StorageManager {
       stockPurchaseOrders: [],
       stockIntelligenceConfigs: [],
       monthlyHealthSnapshots: [],
+      processingResponsibilityMatrix: JSON.parse(JSON.stringify(DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX)),
+      providerDpaAgreements: [],
+      subProcessors: JSON.parse(JSON.stringify(DEFAULT_SUB_PROCESSORS)),
+      consentTouchpoints: [],
+      minorGuardianConsents: [],
+      dataRetentionRules: JSON.parse(JSON.stringify(DEFAULT_DATA_RETENTION_RULES)),
+      legalHolds: [],
+      deletionCertificates: [],
+      dataBreachIncidents: [],
+      dpiaRecords: JSON.parse(JSON.stringify(DEFAULT_DPIA_RECORDS)),
+      legalReconciliationMatrix: JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX)),
+      outstandingLegalDecisions: JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS)),
     };
   }
 
@@ -1353,6 +1409,30 @@ class StorageManager {
         if (!this.state.stockPurchaseOrders) this.state.stockPurchaseOrders = [];
         if (!this.state.stockIntelligenceConfigs) this.state.stockIntelligenceConfigs = [];
         if (!this.state.monthlyHealthSnapshots) this.state.monthlyHealthSnapshots = [];
+        if (!this.state.processingResponsibilityMatrix || this.state.processingResponsibilityMatrix.length === 0) {
+          this.state.processingResponsibilityMatrix = JSON.parse(JSON.stringify(DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX));
+        }
+        if (!this.state.providerDpaAgreements) this.state.providerDpaAgreements = [];
+        if (!this.state.subProcessors || this.state.subProcessors.length === 0) {
+          this.state.subProcessors = JSON.parse(JSON.stringify(DEFAULT_SUB_PROCESSORS));
+        }
+        if (!this.state.consentTouchpoints) this.state.consentTouchpoints = [];
+        if (!this.state.minorGuardianConsents) this.state.minorGuardianConsents = [];
+        if (!this.state.dataRetentionRules || this.state.dataRetentionRules.length === 0) {
+          this.state.dataRetentionRules = JSON.parse(JSON.stringify(DEFAULT_DATA_RETENTION_RULES));
+        }
+        if (!this.state.legalHolds) this.state.legalHolds = [];
+        if (!this.state.deletionCertificates) this.state.deletionCertificates = [];
+        if (!this.state.dataBreachIncidents) this.state.dataBreachIncidents = [];
+        if (!this.state.dpiaRecords || this.state.dpiaRecords.length === 0) {
+          this.state.dpiaRecords = JSON.parse(JSON.stringify(DEFAULT_DPIA_RECORDS));
+        }
+        if (!this.state.legalReconciliationMatrix || this.state.legalReconciliationMatrix.length === 0) {
+          this.state.legalReconciliationMatrix = JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX));
+        }
+        if (!this.state.outstandingLegalDecisions || this.state.outstandingLegalDecisions.length === 0) {
+          this.state.outstandingLegalDecisions = JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS));
+        }
 
         // Idempotent migration: preserve existing departments and add missing defaults (Technology & Product, HR & Admin)
         const depts = (this.state.klinikDepartments ??= []);

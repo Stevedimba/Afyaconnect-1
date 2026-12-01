@@ -1676,7 +1676,29 @@ export interface AuditLog {
     | 'CONSULTATION_AUDIO_TRANSCRIBED'
     | 'CONSULTATION_SUMMARY_REGENERATED'
     | 'CONSULTATION_NOTE_REVIEWED_AND_SAVED'
-    | 'CROSS_PROFESSIONAL_HISTORY_VIEWED';
+    | 'CROSS_PROFESSIONAL_HISTORY_VIEWED'
+    | 'CUSTOMER_REGISTERED'
+    | 'LEGAL_POLICY_TRANSITION'
+    | 'RESPONSIBILITY_MATRIX_UPDATED'
+    | 'MINOR_CONSENT_REVIEWED'
+    | 'PATIENT_DATA_EXPORT_JSON'
+    | 'PATIENT_DATA_EXPORT_PDF'
+    | 'RETENTION_RULE_UPDATED'
+    | 'DATA_BREACH_REPORTED'
+    | 'DATA_BREACH_CONTAINMENT_UPDATED'
+    | 'DATA_BREACH_ODPC_NOTIFIED'
+    | 'DATA_BREACH_PATIENTS_NOTIFIED'
+    | 'LEGAL_DECISION_UPDATED'
+    | 'PROVIDER_DPA_ACCEPTED'
+    | 'PROVIDER_DPA_UPDATED'
+    | 'ACCOUNT_CLOSED_BY_DATA_SUBJECT'
+    | 'LEGAL_HOLD_PLACED'
+    | 'LEGAL_HOLD_RELEASED'
+    | 'RECORD_DELETED_WITH_CERT'
+    | 'PATIENT_CONSENT_PREFERENCES_UPDATED'
+    | 'DATA_DELETION_CERTIFIED'
+    | 'SUB_PROCESSOR_REGISTER_UPDATED'
+    | 'PROVIDER_DPA_STATUS_UPDATED';
   severity: 'info' | 'warning' | 'high' | 'critical' | 'low' | 'medium';
   details: string;
   timestamp: string;
@@ -2533,7 +2555,9 @@ export interface CustomerProfile {
     policy_number: string;
     sha_membership_number?: string;
   };
-  account_status?: 'active' | 'suspended';
+  account_status?: 'active' | 'suspended' | 'closed_by_data_subject';
+  closed_at?: string;
+  closure_reason?: string;
   created_at: string;
   updated_at: string;
 }
@@ -3203,9 +3227,21 @@ export type LegalDocumentSlug =
   | 'terms-of-service'
   | 'return-refund-policy'
   | 'facility-partner-terms'
-  | 'facility-privacy-policy';
+  | 'facility-privacy-policy'
+  | 'patient-privacy-notice'
+  | 'patient-consent-policy'
+  | 'provider-dpa'
+  | 'sub-processor-register'
+  | 'data-retention-policy'
+  | 'data-breach-policy';
 
-export type LegalPolicyStatus = 'draft' | 'published' | 'archived';
+export type LegalPolicyStatus =
+  | 'draft'
+  | 'under_review'
+  | 'approved'
+  | 'published'
+  | 'superseded'
+  | 'archived';
 
 export interface LegalPolicySection {
   id: string;
@@ -3233,6 +3269,8 @@ export interface LegalDocumentVersion {
   requires_reconsent: boolean;
   approved_by_id?: string;
   approved_by_name?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
   published_at?: string;
   pdf_url?: string;
   sections: LegalPolicySection[];
@@ -3245,6 +3283,7 @@ export interface LegalDocumentSummary {
   title: string;
   subtitle: string;
   current_version: string;
+  status?: LegalPolicyStatus;
   effective_date: string;
   last_updated_date: string;
   jurisdiction: string;
@@ -3257,10 +3296,14 @@ export type ConsentPolicyType =
   | 'terms_of_service'
   | 'privacy_policy'
   | 'return_refund_policy'
+  | 'account_platform_privacy'
   | 'health_data_processing'
   | 'marketing_communications'
+  | 'research_product_improvement'
+  | 'minor_guardian_consent'
   | 'facility_partner_terms'
-  | 'facility_privacy_policy';
+  | 'facility_privacy_policy'
+  | 'provider_dpa';
 
 export interface PartnerAcceptanceRecord {
   acceptance_reference: string;
@@ -3279,6 +3322,9 @@ export interface PartnerAcceptanceRecord {
   privacy_version: string;
   privacy_effective_date: string;
   privacy_pdf_url: string;
+  dpa_accepted?: boolean;
+  dpa_version?: string;
+  dpa_reference?: string;
   declarations_confirmed: {
     authorised_to_represent: boolean;
     accurate_documents_supplied: boolean;
@@ -3311,14 +3357,40 @@ export interface UserConsentRecord {
   policy_type: ConsentPolicyType;
   policy_version: string;
   consent_purpose: string;
-  consent_status: 'granted' | 'withdrawn';
+  consent_status: 'granted' | 'withdrawn' | 'declined';
   marketing_consent: boolean;
-  source: 'registration' | 'checkout' | 'reconsent' | 'profile';
+  marketing_channels?: {
+    sms: boolean;
+    email: boolean;
+    whatsapp: boolean;
+  };
+  research_scope?: 'none' | 'anonymous_aggregate' | 'pseudonymised';
+  ai_training_opted_in?: boolean;
+  touchpoint?:
+    | 'registration'
+    | 'first_booking'
+    | 'first_consultation'
+    | 'prescription_upload'
+    | 'first_purchase'
+    | 'first_counselling'
+    | 'reconsent'
+    | 'profile'
+    | 'facility_onboarding';
+  source:
+    | 'registration'
+    | 'checkout'
+    | 'reconsent'
+    | 'profile'
+    | 'consultation_booking'
+    | 'prescription_upload'
+    | 'counselling_intake'
+    | 'facility_portal';
   order_or_ticket_id?: string;
   ip_address?: string;
   user_agent?: string;
   accepted_at: string;
   withdrawn_at?: string;
+  withdrawal_reason?: string;
 }
 
 export type PharmacyComplianceStatus =
@@ -8478,6 +8550,332 @@ export interface SplitRefundRecord {
   status: 'COMPLETED' | 'PENDING_TAX_ADJUSTMENT';
   created_at: string;
 }
+
+// ==========================================
+// DATA PROTECTION, PRIVACY, CONSENT & PROVIDER DPA TYPES
+// ==========================================
+
+export type DataProcessingRoleType =
+  | 'klinik_controller'
+  | 'provider_controller'
+  | 'klinik_processor'
+  | 'joint_controller';
+
+export interface DataProcessingRoleMatrixRow {
+  id: string;
+  activity_code: string;
+  activity_name: string;
+  role_classification: DataProcessingRoleType;
+  controller_entity: string;
+  processor_entity: string;
+  data_categories: string[];
+  lawful_basis_dpa2019: string;
+  section_41_health_condition?: string;
+  purpose_summary: string;
+  joint_responsibility_allocation?: string;
+  retention_category_code: string;
+  is_active: boolean;
+  updated_at: string;
+  updated_by?: string;
+}
+
+export type ProviderDPAStatus =
+  | 'unsigned'
+  | 'active'
+  | 'expired'
+  | 'terminated'
+  | 'superseded_pending_reacceptance';
+
+export interface ProviderDPASecurityControlItem {
+  control_id: string;
+  control_name: string;
+  category:
+    | 'encryption_transport'
+    | 'encryption_rest'
+    | 'access_control'
+    | 'audit_logging'
+    | 'incident_response'
+    | 'backup_recovery'
+    | 'sub_processor_vetting'
+    | 'ai_data_governance';
+  implementation_state: 'verified_technical' | 'documented_organizational' | 'unverified_pending';
+  notes: string;
+  verified_by?: string;
+  verified_at?: string;
+}
+
+export interface ProviderDPAAgreement {
+  id: string;
+  dpa_reference: string;
+  facility_id: string;
+  facility_name: string;
+  facility_type: 'pharmacy' | 'professional_centre';
+  provider_legal_name: string;
+  provider_registration_number?: string;
+  provider_licence_number?: string;
+  provider_kra_pin?: string;
+  provider_odpc_registration?: string;
+  provider_address?: string;
+  provider_contact_email?: string;
+  klinik_entity_name: string;
+  dpa_version: string;
+  status: ProviderDPAStatus;
+  mandatory_clauses_count: number;
+  clauses_acknowledged: boolean;
+  security_controls_checklist: ProviderDPASecurityControlItem[];
+  sub_processor_snapshot_version: string;
+  cross_border_transfer_basis?: string;
+  accepted_by_user_id?: string;
+  accepted_by_name?: string;
+  accepted_by_designation?: string;
+  electronic_signature?: string;
+  accepted_at?: string;
+  accepted_ip?: string;
+  accepted_user_agent?: string;
+  effective_from?: string;
+  expires_at?: string;
+  terminated_at?: string;
+  termination_reason?: string;
+  integrity_hash?: string;
+  pdf_url?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SubProcessorVerificationStatus =
+  | 'verified_dpa_executed'
+  | 'pending_dpa_execution'
+  | 'cross_border_safeguard_pending'
+  | 'internal_platform_runtime';
+
+export interface SubProcessorRecord {
+  id: string;
+  vendor_name: string;
+  service_purpose: string;
+  processing_role: 'sub_processor' | 'payment_gateway' | 'regulatory_authority_endpoint' | 'ai_inference_processor';
+  data_categories_shared: string[];
+  identifiable_health_data_shared: boolean;
+  hosting_country_or_region: string;
+  cross_border_transfer: boolean;
+  transfer_safeguard_s48: string;
+  dpa_execution_status: SubProcessorVerificationStatus;
+  dpa_reference_or_notes?: string;
+  configured_env_vars: string[];
+  is_active: boolean;
+  last_reviewed_at: string;
+  reviewed_by?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type ConsentTouchpointKey =
+  | 'registration'
+  | 'first_booking'
+  | 'first_consultation'
+  | 'prescription_upload'
+  | 'first_purchase'
+  | 'first_counselling';
+
+export interface PatientTouchpointAcknowledgement {
+  id: string;
+  user_id: string;
+  customer_id: string;
+  touchpoint: ConsentTouchpointKey;
+  notice_version: string;
+  notice_title: string;
+  acknowledged_at: string;
+  facility_id?: string;
+  reference_id?: string;
+  ip_address?: string;
+}
+
+export interface MinorGuardianConsentRecord {
+  id: string;
+  minor_reference_code: string;
+  minor_user_id?: string;
+  minor_customer_id?: string;
+  minor_name: string;
+  minor_dob: string;
+  minor_age_years: number;
+  guardian_user_id?: string;
+  guardian_name: string;
+  guardian_relationship: string;
+  guardian_phone: string;
+  guardian_email?: string;
+  guardian_id_number_last4?: string;
+  service_context: 'registration' | 'consultation' | 'counselling' | 'prescription' | 'dependant_profile';
+  facility_id?: string;
+  practitioner_id?: string;
+  consent_status: 'granted_by_guardian' | 'pending_clinical_legal_review' | 'approved_after_review' | 'withdrawn' | 'declined';
+  requires_clinical_legal_review: boolean;
+  clinical_legal_review_reason?: string;
+  reviewed_by_id?: string;
+  reviewed_by_name?: string;
+  reviewed_at?: string;
+  review_notes?: string;
+  exclude_from_corporate_reporting: true;
+  counselling_safeguard_note?: string;
+  granted_at: string;
+  withdrawn_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DataRetentionPolicyRule {
+  id: string;
+  category_code: string;
+  category_name: string;
+  data_scope_description: string;
+  controller_owner: string;
+  retention_period_value: number;
+  retention_period_unit: 'days' | 'months' | 'years';
+  retention_days_equivalent: number;
+  statutory_basis: string;
+  legal_verification_status: 'verified_statutory' | 'configurable_policy_pending_signoff';
+  deletion_action: 'secure_erase' | 'anonymise' | 'archive_locked_for_statutory_retention';
+  backup_expiry_days: number;
+  auto_alert_days_before_expiry: number;
+  is_active: boolean;
+  updated_at: string;
+  updated_by?: string;
+}
+
+export interface LegalHoldRecord {
+  id: string;
+  hold_reference: string;
+  category_code: string;
+  target_record_type: string;
+  target_record_id: string;
+  patient_or_facility_id?: string;
+  reason: string;
+  authority_or_case_ref?: string;
+  status: 'active' | 'released';
+  placed_by_id: string;
+  placed_by_name: string;
+  placed_at: string;
+  released_by_id?: string;
+  released_by_name?: string;
+  released_at?: string;
+  release_notes?: string;
+}
+
+export interface DeletionCertificationRecord {
+  id: string;
+  certificate_number: string;
+  category_code: string;
+  target_record_type: string;
+  target_record_id: string;
+  subject_id?: string;
+  subject_name?: string;
+  action_taken: 'anonymised' | 'erased' | 'account_closed_clinical_retained';
+  retention_rule_applied: string;
+  backup_purge_due_at: string;
+  executed_by_id: string;
+  executed_by_name: string;
+  executed_at: string;
+  integrity_hash: string;
+  notes?: string;
+}
+
+export type BreachSeverityLevel = 'low' | 'medium' | 'high' | 'critical';
+
+export interface DataBreachIncident {
+  id: string;
+  incident_reference: string;
+  title: string;
+  description: string;
+  breach_category:
+    | 'unauthorised_access'
+    | 'data_exfiltration'
+    | 'misdirected_clinical_record'
+    | 'device_loss'
+    | 'sub_processor_incident'
+    | 'ransomware_or_integrity'
+    | 'other';
+  severity: BreachSeverityLevel;
+  affected_controller: 'klinik_telehealth_limited' | 'healthcare_provider' | 'joint';
+  affected_facility_ids: string[];
+  affected_data_categories: string[];
+  estimated_affected_subjects: number;
+  includes_sensitive_health_data: boolean;
+  includes_minor_data: boolean;
+  status: 'detected' | 'assessing' | 'contained' | 'notified_provider' | 'notified_odpc' | 'notified_patients' | 'closed';
+  discovered_at: string;
+  internal_assessment_due_at: string; // 24h SLA
+  internal_assessment_completed_at?: string;
+  provider_notification_due_at: string; // 48h processor-to-controller SLA
+  provider_notified_at?: string;
+  provider_notification_notes?: string;
+  odpc_notification_due_at: string; // 72h DPA 2019 s.43 SLA
+  odpc_notified_at?: string;
+  odpc_reference_number?: string;
+  patient_notification_required: boolean;
+  patient_notified_at?: string;
+  patient_notification_channel?: string;
+  containment_actions: Array<{
+    id: string;
+    action: string;
+    actor_name: string;
+    timestamp: string;
+  }>;
+  remediation_summary?: string;
+  reported_by_id: string;
+  reported_by_name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DPIARecord {
+  id: string;
+  dpia_reference: string;
+  processing_activity: string;
+  system_module: string;
+  data_types_involved: string[];
+  risk_level: 'low' | 'medium' | 'high';
+  mitigation_measures: string[];
+  residual_risk_acceptable: boolean;
+  odpc_consultation_required: boolean;
+  status: 'draft' | 'under_review' | 'approved' | 'requires_remediation';
+  owner_name: string;
+  approved_by_name?: string;
+  approved_at?: string;
+  next_review_date: string;
+  updated_at: string;
+}
+
+export interface LegalReconciliationItem {
+  id: string;
+  document_slug: LegalDocumentSlug;
+  document_name: string;
+  existing_status: 'exists_needs_reconciliation' | 'exists_aligned' | 'missing_to_create';
+  findings: string;
+  required_action: string;
+  reconciliation_status: 'reconciled' | 'pending_legal_signoff';
+  updated_at: string;
+}
+
+export interface OutstandingLegalDecision {
+  id: string;
+  decision_code: string;
+  title: string;
+  category:
+    | 'entity_registration'
+    | 'dpo_designation'
+    | 'odpc_registration'
+    | 'retention_schedule'
+    | 'cross_border_transfers'
+    | 'minor_consent_thresholds'
+    | 'sub_processor_dpa'
+    | 'clinical_liability';
+  status: 'pending_superadmin_approval' | 'approved_and_resolved';
+  description: string;
+  recommended_action: string;
+  resolution_notes?: string;
+  resolved_by_name?: string;
+  resolved_at?: string;
+  updated_at: string;
+}
+
 
 
 

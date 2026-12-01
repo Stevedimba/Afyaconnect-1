@@ -58,10 +58,25 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Consent & legal modal state (unbundled essential vs optional marketing consent)
+  // Consent & legal modal state (separated Account vs Healthcare notices + strictly unticked optional consents)
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [privacyAccepted, setPrivacyAccepted] = useState(false);
-  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [accountPrivacyAccepted, setAccountPrivacyAccepted] = useState(false);
+  const [healthProcessingAccepted, setHealthProcessingAccepted] = useState(false);
+  const [marketingChannels, setMarketingChannels] = useState<{ sms: boolean; email: boolean; whatsapp: boolean }>({
+    sms: false,
+    email: false,
+    whatsapp: false,
+  });
+  const [researchConsent, setResearchConsent] = useState(false);
+  const [researchScope, setResearchScope] = useState<'anonymous_aggregate' | 'pseudonymised'>('anonymous_aggregate');
+
+  // Minor (< 18) Guardian Consent State
+  const [guardianName, setGuardianName] = useState('');
+  const [guardianRelationship, setGuardianRelationship] = useState('Parent');
+  const [guardianPhone, setGuardianPhone] = useState('');
+  const [guardianIdLast4, setGuardianIdLast4] = useState('');
+  const [escalateClinicalLegalReview, setEscalateClinicalLegalReview] = useState(false);
+
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
 
@@ -73,6 +88,18 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [detectedExistingPatient, setDetectedExistingPatient] = useState<string | null>(null);
 
   const botDefense = useBotDefense(false);
+
+  const computedAgeYears = React.useMemo(() => {
+    if (!dob) return null;
+    const d = new Date(dob);
+    if (Number.isNaN(d.getTime())) return null;
+    const now = new Date();
+    let age = now.getFullYear() - d.getFullYear();
+    const m = now.getMonth() - d.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+    return age;
+  }, [dob]);
+  const isMinorApplicant = computedAgeYears !== null && computedAgeYears < 18;
 
   // Sync mode when initialMode changes upon opening
   React.useEffect(() => {
@@ -87,8 +114,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setShowPassword(false);
       setShowConfirmPassword(false);
       setTermsAccepted(false);
-      setPrivacyAccepted(false);
-      setMarketingConsent(false);
+      setAccountPrivacyAccepted(false);
+      setHealthProcessingAccepted(false);
+      setMarketingChannels({ sms: false, email: false, whatsapp: false });
+      setResearchConsent(false);
+      setResearchScope('anonymous_aggregate');
+      setGuardianName('');
+      setGuardianRelationship('Parent');
+      setGuardianPhone('');
+      setGuardianIdLast4('');
+      setEscalateClinicalLegalReview(false);
       void botDefense.refreshChallenge();
     }
   }, [isOpen, initialMode]);
@@ -312,8 +347,12 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         showError('Passwords do not match');
         return;
       }
-      if (!termsAccepted || !privacyAccepted) {
-        showError('Please accept both the Terms of Service and Privacy Policy (health data acknowledgement) to continue.');
+      if (!termsAccepted || !accountPrivacyAccepted || !healthProcessingAccepted) {
+        showError('Please accept the Terms of Service, Account & Platform Privacy Notice, and Healthcare Data Processing Notice to continue.');
+        return;
+      }
+      if (isMinorApplicant && !escalateClinicalLegalReview && (!guardianName.trim() || !guardianPhone.trim())) {
+        showError('For patients under 18, please enter Parent/Legal Guardian details or tick Escalate for Clinical & Legal Review.');
         return;
       }
       await handleSendOtp('registration');
@@ -337,6 +376,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         ? identifier
         : (email.trim().includes('@') ? email.trim().toLowerCase() : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`);
 
+      const anyMarketing = marketingChannels.sms || marketingChannels.email || marketingChannels.whatsapp;
       const bot_defense = await botDefense.consumeAndRefreshPayload();
       const response = await api.registerCustomer({
         name: resolvedName,
@@ -353,9 +393,23 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         gender: gender || 'male',
         nationalId: nationalId.trim() || undefined,
         terms_accepted: termsAccepted,
-        privacy_accepted: privacyAccepted,
-        marketing_consent: marketingConsent,
-        consent_version: '1.0',
+        privacy_accepted: accountPrivacyAccepted && healthProcessingAccepted,
+        account_privacy_accepted: accountPrivacyAccepted,
+        health_processing_accepted: healthProcessingAccepted,
+        marketing_consent: anyMarketing,
+        marketing_channels: marketingChannels,
+        research_consent: researchConsent,
+        research_scope: researchConsent ? researchScope : 'none',
+        ...(isMinorApplicant
+          ? {
+              guardian_name: guardianName.trim() || undefined,
+              guardian_relationship: guardianRelationship.trim() || 'Parent',
+              guardian_phone: guardianPhone.trim() || undefined,
+              guardian_id_number_last4: guardianIdLast4.trim() || undefined,
+              escalate_clinical_legal_review: escalateClinicalLegalReview,
+            }
+          : {}),
+        consent_version: '1.1',
         consent_timestamp: new Date().toISOString(),
         bot_defense,
       });
@@ -1068,21 +1122,94 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Unbundled Registration Consents */}
+                  {/* Minor (< 18) Guardian Consent Capture (Kenya DPA s.33) */}
+                  {isMinorApplicant && (
+                    <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-2.5 text-xs">
+                      <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                        <span>Minor Applicant Detected ({computedAgeYears} yrs) — Guardian Authorisation Required (Kenya DPA s.33)</span>
+                      </div>
+                      <p className="text-[11px] text-amber-900 leading-relaxed">
+                        Under the Kenya Data Protection Act, 2019, processing health data of a child (&lt; 18) requires verifiable Parent or Legal Guardian consent. Minor records are strictly excluded from corporate reporting.
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">Guardian Full Name</label>
+                          <input
+                            type="text"
+                            value={guardianName}
+                            onChange={(e) => setGuardianName(e.target.value)}
+                            placeholder="Parent / Legal Guardian name"
+                            className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">Relationship</label>
+                          <select
+                            value={guardianRelationship}
+                            onChange={(e) => setGuardianRelationship(e.target.value)}
+                            className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                          >
+                            <option value="Parent">Parent</option>
+                            <option value="Legal Guardian">Legal Guardian</option>
+                            <option value="Court-Appointed Guardian">Court-Appointed Guardian</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">Guardian Phone (+254)</label>
+                          <input
+                            type="tel"
+                            value={guardianPhone}
+                            onChange={(e) => setGuardianPhone(e.target.value)}
+                            placeholder="+254712345678"
+                            className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 mb-1">Guardian ID Last 4 Digits</label>
+                          <input
+                            type="text"
+                            maxLength={4}
+                            value={guardianIdLast4}
+                            onChange={(e) => setGuardianIdLast4(e.target.value.replace(/\D/g, ''))}
+                            placeholder="e.g. 4821"
+                            className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                      <label className="flex items-start gap-2 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={escalateClinicalLegalReview}
+                          onChange={(e) => setEscalateClinicalLegalReview(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-700 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-amber-950">
+                          Escalate for Clinical &amp; Legal Safeguarding Review (required where guardian cannot immediately verify or for sensitive counselling care).
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
+                  {/* Unbundled Registration Notices & Granular Consents (Kenya DPA 2019) */}
                   <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 text-xs">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                      1. Required Service Terms &amp; Privacy Notices
+                    </div>
+
                     <label className="flex items-start gap-2.5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={termsAccepted}
                         onChange={(e) => {
                           setTermsAccepted(e.target.checked);
-                          if (e.target.checked && privacyAccepted) showError(null);
+                          if (e.target.checked && accountPrivacyAccepted && healthProcessingAccepted) showError(null);
                         }}
                         className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
                         required
                       />
                       <span className="text-[11px] text-slate-700 leading-relaxed">
-                        <span className="font-semibold text-slate-900">Required:</span> I have read and agree to the AfyaConnect{' '}
+                        <span className="font-semibold text-slate-900">Required — Terms of Service:</span> I accept the{' '}
                         <button
                           type="button"
                           onClick={() => setShowTermsModal(true)}
@@ -1090,7 +1217,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         >
                           Terms of Service
                         </button>{' '}
-                        (<a
+                        (
+                        <a
                           href="/terms-of-service"
                           onClick={(e) => {
                             e.preventDefault();
@@ -1099,56 +1227,149 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           }}
                           className="text-cyan-700 hover:underline font-medium"
                         >
-                          Open Full Page
-                        </a>).
+                          Open Page
+                        </a>
+                        ) governing platform bookings, independent healthcare providers, and payments.
                       </span>
                     </label>
 
                     <label className="flex items-start gap-2.5 cursor-pointer pt-1.5 border-t border-slate-200/80">
                       <input
                         type="checkbox"
-                        checked={privacyAccepted}
+                        checked={accountPrivacyAccepted}
                         onChange={(e) => {
-                          setPrivacyAccepted(e.target.checked);
-                          if (termsAccepted && e.target.checked) showError(null);
+                          setAccountPrivacyAccepted(e.target.checked);
+                          if (termsAccepted && e.target.checked && healthProcessingAccepted) showError(null);
                         }}
                         className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
                         required
                       />
                       <span className="text-[11px] text-slate-700 leading-relaxed">
-                        <span className="font-semibold text-slate-900">Required:</span> I acknowledge that I have read the{' '}
+                        <span className="font-semibold text-slate-900">Required — Account &amp; Platform Privacy Notice:</span> I acknowledge how <strong>Klinik Telehealth Limited</strong> (Controller) processes my account, authentication, fraud-prevention, and billing records under the{' '}
+                        <a
+                          href="/patient-privacy-notice"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            window.history.pushState({}, '', '/patient-privacy-notice');
+                            window.dispatchEvent(new PopStateEvent('popstate'));
+                          }}
+                          className="text-cyan-700 hover:underline font-semibold"
+                        >
+                          Patient Privacy Notice
+                        </a>{' '}
+                        &amp;{' '}
                         <button
                           type="button"
                           onClick={() => setShowPrivacyModal(true)}
-                          className="text-cyan-700 hover:text-cyan-800 underline font-semibold cursor-pointer"
+                          className="text-cyan-700 hover:underline font-semibold cursor-pointer"
                         >
                           Privacy Policy
-                        </button>{' '}
-                        (<a
-                          href="/privacy-policy"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            window.history.pushState({}, '', '/privacy-policy');
-                            window.dispatchEvent(new PopStateEvent('popstate'));
-                          }}
-                          className="text-cyan-700 hover:underline font-medium"
-                        >
-                          Open Full Page
-                        </a>) and understand how my personal and sensitive health/prescription data will be processed solely by AfyaConnect and my selected licensed pharmacy for dispensing and delivery under the Kenya Data Protection Act, 2019.
+                        </button>
+                        .
                       </span>
                     </label>
 
                     <label className="flex items-start gap-2.5 cursor-pointer pt-1.5 border-t border-slate-200/80">
                       <input
                         type="checkbox"
-                        checked={marketingConsent}
-                        onChange={(e) => setMarketingConsent(e.target.checked)}
+                        checked={healthProcessingAccepted}
+                        onChange={(e) => {
+                          setHealthProcessingAccepted(e.target.checked);
+                          if (termsAccepted && accountPrivacyAccepted && e.target.checked) showError(null);
+                        }}
                         className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                        required
                       />
-                      <span className="text-[11px] text-slate-600 leading-relaxed">
-                        <span className="font-semibold text-slate-800">Optional:</span> I agree to receive promotional SMS, email and WhatsApp communications. (You may withdraw this consent at any time in My Profile.)
+                      <span className="text-[11px] text-slate-700 leading-relaxed">
+                        <span className="font-semibold text-slate-900">Required — Healthcare Data Processing Notice (Kenya DPA s.44):</span> I authorise licensed pharmacies and healthcare practitioners I select (Controllers for clinical care) and Klinik Telehealth Limited (Processor for clinical hosting) to process my prescriptions, consultations, and health history strictly for medical care under the{' '}
+                        <a
+                          href="/patient-consent-policy"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            window.history.pushState({}, '', '/patient-consent-policy');
+                            window.dispatchEvent(new PopStateEvent('popstate'));
+                          }}
+                          className="text-cyan-700 hover:underline font-semibold"
+                        >
+                          Patient Consent Policy
+                        </a>
+                        .
                       </span>
                     </label>
+
+                    {/* 2. Optional Unbundled Marketing Channels (Unticked by default) */}
+                    <div className="pt-2 border-t border-slate-200 space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        2. Optional Marketing &amp; Promotions (Unticked by Default)
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Choose which channels you wish to receive optional promotions on (appointment &amp; dispensing alerts remain active regardless):
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { key: 'sms', label: 'SMS Offers' },
+                            { key: 'email', label: 'Email Updates' },
+                            { key: 'whatsapp', label: 'WhatsApp Offers' },
+                          ] as const
+                        ).map((ch) => (
+                          <label
+                            key={ch.key}
+                            className="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={marketingChannels[ch.key]}
+                              onChange={(e) =>
+                                setMarketingChannels((prev) => ({ ...prev, [ch.key]: e.target.checked }))
+                              }
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 cursor-pointer"
+                            />
+                            <span className="text-[11px] font-medium text-slate-800">{ch.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 3. Optional Research & Product Improvement (Unticked by default) */}
+                    <div className="pt-2 border-t border-slate-200 space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        3. Optional Research &amp; Service Analytics (Unticked by Default)
+                      </div>
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={researchConsent}
+                          onChange={(e) => setResearchConsent(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                        />
+                        <span className="text-[11px] text-slate-600 leading-relaxed">
+                          <span className="font-semibold text-slate-800">Optional:</span> Include my de-identified records in healthcare quality improvement &amp; analytics. <strong>Identifiable clinical data is never used for unconsented external AI model training.</strong>
+                        </span>
+                      </label>
+                      {researchConsent && (
+                        <div className="pl-6 flex flex-wrap gap-3 text-[11px] text-slate-700">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="reg_research_scope"
+                              checked={researchScope === 'anonymous_aggregate'}
+                              onChange={() => setResearchScope('anonymous_aggregate')}
+                            />
+                            <span>Anonymous Aggregate Only</span>
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="reg_research_scope"
+                              checked={researchScope === 'pseudonymised'}
+                              onChange={() => setResearchScope('pseudonymised')}
+                            />
+                            <span>Pseudonymised Public Health Research</span>
+                          </label>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="pt-2 space-y-3">

@@ -30,6 +30,7 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { ClientIntakeFormModal } from './ClientIntakeFormModal';
+import { ContextualPrivacyNoticeCard } from '../customer/ContextualPrivacyNoticeCard';
 
 interface PublicFacilityOption {
   id: string;
@@ -462,6 +463,12 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
             </select>
           </div>
         </div>
+
+        <ContextualPrivacyNoticeCard
+          touchpoint="first_counselling"
+          facilityId={activeFacilityId}
+          facilityName={facilityInfo?.name}
+        />
 
         {bookingSuccess && (
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-950 flex items-start justify-between gap-3">

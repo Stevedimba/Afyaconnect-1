@@ -60,6 +60,7 @@ import {
   ReviewedConsultationDraft,
 } from '../clinical/ConsultationAudioScribePanel';
 import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
+import { ProviderDpaCompliancePanel } from '../facility/ProviderDpaCompliancePanel';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -961,6 +962,17 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
 
   if (activeTab === 'referrals_receiving') {
     return <PartnerReferralReceivingDesk facilityId={facility.id} />;
+  }
+
+  if (activeTab === 'centre:compliance_dpa') {
+    return (
+      <ProviderDpaCompliancePanel
+        facilityId={facility.id}
+        facilityName={facility.name}
+        currentUser={currentUser}
+        onUpdated={loadDashboard}
+      />
+    );
   }
 
   if (activeTab.startsWith('counselling:')) {

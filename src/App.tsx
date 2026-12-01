@@ -71,12 +71,27 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [notification, setNotification] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserSession>(initialSession);
+  const resolvePublicLegalSlugFromPath = (p: string): LegalDocumentSlug | null => {
+    const validSlugs: LegalDocumentSlug[] = [
+      'privacy-policy',
+      'terms-of-service',
+      'return-refund-policy',
+      'facility-partner-terms',
+      'facility-privacy-policy',
+      'patient-privacy-notice',
+      'patient-consent-policy',
+      'provider-dpa',
+      'sub-processor-register',
+      'data-retention-policy',
+      'data-breach-policy',
+    ];
+    const clean = p.replace(/^\//, '').trim() as LegalDocumentSlug;
+    return validSlugs.includes(clean) ? clean : null;
+  };
+
   const [publicLegalSlug, setPublicLegalSlug] = useState<LegalDocumentSlug | null>(() => {
     const p = typeof window !== 'undefined' ? window.location.pathname : '';
-    if (p === '/privacy-policy') return 'privacy-policy';
-    if (p === '/terms-of-service') return 'terms-of-service';
-    if (p === '/return-refund-policy') return 'return-refund-policy';
-    return null;
+    return resolvePublicLegalSlugFromPath(p);
   });
   const [pendingReconsentPolicies, setPendingReconsentPolicies] = useState<
     Array<{ slug: LegalDocumentSlug; policy_type: string; title: string; required_version: string; change_summary: string }>
@@ -85,11 +100,7 @@ export default function App() {
 
   useEffect(() => {
     const syncPath = () => {
-      const p = window.location.pathname;
-      if (p === '/privacy-policy') setPublicLegalSlug('privacy-policy');
-      else if (p === '/terms-of-service') setPublicLegalSlug('terms-of-service');
-      else if (p === '/return-refund-policy') setPublicLegalSlug('return-refund-policy');
-      else setPublicLegalSlug(null);
+      setPublicLegalSlug(resolvePublicLegalSlugFromPath(window.location.pathname));
     };
     window.addEventListener('popstate', syncPath);
     return () => window.removeEventListener('popstate', syncPath);

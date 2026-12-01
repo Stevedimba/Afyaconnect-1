@@ -271,6 +271,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   // Step 6: Legal & Compliance Sign-Off (Schedule 1, 2 & 3 Partner Acceptance)
   const [agreePpbCompliance, setAgreePpbCompliance] = useState(false);
   const [agreeOdpcPrivacy, setAgreeOdpcPrivacy] = useState(false);
+  const [agreeProviderDpa, setAgreeProviderDpa] = useState(false);
   const [authorisedRepresentative, setAuthorisedRepresentative] = useState('');
   const [representativeDesignation, setRepresentativeDesignation] = useState('Director / Facility Administrator');
   const [schedule1Category, setSchedule1Category] = useState('Retail Pharmacy');
@@ -1156,9 +1157,9 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   const handleFinalSubmit = async () => {
     setErrorMsg(null);
 
-    if (!agreePpbCompliance || !agreeOdpcPrivacy) {
+    if (!agreePpbCompliance || !agreeOdpcPrivacy || !agreeProviderDpa) {
       setErrorMsg(
-        'Please accept both the Facility & Pharmacy Partner Terms of Service (v1.0) and the Facility Privacy Policy & Data Protection Notice (v1.0).'
+        'Please accept the Partner Terms of Service (v1.0), Facility Privacy Policy & Data Protection Notice (v1.0), and the Provider Data Processing Agreement (DPA v1.0).'
       );
       return;
     }
@@ -1215,9 +1216,11 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           etims_participation_status: etimsParticipationStatus,
           etims_control_unit_number: etimsControlUnitNumber.trim() || undefined,
         },
+        dpa_accepted: agreeProviderDpa,
         partner_acceptance: {
           terms_accepted: agreePpbCompliance,
           privacy_accepted: agreeOdpcPrivacy,
+          dpa_accepted: agreeProviderDpa,
           schedule1_facility_category: schedule1Category,
           authorised_representative: authorisedRepresentative.trim(),
           designation: representativeDesignation.trim(),
@@ -1229,7 +1232,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             licences_held_or_obtained_before_activation: agreePpbCompliance,
             read_understood_partner_terms: agreePpbCompliance,
             agrees_category_obligations: agreePpbCompliance,
-            acknowledges_privacy_and_dpa: agreeOdpcPrivacy,
+            acknowledges_privacy_and_dpa: agreeOdpcPrivacy && agreeProviderDpa,
           },
         },
         payment: effectiveFreeTrial
@@ -4099,7 +4102,28 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                         className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                       />
                       <span className="leading-relaxed">
-                        <strong>I Agree and Accept — Facility Privacy Policy &amp; Data Protection Notice (Schedule 3, Clause 6):</strong> I acknowledge that the <strong>AfyaConnect Facility Privacy Policy and Data Protection Notice (v1.0)</strong> and applicable Data Processing Agreement form part of our contractual framework, and commit to Kenya Data Protection Act, 2019 safeguards, strict tenant isolation, and patient health-data confidentiality.
+                        <strong>I Agree and Accept — Facility Privacy Policy &amp; Data Protection Notice (Schedule 3, Clause 6):</strong> I acknowledge the <strong>AfyaConnect Facility Privacy Policy and Data Protection Notice (v1.0)</strong> and commit to Kenya Data Protection Act, 2019 safeguards, strict tenant isolation, and patient health-data confidentiality.
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-800 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={agreeProviderDpa}
+                        onChange={(e) => setAgreeProviderDpa(e.target.checked)}
+                        className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className="leading-relaxed">
+                        <strong>I Execute &amp; Accept — Provider Data Processing Agreement (DPA v1.0 &amp; Schedule 1 Sub-processors):</strong> As Clinical Data Controller, our Facility executes the 22-clause{' '}
+                        <a
+                          href="/provider-dpa"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-emerald-700 underline font-semibold"
+                        >
+                          Provider Data Processing Agreement (v1.0)
+                        </a>{' '}
+                        and acknowledges Schedule 1 authorised sub-processors governing clinical record hosting by Klinik Telehealth Limited.
                       </span>
                     </label>
                   </div>
@@ -4509,6 +4533,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                     (botDefense.status === 'locked' && botDefense.lockCountdown > 0) ||
                     !agreePpbCompliance ||
                     !agreeOdpcPrivacy ||
+                    !agreeProviderDpa ||
                     !authorisedRepresentative.trim() ||
                     !representativeDesignation.trim() ||
                     !electronicSignature.trim()

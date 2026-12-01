@@ -29,7 +29,50 @@ import {
   DEFAULT_LEGAL_DOCUMENT_VERSIONS,
   renderPolicyTextWithSettings,
 } from '../data/defaultLegalPolicies.ts';
+import {
+  DEFAULT_DATA_RETENTION_RULES,
+  DEFAULT_DPIA_RECORDS,
+  DEFAULT_LEGAL_RECONCILIATION_MATRIX,
+  DEFAULT_OUTSTANDING_LEGAL_DECISIONS,
+  DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX,
+  DEFAULT_SUB_PROCESSORS,
+  PROVIDER_DPA_SECTIONS,
+} from '../data/defaultDataProtectionConfig.ts';
 import { validateFileUploadPayload } from './securityMiddleware.ts';
+import {
+  acceptFacilityDpa,
+  ensureProviderDpasSynced,
+  getFacilityDpaAgreement,
+  propagateSubProcessorChangeToDpas,
+  updateFacilityDpaStatus,
+} from './compliance/ProviderDPAService.ts';
+import {
+  assertMarketingChannelAllowed,
+  calculateAgeYears,
+  closePatientAccountWithStatutoryRetention,
+  compilePatientPersonalDataExport,
+  createOrUpdateMinorGuardianConsent,
+  getCustomerMarketingChannelsState,
+  getCustomerResearchConsentState,
+  TOUCHPOINT_METADATA,
+  updateGranularPatientConsents,
+} from './compliance/PatientPrivacyService.ts';
+import {
+  buildComplianceDashboardOverview,
+  convertPeriodToDays,
+  executeRecordDeletionWithCertificate,
+  placeLegalHold,
+  releaseLegalHold,
+  reportDataBreachIncident,
+} from './compliance/RetentionAndBreachService.ts';
+import {
+  generateComplianceExcelWorkbookXml,
+  generateComplianceSummaryPdfBuffer,
+  generateDeletionCertificatePdfBuffer,
+  generateLegalPolicyDocumentPdfBuffer,
+  generatePatientDataExportPdfBuffer,
+  generateSignedProviderDpaPdfBuffer,
+} from './compliance/DataProtectionPdfService.ts';
 
 export const complianceRouter = express.Router();
 
@@ -43,6 +86,12 @@ const VALID_SLUGS: LegalDocumentSlug[] = [
   'return-refund-policy',
   'facility-partner-terms',
   'facility-privacy-policy',
+  'patient-privacy-notice',
+  'patient-consent-policy',
+  'provider-dpa',
+  'sub-processor-register',
+  'data-retention-policy',
+  'data-breach-policy',
 ];
 
 const QUALITY_INCIDENT_CATEGORIES: ReturnRequestCategory[] = [
@@ -252,6 +301,40 @@ complianceRouter.get('/api/legal/documents/:slug', (req: Request, res: Response)
   });
 });
 
+complianceRouter.get('/api/legal/documents/:slug/pdf', (req: Request, res: Response) => {
+  const slug = req.params.slug as LegalDocumentSlug;
+  if (!VALID_SLUGS.includes(slug)) {
+    return res.status(404).json({ error: 'Requested legal document not found.' });
+  }
+  const db = getCollections();
+  const settings = db.complianceSettings || DEFAULT_COMPLIANCE_SETTINGS;
+  const summary = (db.legalDocuments || []).find((d) => d.slug === slug);
+  const publicVersions = (db.legalDocumentVersions || [])
+    .filter((v) => v.slug === slug && (v.status === 'published' || v.status === 'archived'))
+    .sort((a, b) => new Date(b.published_at || b.created_at).getTime() - new Date(a.published_at || a.created_at).getTime());
+  const requestedVersion = req.query.version as string | undefined;
+  const activeVersion =
+    (requestedVersion ? publicVersions.find((v) => v.version === requestedVersion) : undefined) ||
+    publicVersions.find((v) => v.status === 'published') ||
+    publicVersions[0];
+  if (!activeVersion) {
+    return res.status(404).json({ error: 'No published version exists for this legal document.' });
+  }
+  const buf = generateLegalPolicyDocumentPdfBuffer({
+    title: summary?.title || activeVersion.document_title,
+    slug,
+    version: activeVersion.version,
+    effective_date: activeVersion.effective_date,
+    last_updated_date: activeVersion.last_updated_date,
+    status: activeVersion.status,
+    sections: activeVersion.sections,
+    settings,
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="AfyaConnect-${slug}-v${activeVersion.version}.pdf"`);
+  res.send(buf);
+});
+
 complianceRouter.get('/api/legal/reconsent-status', (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
   if (!user) {
@@ -267,18 +350,26 @@ complianceRouter.get('/api/legal/reconsent-status', (req: AuthedReq, res: Respon
     published_at?: string;
   }> = [];
 
-  const slugToPolicyType: Record<LegalDocumentSlug, ConsentPolicyType> = {
+  const slugToPolicyType: Partial<Record<LegalDocumentSlug, ConsentPolicyType>> = {
     'privacy-policy': 'privacy_policy',
     'terms-of-service': 'terms_of_service',
     'return-refund-policy': 'return_refund_policy',
+    'patient-privacy-notice': 'account_platform_privacy',
+    'patient-consent-policy': 'health_data_processing',
     'facility-partner-terms': 'facility_partner_terms',
     'facility-privacy-policy': 'facility_privacy_policy',
+    'provider-dpa': 'provider_dpa',
   };
 
   const isPatientOrCourier = user.role === 'patient' || user.role === 'courier';
+  const providerOnlySlugs: LegalDocumentSlug[] = [
+    'facility-partner-terms',
+    'facility-privacy-policy',
+    'provider-dpa',
+  ];
 
   for (const doc of db.legalDocuments || []) {
-    if (isPatientOrCourier && (doc.slug === 'facility-partner-terms' || doc.slug === 'facility-privacy-policy')) {
+    if (isPatientOrCourier && providerOnlySlugs.includes(doc.slug)) {
       continue;
     }
     const live = (db.legalDocumentVersions || []).find(
@@ -286,6 +377,7 @@ complianceRouter.get('/api/legal/reconsent-status', (req: AuthedReq, res: Respon
     );
     if (!live || !live.requires_reconsent) continue;
     const pType = slugToPolicyType[doc.slug];
+    if (!pType) continue;
     const hasAccepted = (db.userConsents || []).some(
       (c) =>
         (c.user_id === user.id || (user.associated_patient_id && c.customer_id === user.associated_patient_id)) &&
@@ -369,6 +461,11 @@ complianceRouter.post('/api/consents', (req: AuthedReq, res: Response) => {
       return_refund_policy: 'return-refund-policy',
       facility_partner_terms: 'facility-partner-terms',
       facility_privacy_policy: 'facility-privacy-policy',
+      account_platform_privacy: 'patient-privacy-notice',
+      health_data_processing: 'patient-consent-policy',
+      research_product_improvement: 'patient-consent-policy',
+      provider_dpa: 'provider-dpa',
+      minor_guardian_consent: 'patient-consent-policy',
     };
     const matchedDoc = slugMap[item.policy_type]
       ? (db.legalDocuments || []).find((d) => d.slug === slugMap[item.policy_type])
@@ -624,10 +721,10 @@ complianceRouter.post('/api/compliance/policies/:slug/publish', (req: AuthedReq,
   }
 
   const now = new Date().toISOString();
-  // Archive previous live versions
+  // Supersede previous live versions while preserving full immutable history
   (db.legalDocumentVersions || []).forEach((v) => {
     if (v.slug === slug && v.id !== target.id && v.status === 'published') {
-      v.status = 'archived';
+      v.status = 'superseded';
     }
   });
 
@@ -640,11 +737,32 @@ complianceRouter.post('/api/compliance/policies/:slug/publish', (req: AuthedReq,
   const summary = (db.legalDocuments || []).find((d) => d.slug === slug);
   if (summary) {
     summary.current_version = target.version;
+    summary.status = 'published';
     summary.effective_date = target.effective_date;
     summary.last_updated_date = target.last_updated_date;
     summary.updated_at = now;
     if (target.requires_reconsent) {
       summary.requires_reconsent_version = target.version;
+    }
+  }
+
+  // If Provider DPA is materially updated and requires re-acceptance, flag active facility DPAs for re-acceptance
+  if (slug === 'provider-dpa' && target.requires_reconsent) {
+    ensureProviderDpasSynced();
+    for (const dpa of db.providerDpaAgreements || []) {
+      if (dpa.status === 'active' && dpa.dpa_version !== target.version) {
+        dpa.status = 'superseded_pending_reacceptance';
+        dpa.updated_at = now;
+        addComplianceNotification({
+          recipient_role: 'pharmacy',
+          pharmacy_id: dpa.facility_id,
+          category: 'reconsent_required',
+          severity: 'urgent',
+          title: `Updated Provider DPA v${target.version} Requires Re-Acceptance`,
+          message: `${target.change_summary || 'Material DPA update published.'} Please review and accept DPA v${target.version} in Data Protection & DPA.`,
+          reference_id: dpa.id,
+        });
+      }
     }
   }
 
@@ -1985,3 +2103,1148 @@ complianceRouter.get('/api/compliance/audit-logs', (req: AuthedReq, res: Respons
   const db = getCollections();
   res.json({ success: true, logs: db.auditLogs.slice(0, 300) });
 });
+
+// ==========================================
+// 10. DATA PROTECTION, PROVIDER DPA, SUB-PROCESSORS, PRIVACY RIGHTS, RETENTION & BREACH MODULE
+// ==========================================
+
+// 10A. Policy Workflow State Transitions (draft -> under_review -> approved -> published -> superseded -> archived)
+complianceRouter.post('/api/compliance/policies/:slug/transition', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: SuperAdmin clearance required for legal workflow transitions.' });
+  }
+  const { version_id, next_status } = req.body || {};
+  const allowed = ['draft', 'under_review', 'approved', 'superseded', 'archived'];
+  if (!version_id || !allowed.includes(next_status)) {
+    return res.status(400).json({ error: `Valid version_id and next_status (${allowed.join(', ')}) required.` });
+  }
+  const db = getCollections();
+  const ver = (db.legalDocumentVersions || []).find((v) => v.id === version_id && v.slug === req.params.slug);
+  if (!ver) return res.status(404).json({ error: 'Legal document version not found.' });
+
+  const now = new Date().toISOString();
+  ver.status = next_status;
+  if (next_status === 'under_review' || next_status === 'approved') {
+    ver.reviewed_by_name = user.name;
+    ver.reviewed_at = now;
+  }
+  if (next_status === 'approved') {
+    ver.approved_by_id = user.id;
+    ver.approved_by_name = user.name;
+  }
+  ver.last_updated_date = now.slice(0, 10);
+
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'LEGAL_POLICY_TRANSITION',
+    'info',
+    `Transitioned ${ver.slug} v${ver.version} to ${next_status}.`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, version: ver });
+});
+
+// 10B. Responsibility Matrix (Klinik Controller / Provider Controller / Klinik Processor / Joint)
+complianceRouter.get('/api/compliance/responsibility-matrix', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || !['superadmin', 'admin', 'centre_owner', 'centre_admin', 'clinical_director', 'pharmacist', 'professional'].includes(user.role)) {
+    return res.status(403).json({ error: 'Forbidden: Compliance or partner clearance required.' });
+  }
+  const db = getCollections();
+  if (!db.processingResponsibilityMatrix || db.processingResponsibilityMatrix.length === 0) {
+    db.processingResponsibilityMatrix = JSON.parse(JSON.stringify(DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX));
+  }
+  res.json({ success: true, rows: db.processingResponsibilityMatrix });
+});
+
+complianceRouter.put('/api/compliance/responsibility-matrix/:id', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: SuperAdmin clearance required to modify processing responsibility rules.' });
+  }
+  const db = getCollections();
+  const row = (db.processingResponsibilityMatrix || []).find((r) => r.id === req.params.id);
+  if (!row) return res.status(404).json({ error: 'Responsibility row not found.' });
+
+  const fields = [
+    'activity_name',
+    'role_classification',
+    'controller_entity',
+    'processor_entity',
+    'lawful_basis_dpa2019',
+    'section_41_health_condition',
+    'purpose_summary',
+    'joint_responsibility_allocation',
+    'retention_category_code',
+    'is_active',
+  ] as const;
+  for (const f of fields) {
+    if (req.body[f] !== undefined) (row as any)[f] = req.body[f];
+  }
+  if (Array.isArray(req.body.data_categories)) row.data_categories = req.body.data_categories;
+  row.updated_at = new Date().toISOString();
+  row.updated_by = user.name;
+
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'RESPONSIBILITY_MATRIX_UPDATED',
+    'info',
+    `Updated responsibility classification for ${row.activity_code} (${row.role_classification}).`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, row });
+});
+
+// 10C. Provider Data Processing Agreement (DPA) & Dynamic Schedule 1 Sub-processor Register
+complianceRouter.get('/api/compliance/provider-dpas', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: Only SuperAdmin may view all Provider DPAs.' });
+  }
+  const dpas = ensureProviderDpasSynced();
+  const db = getCollections();
+  res.json({
+    success: true,
+    dpas,
+    clauses: PROVIDER_DPA_SECTIONS,
+    sub_processors: db.subProcessors || DEFAULT_SUB_PROCESSORS,
+  });
+});
+
+complianceRouter.get('/api/facilities/:facilityId/dpa', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const { facilityId } = req.params;
+  if (user.role === 'patient' || user.role === 'courier') {
+    return res.status(403).json({ error: 'Forbidden: Patients and couriers cannot access facility DPAs.' });
+  }
+  if (user.role !== 'superadmin' && user.pharmacy_id !== facilityId) {
+    return res.status(403).json({ error: 'Forbidden: Cross-facility DPA access denied.' });
+  }
+  ensureProviderDpasSynced();
+  const dpa = getFacilityDpaAgreement(facilityId);
+  if (!dpa) return res.status(404).json({ error: 'Facility DPA not found.' });
+  const db = getCollections();
+  const settings = db.complianceSettings || DEFAULT_COMPLIANCE_SETTINGS;
+  res.json({
+    success: true,
+    dpa,
+    clauses: PROVIDER_DPA_SECTIONS.map((c) => ({
+      ...c,
+      title: renderPolicyTextWithSettings(c.title, settings),
+      content: renderPolicyTextWithSettings(c.content, settings),
+      subsections: c.subsections?.map((s) => ({
+        ...s,
+        content: renderPolicyTextWithSettings(s.content, settings),
+      })),
+    })),
+    sub_processors: (db.subProcessors || DEFAULT_SUB_PROCESSORS).filter((s) => s.is_active),
+  });
+});
+
+complianceRouter.post('/api/facilities/:facilityId/dpa/accept', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const { facilityId } = req.params;
+  const allowedRoles = ['superadmin', 'admin', 'centre_owner', 'centre_admin', 'clinical_director', 'professional', 'pharmacist'];
+  if (!allowedRoles.includes(user.role)) {
+    return res.status(403).json({ error: 'Forbidden: Authorised facility officer required to execute DPA.' });
+  }
+  if (user.role !== 'superadmin' && user.pharmacy_id !== facilityId) {
+    return res.status(403).json({ error: 'Forbidden: Cross-facility DPA execution denied.' });
+  }
+
+  const {
+    provider_legal_name,
+    provider_kra_pin,
+    provider_odpc_registration,
+    accepted_by_name,
+    accepted_by_designation,
+    electronic_signature,
+    clauses_acknowledged,
+  } = req.body || {};
+
+  if (!clauses_acknowledged || !electronic_signature?.trim() || !accepted_by_name?.trim()) {
+    return res.status(400).json({
+      error: 'You must confirm acknowledgement of all 22 DPA clauses and enter your full name and electronic signature.',
+    });
+  }
+
+  try {
+    const dpa = acceptFacilityDpa({
+      facilityId,
+      actor: user,
+      provider_legal_name,
+      provider_kra_pin,
+      provider_odpc_registration,
+      accepted_by_name,
+      accepted_by_designation: accepted_by_designation || user.role,
+      electronic_signature,
+      clauses_acknowledged: Boolean(clauses_acknowledged),
+      ip_address: req.ip || '127.0.0.1',
+      user_agent: (req.headers['user-agent'] as string) || 'AfyaConnect Partner Portal',
+    });
+    res.json({ success: true, dpa });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+complianceRouter.put('/api/compliance/provider-dpas/:facilityId/status', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: SuperAdmin required to suspend/expire/terminate a Provider DPA.' });
+  }
+  const { status, reason } = req.body || {};
+  const allowed = ['unsigned', 'active', 'expired', 'terminated', 'superseded_pending_reacceptance'];
+  if (!allowed.includes(status)) {
+    return res.status(400).json({ error: `Invalid DPA status. Allowed: ${allowed.join(', ')}` });
+  }
+  try {
+    const dpa = updateFacilityDpaStatus({
+      facilityId: req.params.facilityId,
+      status,
+      reason,
+      actor: user,
+    });
+    res.json({ success: true, dpa });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+complianceRouter.put('/api/compliance/provider-dpas/:facilityId/security-control', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: SuperAdmin clearance required.' });
+  }
+  const { control_id, implementation_state, verification_status, notes } = req.body || {};
+  ensureProviderDpasSynced();
+  const dpa = getFacilityDpaAgreement(req.params.facilityId);
+  if (!dpa) return res.status(404).json({ error: 'Facility DPA not found.' });
+  const item = (dpa.security_controls_checklist || []).find((c) => c.control_id === control_id);
+  if (!item) return res.status(404).json({ error: 'Security control item not found.' });
+  const nextState = implementation_state || verification_status;
+  if (nextState) item.implementation_state = nextState;
+  if (notes !== undefined) item.notes = notes;
+  item.verified_by = user.name;
+  item.verified_at = new Date().toISOString();
+  dpa.updated_at = item.verified_at;
+  storageManager.saveImmediate();
+  res.json({ success: true, dpa });
+});
+
+complianceRouter.get('/api/compliance/provider-dpa/:facilityId/pdf', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  if (user.role === 'patient' || user.role === 'courier') {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  if (user.role !== 'superadmin' && user.pharmacy_id !== req.params.facilityId) {
+    return res.status(403).json({ error: 'Forbidden: Cross-facility DPA PDF access denied.' });
+  }
+  ensureProviderDpasSynced();
+  const dpa = getFacilityDpaAgreement(req.params.facilityId);
+  if (!dpa) return res.status(404).json({ error: 'Provider DPA not found.' });
+  const db = getCollections();
+  const buf = generateSignedProviderDpaPdfBuffer({
+    dpa,
+    clauses: PROVIDER_DPA_SECTIONS,
+    subProcessors: db.subProcessors || DEFAULT_SUB_PROCESSORS,
+    settings: db.complianceSettings || DEFAULT_COMPLIANCE_SETTINGS,
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${dpa.dpa_reference}.pdf"`);
+  res.send(buf);
+});
+
+// Sub-processor Register CRUD (Dynamic Schedule 1)
+complianceRouter.get('/api/compliance/sub-processors', (_req: Request, res: Response) => {
+  const db = getCollections();
+  if (!db.subProcessors || db.subProcessors.length === 0) {
+    db.subProcessors = JSON.parse(JSON.stringify(DEFAULT_SUB_PROCESSORS));
+  }
+  res.json({ success: true, sub_processors: db.subProcessors });
+});
+
+complianceRouter.post('/api/compliance/sub-processors', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: Only SuperAdmin may update the Schedule 1 Sub-processor Register.' });
+  }
+  const {
+    vendor_name,
+    service_purpose,
+    processing_role = 'sub_processor',
+    data_categories_shared = [],
+    identifiable_health_data_shared = false,
+    hosting_country_or_region,
+    cross_border_transfer = false,
+    transfer_safeguard_s48 = 'Pending s.48 verification',
+    dpa_execution_status = 'pending_dpa_execution',
+    dpa_reference_or_notes,
+    configured_env_vars = [],
+  } = req.body || {};
+
+  if (!vendor_name?.trim() || !service_purpose?.trim() || !hosting_country_or_region?.trim()) {
+    return res.status(400).json({ error: 'vendor_name, service_purpose, and hosting_country_or_region are required.' });
+  }
+
+  const db = getCollections();
+  db.subProcessors ??= [];
+  const now = new Date().toISOString();
+  const sp = {
+    id: `subproc-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    vendor_name: vendor_name.trim(),
+    service_purpose: service_purpose.trim(),
+    processing_role,
+    data_categories_shared: Array.isArray(data_categories_shared) ? data_categories_shared : [],
+    identifiable_health_data_shared: Boolean(identifiable_health_data_shared),
+    hosting_country_or_region: hosting_country_or_region.trim(),
+    cross_border_transfer: Boolean(cross_border_transfer),
+    transfer_safeguard_s48: transfer_safeguard_s48.trim(),
+    dpa_execution_status,
+    dpa_reference_or_notes: dpa_reference_or_notes?.trim(),
+    configured_env_vars: Array.isArray(configured_env_vars) ? configured_env_vars : [],
+    is_active: true,
+    last_reviewed_at: now,
+    reviewed_by: user.name,
+    created_at: now,
+    updated_at: now,
+  };
+  db.subProcessors.push(sp);
+  const prop = propagateSubProcessorChangeToDpas({
+    summary: `Added sub-processor "${sp.vendor_name}" (${sp.hosting_country_or_region}).`,
+    actor: user,
+  });
+  res.status(201).json({ success: true, sub_processor: sp, schedule1_update: prop });
+});
+
+complianceRouter.put('/api/compliance/sub-processors/:id', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const db = getCollections();
+  const sp = (db.subProcessors || []).find((s) => s.id === req.params.id);
+  if (!sp) return res.status(404).json({ error: 'Sub-processor not found.' });
+
+  const fields = [
+    'vendor_name',
+    'service_purpose',
+    'processing_role',
+    'data_categories_shared',
+    'identifiable_health_data_shared',
+    'hosting_country_or_region',
+    'cross_border_transfer',
+    'transfer_safeguard_s48',
+    'dpa_execution_status',
+    'dpa_reference_or_notes',
+    'is_active',
+  ] as const;
+  for (const f of fields) {
+    if (req.body[f] !== undefined) (sp as any)[f] = req.body[f];
+  }
+  sp.last_reviewed_at = new Date().toISOString();
+  sp.reviewed_by = user.name;
+  sp.updated_at = sp.last_reviewed_at;
+
+  const prop = propagateSubProcessorChangeToDpas({
+    summary: `Updated sub-processor "${sp.vendor_name}" (DPA status: ${sp.dpa_execution_status}).`,
+    actor: user,
+  });
+  res.json({ success: true, sub_processor: sp, schedule1_update: prop });
+});
+
+// 10D. Patient Contextual Privacy Notices, Preferences, Data Export & Account Closure
+complianceRouter.get('/api/patient/privacy/touchpoint-status', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const touchpoint = String(req.query.touchpoint || 'first_booking') as keyof typeof TOUCHPOINT_METADATA;
+  const meta = TOUCHPOINT_METADATA[touchpoint] || TOUCHPOINT_METADATA.first_booking;
+  const db = getCollections();
+  const noticeDoc = db.legalDocuments?.find((d) => d.slug === 'patient-privacy-notice');
+  const liveVersion = noticeDoc?.current_version || '1.0';
+  const customerId = user.associated_patient_id || user.id;
+
+  const ack = (db.consentTouchpoints || []).find(
+    (t) =>
+      (t.user_id === user.id || t.customer_id === customerId) &&
+      t.touchpoint === touchpoint &&
+      t.notice_version === liveVersion
+  );
+
+  res.json({
+    success: true,
+    touchpoint,
+    notice_version: liveVersion,
+    acknowledged: Boolean(ack),
+    acknowledgement: ack || null,
+    metadata: meta,
+  });
+});
+
+complianceRouter.post('/api/patient/privacy/touchpoints/acknowledge', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const { touchpoint = 'first_booking', facility_id, reference_id } = req.body || {};
+  const meta = TOUCHPOINT_METADATA[touchpoint as keyof typeof TOUCHPOINT_METADATA];
+  if (!meta) return res.status(400).json({ error: 'Invalid privacy touchpoint key.' });
+
+  const db = getCollections();
+  db.consentTouchpoints ??= [];
+  const noticeDoc = db.legalDocuments?.find((d) => d.slug === 'patient-privacy-notice');
+  const liveVersion = noticeDoc?.current_version || '1.0';
+  const customerId = user.associated_patient_id || user.id;
+  const now = new Date().toISOString();
+
+  const ack = {
+    id: `tp-ack-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    user_id: user.id,
+    customer_id: customerId,
+    touchpoint,
+    notice_version: liveVersion,
+    notice_title: meta.title,
+    acknowledged_at: now,
+    facility_id,
+    reference_id,
+    ip_address: req.ip || '127.0.0.1',
+  };
+  db.consentTouchpoints.unshift(ack);
+
+  // Also append immutable health_data_processing record if clinical touchpoint
+  if (meta.clinical_notice) {
+    db.userConsents ??= [];
+    db.userConsents.unshift({
+      id: `cons-tp-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      user_id: user.id,
+      customer_id: customerId,
+      user_name: user.name,
+      user_email: user.email,
+      user_phone: user.phone,
+      policy_type: 'health_data_processing',
+      policy_version: liveVersion,
+      consent_purpose: `${meta.title} (${touchpoint})`,
+      consent_status: 'granted',
+      marketing_consent: false,
+      touchpoint,
+      source:
+        touchpoint === 'prescription_upload'
+          ? 'prescription_upload'
+          : touchpoint === 'first_counselling'
+            ? 'counselling_intake'
+            : 'consultation_booking',
+      order_or_ticket_id: reference_id || facility_id,
+      ip_address: req.ip || '127.0.0.1',
+      user_agent: (req.headers['user-agent'] as string) || 'AfyaConnect Patient Portal',
+      accepted_at: now,
+    });
+  }
+
+  storageManager.saveImmediate();
+  res.status(201).json({ success: true, acknowledgement: ack });
+});
+
+complianceRouter.get('/api/patient/privacy/preferences', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const db = getCollections();
+  const customerId = user.associated_patient_id || user.id;
+  const profile = (db.customerProfiles || []).find((p) => p.id === customerId || p.user_id === user.id);
+  const effectiveCustId = profile?.id || customerId;
+
+  const consents = (db.userConsents || []).filter(
+    (c) => c.user_id === user.id || c.customer_id === effectiveCustId || c.user_id === effectiveCustId
+  );
+  const minorConsents = (db.minorGuardianConsents || []).filter(
+    (m) =>
+      m.minor_user_id === user.id ||
+      m.minor_customer_id === effectiveCustId ||
+      m.guardian_user_id === user.id
+  );
+  const touchpoints = (db.consentTouchpoints || []).filter(
+    (t) => t.user_id === user.id || t.customer_id === effectiveCustId
+  );
+
+  res.json({
+    success: true,
+    marketing: getCustomerMarketingChannelsState(user.id, effectiveCustId),
+    research: getCustomerResearchConsentState(user.id, effectiveCustId),
+    consent_history: consents,
+    minor_consents: minorConsents,
+    acknowledged_touchpoints: touchpoints,
+    accepted_documents: db.legalDocuments || [],
+    account_status: (profile as any)?.account_status || 'active',
+  });
+});
+
+complianceRouter.put('/api/patient/privacy/preferences', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const db = getCollections();
+  const customerId = user.associated_patient_id || user.id;
+  const profile = (db.customerProfiles || []).find((p) => p.id === customerId || p.user_id === user.id);
+  const effectiveCustId = profile?.id || customerId;
+
+  const result = updateGranularPatientConsents({
+    actor: user,
+    customer_id: effectiveCustId,
+    marketing_channels: req.body?.marketing_channels,
+    withdraw_all_marketing: Boolean(req.body?.withdraw_all_marketing),
+    research_consent: req.body?.research_consent,
+    research_scope: req.body?.research_scope,
+    withdrawal_reason: req.body?.withdrawal_reason,
+    ip_address: req.ip || '127.0.0.1',
+    user_agent: (req.headers['user-agent'] as string) || 'AfyaConnect Patient Portal',
+  });
+
+  res.json({ success: true, ...result });
+});
+
+complianceRouter.post('/api/compliance/marketing/check-dispatch', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const { target_user_id, target_customer_id, channel = 'sms' } = req.body || {};
+  if (!['sms', 'email', 'whatsapp'].includes(channel)) {
+    return res.status(400).json({ error: 'channel must be sms, email, or whatsapp.' });
+  }
+  const effectiveUserId = target_user_id || user.id;
+  if (user.role === 'patient' && effectiveUserId !== user.id) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const check = assertMarketingChannelAllowed({
+    user_id: effectiveUserId,
+    customer_id: target_customer_id,
+    channel,
+  });
+  if (!check.allowed) {
+    return res.status(403).json({
+      allowed: false,
+      blocked: true,
+      channel,
+      error: check.reason,
+    });
+  }
+  res.json({ allowed: true, blocked: false, channel });
+});
+
+// Minor & Guardian Consents
+complianceRouter.post('/api/patient/privacy/minor-consent', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const {
+    minor_name,
+    minor_dob,
+    guardian_name,
+    guardian_relationship,
+    guardian_phone,
+    guardian_email,
+    guardian_id_number_last4,
+    service_context = 'dependant_profile',
+    facility_id,
+    escalate_clinical_legal_review,
+    escalation_reason,
+  } = req.body || {};
+
+  if (!minor_name?.trim() || !minor_dob) {
+    return res.status(400).json({ error: 'minor_name and minor_dob are required.' });
+  }
+  const age = calculateAgeYears(minor_dob);
+  if (age === null || age >= 18) {
+    return res.status(400).json({ error: 'Minor/guardian consent applies strictly to individuals under 18 years of age.' });
+  }
+
+  const record = createOrUpdateMinorGuardianConsent({
+    minor_user_id: user.id,
+    minor_customer_id: user.associated_patient_id || user.id,
+    minor_name,
+    minor_dob,
+    guardian_user_id: user.id,
+    guardian_name: guardian_name || user.name,
+    guardian_relationship: guardian_relationship || 'Parent / Lawful Guardian',
+    guardian_phone: guardian_phone || user.phone || '',
+    guardian_email: guardian_email || user.email,
+    guardian_id_number_last4,
+    service_context,
+    facility_id,
+    escalate_clinical_legal_review,
+    escalation_reason,
+  });
+  res.status(201).json({ success: true, minor_consent: record });
+});
+
+complianceRouter.get('/api/compliance/minor-consents', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || !['superadmin', 'clinical_director', 'admin', 'centre_owner', 'centre_admin'].includes(user.role)) {
+    return res.status(403).json({ error: 'Forbidden: Compliance or Clinical Director clearance required.' });
+  }
+  const db = getCollections();
+  let list = db.minorGuardianConsents || [];
+  if (user.role !== 'superadmin') {
+    list = list.filter((m) => m.facility_id === user.pharmacy_id);
+  }
+  res.json({ success: true, minor_consents: list });
+});
+
+complianceRouter.put('/api/compliance/minor-consents/:id/review', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || !['superadmin', 'clinical_director'].includes(user.role)) {
+    return res.status(403).json({ error: 'Forbidden: Only SuperAdmin DPO or Clinical Director can adjudicate minor consent escalations.' });
+  }
+  const db = getCollections();
+  const rec = (db.minorGuardianConsents || []).find((m) => m.id === req.params.id);
+  if (!rec) return res.status(404).json({ error: 'Minor consent record not found.' });
+  if (user.role !== 'superadmin' && rec.facility_id && rec.facility_id !== user.pharmacy_id) {
+    return res.status(403).json({ error: 'Forbidden: Cross-facility minor consent review denied.' });
+  }
+
+  const decision = req.body?.decision || req.body?.consent_status;
+  const review_notes = req.body?.review_notes || '';
+  if (!['approved_after_review', 'declined', 'withdrawn'].includes(decision)) {
+    return res.status(400).json({ error: 'decision must be approved_after_review, declined, or withdrawn.' });
+  }
+
+  const now = new Date().toISOString();
+  rec.consent_status = decision;
+  rec.requires_clinical_legal_review = false;
+  rec.reviewed_by_id = user.id;
+  rec.reviewed_by_name = user.name;
+  rec.reviewed_at = now;
+  rec.review_notes = review_notes;
+  if (decision === 'withdrawn') rec.withdrawn_at = now;
+  rec.updated_at = now;
+
+  appendComplianceAudit(
+    rec.facility_id || 'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'MINOR_CONSENT_REVIEWED',
+    'info',
+    `Minor consent ${rec.minor_reference_code} set to ${decision} by ${user.name}.`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, minor_consent: rec });
+});
+
+// Patient Personal Data Export (JSON + PDF) & Self-Service Account Closure
+complianceRouter.get('/api/patient/privacy/data-export', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const targetId = (req.query.customer_id as string) || user.associated_patient_id || user.id;
+  if (user.role === 'patient' && targetId !== user.id && targetId !== user.associated_patient_id) {
+    return res.status(403).json({ error: 'Forbidden: You may only export your own personal data.' });
+  }
+  const bundle = compilePatientPersonalDataExport(user, targetId);
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'PATIENT_DATA_EXPORT_JSON',
+    'info',
+    `Patient ${user.name} exported personal data bundle (JSON).`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, export: bundle });
+});
+
+complianceRouter.get('/api/patient/privacy/data-export/pdf', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const targetId = (req.query.customer_id as string) || user.associated_patient_id || user.id;
+  if (user.role === 'patient' && targetId !== user.id && targetId !== user.associated_patient_id) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const bundle = compilePatientPersonalDataExport(user, targetId);
+  const buf = generatePatientDataExportPdfBuffer(bundle);
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'PATIENT_DATA_EXPORT_PDF',
+    'info',
+    `Patient ${user.name} downloaded personal data export PDF.`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="AfyaConnect-Personal-Data-${targetId}.pdf"`);
+  res.send(buf);
+});
+
+complianceRouter.post('/api/customer/account/delete', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  if (user.role !== 'patient' && user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only patient accounts can be closed via patient self-service.' });
+  }
+  const { confirm_closure, reason } = req.body || {};
+  if (!confirm_closure) {
+    return res.status(400).json({ error: 'Explicit confirmation (confirm_closure: true) is required to close your account.' });
+  }
+  const result = closePatientAccountWithStatutoryRetention({
+    actor: user,
+    customerId: user.associated_patient_id || user.id,
+    reason,
+    ip_address: req.ip || '127.0.0.1',
+  });
+  res.json(result);
+});
+
+// 10E. Configurable 12-Category Data Retention Matrix, Legal Holds & Deletion Certificates
+complianceRouter.get('/api/compliance/retention-rules', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden: SuperAdmin clearance required.' });
+  }
+  const db = getCollections();
+  if (!db.dataRetentionRules || db.dataRetentionRules.length === 0) {
+    db.dataRetentionRules = JSON.parse(JSON.stringify(DEFAULT_DATA_RETENTION_RULES));
+  }
+  res.json({ success: true, rules: db.dataRetentionRules });
+});
+
+complianceRouter.put('/api/compliance/retention-rules/:id', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const db = getCollections();
+  const rule = (db.dataRetentionRules || []).find((r) => r.id === req.params.id);
+  if (!rule) return res.status(404).json({ error: 'Retention rule not found.' });
+
+  const {
+    retention_period_value,
+    retention_period_unit,
+    statutory_basis,
+    legal_verification_status,
+    deletion_action,
+    backup_expiry_days,
+    auto_alert_days_before_expiry,
+  } = req.body || {};
+
+  if (retention_period_value !== undefined) rule.retention_period_value = Math.max(1, Number(retention_period_value));
+  if (retention_period_unit && ['days', 'months', 'years'].includes(retention_period_unit)) {
+    rule.retention_period_unit = retention_period_unit;
+  }
+  rule.retention_days_equivalent = convertPeriodToDays(rule.retention_period_value, rule.retention_period_unit);
+  if (statutory_basis !== undefined) rule.statutory_basis = statutory_basis;
+  if (legal_verification_status) rule.legal_verification_status = legal_verification_status;
+  if (deletion_action) rule.deletion_action = deletion_action;
+  if (backup_expiry_days !== undefined) rule.backup_expiry_days = Math.max(1, Number(backup_expiry_days));
+  if (auto_alert_days_before_expiry !== undefined) {
+    rule.auto_alert_days_before_expiry = Math.max(1, Number(auto_alert_days_before_expiry));
+  }
+  rule.updated_at = new Date().toISOString();
+  rule.updated_by = user.name;
+
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'RETENTION_RULE_UPDATED',
+    'info',
+    `Updated ${rule.category_code} to ${rule.retention_period_value} ${rule.retention_period_unit} (${rule.legal_verification_status}).`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, rule });
+});
+
+complianceRouter.get('/api/compliance/legal-holds', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  res.json({ success: true, legal_holds: db.legalHolds || [] });
+});
+
+complianceRouter.post('/api/compliance/legal-holds', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const { category_code, target_record_type, target_record_id, patient_or_facility_id, reason, authority_or_case_ref } =
+    req.body || {};
+  if (!category_code || !target_record_type || !target_record_id || !reason) {
+    return res.status(400).json({ error: 'category_code, target_record_type, target_record_id, and reason are required.' });
+  }
+  const hold = placeLegalHold({
+    category_code,
+    target_record_type,
+    target_record_id,
+    patient_or_facility_id,
+    reason,
+    authority_or_case_ref,
+    actor: user,
+  });
+  res.status(201).json({ success: true, legal_hold: hold });
+});
+
+complianceRouter.post('/api/compliance/legal-holds/:id/release', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  try {
+    const hold = releaseLegalHold({
+      holdId: req.params.id,
+      release_notes: req.body?.release_notes,
+      actor: user,
+    });
+    res.json({ success: true, legal_hold: hold });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+complianceRouter.post('/api/compliance/retention/execute-deletion', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const { category_code, target_record_type, target_record_id, subject_id, subject_name, action_taken, notes } =
+    req.body || {};
+  if (!category_code || !target_record_type || !target_record_id) {
+    return res.status(400).json({ error: 'category_code, target_record_type, and target_record_id are required.' });
+  }
+  const out = executeRecordDeletionWithCertificate({
+    category_code,
+    target_record_type,
+    target_record_id,
+    subject_id,
+    subject_name,
+    action_taken,
+    notes,
+    actor: user,
+  });
+  if (out.blocked) {
+    return res.status(out.statusCode).json({ error: out.error, blocked: true, legal_hold: out.hold });
+  }
+  res.status(201).json({ success: true, certificate: out.certificate });
+});
+
+complianceRouter.get('/api/compliance/deletion-certificates', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  res.json({ success: true, certificates: db.deletionCertificates || [] });
+});
+
+complianceRouter.get('/api/compliance/deletion-certificates/:id/pdf', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const cert = (db.deletionCertificates || []).find((c) => c.id === req.params.id);
+  if (!cert) return res.status(404).json({ error: 'Deletion certificate not found.' });
+  const buf = generateDeletionCertificatePdfBuffer(cert);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${cert.certificate_number}.pdf"`);
+  res.send(buf);
+});
+
+// 10F. Data Breach Management (24h Internal / 48h Provider / 72h ODPC)
+complianceRouter.get('/api/compliance/breaches', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  const db = getCollections();
+  if (user.role === 'superadmin') {
+    return res.json({ success: true, breaches: db.dataBreachIncidents || [] });
+  }
+  if (['admin', 'centre_owner', 'centre_admin', 'clinical_director'].includes(user.role)) {
+    const mine = (db.dataBreachIncidents || []).filter((b) =>
+      b.affected_facility_ids.includes(user.pharmacy_id)
+    );
+    return res.json({ success: true, breaches: mine });
+  }
+  return res.status(403).json({ error: 'Forbidden.' });
+});
+
+complianceRouter.post('/api/compliance/breaches', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || !['superadmin', 'admin', 'centre_owner', 'centre_admin', 'clinical_director'].includes(user.role)) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+  const {
+    title,
+    description,
+    breach_category = 'unauthorised_access',
+    severity = 'high',
+    affected_controller = 'klinik_telehealth_limited',
+    affected_facility_ids = [],
+    affected_data_categories = ['Personal Data'],
+    estimated_affected_subjects = 0,
+    includes_sensitive_health_data = false,
+    includes_minor_data = false,
+    patient_notification_required,
+    discovered_at,
+  } = req.body || {};
+
+  if (!title?.trim() || !description?.trim()) {
+    return res.status(400).json({ error: 'Breach title and description are required.' });
+  }
+  const scopedFacilities =
+    user.role === 'superadmin' ? affected_facility_ids : [user.pharmacy_id];
+
+  const inc = reportDataBreachIncident({
+    title,
+    description,
+    breach_category,
+    severity,
+    affected_controller,
+    affected_facility_ids: scopedFacilities,
+    affected_data_categories,
+    estimated_affected_subjects,
+    includes_sensitive_health_data,
+    includes_minor_data,
+    patient_notification_required,
+    discovered_at,
+    actor: user,
+  });
+  res.status(201).json({ success: true, breach: inc });
+});
+
+complianceRouter.post('/api/compliance/breaches/:id/containment', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const inc = (db.dataBreachIncidents || []).find((b) => b.id === req.params.id);
+  if (!inc) return res.status(404).json({ error: 'Breach incident not found.' });
+  const { action, next_status, remediation_summary, complete_internal_assessment } = req.body || {};
+  const now = new Date().toISOString();
+  if (action?.trim()) {
+    inc.containment_actions.push({
+      id: `cact-${Date.now()}`,
+      action: action.trim(),
+      actor_name: user.name,
+      timestamp: now,
+    });
+  }
+  if (complete_internal_assessment && !inc.internal_assessment_completed_at) {
+    inc.internal_assessment_completed_at = now;
+  }
+  if (remediation_summary !== undefined) inc.remediation_summary = remediation_summary;
+  if (next_status) inc.status = next_status;
+  inc.updated_at = now;
+
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'DATA_BREACH_CONTAINMENT_UPDATED',
+    'warning',
+    `Breach ${inc.incident_reference} updated (${inc.status}): ${action || remediation_summary || 'Assessment recorded'}.`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, breach: inc });
+});
+
+complianceRouter.post('/api/compliance/breaches/:id/notify-provider', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const inc = (db.dataBreachIncidents || []).find((b) => b.id === req.params.id);
+  if (!inc) return res.status(404).json({ error: 'Breach incident not found.' });
+  const now = new Date().toISOString();
+  inc.provider_notified_at = now;
+  inc.provider_notification_notes = req.body?.notes || '48h Processor-to-Controller notification dispatched.';
+  if (inc.status === 'detected' || inc.status === 'assessing' || inc.status === 'contained') {
+    inc.status = 'notified_provider';
+  }
+  inc.containment_actions.push({
+    id: `cact-${Date.now()}`,
+    action: `Affected Healthcare Provider Controller(s) notified: ${inc.provider_notification_notes}`,
+    actor_name: user.name,
+    timestamp: now,
+  });
+  for (const facId of inc.affected_facility_ids || []) {
+    addComplianceNotification({
+      recipient_role: 'pharmacy',
+      pharmacy_id: facId,
+      category: 'privacy_request',
+      severity: 'urgent',
+      title: `48h Breach Notice from Klinik Processor: ${inc.incident_reference}`,
+      message: `${inc.title}. ${inc.provider_notification_notes}`,
+      reference_id: inc.id,
+    });
+  }
+  inc.updated_at = now;
+  storageManager.saveImmediate();
+  res.json({ success: true, breach: inc });
+});
+
+complianceRouter.post('/api/compliance/breaches/:id/notify-odpc', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const inc = (db.dataBreachIncidents || []).find((b) => b.id === req.params.id);
+  if (!inc) return res.status(404).json({ error: 'Breach incident not found.' });
+  const now = new Date().toISOString();
+  inc.odpc_notified_at = now;
+  inc.odpc_reference_number = req.body?.odpc_reference_number || `ODPC-S43-${Date.now().toString().slice(-6)}`;
+  inc.status = 'notified_odpc';
+  inc.containment_actions.push({
+    id: `cact-${Date.now()}`,
+    action: `Section 43 ODPC notification logged (Ref: ${inc.odpc_reference_number}).`,
+    actor_name: user.name,
+    timestamp: now,
+  });
+  inc.updated_at = now;
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'DATA_BREACH_ODPC_NOTIFIED',
+    'critical',
+    `ODPC s.43 notification recorded for ${inc.incident_reference} (Ref: ${inc.odpc_reference_number}).`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, breach: inc });
+});
+
+complianceRouter.post('/api/compliance/breaches/:id/notify-patients', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const inc = (db.dataBreachIncidents || []).find((b) => b.id === req.params.id);
+  if (!inc) return res.status(404).json({ error: 'Breach incident not found.' });
+  const now = new Date().toISOString();
+  inc.patient_notified_at = now;
+  inc.patient_notification_channel = req.body?.channel || 'SMS + In-App Security Notice';
+  inc.status = 'notified_patients';
+  inc.containment_actions.push({
+    id: `cact-${Date.now()}`,
+    action: `Data subject breach advisory dispatched via ${inc.patient_notification_channel}.`,
+    actor_name: user.name,
+    timestamp: now,
+  });
+  inc.updated_at = now;
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'DATA_BREACH_PATIENTS_NOTIFIED',
+    'warning',
+    `Patient breach advisory recorded for ${inc.incident_reference} via ${inc.patient_notification_channel}.`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, breach: inc });
+});
+
+// 10G. DPIAs, Legal Reconciliation Matrix, Outstanding Decisions & Executive Exports
+complianceRouter.get('/api/compliance/dpias', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  if (!db.dpiaRecords || db.dpiaRecords.length === 0) {
+    db.dpiaRecords = JSON.parse(JSON.stringify(DEFAULT_DPIA_RECORDS));
+  }
+  res.json({ success: true, dpias: db.dpiaRecords });
+});
+
+complianceRouter.put('/api/compliance/dpias/:id', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const dpia = (db.dpiaRecords || []).find((d) => d.id === req.params.id);
+  if (!dpia) return res.status(404).json({ error: 'DPIA not found.' });
+  const now = new Date().toISOString();
+  if (req.body.status) dpia.status = req.body.status;
+  if (req.body.residual_risk_acceptable !== undefined) dpia.residual_risk_acceptable = Boolean(req.body.residual_risk_acceptable);
+  if (req.body.odpc_consultation_required !== undefined) dpia.odpc_consultation_required = Boolean(req.body.odpc_consultation_required);
+  if (Array.isArray(req.body.mitigation_measures)) dpia.mitigation_measures = req.body.mitigation_measures;
+  if (dpia.status === 'approved') {
+    dpia.approved_by_name = user.name;
+    dpia.approved_at = now;
+  }
+  dpia.updated_at = now;
+  storageManager.saveImmediate();
+  res.json({ success: true, dpia });
+});
+
+complianceRouter.get('/api/compliance/reconciliation', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  if (!db.legalReconciliationMatrix || db.legalReconciliationMatrix.length === 0) {
+    db.legalReconciliationMatrix = JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX));
+  }
+  res.json({ success: true, matrix: db.legalReconciliationMatrix });
+});
+
+complianceRouter.get('/api/compliance/decisions', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  if (!db.outstandingLegalDecisions || db.outstandingLegalDecisions.length === 0) {
+    db.outstandingLegalDecisions = JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS));
+  }
+  res.json({ success: true, decisions: db.outstandingLegalDecisions });
+});
+
+complianceRouter.put('/api/compliance/decisions/:id', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const dec = (db.outstandingLegalDecisions || []).find((d) => d.id === req.params.id);
+  if (!dec) return res.status(404).json({ error: 'Decision not found.' });
+  const now = new Date().toISOString();
+  dec.status = req.body?.status === 'approved_and_resolved' ? 'approved_and_resolved' : 'pending_superadmin_approval';
+  dec.resolution_notes = req.body?.resolution_notes || dec.resolution_notes;
+  if (dec.status === 'approved_and_resolved') {
+    dec.resolved_by_name = user.name;
+    dec.resolved_at = now;
+  }
+  dec.updated_at = now;
+  appendComplianceAudit(
+    'klinik_platform',
+    { id: user.id, name: user.name, role: user.role },
+    'LEGAL_DECISION_UPDATED',
+    'info',
+    `Legal decision ${dec.decision_code} marked ${dec.status} by ${user.name}.`,
+    req.ip || '127.0.0.1'
+  );
+  storageManager.saveImmediate();
+  res.json({ success: true, decision: dec });
+});
+
+complianceRouter.get('/api/compliance/dashboard/overview', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  res.json({ success: true, ...buildComplianceDashboardOverview() });
+});
+
+complianceRouter.get('/api/compliance/dashboard/export-pdf', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const overview = buildComplianceDashboardOverview();
+  const buf = generateComplianceSummaryPdfBuffer({
+    settings: db.complianceSettings || DEFAULT_COMPLIANCE_SETTINGS,
+    metrics: overview.metrics,
+    rules: db.dataRetentionRules || DEFAULT_DATA_RETENTION_RULES,
+    breaches: db.dataBreachIncidents || [],
+    dpias: db.dpiaRecords || DEFAULT_DPIA_RECORDS,
+    decisions: db.outstandingLegalDecisions || DEFAULT_OUTSTANDING_LEGAL_DECISIONS,
+    minorConsents: db.minorGuardianConsents || [],
+    privacyRequests: db.privacyRequests || [],
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'attachment; filename="AfyaConnect-Compliance-Summary.pdf"');
+  res.send(buf);
+});
+
+complianceRouter.get('/api/compliance/dashboard/export-excel', (req: AuthedReq, res: Response) => {
+  const user = resolveAuthenticatedUser(req);
+  if (!user || user.role !== 'superadmin') return res.status(403).json({ error: 'Forbidden.' });
+  const db = getCollections();
+  const dpas = ensureProviderDpasSynced();
+  const xml = generateComplianceExcelWorkbookXml({
+    rules: db.dataRetentionRules || DEFAULT_DATA_RETENTION_RULES,
+    dpas,
+    subProcessors: db.subProcessors || DEFAULT_SUB_PROCESSORS,
+    breaches: db.dataBreachIncidents || [],
+    decisions: db.outstandingLegalDecisions || DEFAULT_OUTSTANDING_LEGAL_DECISIONS,
+  });
+  res.setHeader('Content-Type', 'application/vnd.ms-excel');
+  res.setHeader('Content-Disposition', 'attachment; filename="AfyaConnect-Compliance-Register.xls"');
+  res.send(xml);
+});
+

@@ -116,6 +116,10 @@ import {
   reviewProviderTaxProfile,
   upsertProviderTaxProfile,
 } from './src/server/marketplace/ETIMSIntegrationService.ts';
+import {
+  acceptFacilityDpa,
+  ensureProviderDpasSynced,
+} from './src/server/compliance/ProviderDPAService.ts';
 import { nonPharmacySubscriptionRouter } from './src/server/subscription/nonPharmacySubscriptionRouter.ts';
 import {
   isNonPharmacyFacility,
@@ -2765,6 +2769,32 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
       }
     }
 
+    // Sync Provider DPA & execute if accepted during onboarding
+    let executedProviderDpa: any = null;
+    try {
+      ensureProviderDpasSynced();
+      const dpaAccepted =
+        req.body?.dpa_accepted === true ||
+        req.body?.partner_acceptance?.dpa_accepted === true ||
+        req.body?.partner_acceptance?.declarations_confirmed?.acknowledges_privacy_and_dpa === true;
+      if (dpaAccepted) {
+        executedProviderDpa = acceptFacilityDpa({
+          facilityId: newPharmacyId,
+          actor: newAdmin,
+          provider_legal_name: trimmedName,
+          provider_kra_pin: req.body?.tax_invoicing_profile?.kra_pin,
+          accepted_by_name: executedAcceptance.authorised_representative,
+          accepted_by_designation: executedAcceptance.designation,
+          electronic_signature: executedAcceptance.electronic_signature,
+          clauses_acknowledged: true,
+          ip_address: req.ip || '127.0.0.1',
+          user_agent: String(req.headers['user-agent'] || 'AfyaConnect Web Client').slice(0, 240),
+        });
+      }
+    } catch (dpaErr) {
+      console.error('[Self-Signup Provider DPA Warning]', dpaErr);
+    }
+
     logAuditEvent(
       newPharmacyId,
       newAdmin.id,
@@ -2810,6 +2840,7 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
       pharmacy: newPharmacy,
       user: newAdmin,
       partner_acceptance: executedAcceptance,
+      provider_dpa: executedProviderDpa,
       token,
       message: `Application Submitted! Pharmacy "${trimmedName}" (${pharmacyCode}) has been received and sent to AfyaConnect SuperAdmin for review & approval.`,
     });

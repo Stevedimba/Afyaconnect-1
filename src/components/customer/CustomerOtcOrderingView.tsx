@@ -26,6 +26,7 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { KlinikPaymentDetailsCard } from './KlinikPaymentDetailsCard';
+import { ContextualPrivacyNoticeCard } from './ContextualPrivacyNoticeCard';
 
 interface CustomerOtcOrderingViewProps {
   customer: CustomerProfile | null;
@@ -340,6 +341,12 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
           </select>
         </div>
       </div>
+
+      <ContextualPrivacyNoticeCard
+        touchpoint="first_purchase"
+        facilityId={activePharmacy?.id}
+        facilityName={activePharmacy?.name}
+      />
 
       {orderSuccess && (
         <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-4 animate-in fade-in">

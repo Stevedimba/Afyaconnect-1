@@ -38,6 +38,8 @@ import {
 import { centreRbacEngine, isProfessionalCentreFacility } from './rbac/CentreRbacEngine.ts';
 import { isCentreStaffRole } from '../data/defaultCentreRbac.ts';
 import { FinancialLedgerService } from './marketplace/FinancialLedgerService.ts';
+import { assertFacilityHasActiveDPA } from './compliance/ProviderDPAService.ts';
+import { calculateAgeYears } from './compliance/PatientPrivacyService.ts';
 
 interface AuthedReq extends Request {
   user?: UserSession;
@@ -863,6 +865,14 @@ financeRouter.post('/api/finance/facility/:facilityId/withdrawals', (req: Authed
   if (!isFacilityAdmin(user, facilityId, 'CREATE')) {
     return res.status(403).json({ error: 'Forbidden: Cross-facility withdrawal denied.' });
   }
+  const dpaGate = assertFacilityHasActiveDPA(facilityId);
+  if (!dpaGate.allowed) {
+    return res.status(403).json({
+      error: dpaGate.error,
+      code: 'PROVIDER_DPA_REQUIRED',
+      dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+    });
+  }
   const { destination_id, requested_amount_kes } = req.body || {};
   try {
     const wr = submitWithdrawalRequest({
@@ -1047,10 +1057,31 @@ financeRouter.get('/api/finance/corporate-portal/overview', (req: AuthedReq, res
     });
   }
 
-  const members = (db.corporateMembers || []).filter((m) => m.corporate_client_id === selectedClient.id);
-  const transactions = (db.corporateTransactions || []).filter(
+  const rawMembers = (db.corporateMembers || []).filter((m) => m.corporate_client_id === selectedClient.id);
+  const fullDb = storageManager.getState();
+  const minorMemberIds = new Set<string>(
+    (fullDb.minorGuardianConsents || []).map((mc) => mc.minor_customer_id || '').filter(Boolean)
+  );
+  (fullDb.customerProfiles || []).forEach((p) => {
+    const age = calculateAgeYears(p.dob);
+    if (age !== null && age < 18) minorMemberIds.add(p.id);
+  });
+  (fullDb.customerDependants || []).forEach((d) => {
+    const age = calculateAgeYears(d.dob);
+    if (age !== null && age < 18) minorMemberIds.add(d.id);
+  });
+
+  // Strict privacy isolation: never expose identifiable minor or clinical notes/diagnoses to corporate employers
+  const members = rawMembers.filter((m) => !minorMemberIds.has(m.id) && !minorMemberIds.has((m as any).customer_id || ''));
+  const rawTransactions = (db.corporateTransactions || []).filter(
     (t) => t.corporate_client_id === selectedClient.id
   );
+  const transactions = rawTransactions
+    .filter((t) => !minorMemberIds.has(t.corporate_member_id || '') && !minorMemberIds.has((t as any).patient_id || '') && !minorMemberIds.has((t as any).customer_id || ''))
+    .map((t) => {
+      const { clinical_notes, diagnosis, prescription_details, ...safeTx } = t as any;
+      return safeTx;
+    });
   const invoices = (db.corporateInvoices || []).filter(
     (i) => i.corporate_client_id === selectedClient.id
   );
@@ -1077,6 +1108,7 @@ financeRouter.get('/api/finance/corporate-portal/overview', (req: AuthedReq, res
     invoices,
     payments,
     services_used_breakdown: Object.values(byCategory),
+    privacy_isolation_applied: true,
     summary: {
       credit_limit_kes: selectedClient.credit_limit_kes,
       outstanding_amount_kes: selectedClient.current_balance_kes,
