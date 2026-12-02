@@ -105,11 +105,13 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
           description: `Documented clinical allergy (${p.allergies.join(", ")}). Requires verification before dispensing.`,
           drug_or_vital: p.allergies.join(", "),
           action_required: "Review allergy profile against prescribed regimen.",
-          adherence_rate: p.adherence_score || p.adherence_rate || 88,
+          adherence_rate: p.adherence_score ?? p.adherence_rate ?? 0,
           status: "pending",
         });
       } else if (p.vitals && p.vitals.length > 0 && idx % 2 === 0) {
         const v = p.vitals[0];
+        const bpStr = v.systolic_bp && v.diastolic_bp ? `BP ${v.systolic_bp}/${v.diastolic_bp} mmHg` : 'Vital reading recorded';
+        const pulseStr = v.pulse_bpm ? `, Pulse ${v.pulse_bpm} bpm` : '';
         items.push({
           id: `queue-vital-${p.id}`,
           category: "high_priority",
@@ -119,11 +121,11 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
           patient_number: p.patient_number || `PT-${p.id.slice(-4)}`,
           phone: p.phone,
           condition: (p.chronic_conditions || []).map((c: any) => typeof c === 'string' ? c : c?.condition_name || '').join(" & ") || "Vitals Monitoring",
-          title: `Abnormal vital recorded: BP ${v.systolic_bp || 140}/${v.diastolic_bp || 90} mmHg`,
-          description: `Resting blood pressure ${v.systolic_bp || 140}/${v.diastolic_bp || 90} mmHg, Pulse ${v.pulse_bpm || 72} bpm.`,
-          drug_or_vital: `BP ${v.systolic_bp || 140}/${v.diastolic_bp || 90} mmHg`,
+          title: `Vital reading flagged: ${bpStr}`,
+          description: `${bpStr}${pulseStr}.`,
+          drug_or_vital: bpStr,
           action_required: "Review vitals trajectory & assess treatment responsiveness.",
-          adherence_rate: p.adherence_score || p.adherence_rate || 84,
+          adherence_rate: p.adherence_score ?? p.adherence_rate ?? 0,
           status: "pending",
         });
       } else {
@@ -140,7 +142,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
           description: `Regular chronic refill cycle for ${p.name}.`,
           drug_or_vital: "Prescription Regimen",
           action_required: "Review therapy adherence & authorize refill dispatch.",
-          adherence_rate: p.adherence_score || p.adherence_rate || 92,
+          adherence_rate: p.adherence_score ?? p.adherence_rate ?? 0,
           status: "pending",
         });
       }
@@ -149,7 +151,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
     setQueueItems(items.slice(0, 12));
   }, [patients]);
 
-  // Dynamically derive At-Risk Patients from real patients
+  // Dynamically derive At-Risk Patients and Population Cohorts from real patients
   const atRiskPatientsList = React.useMemo(() => {
     if (!patients || patients.length === 0) return [];
     return patients
@@ -161,10 +163,37 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
         patient_number: p.patient_number || `AFYA-PT-${p.id.slice(-4)}`,
         condition: (p.chronic_conditions || []).map((c: any) => typeof c === 'string' ? c : c?.condition_name || '').join(" & ") || "Chronic Therapy",
         risk_reason: (p.risk_factors || []).join("; ") || `${p.risk_level?.toUpperCase() || "HIGH"} clinical risk assessment`,
-        adherence: p.adherence_score || p.adherence_rate || 72,
-        vitals_alert: p.vitals?.[0] ? `BP ${p.vitals[0].systolic_bp || 120}/${p.vitals[0].diastolic_bp || 80} mmHg` : "Monitoring active",
+        adherence: p.adherence_score ?? p.adherence_rate ?? 0,
+        vitals_alert: p.vitals?.[0]?.systolic_bp && p.vitals?.[0]?.diastolic_bp
+          ? `BP ${p.vitals[0].systolic_bp}/${p.vitals[0].diastolic_bp} mmHg`
+          : "Monitoring active",
         last_refill: "Tracked in care cycle",
       }));
+  }, [patients]);
+
+  const cohortStats = React.useMemo(() => {
+    const computeGroup = (matcher: (name: string) => boolean) => {
+      const matched = patients.filter((p) =>
+        (p.chronic_conditions || []).some((c: any) => matcher((typeof c === 'string' ? c : c?.condition_name || '').toLowerCase()))
+      );
+      const count = matched.length;
+      const adherenceValues = matched
+        .map((p) => p.adherence_score ?? p.adherence_rate)
+        .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+      const meanAdherence = adherenceValues.length > 0
+        ? Math.round(adherenceValues.reduce((s, v) => s + v, 0) / adherenceValues.length)
+        : 0;
+      const wellControlled = matched.filter((p) => (p.adherence_score ?? p.adherence_rate ?? 0) >= 80).length;
+      const reviewing = count - wellControlled;
+      return { count, meanAdherence, wellControlled, reviewing };
+    };
+    const htn = computeGroup((n) => n.includes('hyper'));
+    const dm = computeGroup((n) => n.includes('diab'));
+    const asthma = computeGroup((n) => n.includes('asthma') || n.includes('copd'));
+    const other = computeGroup(
+      (n) => !n.includes('hyper') && !n.includes('diab') && !n.includes('asthma') && !n.includes('copd')
+    );
+    return { htn, dm, asthma, other };
   }, [patients]);
 
   // Dynamic Time-of-Day Greeting
@@ -928,13 +957,12 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer self-start sm:self-auto"
           >
             <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-            <span>At-risk patients: 9</span>
+            <span>At-risk patients: {atRiskPatientsList.length}</span>
           </button>
         </div>
 
         {/* Population Breakdown Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {/* Hypertension 48 */}
           <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">Hypertension</span>
@@ -942,23 +970,24 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-bold font-mono tabular-nums text-slate-900">
-                48
+                {cohortStats.htn.count}
               </span>
               <span className="text-[11px] text-slate-500 font-medium">Patients</span>
             </div>
             <div className="space-y-1 pt-1 border-t border-slate-200/60">
               <div className="flex justify-between text-[11px] text-slate-600">
                 <span>Mean PDC Adherence</span>
-                <span className="font-mono font-semibold text-emerald-700">84%</span>
+                <span className="font-mono font-semibold text-emerald-700">{cohortStats.htn.meanAdherence}%</span>
               </div>
               <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-emerald-500 h-full rounded-full" style={{ width: '84%' }} />
+                <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${cohortStats.htn.meanAdherence}%` }} />
               </div>
-              <div className="text-[10px] text-slate-400">40 well-controlled · 8 reviewing</div>
+              <div className="text-[10px] text-slate-400">
+                {cohortStats.htn.wellControlled} well-controlled · {cohortStats.htn.reviewing} reviewing
+              </div>
             </div>
           </div>
 
-          {/* Diabetes 32 */}
           <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">Diabetes</span>
@@ -966,23 +995,24 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-bold font-mono tabular-nums text-slate-900">
-                32
+                {cohortStats.dm.count}
               </span>
               <span className="text-[11px] text-slate-500 font-medium">Patients</span>
             </div>
             <div className="space-y-1 pt-1 border-t border-slate-200/60">
               <div className="flex justify-between text-[11px] text-slate-600">
                 <span>Mean PDC Adherence</span>
-                <span className="font-mono font-semibold text-emerald-700">79%</span>
+                <span className="font-mono font-semibold text-emerald-700">{cohortStats.dm.meanAdherence}%</span>
               </div>
               <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-emerald-500 h-full rounded-full" style={{ width: '79%' }} />
+                <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${cohortStats.dm.meanAdherence}%` }} />
               </div>
-              <div className="text-[10px] text-slate-400">25 well-controlled · 7 reviewing</div>
+              <div className="text-[10px] text-slate-400">
+                {cohortStats.dm.wellControlled} well-controlled · {cohortStats.dm.reviewing} reviewing
+              </div>
             </div>
           </div>
 
-          {/* Asthma 14 */}
           <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">Asthma</span>
@@ -990,23 +1020,24 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-bold font-mono tabular-nums text-slate-900">
-                14
+                {cohortStats.asthma.count}
               </span>
               <span className="text-[11px] text-slate-500 font-medium">Patients</span>
             </div>
             <div className="space-y-1 pt-1 border-t border-slate-200/60">
               <div className="flex justify-between text-[11px] text-slate-600">
                 <span>Mean PDC Adherence</span>
-                <span className="font-mono font-semibold text-emerald-700">88%</span>
+                <span className="font-mono font-semibold text-emerald-700">{cohortStats.asthma.meanAdherence}%</span>
               </div>
               <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-emerald-500 h-full rounded-full" style={{ width: '88%' }} />
+                <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${cohortStats.asthma.meanAdherence}%` }} />
               </div>
-              <div className="text-[10px] text-slate-400">11 well-controlled · 3 reviewing</div>
+              <div className="text-[10px] text-slate-400">
+                {cohortStats.asthma.wellControlled} well-controlled · {cohortStats.asthma.reviewing} reviewing
+              </div>
             </div>
           </div>
 
-          {/* Other 21 */}
           <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700">Other</span>
@@ -1014,24 +1045,26 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl font-bold font-mono tabular-nums text-slate-900">
-                21
+                {cohortStats.other.count}
               </span>
               <span className="text-[11px] text-slate-500 font-medium">Patients</span>
             </div>
             <div className="space-y-1 pt-1 border-t border-slate-200/60">
               <div className="flex justify-between text-[11px] text-slate-600">
                 <span>Mean PDC Adherence</span>
-                <span className="font-mono font-semibold text-emerald-700">81%</span>
+                <span className="font-mono font-semibold text-emerald-700">{cohortStats.other.meanAdherence}%</span>
               </div>
               <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-emerald-500 h-full rounded-full" style={{ width: '81%' }} />
+                <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${cohortStats.other.meanAdherence}%` }} />
               </div>
-              <div className="text-[10px] text-slate-400">Dyslipidemia, CKD & Thyroid</div>
+              <div className="text-[10px] text-slate-400">
+                {cohortStats.other.wellControlled} well-controlled · {cohortStats.other.reviewing} reviewing
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Highlighted Banner for At-risk patients: 9 */}
+        {/* Highlighted Banner for At-risk patients */}
         <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="w-8 h-8 rounded-lg bg-rose-100 flex items-center justify-center shrink-0 mt-0.5">
@@ -1040,10 +1073,10 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-sm font-bold text-rose-950">
-                  At-risk patients: 9 flagged for immediate intervention
+                  At-risk patients: {atRiskPatientsList.length} flagged for immediate intervention
                 </h4>
                 <span className="text-[10px] font-mono font-bold bg-rose-200 text-rose-900 px-1.5 py-0.5 rounded">
-                  PDC &lt; 75% or Uncontrolled Vitals
+                  PDC &lt; 80% or High Clinical Risk
                 </span>
               </div>
               <p className="text-xs text-rose-800/90 mt-0.5">
@@ -1055,12 +1088,12 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             onClick={() => setSelectedAtRiskModal(true)}
             className="px-3.5 py-2 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
           >
-            Review 9 At-Risk Cases ➔
+            Review {atRiskPatientsList.length} At-Risk Cases ➔
           </button>
         </div>
       </div>
 
-      {/* MODAL 1: AT-RISK PATIENT ROSTER (9 PATIENTS) */}
+      {/* MODAL 1: AT-RISK PATIENT ROSTER */}
       {selectedAtRiskModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
@@ -1068,10 +1101,10 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-rose-400" />
-                  <h3 className="text-base font-bold">At-Risk Patient Roster (9 Active Patients)</h3>
+                  <h3 className="text-base font-bold">At-Risk Patient Roster ({atRiskPatientsList.length} Active Patients)</h3>
                 </div>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Patients identified with adherence &lt; 75% PDC, severe contraindications, or critical vital thresholds
+                  Patients identified with adherence &lt; 80% PDC, severe contraindications, or critical vital thresholds
                 </p>
               </div>
               <button
@@ -1083,47 +1116,53 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
             </div>
 
             <div className="p-6 overflow-y-auto space-y-3">
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
-                {atRiskPatientsList.map((pt) => (
-                  <div key={pt.id} className="p-3.5 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900">{pt.name}</span>
-                        <span className="text-[10px] font-mono text-slate-500">{pt.patient_number}</span>
-                        <span aria-hidden="true" className="text-slate-300">·</span>
-                        <span className="text-xs text-slate-600">{pt.condition}</span>
+              {atRiskPatientsList.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 border border-slate-200 rounded-xl">
+                  No patients currently flagged as high clinical risk.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
+                  {atRiskPatientsList.map((pt) => (
+                    <div key={pt.id} className="p-3.5 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-slate-900">{pt.name}</span>
+                          <span className="text-[10px] font-mono text-slate-500">{pt.patient_number}</span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className="text-xs text-slate-600">{pt.condition}</span>
+                        </div>
+                        <div className="text-xs text-rose-700 font-medium flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span>{pt.risk_reason}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex items-center gap-3">
+                          <span>Vital Alert: <strong>{pt.vitals_alert}</strong></span>
+                          <span>Status: <strong>{pt.last_refill}</strong></span>
+                        </div>
                       </div>
-                      <div className="text-xs text-rose-700 font-medium flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                        <span>{pt.risk_reason}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 flex items-center gap-3">
-                        <span>Vital Alert: <strong>{pt.vitals_alert}</strong></span>
-                        <span>Status: <strong>{pt.last_refill}</strong></span>
-                      </div>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded border text-rose-700 bg-rose-50 border-rose-200">
-                        {pt.adherence}% PDC
-                      </span>
-                      <button
-                        onClick={() => {
-                          setSelectedAtRiskModal(false);
-                          onSelectPatient(pt.patient_id);
-                        }}
-                        className="px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        Patient 360 ➔
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-mono font-bold px-2 py-0.5 rounded border text-rose-700 bg-rose-50 border-rose-200">
+                          {pt.adherence}% PDC
+                        </span>
+                        <button
+                          onClick={() => {
+                            setSelectedAtRiskModal(false);
+                            onSelectPatient(pt.patient_id);
+                          }}
+                          className="px-3 py-1.5 text-xs font-semibold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Patient 360 ➔
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs text-slate-500">
-              <span>9 patients requiring clinical reconciliation</span>
+              <span>{atRiskPatientsList.length} patients requiring clinical reconciliation</span>
               <button
                 onClick={() => setSelectedAtRiskModal(false)}
                 className="px-4 py-2 font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
@@ -1183,17 +1222,15 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               {modalActionType === 'interaction' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-purple-50 text-purple-900 border border-purple-200 rounded-lg">
-                    <p className="font-semibold mb-1">CDSS Cytochrome P450 Interaction Detected</p>
-                    <p className="text-[11px]">
-                      Co-administration of Co-Diovan (Valsartan/HCTZ) with Atorvastatin 20mg. Recommend timing statin administration at bedtime and monitoring baseline hepatic & lipid panel at 30 days.
-                    </p>
+                    <p className="font-semibold mb-1">Clinical Safety Check</p>
+                    <p className="text-[11px]">{activeModalItem.description}</p>
                   </div>
                   <label className="block text-slate-600 font-medium text-[11px]">
                     Pharmacist Clinical Intervention Note:
                   </label>
                   <textarea
                     rows={2}
-                    defaultValue="Patient counseled regarding bedtime administration of Atorvastatin to minimize orthostatic hypotension risk. Adherence confirmed; hepatic baseline scheduled."
+                    placeholder="Document clinical assessment and patient counseling note..."
                     className="w-full p-2 border border-slate-200 rounded-lg text-xs bg-white"
                   />
                 </div>
@@ -1203,20 +1240,8 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               {modalActionType === 'vital' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-rose-50 text-rose-900 border border-rose-200 rounded-lg">
-                    <p className="font-semibold mb-1">Abnormal Vital Sign Alert: SpO2 91%</p>
-                    <p className="text-[11px]">
-                      Patient logged oxygen saturation of 91% with resting heart rate of 104 bpm. Asthma exacerbation protocol active.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                      <span className="text-slate-500">Current SpO2</span>
-                      <p className="text-sm font-bold text-rose-600 font-mono">91%</p>
-                    </div>
-                    <div className="bg-slate-50 p-2 rounded border border-slate-200">
-                      <span className="text-slate-500">Baseline Target</span>
-                      <p className="text-sm font-bold text-slate-900 font-mono">≥ 95%</p>
-                    </div>
+                    <p className="font-semibold mb-1">{activeModalItem.title}</p>
+                    <p className="text-[11px]">{activeModalItem.description}</p>
                   </div>
                 </div>
               )}
@@ -1225,13 +1250,11 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               {modalActionType === 'allergy' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-rose-50 text-rose-900 border border-rose-200 rounded-lg">
-                    <p className="font-semibold mb-1">Severe Beta-Lactam Anaphylaxis Contraindication</p>
-                    <p className="text-[11px]">
-                      Patient has documented acute allergy to Penicillin V / Amoxicillin. Prescribed Amoxicillin-Clavulanate is blocked from automated dispensing.
-                    </p>
+                    <p className="font-semibold mb-1">{activeModalItem.title}</p>
+                    <p className="text-[11px]">{activeModalItem.description}</p>
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    Recommended action: Reject order, alert Dr. Kibet, and substitute with Azithromycin 500mg or Ciprofloxacin 500mg per clinical guidelines.
+                    {activeModalItem.action_required}
                   </div>
                 </div>
               )}
@@ -1240,9 +1263,9 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               {modalActionType === 'call' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg">
-                    <p className="font-semibold mb-1">RP Digital Telehealth Gateway Click-to-Call</p>
+                    <p className="font-semibold mb-1">Telehealth Outbound Call</p>
                     <p className="text-[11px]">
-                      Bridging secure VoIP call from AfyaCare DID (+254 20 790 0000) to {activeModalItem.patient_name} ({activeModalItem.phone}). Call recording & clinical transcript will be logged in patient record.
+                      Initiating call to {activeModalItem.patient_name} ({activeModalItem.phone}). Call outcomes will be logged to the patient record.
                     </p>
                   </div>
                 </div>
@@ -1252,9 +1275,9 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               {modalActionType === 'message' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-blue-50 text-blue-900 border border-blue-200 rounded-lg">
-                    <p className="font-semibold mb-1">Automated WhatsApp Follow-up Dispatch</p>
+                    <p className="font-semibold mb-1">Patient Refill Notification</p>
                     <p className="text-[11px]">
-                      Template: "Habari {activeModalItem.patient_name}, this is Pharm. Faith from AfyaCare Chemist following up on your chronic refill. Kindly reply 1 to confirm delivery or 2 to speak with the pharmacist."
+                      Sending refill follow-up notification from {currentUser?.name || 'Clinical Pharmacist'} to {activeModalItem.patient_name}.
                     </p>
                   </div>
                 </div>
@@ -1264,9 +1287,9 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
               {modalActionType === 'dispense' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg">
-                    <p className="font-semibold mb-1">First-Expiry First-Out (FEFO) Batch Allocation</p>
+                    <p className="font-semibold mb-1">FEFO Batch Allocation</p>
                     <p className="text-[11px]">
-                      Batch BATCH-2026-09 allocated. Expiry: Dec 2027. Stock levels will decrement upon pharmacist confirmation.
+                      Open Patient 360 to allocate inventory batch and complete controlled dispensing for {activeModalItem.patient_name}.
                     </p>
                   </div>
                 </div>

@@ -262,6 +262,7 @@ import {
   StockNotificationThresholds,
   HealthScoreDimensionWeights,
 } from '../types';
+import type { PurchaseOrder, PurchaseOrderStatus } from '../types/purchaseOrder';
 
 export type BotDefenseMode = 'standard' | 'strict' | 'under_attack';
 
@@ -355,16 +356,14 @@ function buildAuthApiError(res: Response, err: any): Error {
 }
 
 const DEFAULT_SESSION: UserSession = {
-  id: 'user-superadmin-prod',
-  pharmacy_id: 'klinik_platform',
-  name: 'Platform SuperAdmin',
-  email: 'superadmin@afyaconnect.co.ke',
-  role: 'superadmin',
-  phone: '+254 700 000 000',
-  status: 'active',
-  mfa_enabled: true,
-  avatar_url: '/src/assets/images/afyacare_brand_mark_1790238513603.jpg',
-  employee_id: 'AFYA-HQ-001',
+  id: '',
+  pharmacy_id: '',
+  name: '',
+  email: '',
+  role: 'guest' as Role,
+  phone: '',
+  status: 'deactivated',
+  mfa_enabled: false,
 };
 
 let hasActiveSession = false;
@@ -372,10 +371,13 @@ let hasActiveSession = false;
 const getStoredSession = (): UserSession => {
   if (typeof window === 'undefined') return DEFAULT_SESSION;
   try {
-    const raw = sessionStorage.getItem('afyaconnect_session') || localStorage.getItem('afyaconnect_session');
+    // Purge any legacy localStorage session copies
+    localStorage.removeItem('afyaconnect_session');
+    localStorage.removeItem('afyaconnect_auth_token');
+    const raw = sessionStorage.getItem('afyaconnect_session');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.id && parsed.role) {
+      if (parsed && parsed.id && parsed.role && parsed.role !== 'guest') {
         hasActiveSession = true;
         return parsed;
       }
@@ -390,7 +392,7 @@ const getStoredSession = (): UserSession => {
 let currentSession: UserSession = getStoredSession();
 let currentAuthToken: string | null =
   typeof window !== 'undefined'
-    ? sessionStorage.getItem('afyaconnect_auth_token') || localStorage.getItem('afyaconnect_auth_token')
+    ? sessionStorage.getItem('afyaconnect_auth_token')
     : null;
 
 export const getSession = (): UserSession => currentSession;
@@ -399,7 +401,7 @@ export const getAuthToken = (): string | null => currentAuthToken;
 
 export const setSession = (user: UserSession, rememberMe?: boolean, token?: string) => {
   currentSession = user;
-  hasActiveSession = Boolean(user && user.id && user.role);
+  hasActiveSession = Boolean(user && user.id && user.role && user.role !== ('guest' as Role));
   if (token !== undefined) {
     currentAuthToken = token || null;
   }
@@ -410,20 +412,13 @@ export const setSession = (user: UserSession, rememberMe?: boolean, token?: stri
       } else if (rememberMe === true) {
         sessionStorage.removeItem('afyaconnect_ephemeral_only');
       }
-      const isEphemeralOnly = sessionStorage.getItem('afyaconnect_ephemeral_only') === '1';
       sessionStorage.setItem('afyaconnect_session', JSON.stringify(user));
       if (currentAuthToken) {
         sessionStorage.setItem('afyaconnect_auth_token', currentAuthToken);
       }
-      if (isEphemeralOnly) {
-        localStorage.removeItem('afyaconnect_session');
-        localStorage.removeItem('afyaconnect_auth_token');
-      } else {
-        localStorage.setItem('afyaconnect_session', JSON.stringify(user));
-        if (currentAuthToken) {
-          localStorage.setItem('afyaconnect_auth_token', currentAuthToken);
-        }
-      }
+      // Never persist auth/clinical sessions in localStorage
+      localStorage.removeItem('afyaconnect_session');
+      localStorage.removeItem('afyaconnect_auth_token');
     } catch (e) {
       console.warn('[AfyaConnect Auth] Could not persist session to browser storage:', e);
     }
@@ -1261,14 +1256,14 @@ export const api = {
     return res.json();
   },
 
-  async sendPatientMessage(payload: { patient_id: string; channel: string; template_id?: string; message?: string }): Promise<any> {
+  async sendPatientMessage(payload: { patient_id: string; recipient?: string; channel: string; template_id?: string; message?: string }): Promise<any> {
     const res = await fetch('/api/communications/sms', {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({
         patient_id: payload.patient_id,
-        recipient: '+254 712 345 678',
-        message: payload.message || 'AfyaCare: Your prescription refill is scheduled. Please confirm pickup.',
+        recipient: payload.recipient || '',
+        message: payload.message || '',
       }),
     });
     if (!res.ok) throw new Error(await res.text());
@@ -2610,14 +2605,8 @@ export const api = {
     return res.json();
   },
 
-  async setDemoModePlan(pharmacyId: string, demo_plan: SubscriptionTier | null): Promise<any> {
-    const res = await fetch(`/api/subscription/pharmacy/${pharmacyId}/demo-plan`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ demo_plan }),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+  async setDemoModePlan(_pharmacyId: string, _demo_plan: SubscriptionTier | null): Promise<any> {
+    throw new Error('Demo subscription plan overrides are disabled in production.');
   },
 
   async checkFeatureEntitlement(feature: FeatureId): Promise<{
@@ -2707,14 +2696,8 @@ export const api = {
     return res.json();
   },
 
-  async switchEnvironment(target_environment: 'production' | 'demonstration'): Promise<any> {
-    const res = await fetch('/api/environment/switch', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ target_environment }),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+  async switchEnvironment(_target_environment: 'production' | 'demonstration'): Promise<any> {
+    throw new Error('Environment switching is disabled in production.');
   },
 
   async createBackup(reason?: string): Promise<{ success: boolean; backup: any }> {
@@ -2734,17 +2717,58 @@ export const api = {
   },
 
   async resetDemoData(): Promise<{ success: boolean; message: string }> {
-    const res = await fetch('/api/environment/reset-demo', {
-      method: 'POST',
-      headers: getHeaders(),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+    throw new Error('Demonstration data resets are disabled in production.');
   },
 
   async getEnvHealth(): Promise<{ success: boolean; report: any }> {
     const res = await fetch('/api/system/env-health', { headers: getHeaders() });
     if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getSupabaseHealth(): Promise<{ success: boolean; [key: string]: any }> {
+    const res = await fetch('/api/system/supabase-health', { headers: getHeaders() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+
+  async getPurchaseOrders(pharmacyId?: string): Promise<PurchaseOrder[]> {
+    const q = pharmacyId ? `?pharmacy_id=${encodeURIComponent(pharmacyId)}` : '';
+    const res = await fetch(`/api/purchase-orders${q}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async createPurchaseOrder(payload: Partial<PurchaseOrder>): Promise<PurchaseOrder> {
+    const res = await fetch('/api/purchase-orders', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async updatePurchaseOrderStatus(
+    id: string,
+    status: PurchaseOrderStatus,
+    grn_number?: string
+  ): Promise<PurchaseOrder> {
+    const res = await fetch(`/api/purchase-orders/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify({ status, grn_number }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
     return res.json();
   },
 

@@ -107,13 +107,17 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
   const loadPrivacyData = async () => {
     try {
       const [c, p] = await Promise.all([
-        api.getMyConsents().catch(() => []),
-        api.getMyPrivacyRequests().catch(() => []),
+        api.getMyConsents(),
+        api.getMyPrivacyRequests(),
       ]);
       setConsents(c);
       setPrivacyRequests(p);
     } catch (err) {
       console.error('Failed to load privacy records:', err);
+      setFeedback({
+        type: 'error',
+        message: 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+      });
     }
   };
 

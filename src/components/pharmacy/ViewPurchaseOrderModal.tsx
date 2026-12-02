@@ -39,6 +39,7 @@ export const ViewPurchaseOrderModal: React.FC<ViewPurchaseOrderModalProps> = ({
 }) => {
   const [isReceiving, setIsReceiving] = useState(false);
   const [receiveSuccess, setReceiveSuccess] = useState<string | null>(null);
+  const [receiveError, setReceiveError] = useState<string | null>(null);
 
   if (!isOpen || !order) return null;
 
@@ -48,24 +49,21 @@ export const ViewPurchaseOrderModal: React.FC<ViewPurchaseOrderModalProps> = ({
 
   const handleReceiveStock = async () => {
     setIsReceiving(true);
+    setReceiveError(null);
+    setReceiveSuccess(null);
     try {
-      // If items have inventory_id, restock them
       for (const item of order.items) {
         if (item.inventory_id) {
-          try {
-            await api.restockInventory(item.inventory_id, item.quantity);
-          } catch (e) {
-            console.warn('Could not restock item:', item.item_name, e);
-          }
+          await api.restockInventory(item.inventory_id, item.quantity);
         }
       }
       if (onUpdateStatus) {
-        onUpdateStatus(order.id, 'Delivered');
+        await Promise.resolve(onUpdateStatus(order.id, 'Delivered'));
       }
-      setReceiveSuccess(`Goods Received Note (GRN-2026-${Math.floor(100 + Math.random() * 900)}) generated. Stock updated.`);
+      setReceiveSuccess(`Goods Received Note logged and delivery confirmed for ${order.po_number}.`);
       if (onStockRestocked) onStockRestocked();
     } catch (err: any) {
-      console.error(err);
+      setReceiveError(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setIsReceiving(false);
     }
@@ -122,6 +120,13 @@ export const ViewPurchaseOrderModal: React.FC<ViewPurchaseOrderModalProps> = ({
 
         {/* Printable PO Document Sheet */}
         <div className="p-6 sm:p-8 overflow-y-auto space-y-6 flex-1 text-slate-800 text-xs bg-white print:p-4">
+          {receiveError && (
+            <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl flex items-center gap-2 text-rose-900 font-semibold print:hidden">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{receiveError}</span>
+            </div>
+          )}
+
           {receiveSuccess && (
             <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center gap-2 text-emerald-900 font-semibold print:hidden">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -134,22 +139,22 @@ export const ViewPurchaseOrderModal: React.FC<ViewPurchaseOrderModalProps> = ({
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-black text-sm">
-                  A
+                  {(activePharmacy?.name || 'A').charAt(0).toUpperCase()}
                 </div>
                 <h1 className="text-lg font-black text-slate-900 tracking-tight">
-                  {activePharmacy?.name || 'Tibu Pharmacy'}
+                  {activePharmacy?.name || 'Registered Pharmacy'}
                 </h1>
               </div>
               <div className="text-[11px] text-slate-600 space-y-0.5 font-medium">
                 <div>Licensed Community Dispensary &amp; Chemist</div>
-                <div>PPB License: {activePharmacy?.registration_number || 'PPB/PREM/2026/0891'}</div>
+                <div>PPB License: {activePharmacy?.registration_number || 'Not specified'}</div>
                 <div>
-                  Superintendent: {activePharmacy?.superintendent_name || 'Dr. Sarah Muthoni Mwangi (PS/7810/2026)'}
+                  Superintendent: {activePharmacy?.superintendent_name || 'Not specified'}
                 </div>
                 <div>
-                  {activePharmacy?.address || 'Mpaka Plaza, 1st Floor, Mpaka Road, Westlands, Nairobi'}
+                  {activePharmacy?.address || 'Address not specified'}
                 </div>
-                <div>Tel: {activePharmacy?.phone || '+254 712 345 678'} · {activePharmacy?.email || 'orders@tibupharmacy.co.ke'}</div>
+                <div>Tel: {activePharmacy?.phone || 'Not specified'} · {activePharmacy?.email || 'Not specified'}</div>
               </div>
             </div>
 
@@ -199,7 +204,7 @@ export const ViewPurchaseOrderModal: React.FC<ViewPurchaseOrderModalProps> = ({
               </span>
               <div className="font-bold text-sm text-slate-900">{order.destination_branch}</div>
               <div className="text-[11px] text-slate-600 space-y-0.5 mt-1 font-medium">
-                <div>Pharmacy Depot: {activePharmacy?.name || 'Tibu Pharmacy Main Store'}</div>
+                <div>Pharmacy Depot: {activePharmacy?.name || 'Main Dispensary'}</div>
                 <div>Expected By: <strong>{order.expected_delivery_date}</strong></div>
                 <div>Lead Time: {order.supplier_lead_time || '24–48 hours'}</div>
                 <div>Requested By: {order.requested_by_name} ({order.requested_by_role})</div>
@@ -297,7 +302,7 @@ export const ViewPurchaseOrderModal: React.FC<ViewPurchaseOrderModalProps> = ({
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                     <span>Received &amp; Stocked</span>
                   </div>
-                  <div className="text-slate-500 font-mono">{order.grn_number || 'GRN-2026-441'}</div>
+                  <div className="text-slate-500 font-mono">{order.grn_number || 'Recorded'}</div>
                   <div className="text-slate-400 text-[9px]">{order.received_at || 'Confirmed'}</div>
                 </div>
               ) : (

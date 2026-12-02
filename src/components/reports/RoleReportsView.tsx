@@ -25,7 +25,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
-import { Role, PatientRecord, PharmacyTenant, VitalSign } from '../../types';
+import { Role, PatientRecord, PharmacyTenant, VitalSign, DeliveryTask } from '../../types';
 import { api } from '../../services/api';
 
 interface RoleReportsViewProps {
@@ -49,17 +49,43 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [pharmaciesList, setPharmaciesList] = useState<PharmacyTenant[]>([]);
+  const [deliveryTasks, setDeliveryTasks] = useState<DeliveryTask[]>([]);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const loadRoleReportData = async () => {
+    setReportError(null);
+    try {
+      if (role === 'superadmin') {
+        const list = await api.getPharmacies();
+        setPharmaciesList(list);
+      } else if (role === 'assistant') {
+        const tasks = await api.getDeliveryTasks();
+        setDeliveryTasks(Array.isArray(tasks) ? tasks : []);
+      }
+    } catch (err) {
+      console.error('Failed to load role report data:', err);
+      setReportError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+    }
+  };
 
   useEffect(() => {
-    if (role === 'superadmin') {
-      api.getPharmacies().then(setPharmaciesList).catch(() => []);
-    }
+    loadRoleReportData();
   }, [role]);
 
+  const targetPatient = useMemo(
+    () => (patientId ? patients.find((p) => p.id === patientId) : undefined) || patients[0],
+    [patients, patientId]
+  );
+
   const avgAdherence = patients.length > 0
-    ? Math.round(patients.reduce((acc, p) => acc + (p.adherence_score ?? p.adherence_rate ?? 100), 0) / patients.length)
+    ? Math.round(patients.reduce((acc, p) => acc + (p.adherence_score ?? p.adherence_rate ?? 0), 0) / patients.length)
     : 0;
   const activeTenantsCount = pharmaciesList.filter((p) => p.status === 'active').length;
+  const completedDeliveries = deliveryTasks.filter((t) => t.status === 'delivered');
+  const allergyInterceptCount = patients.filter((p) => Array.isArray(p.allergies) && p.allergies.length > 0).length;
+  const patientsWithBp = patients.filter((p) => p.vitals?.[0]?.systolic_bp);
+  const controlledBpCount = patientsWithBp.filter((p) => (p.vitals![0].systolic_bp || 0) < 140).length;
+  const bpControlRate = patientsWithBp.length > 0 ? Math.round((controlledBpCount / patientsWithBp.length) * 100) : 0;
 
   // Dynamic range label
   const rangeLabels: Record<string, string> = {
@@ -89,17 +115,16 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
           csvContent += `${p.patient_number || p.id},${p.name},${(p.chronic_conditions || []).map(c => typeof c === 'string' ? c : c.condition_name).join(' & ')},${p.risk_level?.toUpperCase() || 'STANDARD'},Clinical Review Logged,Completed\n`;
         });
       } else if (role === 'assistant') {
-        csvContent += 'Task Code,Task Type,Patient Name,Destination / Phone,Status,Turnaround Time\n';
-        patients.forEach((p, idx) => {
-          csvContent += `#AC-${10480 + idx},Doorstep Medication Delivery,${p.name},${p.county || 'Nairobi'},Scheduled,N/A\n`;
+        csvContent += 'Task Code,Task Type,Patient Name,Destination,Status,Created At\n';
+        deliveryTasks.forEach((task) => {
+          csvContent += `${task.id},Doorstep Medication Delivery,${task.patient_name || 'Patient'},${task.delivery_address || 'N/A'},${task.status},${task.scheduled_date || task.delivered_at || 'N/A'}\n`;
         });
       } else {
         // Patient
         csvContent += 'Date,Blood Pressure (mmHg),Blood Glucose (mg/dL),Medication Taken,Refill Status\n';
-        const p = patients[0];
-        if (p?.vitals?.length) {
-          p.vitals.forEach((v: VitalSign) => {
-            csvContent += `${v.recorded_at || 'Recent'},${v.systolic_bp || 120}/${v.diastolic_bp || 80},${v.blood_glucose_mg_dl || 'N/A'},Active Regimen,Logged\n`;
+        if (targetPatient?.vitals?.length) {
+          targetPatient.vitals.forEach((v: VitalSign) => {
+            csvContent += `${v.recorded_at || 'Recent'},${v.systolic_bp && v.diastolic_bp ? `${v.systolic_bp}/${v.diastolic_bp}` : 'N/A'},${v.blood_glucose_mg_dl || 'N/A'},Active Regimen,Logged\n`;
           });
         }
       }
@@ -224,6 +249,19 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
             </span>
           </div>
         )}
+
+        {reportError && (
+          <div className="mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-3">
+            <span>{reportError}</span>
+            <button
+              type="button"
+              onClick={loadRoleReportData}
+              className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
@@ -249,28 +287,28 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Monthly Recurring Revenue</span>
+                <span>Active Subscriptions</span>
                 <DollarSign className="w-4 h-4 text-slate-400" />
               </div>
               <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {activeTenantsCount > 0 ? `KES ${(activeTenantsCount * 7500).toLocaleString()}` : 'KES 0.00'}
+                {activeTenantsCount} Active
               </div>
               <div className="text-[11px] text-emerald-600 font-medium mt-1 flex items-center gap-1">
                 <TrendingUp className="w-3 h-3" />
-                <span>Verified active tier subscriptions</span>
+                <span>Verified tenant subscriptions</span>
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>RP Digital Carrier Throughput</span>
+                <span>Enrolled Chronic Patients</span>
                 <PhoneCall className="w-4 h-4 text-slate-400" />
               </div>
               <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {patients.length > 0 ? `${patients.length * 3} Dispatches` : '0 Dispatches'}
+                {patients.length} Patients
               </div>
               <div className="text-[11px] text-slate-500 font-medium mt-1">
-                {patients.length > 0 ? 'Telephony carrier stream active' : 'Awaiting clinical dispatches'}
+                {patients.length > 0 ? 'Live patient registry count' : 'No patients registered yet.'}
               </div>
             </div>
 
@@ -374,33 +412,33 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <Truck className="w-4 h-4 text-slate-400" />
               </div>
               <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {patients.length > 0 ? 'Optimal SLA' : '0 Dispatches'}
+                {completedDeliveries.length} Dispatches
               </div>
               <div className="text-[11px] text-slate-500 font-medium mt-1">
-                {patients.length > 0 ? 'Verified dispatch tracking' : 'Awaiting delivery tasks'}
+                {completedDeliveries.length > 0 ? 'Verified dispatch tracking' : 'Awaiting delivery tasks'}
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Dispensing Value (Month)</span>
+                <span>Controlled BP Cohort</span>
                 <DollarSign className="w-4 h-4 text-slate-400" />
               </div>
               <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {patients.length > 0 ? `KES ${(patients.length * 2850).toLocaleString()}` : 'KES 0.00'}
+                {patientsWithBp.length > 0 ? `${bpControlRate}%` : '0%'}
               </div>
               <div className="text-[11px] text-blue-600 font-medium mt-1">
-                {patients.length > 0 ? 'Active clinical cohort supply' : 'No claims submitted'}
+                {patientsWithBp.length > 0 ? `${controlledBpCount} of ${patientsWithBp.length} readings < 140 mmHg` : 'No readings logged yet'}
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Inventory Stockout Incidents</span>
+                <span>Allergy Flags Tracked</span>
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">0 Critical Stockouts</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">FEFO batch allocation verified</div>
+              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">{allergyInterceptCount} Flagged</div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">Live patient safety registry</div>
             </div>
           </div>
 
@@ -455,10 +493,10 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                         <td className="px-4 py-3 text-slate-800">
                           {patients.filter((p) => p.chronic_conditions?.some((c) => (typeof c === 'string' ? c : c?.condition_name || '').toLowerCase().includes('hyper'))).length} Patients
                         </td>
-                        <td className="px-4 py-3 text-slate-800">Cycle Synchronized</td>
-                        <td className="px-4 py-3 text-emerald-700 font-semibold">Tracked</td>
-                        <td className="px-4 py-3 text-emerald-700 font-bold">95.2%</td>
-                        <td className="px-4 py-3 text-slate-700">100% Active</td>
+                        <td className="px-4 py-3 text-slate-800">Tracked</td>
+                        <td className="px-4 py-3 text-emerald-700 font-semibold">{patientsWithBp.length > 0 ? `${bpControlRate}% Controlled` : '—'}</td>
+                        <td className="px-4 py-3 text-emerald-700 font-bold">{avgAdherence}%</td>
+                        <td className="px-4 py-3 text-slate-700">Live Cohort</td>
                       </tr>
                       <tr className="hover:bg-slate-50/80">
                         <td className="px-4 py-3 font-sans font-semibold text-slate-900">
@@ -467,10 +505,10 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                         <td className="px-4 py-3 text-slate-800">
                           {patients.filter((p) => p.chronic_conditions?.some((c) => (typeof c === 'string' ? c : c?.condition_name || '').toLowerCase().includes('diab'))).length} Patients
                         </td>
-                        <td className="px-4 py-3 text-slate-800">Cycle Synchronized</td>
+                        <td className="px-4 py-3 text-slate-800">Tracked</td>
                         <td className="px-4 py-3 text-emerald-700 font-semibold">Tracked</td>
-                        <td className="px-4 py-3 text-emerald-700 font-bold">93.8%</td>
-                        <td className="px-4 py-3 text-slate-700">100% Active</td>
+                        <td className="px-4 py-3 text-emerald-700 font-bold">{avgAdherence}%</td>
+                        <td className="px-4 py-3 text-slate-700">Live Cohort</td>
                       </tr>
                     </>
                   )}
@@ -490,29 +528,31 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Clinical Interventions Logged</span>
+                <span>Patients in Care Cohort</span>
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">18 Interventions</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">100% resolved safely</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{patients.length} Patients</div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">Active pharmacy panel</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Prescription Verification Time</span>
+                <span>Average Cohort Adherence</span>
                 <Clock className="w-4 h-4 text-slate-400" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">3.2 Minutes</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">-45s vs regional average</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                {patients.length > 0 ? `${avgAdherence}%` : 'N/A'}
+              </div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">Calculated from patient profiles</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Drug Interaction Intercepts</span>
+                <span>Documented Allergy Profiles</span>
                 <AlertTriangle className="w-4 h-4 text-amber-500" />
               </div>
-              <div className="text-2xl font-bold font-mono text-amber-700 mt-2">4 Critical Blocks</div>
-              <div className="text-[11px] text-slate-500 font-medium mt-1">Potentially severe ADEs avoided</div>
+              <div className="text-2xl font-bold font-mono text-amber-700 mt-2">{allergyInterceptCount} Alert(s)</div>
+              <div className="text-[11px] text-slate-500 font-medium mt-1">Allergy conflict guard active</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
@@ -520,8 +560,12 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <span>Blood Pressure Control Rate</span>
                 <Activity className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">82.4% Controlled</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">Cohort systolic &lt; 140 mmHg</div>
+              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
+                {patientsWithBp.length > 0 ? `${bpControlRate}% Controlled` : 'N/A'}
+              </div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">
+                {patientsWithBp.length > 0 ? 'Cohort systolic < 140 mmHg' : 'No vitals logged yet'}
+              </div>
             </div>
           </div>
 
@@ -605,17 +649,21 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <span>Deliveries Completed</span>
                 <Truck className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">14 Handed Over</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">98.2% on-time completion</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{completedDeliveries.length} Handed Over</div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">
+                {deliveryTasks.length > 0 ? `${Math.round((completedDeliveries.length / deliveryTasks.length) * 100)}% completion rate` : 'No tasks queued'}
+              </div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Adherence Reminder Calls</span>
+                <span>Pending Dispatches</span>
                 <PhoneCall className="w-4 h-4 text-blue-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">26 Connected</div>
-              <div className="text-[11px] text-slate-500 font-medium mt-1">Avg call duration: 2.4 mins</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                {deliveryTasks.filter((d) => d.status !== 'delivered').length} Active
+              </div>
+              <div className="text-[11px] text-slate-500 font-medium mt-1">Live dispatch queue</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
@@ -623,17 +671,17 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <span>Vitals Readings Captured</span>
                 <Activity className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">9 Field Readings</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{patientsWithBp.length} Readings</div>
               <div className="text-[11px] text-emerald-600 font-medium mt-1">Synced to clinical portal</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>RP Digital SMS Confirmation</span>
+                <span>Total Delivery Tasks</span>
                 <ShieldCheck className="w-4 h-4 text-slate-400" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">100% Delivered</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">Gateway live &amp; healthy</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{deliveryTasks.length} Tasks</div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">Verified dispatch ledger</div>
             </div>
           </div>
 
@@ -653,7 +701,7 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
-                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Task Reference</th>
                     <th className="px-4 py-3">Activity Type</th>
                     <th className="px-4 py-3">Patient / Destination</th>
@@ -662,7 +710,7 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono">
-                  {patients.length === 0 ? (
+                  {deliveryTasks.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-12 text-center text-slate-400 font-sans">
                         <Truck className="w-8 h-8 mx-auto text-slate-300 mb-2" />
@@ -673,16 +721,22 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    patients.slice(0, 5).map((p, idx) => (
-                      <tr key={p.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 text-slate-500">Scheduled</td>
-                        <td className="px-4 py-3 font-semibold text-slate-900">#AC-{10480 + idx}</td>
+                    deliveryTasks.slice(0, 10).map((task) => (
+                      <tr key={task.id} className="hover:bg-slate-50/80">
+                        <td className="px-4 py-3 text-slate-500">
+                          {task.scheduled_date ? new Date(task.scheduled_date).toLocaleDateString() : '—'}
+                        </td>
+                        <td className="px-4 py-3 font-semibold text-slate-900">{task.id}</td>
                         <td className="px-4 py-3 font-sans">Doorstep Delivery</td>
-                        <td className="px-4 py-3 font-sans text-slate-800">{p.name} ({p.county || 'Nairobi'})</td>
-                        <td className="px-4 py-3 font-sans text-slate-600">Prescription handover verified</td>
+                        <td className="px-4 py-3 font-sans text-slate-800">
+                          {task.patient_name || 'Patient'} ({task.delivery_address || 'Address pending'})
+                        </td>
+                        <td className="px-4 py-3 font-sans text-slate-600">
+                          {task.courier_name ? `Courier: ${task.courier_name}` : 'Awaiting dispatch assignment'}
+                        </td>
                         <td className="px-4 py-3 text-right">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            Delivered
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            {task.status}
                           </span>
                         </td>
                       </tr>
@@ -708,7 +762,7 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               </div>
               <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">
-                {patients[0]?.adherence_score ? `${patients[0].adherence_score}%` : '100%'}
+                {targetPatient?.adherence_score !== undefined ? `${targetPatient.adherence_score}%` : '—'}
               </div>
               <div className="text-[11px] text-emerald-600 font-medium mt-1">Verified routine adherence</div>
             </div>
@@ -719,9 +773,9 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <Activity className="w-4 h-4 text-blue-600" />
               </div>
               <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {patients[0]?.vitals?.[0]
-                  ? `${patients[0].vitals[0].systolic_bp}/${patients[0].vitals[0].diastolic_bp} mmHg`
-                  : '120/80 mmHg'}
+                {targetPatient?.vitals?.[0]?.systolic_bp && targetPatient?.vitals?.[0]?.diastolic_bp
+                  ? `${targetPatient.vitals[0].systolic_bp}/${targetPatient.vitals[0].diastolic_bp} mmHg`
+                  : 'No readings logged'}
               </div>
               <div className="text-[11px] text-emerald-600 font-medium mt-1">Clinical range monitoring</div>
             </div>
@@ -732,9 +786,9 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                 <Calendar className="w-4 h-4 text-slate-400" />
               </div>
               <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
-                {patients[0]?.next_refill_date
-                  ? new Date(patients[0].next_refill_date).toLocaleDateString()
-                  : 'Cycle Synchronized'}
+                {targetPatient?.next_refill_date
+                  ? new Date(targetPatient.next_refill_date).toLocaleDateString()
+                  : '—'}
               </div>
               <div className="text-[11px] text-slate-500 font-medium mt-1">Managed via Pharmacy Refill Desk</div>
             </div>
@@ -772,7 +826,7 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {!patients[0]?.vitals?.length ? (
+                  {!targetPatient?.vitals?.length ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-12 text-center text-slate-400 font-sans">
                         <Activity className="w-8 h-8 mx-auto text-blue-400 mb-2 opacity-80" />
@@ -783,13 +837,13 @@ export const RoleReportsView: React.FC<RoleReportsViewProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    patients[0].vitals.map((v: VitalSign, idx: number) => (
+                    targetPatient.vitals.map((v: VitalSign, idx: number) => (
                       <tr key={idx} className="hover:bg-slate-50/80">
                         <td className="px-4 py-3 text-slate-600">
                           {v.recorded_at ? new Date(v.recorded_at).toLocaleDateString() : 'Recent'}
                         </td>
                         <td className="px-4 py-3 text-emerald-700 font-bold">
-                          {v.systolic_bp || 120}/{v.diastolic_bp || 80} mmHg
+                          {v.systolic_bp && v.diastolic_bp ? `${v.systolic_bp}/${v.diastolic_bp} mmHg` : '—'}
                         </td>
                         <td className="px-4 py-3 text-slate-800">
                           {v.blood_glucose_mg_dl ? `${v.blood_glucose_mg_dl} mg/dL` : '—'}

@@ -37,7 +37,7 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
   description,
   benefits = [],
   currentPlan = 'basic',
-  pharmacyId = 'pharmacy-a',
+  pharmacyId = '',
   onUpgradeSuccess,
 }) => {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
@@ -336,8 +336,8 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
                 </div>
 
                 <div className="text-[11px] text-slate-500 space-y-0.5">
-                  <div>Direct Administrator Email: <strong className="text-slate-800">admin@afyacare.co.ke</strong></div>
-                  <div>Support Hotline: <strong className="text-slate-800">+254 712 345 678</strong></div>
+                  <div>Direct Administrator Email: <strong className="text-slate-800">admin@afyaconnect.co.ke</strong></div>
+                  <div>Support Email: <strong className="text-slate-800">support@afyaconnect.co.ke</strong></div>
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

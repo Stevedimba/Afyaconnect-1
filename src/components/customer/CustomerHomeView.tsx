@@ -59,6 +59,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [reminders, setReminders] = useState<CustomerMedicationReminder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     loadHomeData();
@@ -66,16 +67,17 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
 
   const loadHomeData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [phList, rxList, tktRes, taskList, consultList, apptRes, orderList, reminderList] = await Promise.all([
-        api.getCustomerPharmacies().catch(() => []),
-        api.getCustomerPrescriptions(currentUser.id).catch(() => []),
-        api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
-        api.getDeliveryTasks().catch(() => []),
-        api.getCustomerConsultations(currentUser.id).catch(() => []),
-        api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
-        api.getCustomerOrders(currentUser.id).catch(() => []),
-        api.getCustomerReminders(currentUser.id).catch(() => []),
+        api.getCustomerPharmacies(),
+        api.getCustomerPrescriptions(currentUser.id),
+        api.getPrescriptionTickets(undefined, currentUser.id),
+        api.getDeliveryTasks(),
+        api.getCustomerConsultations(currentUser.id),
+        api.getConsultationAppointments(currentUser.id),
+        api.getCustomerOrders(currentUser.id),
+        api.getCustomerReminders(currentUser.id),
       ]);
 
       setPharmacies(phList);
@@ -88,6 +90,7 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
       setReminders(reminderList);
     } catch (err) {
       console.error('[CustomerHome] Error loading home data:', err);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -238,6 +241,22 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
         {/* Decorative background shape */}
         <div className="absolute right-0 bottom-0 translate-x-12 translate-y-12 w-64 h-64 bg-white/5 rounded-full pointer-events-none blur-2xl" />
       </div>
+
+      {loadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadHomeData}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Quick Action Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -494,14 +513,16 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
               </div>
               <div>
                 <h4 className="text-xs font-bold text-slate-900">{customer?.full_name || currentUser.name}</h4>
-                <p className="text-[11px] font-mono text-emerald-700">ID: {customer?.customer_id || 'AFYA-PT-001'}</p>
+                <p className="text-[11px] font-mono text-emerald-700">ID: {customer?.customer_id || 'Patient Account'}</p>
               </div>
             </div>
 
             <div className="pt-3 space-y-2 text-xs">
               <div className="flex justify-between text-slate-600">
                 <span>Location:</span>
-                <span className="font-medium text-slate-900">{customer?.county || 'Nairobi'}, {customer?.town || 'Westlands'}</span>
+                <span className="font-medium text-slate-900">
+                  {customer?.county ? `${customer.county}${customer.town ? `, ${customer.town}` : ''}` : 'Location not set'}
+                </span>
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>Known Allergies:</span>
@@ -584,9 +605,9 @@ export const CustomerHomeView: React.FC<CustomerHomeViewProps> = ({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
-                    <span>{ph.county || 'Nairobi'}</span>
+                    <span>{ph.county || 'Location not set'}</span>
                     <span>•</span>
-                    <span>Delivery: KES {ph.delivery_fee || 150}</span>
+                    <span>Delivery: KES {ph.delivery_fee ?? 0}</span>
                   </div>
                 </div>
               ))}

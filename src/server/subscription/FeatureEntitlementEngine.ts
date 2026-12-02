@@ -433,7 +433,6 @@ export class FeatureEntitlementEngine {
 
   constructor() {
     this.loadPackagesFromDisk();
-    this.seedDefaultSubscriptions();
   }
 
   public loadPackagesFromDisk(): void {
@@ -461,104 +460,6 @@ export class FeatureEntitlementEngine {
     } catch (err) {
       console.error('Failed to save packages to disk:', err);
     }
-  }
-
-  private seedDefaultSubscriptions() {
-    // Pharmacy A: AfyaCare Heights Chemist -> STANDARD Plan (Communication: RP Digital STANDARD Bouquet)
-    this.subscriptions.set('pharmacy-a', {
-      tenant_id: 'pharmacy-a',
-      plan: 'standard',
-      status: 'ACTIVE',
-      billing_cycle: 'monthly',
-      start_date: '2026-01-01',
-      renewal_date: '2026-10-31',
-      monthly_fee_kes: 3500,
-      currency: 'KES',
-      communication_provider_id: 'RP_DIGITAL',
-      communication_provider_name: 'RP Digital',
-      communication_bouquet: 'STANDARD',
-      communication_cost_kes: 4500,
-      overage_cost_kes: 0,
-      total_monthly_bill_kes: 8000,
-      communication_billing_model: 'billed_separately',
-      usage: {
-        staff_users_count: 5,
-        branches_count: 1,
-        patient_records_count: 1420,
-        sms_sent_this_month: 820, // 82% usage -> triggers 80% warning
-        whatsapp_sent_this_month: 410,
-        voice_minutes_this_month: 0,
-        api_calls_this_month: 0,
-        storage_used_gb: 18.4,
-        campaigns_sent_this_month: 3,
-        automated_reminders_this_month: 460,
-      },
-      limits: { ...this.packages.standard.limits },
-    });
-
-    // Pharmacy B: Eldoret Metro Pharmacy -> BASIC Plan (Communication: Mobile Sasa BASIC Bouquet)
-    this.subscriptions.set('pharmacy-b', {
-      tenant_id: 'pharmacy-b',
-      plan: 'basic',
-      status: 'ACTIVE',
-      billing_cycle: 'monthly',
-      start_date: '2026-03-01',
-      renewal_date: '2026-10-31',
-      monthly_fee_kes: 1500,
-      currency: 'KES',
-      communication_provider_id: 'MOBILE_SASA',
-      communication_provider_name: 'Mobile Sasa',
-      communication_bouquet: 'BASIC',
-      communication_cost_kes: 1400,
-      overage_cost_kes: 0,
-      total_monthly_bill_kes: 2900,
-      communication_billing_model: 'pass-through',
-      usage: {
-        staff_users_count: 2,
-        branches_count: 1,
-        patient_records_count: 920, // 92% -> triggers 90% stronger warning
-        sms_sent_this_month: 460, // 92% of 500 Basic SMS allowance
-        whatsapp_sent_this_month: 0,
-        voice_minutes_this_month: 0,
-        api_calls_this_month: 0,
-        storage_used_gb: 4.6, // 92% of 5GB storage
-        campaigns_sent_this_month: 0,
-        automated_reminders_this_month: 120,
-      },
-      limits: { ...this.packages.basic.limits },
-    });
-
-    // Pharmacy C: Nairobi Prime Care -> PREMIUM Plan (Communication: Cellcom PREMIUM Bouquet)
-    this.subscriptions.set('pharmacy-c', {
-      tenant_id: 'pharmacy-c',
-      plan: 'premium',
-      status: 'ACTIVE',
-      billing_cycle: 'annual',
-      start_date: '2025-11-01',
-      renewal_date: '2026-11-01',
-      monthly_fee_kes: 7500,
-      currency: 'KES',
-      communication_provider_id: 'CELLCOM',
-      communication_provider_name: 'Cellcom Africa',
-      communication_bouquet: 'PREMIUM',
-      communication_cost_kes: 9200,
-      overage_cost_kes: 1875, // 2,500 overage SMS @ KES 0.75
-      total_monthly_bill_kes: 18575,
-      communication_billing_model: 'marked_up',
-      usage: {
-        staff_users_count: 18,
-        branches_count: 4,
-        patient_records_count: 12400,
-        sms_sent_this_month: 12500, // 125% -> 100% exceeded overage policy active
-        whatsapp_sent_this_month: 3200,
-        voice_minutes_this_month: 110,
-        api_calls_this_month: 1540,
-        storage_used_gb: 42.5,
-        campaigns_sent_this_month: 12,
-        automated_reminders_this_month: 2150,
-      },
-      limits: { ...this.packages.premium.limits },
-    });
   }
 
   // Get or initialize tenant subscription
@@ -799,19 +700,6 @@ export class FeatureEntitlementEngine {
       subscription: sub,
       note,
     };
-  }
-
-  // Set Demo Mode Plan for Sales Staff (Rule 16)
-  setDemoPlan(tenantId: string, plan: SubscriptionTier | null): TenantSubscription {
-    const sub = this.getSubscription(tenantId);
-    if (!plan) {
-      sub.demo_mode = false;
-      sub.demo_plan = undefined;
-    } else {
-      sub.demo_mode = true;
-      sub.demo_plan = plan;
-    }
-    return sub;
   }
 
   // Record usage count

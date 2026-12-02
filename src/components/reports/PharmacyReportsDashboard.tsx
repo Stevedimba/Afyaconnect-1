@@ -109,10 +109,14 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
   const printAreaRef = useRef<HTMLDivElement>(null);
 
-  const pharmacyId = pharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-a';
+  const pharmacyId = pharmacy?.id || activeUser?.pharmacy_id || '';
 
   // Fetch report data
   const loadReportsData = async () => {
+    if (!pharmacyId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -134,7 +138,7 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
       setScheduledList(schedList);
     } catch (err: any) {
       console.error('Failed to load reports:', err);
-      setError(err.message || 'Unable to load real-time reporting data from database.');
+      setError(err.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }

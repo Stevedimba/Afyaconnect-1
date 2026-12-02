@@ -116,7 +116,7 @@ export const DigitalHealthCertificationCentre: React.FC = () => {
               <div>├── Identity & Access Management (OAuth 2.0 / Bearer Tokens / ABAC)</div>
               <div>├── Immutable Security Log (Append-only SHA-256 Audit Trail)</div>
               <div>├── RP Digital Communications Gateway (Voice DID, SMS, WhatsApp)</div>
-              <div>└── Tenant DB Instances (AfyaCare Heights, Eldoret Metro, Coast Care, Jibe)</div>
+              <div>└── Tenant DB Instances (Strict Facility &amp; Supabase RLS Isolation)</div>
             </div>
           </div>
         )}

@@ -25,6 +25,7 @@ import {
   PharmaceuticalSupplier,
 } from '../../types/purchaseOrder';
 import { VERIFIED_KENYAN_SUPPLIERS } from '../../data/purchaseOrderStore';
+import { api } from '../../services/api';
 
 interface CreatePurchaseOrderModalProps {
   isOpen: boolean;
@@ -42,8 +43,8 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
   onClose,
   inventory = [],
   activePharmacy,
-  currentUserName = 'Dan Kago',
-  currentUserRole = 'Admin',
+  currentUserName = '',
+  currentUserRole = 'admin',
   onOrderCreated,
   initialSupplierCode,
 }) => {
@@ -88,20 +89,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
   });
 
   // Items in Requisition
-  const [items, setItems] = useState<PurchaseOrderItem[]>([
-    {
-      id: `item-${Date.now()}-1`,
-      item_name: 'Metformin 500mg (Glucophage)',
-      generic_name: 'Metformin HCl',
-      dosage_form: 'Tablet',
-      strength: '500mg',
-      pack_size: 'Pack of 100 tablets',
-      quantity: 40,
-      unit_cost_kes: 450,
-      subtotal_kes: 18000,
-      notes: 'Chronic clinic replenishment',
-    },
-  ]);
+  const [items, setItems] = useState<PurchaseOrderItem[]>([]);
 
   // Inventory Quick Picker
   const [inventorySearch, setInventorySearch] = useState('');
@@ -223,7 +211,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
   const totalAmountKes = items.reduce((sum, item) => sum + item.subtotal_kes, 0);
 
-  const handleSubmitRequisition = (asDraft: boolean = false) => {
+  const handleSubmitRequisition = async (asDraft: boolean = false) => {
     if (items.length === 0) {
       setErrorMsg('Please add at least one medicine or pharmaceutical product to this requisition.');
       return;
@@ -231,6 +219,11 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
     if (isCustomSupplier && !customSupplierName.trim()) {
       setErrorMsg('Please provide the custom supplier name.');
+      return;
+    }
+
+    if (!activePharmacy?.id) {
+      setErrorMsg('No active pharmacy selected. Please reload your workspace and try again.');
       return;
     }
 
@@ -242,10 +235,9 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
     const finalSupplierPhone = isCustomSupplier ? customSupplierPhone : currentSupplier.phone;
     const finalSupplierEmail = isCustomSupplier ? customSupplierEmail : currentSupplier.email;
 
-    const newPO: PurchaseOrder = {
-      id: `po-${Date.now()}`,
+    const payload: Partial<PurchaseOrder> = {
       po_number: poNumber,
-      pharmacy_id: activePharmacy?.id || 'default',
+      pharmacy_id: activePharmacy.id,
       supplier_id: isCustomSupplier ? 'custom' : currentSupplier.id,
       supplier_name: finalSupplierName,
       supplier_code: finalSupplierCode,
@@ -261,18 +253,23 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
       items,
       total_amount_kes: totalAmountKes,
       requisition_notes: requisitionNotes,
-      requested_by_name: currentUserName,
+      requested_by_name: currentUserName || 'Authorized Staff',
       requested_by_role: currentUserRole,
-      approved_by_name: asDraft ? undefined : `${currentUserName} (${currentUserRole})`,
-      approved_at: asDraft ? undefined : new Date().toLocaleString(),
-      created_at: new Date().toLocaleString(),
+      approved_by_name: asDraft ? undefined : `${currentUserName || 'Authorized Staff'} (${currentUserRole})`,
+      approved_at: asDraft ? undefined : new Date().toISOString(),
     };
 
-    setTimeout(() => {
-      setIsSubmitting(false);
-      onOrderCreated(newPO);
+    try {
+      const savedPO = await api.createPurchaseOrder(payload);
+      onOrderCreated(savedPO);
+      setItems([]);
+      setRequisitionNotes('');
       onClose();
-    }, 400);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const filteredInventory = inventory.filter((inv) => {
@@ -302,7 +299,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
                 </span>
               </div>
               <p className="text-xs text-slate-300">
-                Official pharmaceutical requisition for {activePharmacy?.name || 'Tibu Pharmacy'}
+                Official pharmaceutical requisition{activePharmacy?.name ? ` for ${activePharmacy.name}` : ''}
               </p>
             </div>
           </div>

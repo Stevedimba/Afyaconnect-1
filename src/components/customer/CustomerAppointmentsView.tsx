@@ -30,17 +30,20 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
   const [legacyConsultations, setLegacyConsultations] = useState<CustomerConsultation[]>([]);
   const [videoAlerts, setVideoAlerts] = useState<CustomerNotificationItem[]>([]);
   const [activeFilter, setActiveFilter] = useState<'all' | 'upcoming' | 'completed' | 'cancelled'>('all');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     loadAppointments();
   }, [currentUser.id]);
 
   const loadAppointments = async () => {
+    setLoadError(null);
     try {
       const [newRes, legacyData, notifs] = await Promise.all([
-        api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
-        api.getCustomerConsultations(currentUser.id).catch(() => []),
-        api.getCustomerNotifications(currentUser.id).catch(() => []),
+        api.getConsultationAppointments(currentUser.id),
+        api.getCustomerConsultations(currentUser.id),
+        api.getCustomerNotifications(currentUser.id),
       ]);
       setAppointments(newRes.appointments || []);
       setLegacyConsultations(legacyData || []);
@@ -50,10 +53,12 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
       setVideoAlerts(unreadVideo);
     } catch (err) {
       console.error('Failed to load appointments:', err);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
   const handleCancel = async (apptId: string) => {
+    setActionError(null);
     try {
       const res = await api.updateConsultationStatus(
         apptId,
@@ -62,7 +67,7 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
       );
       setAppointments((prev) => prev.map((a) => (a.id === apptId ? res.appointment : a)));
     } catch (err: any) {
-      alert(err.message || 'Unable to cancel appointment');
+      setActionError(err.message || 'Unable to cancel appointment');
     }
   };
 
@@ -189,10 +194,32 @@ export const CustomerAppointmentsView: React.FC<CustomerAppointmentsViewProps> =
         })}
       </div>
 
+      {loadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadAppointments}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="space-y-3">
         {filtered.length === 0 ? (
           <div className="p-10 bg-white rounded-xl border border-slate-200 text-center text-xs text-slate-500 space-y-2">
-            <p>No appointments match this filter.</p>
+            <p>{activeFilter === 'all' ? 'No consultations recorded yet.' : 'No appointments match this filter.'}</p>
             <button
               onClick={() => onNavigate('consultations')}
               className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"

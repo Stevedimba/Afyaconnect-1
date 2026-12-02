@@ -211,7 +211,7 @@ export const CourierModal: React.FC<CourierModalProps> = ({
               </label>
               <input
                 type="text"
-                placeholder="e.g. Kevin Mutua or SwiftCare 3PL"
+                placeholder="Enter courier or fleet partner name"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-900 bg-white"

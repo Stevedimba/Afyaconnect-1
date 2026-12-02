@@ -3490,27 +3490,24 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     return res.status(400).json({ error: 'This ticket is marked for Customer Self-Pickup, not courier delivery.' });
   }
 
-  // Find courier profile or fallback to default
-  const courier = courierProfiles.find((c) => c.id === courier_id) || courierProfiles[0] || {
-    id: courier_id || 'CR-1048',
-    full_name: 'Peter Mwangi (Express Rider)',
-    phone: '+254 712 345 678',
-    vehicle_registration: 'KMDE 482B',
-    fleet_partner_id: 'fleet-bodamed-01',
-    fleet_partner_name: 'BodaMed Rapid Logistics Ltd',
-  };
+  // Require an actual registered courier profile
+  const courier = courier_id
+    ? courierProfiles.find((c) => c.id === courier_id)
+    : courierProfiles.find((c) => c.status === 'active');
+  if (!courier) {
+    return res.status(400).json({
+      error: 'No active registered courier found. Register or select a valid courier before dispatching.',
+    });
+  }
 
-  const fleet = fleetPartners.find((f) => f.id === (fleet_partner_id || courier.fleet_partner_id)) || {
-    id: courier.fleet_partner_id || 'fleet-bodamed-01',
-    fleet_name: courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd',
-  };
+  const fleet = fleetPartners.find((f) => f.id === (fleet_partner_id || courier.fleet_partner_id));
 
   const ph = pharmacies.find((p) => p.id === ticket.pharmacy_id);
   const now = new Date().toISOString();
   const deliveryTaskId = ticket.delivery_task_id || `TASK-DEL-${Date.now()}`;
   const prevStatus = ticket.status;
 
-  const fleetName = (fleet as any).fleet_name || (fleet as any).company_name || courier.fleet_partner_name || 'BodaMed Rapid Logistics Ltd';
+  const fleetName = (fleet as any)?.fleet_name || (fleet as any)?.company_name || courier.fleet_partner_name || 'Independent Courier';
   const pickupCode = ticket.dispatch_pickup_code || Math.floor(1000 + Math.random() * 9000).toString();
   const deliveryOtp = ticket.delivery_otp || Math.floor(100000 + Math.random() * 900000).toString();
   const deliveryFee = ticket.quotation?.delivery_fee_kes ?? ph?.delivery_fee ?? 150;
@@ -3529,7 +3526,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
 
   ticket.assigned_courier_id = courier.id;
   ticket.assigned_courier_name = courier.full_name;
-  ticket.assigned_fleet_id = fleet.id;
+  ticket.assigned_fleet_id = fleet?.id || courier.fleet_partner_id || '';
   ticket.assigned_fleet_name = fleetName;
   ticket.delivery_task_id = deliveryTaskId;
   ticket.dispatch_pickup_code = pickupCode;
@@ -3573,7 +3570,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
       courier_id: courier.id,
       courier_name: courier.full_name,
       courier_phone: courier.phone,
-      fleet_partner_id: fleet.id,
+      fleet_partner_id: fleet?.id || courier.fleet_partner_id || '',
       fleet_partner_name: fleetName,
       task_type: 'delivery',
       priority: 'high',
@@ -3601,7 +3598,7 @@ customerRouter.post('/api/tickets/:id/attach-courier', (req: Request, res: Respo
     task.assigned_to_name = courier.full_name;
     task.assigned_courier_name = courier.full_name;
     task.courier_vehicle_plate = (courier as any).vehicle_registration || 'KMDE 482B';
-    task.fleet_partner_id = fleet.id;
+    task.fleet_partner_id = fleet?.id || courier.fleet_partner_id || '';
     task.fleet_partner_name = fleetName;
     task.pharmacy_name = ph?.name || ticket.pharmacy_name;
     task.pharmacy_code = ph?.pharmacy_code || task.pharmacy_code;

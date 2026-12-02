@@ -106,6 +106,7 @@ const POPULAR_DIETARY_TAGS = [
 export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefresh, onOpenPos }) => {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'medication' | 'supplement'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -174,11 +175,13 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
 
   const loadInventory = async () => {
     setIsLoading(true);
+    setFetchError(null);
     try {
       const items = await api.getInventory();
       setInventory(items);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setFetchError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -191,9 +194,15 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
       setShowRestockModal(false);
       loadInventory();
       onRefresh();
-      alert(`Successfully added ${restockQty} units to ${selectedItem.brand_name}.`);
+      setQuarantineFeedback({
+        type: 'success',
+        message: `Successfully added ${restockQty} units to ${selectedItem.brand_name}.`,
+      });
     } catch (e: any) {
-      alert(`Restock failed: ${e.message}`);
+      setQuarantineFeedback({
+        type: 'error',
+        message: `Restock failed: ${e.message}`,
+      });
     }
   };
 
@@ -205,7 +214,7 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
   const handleSaveInlinePrice = async (itemId: string) => {
     const parsed = parseFloat(inlinePriceVal);
     if (isNaN(parsed) || parsed < 0) {
-      alert('Please enter a valid price in KES.');
+      setQuarantineFeedback({ type: 'error', message: 'Please enter a valid price in KES.' });
       return;
     }
     setIsSavingPrice(true);
@@ -215,7 +224,10 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
       setEditingPriceId(null);
       onRefresh();
     } catch (err: any) {
-      alert(`Failed to update unit price: ${err.message || 'Error'}`);
+      setQuarantineFeedback({
+        type: 'error',
+        message: `Failed to update unit price: ${err.message || 'Error'}`,
+      });
     } finally {
       setIsSavingPrice(false);
     }
@@ -270,9 +282,15 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
       setShowEditItemModal(false);
       setItemBeingEdited(null);
       onRefresh();
-      alert(`Updated specifications and unit price for ${itemBeingEdited.brand_name}.`);
+      setQuarantineFeedback({
+        type: 'success',
+        message: `Updated specifications and unit price for ${itemBeingEdited.brand_name}.`,
+      });
     } catch (err: any) {
-      alert(`Failed to save item changes: ${err.message || 'Error'}`);
+      setQuarantineFeedback({
+        type: 'error',
+        message: `Failed to save item changes: ${err.message || 'Error'}`,
+      });
     }
   };
 
@@ -326,7 +344,7 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
 
   const handleAddNewItem = async () => {
     if (!newItem.brand_name.trim()) {
-      alert('Please enter a brand name.');
+      setQuarantineFeedback({ type: 'error', message: 'Please enter a brand name.' });
       return;
     }
     try {
@@ -338,13 +356,15 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
       setShowAddModal(false);
       loadInventory();
       onRefresh();
-      alert(
-        addMode === 'supplement'
-          ? 'Dietary supplement cataloged and added to pharmacy dispensary inventory.'
-          : 'Medication added to pharmacy dispensary formulary.'
-      );
+      setQuarantineFeedback({
+        type: 'success',
+        message:
+          addMode === 'supplement'
+            ? 'Dietary supplement cataloged and added to pharmacy dispensary inventory.'
+            : 'Medication added to pharmacy dispensary formulary.',
+      });
     } catch (e: any) {
-      alert(`Add error: ${e.message}`);
+      setQuarantineFeedback({ type: 'error', message: `Add error: ${e.message}` });
     }
   };
 
@@ -737,7 +757,53 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
           <div className="text-[11px] text-slate-500">PPB Dispensary Registry</div>
         </div>
 
-        {filteredItems.length === 0 ? (
+        {fetchError ? (
+          <div className="p-8 text-center space-y-3 bg-rose-50/40">
+            <div className="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center mx-auto text-rose-600">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="text-sm font-semibold text-rose-900">{fetchError}</div>
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => loadInventory()}
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        ) : inventory.length === 0 ? (
+          <div className="p-10 text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
+              <Pill className="w-5 h-5" />
+            </div>
+            <div className="text-sm font-semibold text-slate-800">
+              {typeFilter === 'medication'
+                ? 'No medications have been added yet.'
+                : 'No inventory records available.'}
+            </div>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              No medications have been added yet. Add your first formulary item to begin tracking dispensary stock and batches.
+            </p>
+            <div className="flex justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => handleOpenAddModal('medication')}
+                className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              >
+                Add First Medication
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAddModal('supplement')}
+                className="px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer"
+              >
+                + Add Supplement
+              </button>
+            </div>
+          </div>
+        ) : filteredItems.length === 0 ? (
           <div className="p-8 text-center space-y-3">
             <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
               <Search className="w-5 h-5" />
@@ -759,10 +825,10 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                 Clear all filters
               </button>
               <button
-                onClick={() => handleOpenAddModal('supplement')}
+                onClick={() => handleOpenAddModal('medication')}
                 className="px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer"
               >
-                + Add New Supplement
+                + Add Medication
               </button>
             </div>
           </div>

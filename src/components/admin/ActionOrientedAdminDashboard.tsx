@@ -83,39 +83,46 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
   const [todayTxnCount, setTodayTxnCount] = useState<number>(0);
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [loadingMetrics, setLoadingMetrics] = useState<boolean>(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+
+  const loadDashboardPulse = async () => {
+    const phId = pharmacy?.id || activeUser?.pharmacy_id || '';
+    if (!phId) {
+      setLoadingMetrics(false);
+      return;
+    }
+    setLoadingMetrics(true);
+    setDashboardError(null);
+    try {
+      const [salesRes, rxRes] = await Promise.all([
+        api.getPosSales({ pharmacy_id: phId }),
+        api.getPrescriptions(),
+      ]);
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const todayStartTime = todayStart.getTime();
+
+      const todaySales = (salesRes as PosSale[]).filter((s) => {
+        const t = new Date(s.created_at).getTime();
+        return t >= todayStartTime && s.payment_status !== 'failed';
+      });
+
+      const totalToday = todaySales.reduce((acc, s) => acc + (s.total_kes || 0), 0);
+      setSalesTodayKes(totalToday);
+      setTodayTxnCount(todaySales.length);
+
+      const phRx = (rxRes as Prescription[]).filter((p) => p.pharmacy_id === phId);
+      setPrescriptions(phRx);
+    } catch (err) {
+      console.error('Could not load sales or prescription pulse', err);
+      setDashboardError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+    } finally {
+      setLoadingMetrics(false);
+    }
+  };
 
   useEffect(() => {
-    const loadDashboardPulse = async () => {
-      setLoadingMetrics(true);
-      try {
-        const phId = pharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-a';
-        const [salesRes, rxRes] = await Promise.all([
-          api.getPosSales({ pharmacy_id: phId }).catch(() => []),
-          api.getPrescriptions().catch(() => []),
-        ]);
-
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
-        const todayStartTime = todayStart.getTime();
-
-        const todaySales = (salesRes as PosSale[]).filter((s) => {
-          const t = new Date(s.created_at).getTime();
-          return t >= todayStartTime && s.payment_status !== 'failed';
-        });
-
-        const totalToday = todaySales.reduce((acc, s) => acc + (s.total_kes || 0), 0);
-        setSalesTodayKes(totalToday);
-        setTodayTxnCount(todaySales.length);
-
-        const phRx = (rxRes as Prescription[]).filter((p) => p.pharmacy_id === phId);
-        setPrescriptions(phRx);
-      } catch (err) {
-        console.warn('Could not load sales or prescription pulse', err);
-      } finally {
-        setLoadingMetrics(false);
-      }
-    };
-
     loadDashboardPulse();
   }, [pharmacy?.id, activeUser?.pharmacy_id]);
 
@@ -281,6 +288,26 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
           </div>
         </div>
       </div>
+
+      {/* Connection Error Banner */}
+      {dashboardError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{dashboardError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              loadDashboardPulse();
+              onRefresh();
+            }}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer self-start sm:self-auto"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* 2B. STOCK INTELLIGENCE & CAPITAL OPTIMISATION DASHBOARD CARD */}
       <StockIntelligenceDashboardCard
@@ -525,7 +552,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
             </div>
             <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{patients.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
-              {patients.length > 0 ? `${patients.length} active patient files` : 'No patients enrolled yet'}
+              {patients.length > 0 ? `${patients.length} active patient files` : 'No patients registered yet.'}
             </p>
           </div>
 
@@ -561,7 +588,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
             </div>
             <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{inStockMedicinesCount}</div>
             <p className="mt-1 text-[11px] text-slate-500">
-              {inStockMedicinesCount > 0 ? `${inStockMedicinesCount} items available in stock` : 'Dispensary catalogue empty'}
+              {inStockMedicinesCount > 0 ? `${inStockMedicinesCount} items available in stock` : 'No medications have been added yet.'}
             </p>
           </div>
 
@@ -612,7 +639,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
             </div>
             <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{pendingRx.length}</div>
             <p className="mt-1 text-[11px] text-slate-500">
-              {pendingRx.length > 0 ? 'Awaiting pharmacist sign-off' : 'All prescriptions fulfilled'}
+              {pendingRx.length > 0 ? 'Awaiting pharmacist sign-off' : 'No prescriptions found.'}
             </p>
           </div>
 

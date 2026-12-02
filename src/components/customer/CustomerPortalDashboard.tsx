@@ -340,7 +340,7 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
                     {customer?.full_name || currentUser.name}
                   </div>
                   <div className="text-[10px] font-mono text-emerald-700 whitespace-nowrap">
-                    {customer?.customer_id || 'AFYA-PT-001'}
+                    {customer?.customer_id || 'Patient Account'}
                   </div>
                 </div>
               </button>

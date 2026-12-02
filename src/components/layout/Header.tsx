@@ -185,8 +185,8 @@ export const Header: React.FC<HeaderProps> = ({
   }
 
   const roleLabels: Record<Role, { title: string; subtitle: string }> = {
-    superadmin: { title: 'Dr. Sarah Nduta', subtitle: 'Klinik SuperAdmin' },
-    admin: { title: 'David Ochieng', subtitle: 'Pharmacy Administrator' },
+    superadmin: { title: 'SuperAdmin', subtitle: 'Klinik SuperAdmin' },
+    admin: { title: 'Administrator', subtitle: 'Pharmacy Administrator' },
     centre_owner: { title: 'Facility Owner', subtitle: 'Centre Ownership & Governance' },
     centre_admin: { title: 'Centre Administrator', subtitle: 'Facility Management' },
     clinical_director: { title: 'Clinical Director', subtitle: 'Clinical Oversight' },
@@ -200,11 +200,11 @@ export const Header: React.FC<HeaderProps> = ({
     customer_care_officer: { title: 'Customer Care Officer', subtitle: 'Patient Support & Scheduling' },
     corporate_account_manager: { title: 'Corporate Account Manager', subtitle: 'Corporate Schemes & Wellness' },
     reports_compliance_officer: { title: 'Reports & Compliance Officer', subtitle: 'ODPC Compliance & Audits' },
-    pharmacist: { title: 'Pharm. Faith Mwangi', subtitle: 'Clinical Pharmacist' },
-    pharmTech: { title: 'PharmTech Sarah Otieno', subtitle: 'Pharmacy Technician' },
-    assistant: { title: 'Kevin Mutua', subtitle: 'Pharmacy Assistant' },
-    patient: { title: 'Juma Kimani', subtitle: 'Chronic Care Patient' },
-    courier: { title: 'Peter Mwangi', subtitle: 'Courier Rider (CR-1048)' },
+    pharmacist: { title: 'Clinical Pharmacist', subtitle: 'Clinical Pharmacist' },
+    pharmTech: { title: 'Pharmacy Technician', subtitle: 'Pharmacy Technician' },
+    assistant: { title: 'Pharmacy Assistant', subtitle: 'Pharmacy Assistant' },
+    patient: { title: 'Patient', subtitle: 'Chronic Care Patient' },
+    courier: { title: 'Courier Rider', subtitle: 'Logistics Courier' },
     finance_officer: { title: 'Finance Officer', subtitle: 'Platform Treasury & Settlements' },
     corporate_admin: { title: 'Corporate Portal Admin', subtitle: 'Corporate Benefits & Billing' },
     klinik_internal_staff: { title: 'Klinik Internal Staff', subtitle: 'Department Operations Portal' },
@@ -261,11 +261,11 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </button>
 
-            {/* Facility Context: AfyaCare Heights Chemist */}
+            {/* Facility Context */}
             <div className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-200 shrink-0 text-xs">
               <Building2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               <span className="font-semibold truncate max-w-[120px] sm:max-w-[180px]">
-                {activePharmacy?.name || 'AfyaCare Heights Chemist'}
+                {activePharmacy?.name || 'Assigned Facility'}
               </span>
             </div>
 

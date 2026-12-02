@@ -270,7 +270,6 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         api
           .getCentreDepartments(facilityId)
           .then((res) => setDepartments(res.departments || []))
-          .catch(() => {})
       );
 
       if (mode === 'clinical') {
@@ -279,7 +278,6 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             api
               .getCentreClinicalRecords(facilityId, selectedPatientId || undefined)
               .then((res) => setClinicalRecords(res.records || []))
-              .catch(() => {})
           );
         }
         if (canReadRx) {
@@ -287,7 +285,6 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             api
               .getCentreClinicalPrescriptions(facilityId, selectedPatientId || undefined)
               .then((res) => setPrescriptions(res.prescriptions || []))
-              .catch(() => {})
           );
         }
         if (canReadLabs) {
@@ -295,7 +292,6 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             api
               .getCentreLabRequests(facilityId, selectedPatientId || undefined)
               .then((res) => setLabRequests(res.lab_requests || []))
-              .catch(() => {})
           );
         }
         if (canReadCounselling) {
@@ -303,7 +299,6 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             api
               .getCentreCounsellingRecords(facilityId, selectedPatientId || undefined)
               .then((res) => setCounsellingRecords(res.counselling_records || []))
-              .catch(() => {})
           );
         }
         if (canInvokeBreakGlass || can('audit_logs', 'READ')) {
@@ -311,14 +306,13 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             api
               .getCentreBreakGlassGrants(facilityId)
               .then((res) => setBreakGlassGrants(res.grants || []))
-              .catch(() => {})
           );
         }
       }
 
       await Promise.all(jobs);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to load workspace.');
+      setErrorMsg(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -634,9 +628,18 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
       {errorMsg && (
         <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-2">
           <span>{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg(null)} className="font-semibold cursor-pointer">
-            Dismiss
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={loadWorkspace}
+              className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-md font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+            <button type="button" onClick={() => setErrorMsg(null)} className="font-semibold cursor-pointer">
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
       {successMsg && (
@@ -654,8 +657,18 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               Your role does not permit viewing patient directory records.
             </div>
           ) : patients.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-500">
-              No patients registered in {facilityName} yet.
+            <div className="p-10 text-center text-xs text-slate-500 space-y-3">
+              <p className="font-semibold text-slate-700">No patients registered yet.</p>
+              {canCreatePatient && (
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(true)}
+                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Register First Patient</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -839,7 +852,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
 
               {clinicalRecords.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
-                  {loading ? 'Loading clinical records...' : 'No clinical encounter records accessible under your current assignment scope.'}
+                  {loading ? 'Loading clinical records...' : 'No consultations recorded yet.'}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -978,8 +991,24 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               </div>
 
               {prescriptions.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
-                  No prescriptions recorded in your scope.
+                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500 space-y-3">
+                  <p className="font-semibold text-slate-700">No prescriptions found.</p>
+                  {canCreateRx && !isPrescribingRestricted && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRxForm((prev) => ({
+                          ...prev,
+                          patient_id: selectedPatientId || patients[0]?.id || '',
+                        }));
+                        setShowRxModal(true);
+                      }}
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create Prescription</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">

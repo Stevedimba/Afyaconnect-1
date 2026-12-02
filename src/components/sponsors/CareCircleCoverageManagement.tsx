@@ -175,7 +175,7 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
     try {
       const created = await api.createSponsor({
         ...newSponsorForm,
-        pharmacy_id: activePharmacy?.id || 'pharmacy-a',
+        pharmacy_id: activePharmacy?.id || '',
       });
       setSponsors((prev) => [...prev, created]);
       setShowAddSponsorModal(false);
@@ -201,7 +201,7 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
     try {
       const created = await api.createPayer({
         ...newPayerForm,
-        pharmacy_id: activePharmacy?.id || 'pharmacy-a',
+        pharmacy_id: activePharmacy?.id || '',
       });
       setPayers((prev) => [...prev, created]);
       setShowAddPayerModal(false);

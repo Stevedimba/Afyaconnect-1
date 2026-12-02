@@ -73,7 +73,7 @@ export const TelephonyConfigView: React.FC<TelephonyConfigViewProps> = ({
   // Webhook simulation state
   const [simStatus, setSimStatus] = useState<'ANSWER' | 'BUSY' | 'ABANDONMENT' | 'COMPLETED'>('ANSWER');
   const [simDuration, setSimDuration] = useState(145);
-  const [simDestination, setSimDestination] = useState('+254 712 345 678');
+  const [simDestination, setSimDestination] = useState('');
   const [simulating, setSimulating] = useState(false);
   const [simResult, setSimResult] = useState<any>(null);
 

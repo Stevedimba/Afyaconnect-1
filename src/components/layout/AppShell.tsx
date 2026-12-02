@@ -1404,7 +1404,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   </div>
                   <div className="hidden lg:block">
                     <span className="text-xs font-semibold text-slate-800 block leading-tight truncate max-w-[120px]">
-                      {currentUser?.name || 'David Ochieng'}
+                      {currentUser?.name || 'User'}
                     </span>
                     <span className="text-[10px] text-emerald-700 capitalize block leading-tight font-medium">
                       {currentRole}
@@ -1426,59 +1426,16 @@ export const AppShell: React.FC<AppShellProps> = ({
                       </div>
                     </div>
 
-                    {/* Role Acceptance Switcher */}
+                    {/* Active Account Summary */}
                     <div className="p-2 border-b border-slate-100">
-                      {environment === 'demonstration' ? (
-                        <>
-                          <div className="flex items-center justify-between px-2 mb-1">
-                            <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">
-                              Sandbox Personas (Testing)
-                            </span>
-                            <span className="text-[9px] font-mono bg-amber-100 text-amber-800 px-1 rounded font-bold">
-                              DEMO ONLY
-                            </span>
-                          </div>
-                          <div className="space-y-0.5">
-                            {[
-                              { role: 'superadmin' as Role, label: 'SuperAdmin (Dr. Sarah Nduta)' },
-                              { role: 'admin' as Role, label: 'Administrator (David Ochieng)' },
-                              { role: 'pharmacist' as Role, label: 'Pharmacist (Pharm. Faith)' },
-                              { role: 'assistant' as Role, label: 'Assistant (Kevin Mutua)' },
-                              { role: 'patient' as Role, label: 'Patient (Juma Kimani)' },
-                            ].map((item) => (
-                              <button
-                                key={item.role}
-                                onClick={() => {
-                                  onRoleChange(item.role, '', activePharmacy?.id || currentUser.pharmacy_id);
-                                  setUserDropdownOpen(false);
-                                }}
-                                className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer flex items-center justify-between ${
-                                  currentRole === item.role
-                                    ? 'bg-amber-50 text-amber-900 font-semibold'
-                                    : 'text-slate-700 hover:bg-slate-50'
-                                }`}
-                              >
-                                <span>{item.label}</span>
-                                {currentRole === item.role && (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-600" />
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      ) : (
-                        <div className="px-2 py-1 space-y-1 text-xs">
-                          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                            Production Isolation Active
-                          </div>
-                          <p className="text-[11px] text-slate-500 leading-tight">
-                            Account: <strong className="text-slate-800">{currentUser?.name}</strong> ({currentRole.toUpperCase()})
-                          </p>
-                          <p className="text-[10px] text-slate-400 leading-tight mt-1">
-                            Demo shortcuts are suppressed in production mode to enforce tenant data isolation.
-                          </p>
+                      <div className="px-2 py-1 space-y-1 text-xs">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          Production Isolation Active
                         </div>
-                      )}
+                        <p className="text-[11px] text-slate-500 leading-tight">
+                          Account: <strong className="text-slate-800">{currentUser?.name}</strong> ({currentRole.toUpperCase()})
+                        </p>
+                      </div>
                     </div>
 
                     {/* Profile & Security Links */}

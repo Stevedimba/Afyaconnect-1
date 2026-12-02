@@ -182,15 +182,14 @@ export class SasaPayService {
         this.tokenExpiresAt = now + (data.expires_in || 3600) * 1000;
         return this.cachedToken;
       }
-    } catch (err) {
-      // Network failure or sandbox simulation fallback
-    }
 
-    // In sandbox or when live server is unreachable, generate compliant sandbox token
-    const mockToken = `sasa_sbx_tok_${crypto.randomBytes(16).toString('hex')}`;
-    this.cachedToken = mockToken;
-    this.tokenExpiresAt = now + 3599 * 1000;
-    return mockToken;
+      const errorText = await response.text().catch(() => response.statusText);
+      throw new Error(`SasaPay authentication failed (HTTP ${response.status}): ${errorText}`);
+    } catch (err: any) {
+      throw new Error(
+        err?.message || 'Unable to connect to SasaPay payment gateway. Verify credentials and network connectivity.'
+      );
+    }
   }
 
   /**

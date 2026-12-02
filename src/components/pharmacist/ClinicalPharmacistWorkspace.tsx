@@ -172,6 +172,8 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [deliverySearchQuery, setDeliverySearchQuery] = useState('');
   const [showScheduleDeliveryModal, setShowScheduleDeliveryModal] = useState(false);
   const [deliveryFeedback, setDeliveryFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [clinicalDataError, setClinicalDataError] = useState<string | null>(null);
+  const [clinicalToast, setClinicalToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [taskOtpModalTask, setTaskOtpModalTask] = useState<DeliveryTask | null>(null);
   const [taskOtpInput, setTaskOtpInput] = useState('');
   const [taskOtpError, setTaskOtpError] = useState<string | null>(null);
@@ -251,15 +253,19 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
   const loadDeliveryData = async () => {
     try {
-      const phId = currentUser.pharmacy_id || 'pharmacy-1791962027266-876';
+      const phId = currentUser.pharmacy_id || activePharmacy?.id;
       const [tasks, courierList] = await Promise.all([
         api.getDeliveryTasks(),
-        api.getCouriers(phId).catch(() => []),
+        phId ? api.getCouriers(phId) : Promise.resolve([]),
       ]);
       setDeliveryTasks(tasks || []);
       setCouriers(courierList || []);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to load delivery data', e);
+      setDeliveryFeedback({
+        type: 'error',
+        message: 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+      });
     }
   };
 
@@ -407,7 +413,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     const selectedPatientRec = patients.find((p) => p.id === newDeliveryForm.patient_id);
 
     const payload: Partial<DeliveryTask> = {
-      pharmacy_id: currentUser.pharmacy_id || 'pharmacy-a',
+      pharmacy_id: currentUser.pharmacy_id || activePharmacy?.id || '',
       patient_id: newDeliveryForm.patient_id,
       patient_name: selectedPatientRec?.name || 'Patient',
       patient_number: selectedPatientRec?.patient_number || '',
@@ -434,34 +440,35 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       const res = await api.createDeliveryTask(payload);
       if (res && res.success && res.task) {
         setDeliveryTasks([res.task, ...deliveryTasks]);
+        setShowScheduleDeliveryModal(false);
+        setNewDeliveryForm({
+          patient_id: '',
+          medication_summary: '',
+          delivery_address: '',
+          delivery_window: 'Morning (08:00 AM - 11:00 AM)',
+          contact_phone: '',
+          courier_id: '',
+          delivery_fee_kes: 150,
+          cold_chain_required: false,
+          tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
+          notes: '',
+        });
+        setDeliveryFeedback({
+          type: 'success',
+          message: `Delivery scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'fleet courier'}.`,
+        });
+        setTimeout(() => setDeliveryFeedback(null), 4000);
       } else {
-        const fallback: DeliveryTask = {
-          id: `del-${Date.now()}`,
-          task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
-          ...(payload as any),
-        };
-        setDeliveryTasks([fallback, ...deliveryTasks]);
+        setDeliveryFeedback({
+          type: 'error',
+          message: 'Unable to persist delivery task. Please try again.',
+        });
       }
-      setShowScheduleDeliveryModal(false);
-      setNewDeliveryForm({
-        patient_id: '',
-        medication_summary: '',
-        delivery_address: '',
-        delivery_window: 'Morning (08:00 AM - 11:00 AM)',
-        contact_phone: '',
-        courier_id: '',
-        delivery_fee_kes: 150,
-        cold_chain_required: false,
-        tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
-        notes: '',
-      });
-      setDeliveryFeedback({
-        type: 'success',
-        message: `Delivery scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'fleet courier'}.`,
-      });
-      setTimeout(() => setDeliveryFeedback(null), 4000);
     } catch (err: any) {
-      alert(err.message || 'Failed to schedule delivery');
+      setDeliveryFeedback({
+        type: 'error',
+        message: err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+      });
     }
   };
 
@@ -491,15 +498,16 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   };
 
   const loadPatientClinicalData = async (patientId: string) => {
+    setClinicalDataError(null);
     try {
       const [vList, rxList, invList, alertList, dispList, commList, auditList] = await Promise.all([
         api.getPatientVitals(patientId),
         api.getPrescriptions(),
         api.getInventory(),
         api.getRenewalAlerts(),
-        api.getDispensingRecords(patientId).catch(() => []),
-        api.getCommunications(patientId).catch(() => []),
-        api.getAuditLogs().catch(() => []),
+        api.getDispensingRecords(patientId),
+        api.getCommunications(patientId),
+        api.getAuditLogs(),
       ]);
 
       setPatientVitals(vList);
@@ -509,8 +517,11 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setDispensingRecords(dispList);
       setCommunications(commList.filter((c) => c.patient_id === patientId));
       setAuditLogs(auditList);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setClinicalDataError(
+        e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.'
+      );
     }
   };
 
@@ -521,8 +532,10 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setShowAddVitalModal(false);
       loadPatientClinicalData(selectedPatient.id);
       onRefresh();
+      setClinicalToast({ type: 'success', message: 'Clinical vitals recorded successfully.' });
+      setTimeout(() => setClinicalToast(null), 4000);
     } catch (e: any) {
-      alert(`Error saving vitals: ${e.message}`);
+      setClinicalToast({ type: 'error', message: `Error saving vitals: ${e.message}` });
     }
   };
 
@@ -587,9 +600,13 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setShowDispenseModal(false);
       if (selectedPatient) loadPatientClinicalData(selectedPatient.id);
       onRefresh();
-      alert('Medication dispensed! Stock decremented per FEFO tracking and automated refill renewal alert scheduled.');
+      setClinicalToast({
+        type: 'success',
+        message: 'Medication dispensed! Stock decremented per FEFO tracking and automated refill renewal alert scheduled.',
+      });
+      setTimeout(() => setClinicalToast(null), 5000);
     } catch (e: any) {
-      alert(`Dispensing error: ${e.message}`);
+      setClinicalToast({ type: 'error', message: `Dispensing error: ${e.message}` });
     }
   };
 
@@ -599,9 +616,13 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       await api.breakGlassAccess(selectedPatient.id, breakGlassReason);
       setBreakGlassActive(true);
       setShowBreakGlassModal(false);
-      alert('Break-Glass Emergency Access activated. Critical audit log permanently recorded.');
+      setClinicalToast({
+        type: 'success',
+        message: 'Break-Glass Emergency Access activated. Critical audit log permanently recorded.',
+      });
+      setTimeout(() => setClinicalToast(null), 5000);
     } catch (e: any) {
-      alert(`Break glass failed: ${e.message}`);
+      setClinicalToast({ type: 'error', message: `Break glass failed: ${e.message}` });
     }
   };
 
@@ -626,6 +647,32 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
 
   return (
     <div className="space-y-6">
+      {clinicalToast && (
+        <div
+          className={`p-3 border text-xs rounded-xl flex items-center justify-between gap-2 ${
+            clinicalToast.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span>{clinicalToast.message}</span>
+          <button type="button" onClick={() => setClinicalToast(null)} className="underline font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {clinicalDataError && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span>Unable to connect to AfyaConnect services. Please check your connection and try again.</span>
+          <button
+            type="button"
+            onClick={() => selectedPatient && loadPatientClinicalData(selectedPatient.id)}
+            className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* Pharmacist Header (Shown when in Dashboard or Action Queue) */}
       {workspaceMode !== 'patient360' && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
@@ -734,12 +781,14 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               </button>
             </div>
 
-            {/* 4 Protocol Cards */}
+            {/* 4 Protocol Cards (Live Cohort Counts) */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-900 flex items-center justify-between">
                   <span>Hypertension Protocol</span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">142 Enrolled</span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c?.condition_name || '').toLowerCase().includes('hyper'))).length} Enrolled
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600">Goal: BP &lt; 130/80 mmHg with dual ARB/CCB regimen</div>
                 <div className="pt-2 text-[10px] font-mono text-slate-500">Adherence Target: 90% • Next Review: 30 Days</div>
@@ -748,7 +797,9 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-900 flex items-center justify-between">
                   <span>Type 2 Diabetes Protocol</span>
-                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">98 Enrolled</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => (typeof c === 'string' ? c : c?.condition_name || '').toLowerCase().includes('diab'))).length} Enrolled
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600">Goal: Fasting BG &lt; 110 mg/dL • HbA1c &lt; 7.0%</div>
                 <div className="pt-2 text-[10px] font-mono text-slate-500">Adherence Target: 90% • Next Review: 30 Days</div>
@@ -757,7 +808,9 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-900 flex items-center justify-between">
                   <span>Asthma &amp; COPD Protocol</span>
-                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">46 Enrolled</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => { const n = (typeof c === 'string' ? c : c?.condition_name || '').toLowerCase(); return n.includes('asthma') || n.includes('copd'); })).length} Enrolled
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600">Goal: PEFR &gt; 80% baseline • Spacer technique verified</div>
                 <div className="pt-2 text-[10px] font-mono text-slate-500">Adherence Target: 95% • Next Review: 14 Days</div>
@@ -766,7 +819,9 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-900 flex items-center justify-between">
                   <span>Cardiovascular Prevention</span>
-                  <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">62 Enrolled</span>
+                  <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
+                    {patients.filter((p) => p.chronic_conditions?.some((c: any) => { const n = (typeof c === 'string' ? c : c?.condition_name || '').toLowerCase(); return n.includes('cardio') || n.includes('lipid') || n.includes('heart'); })).length} Enrolled
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-600">Goal: LDL-C &lt; 1.8 mmol/L • Statin tolerance confirmed</div>
                 <div className="pt-2 text-[10px] font-mono text-slate-500">Adherence Target: 90% • Next Review: 60 Days</div>
@@ -779,48 +834,63 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 <span className="text-xs font-bold text-slate-900">Enrolled Chronic Care Patients</span>
                 <span className="text-xs font-mono text-slate-500">{patients.length} Active Profiles</span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50/50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <tr>
-                      <th className="px-4 py-3">Patient</th>
-                      <th className="px-4 py-3">Active Care Plan</th>
-                      <th className="px-4 py-3">Latest Recorded Vital</th>
-                      <th className="px-4 py-3">Adherence Target</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {patients.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-900">{p.name}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{p.patient_number}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            {p.chronic_conditions?.[0]?.condition_name || 'Hypertension & Diabetes Care Plan'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-slate-700">
-                          {(p as any).vitals?.[0] ? `${(p as any).vitals[0].systolic_bp}/${(p as any).vitals[0].diastolic_bp} mmHg` : '130/84 mmHg'}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-emerald-700 font-bold">
-                          {p.adherence_rate || 92}% Adherent
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            onClick={() => handleSelectPatient(p.id)}
-                            className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors cursor-pointer"
-                          >
-                            Open Patient 360
-                          </button>
-                        </td>
+              {patients.length === 0 ? (
+                <div className="p-10 text-center space-y-3">
+                  <p className="text-xs font-semibold text-slate-700">No patients registered yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddPatientModal(true)}
+                    className="px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer"
+                  >
+                    Register First Patient
+                  </button>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50/50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="px-4 py-3">Patient</th>
+                        <th className="px-4 py-3">Active Care Plan</th>
+                        <th className="px-4 py-3">Latest Recorded Vital</th>
+                        <th className="px-4 py-3">Adherence Target</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {patients.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900">{p.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{p.patient_number}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              {p.chronic_conditions?.[0]?.condition_name || 'Chronic Care Monitoring'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-slate-700">
+                            {(p as any).vitals?.[0]?.systolic_bp && (p as any).vitals?.[0]?.diastolic_bp
+                              ? `${(p as any).vitals[0].systolic_bp}/${(p as any).vitals[0].diastolic_bp} mmHg`
+                              : 'Not recorded yet'}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-emerald-700 font-bold">
+                            {p.adherence_rate !== undefined && p.adherence_rate !== null ? `${p.adherence_rate}% Adherent` : 'Pending baseline'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              onClick={() => handleSelectPatient(p.id)}
+                              className="px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-md transition-colors cursor-pointer"
+                            >
+                              Open Patient 360
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -879,90 +949,98 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-700">
-                    {prescriptions.length || 5} Orders Pending Clinical Check
+                    {prescriptions.length} Orders Pending Clinical Check
                   </span>
                 </div>
               </div>
 
             {/* Prescriptions List */}
             <div className="space-y-3">
-              {(prescriptions.length > 0 ? prescriptions : [
-                {
-                  id: 'rx-demo-1',
-                  patient_id: 'patient-001',
-                  doctor_name: 'Dr. Joseph Kimemia (Consultant Physician)',
-                  date_issued: '2026-10-04',
-                  status: 'verified',
-                  items: [
-                    { medicine_name: 'Co-Diovan 160/12.5mg (Valsartan/HCTZ)', dosage: 'One tablet daily morning', quantity: 30 },
-                    { medicine_name: 'Glucophage 500mg (Metformin HCl)', dosage: 'One tablet twice daily with meals', quantity: 60 },
-                  ],
-                },
-                {
-                  id: 'rx-demo-2',
-                  patient_id: 'patient-002',
-                  doctor_name: 'Dr. Anne Wanjiku (Chest Specialist)',
-                  date_issued: '2026-10-04',
-                  status: 'pending',
-                  items: [
-                    { medicine_name: 'Symbicort Turbuhaler 160/4.5mcg', dosage: '2 inhalations twice daily', quantity: 1 },
-                    { medicine_name: 'Ventolin Inhaler 100mcg', dosage: 'As needed for acute wheeze', quantity: 1 },
-                  ],
-                },
-              ]).map((rx: any, idx: number) => {
-                const ptMatch = patients.find((p) => p.id === rx.patient_id) || patients[0];
-                return (
-                  <div key={rx.id || idx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-slate-900 text-sm">Order #{rx.id}</span>
-                        <span className="text-slate-400">·</span>
-                        <span className="font-semibold text-slate-800">{ptMatch?.name}</span>
-                        <span className="text-[10px] text-slate-400 font-mono">({ptMatch?.patient_number})</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] text-slate-500 font-mono">Issued by {rx.doctor_name}</span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          {rx.status || 'Verified'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
-                      {rx.items?.map((it: any, i: number) => (
-                        <div key={i} className="p-2.5 bg-white rounded-lg border border-slate-200">
-                          <div className="font-bold text-slate-900">{it.medicine_name}</div>
-                          <div className="text-[11px] text-slate-500">{it.dosage} · Qty: {it.quantity}</div>
+              {clinicalDataError ? (
+                <div className="p-6 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-2 text-xs text-rose-800">
+                  <p className="font-semibold">Unable to connect to AfyaConnect services. Please check your connection and try again.</p>
+                  <button
+                    type="button"
+                    onClick={() => selectedPatient && loadPatientClinicalData(selectedPatient.id)}
+                    className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : prescriptions.length === 0 ? (
+                <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center space-y-3 text-xs">
+                  <p className="font-semibold text-slate-700">No prescriptions found.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRxSubTab('tickets');
+                      onTabChange?.('prescriptions:tickets');
+                    }}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+                  >
+                    Create Prescription
+                  </button>
+                </div>
+              ) : (
+                prescriptions.map((rx: any, idx: number) => {
+                  const ptMatch = patients.find((p) => p.id === rx.patient_id);
+                  return (
+                    <div key={rx.id || idx} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900 text-sm">Order #{rx.id}</span>
+                          {ptMatch && (
+                            <>
+                              <span className="text-slate-400">·</span>
+                              <span className="font-semibold text-slate-800">{ptMatch.name}</span>
+                              <span className="text-[10px] text-slate-400 font-mono">({ptMatch.patient_number})</span>
+                            </>
+                          )}
                         </div>
-                      ))}
-                    </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-slate-500 font-mono">Issued by {rx.doctor_name || 'Prescriber'}</span>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            {rx.status || 'Pending'}
+                          </span>
+                        </div>
+                      </div>
 
-                    <div className="flex items-center justify-between pt-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Allergy check cleared • No severe contraindications</span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
+                        {rx.items?.map((it: any, i: number) => (
+                          <div key={i} className="p-2.5 bg-white rounded-lg border border-slate-200">
+                            <div className="font-bold text-slate-900">{it.medicine_name}</div>
+                            <div className="text-[11px] text-slate-500">{it.dosage} · Qty: {it.quantity ?? it.quantity_prescribed}</div>
+                          </div>
+                        ))}
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => {
-                            setSelectedRxForDispense(rx);
-                            setShowDispenseModal(true);
-                          }}
-                          className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs"
-                        >
-                          Dispense Medication
-                        </button>
-                        <button
-                          onClick={() => handleSelectPatient(rx.patient_id)}
-                          className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg transition-colors cursor-pointer"
-                        >
-                          View Patient 360
-                        </button>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Allergy check cleared • Ready for dispensary verification</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => {
+                              setSelectedRxForDispense(rx);
+                              setShowDispenseModal(true);
+                            }}
+                            className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs"
+                          >
+                            Dispense Medication
+                          </button>
+                          <button
+                            onClick={() => handleSelectPatient(rx.patient_id)}
+                            className="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg transition-colors cursor-pointer"
+                          >
+                            View Patient 360
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
 
             {/* Online Patient Portal Orders & Prescription Quotations */}
@@ -2262,7 +2340,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                       </option>
                     ))}
                     {couriers.length === 0 && (
-                      <option value="in_house_default">Mwangi wa Iria (In-House Rider)</option>
+                      <option value="" disabled>No registered couriers available</option>
                     )}
                   </select>
                 </div>

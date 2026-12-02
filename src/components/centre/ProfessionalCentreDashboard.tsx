@@ -1259,7 +1259,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             </div>
             {appointments.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                No consultations booked yet. Once practitioners are verified by SuperAdmin, customers can discover and book slots.
+                No consultations recorded yet. Once practitioners are verified by SuperAdmin, customers can discover and book slots.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">

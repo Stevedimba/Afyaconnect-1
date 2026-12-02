@@ -28,7 +28,7 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   isOpen,
   onClose,
   currentPlan = 'standard',
-  pharmacyId = 'pharmacy-a',
+  pharmacyId = '',
   onPlanChanged,
 }) => {
   const [updating, setUpdating] = useState<string | null>(null);

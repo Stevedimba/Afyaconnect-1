@@ -3,6 +3,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
 import { storageManager, PRODUCTION_BOOTSTRAP_SUPERADMIN, EnvironmentMode, DEFAULT_PLATFORM_PAYMENT_CONFIG } from './src/server/storage.ts';
+import { supabaseRepository } from './src/server/supabaseRepository.ts';
+import type { PurchaseOrder } from './src/types/purchaseOrder.ts';
 import crypto from 'crypto';
 import {
   communicationRouter,
@@ -274,8 +276,10 @@ db.courierEarnings = courierEarnings;
 db.courierNotifications = courierNotifications;
 let operatingExpenses: OperatingExpense[] = db.operatingExpenses || [];
 let scheduledReports: ScheduledReportConfig[] = db.scheduledReports || [];
+let purchaseOrders: PurchaseOrder[] = db.purchaseOrders || [];
 db.operatingExpenses = operatingExpenses;
 db.scheduledReports = scheduledReports;
+db.purchaseOrders = purchaseOrders;
 
 export function addInAppNotification(notif: {
   recipient_role: InAppNotification['recipient_role'];
@@ -350,6 +354,8 @@ export function syncDatabaseReferences() {
   subscriptionNotificationLogs = db.subscriptionNotificationLogs || [];
   inAppNotifications = db.inAppNotifications || [];
   couriers = db.couriers || [];
+  purchaseOrders = db.purchaseOrders || [];
+  db.purchaseOrders = purchaseOrders;
 
   // Synchronize subscription packages from database
   if (db.subscriptionPackages && Object.keys(db.subscriptionPackages).length > 0) {
@@ -596,7 +602,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   if (!req.path.startsWith('/api/') || !req.user) {
     return next();
   }
-  const publicAuthPaths = new Set(['/api/auth/login', '/api/environment', '/api/system/env-health']);
+  const publicAuthPaths = new Set(['/api/auth/login', '/api/environment', '/api/system/env-health', '/api/system/supabase-health']);
   if (publicAuthPaths.has(req.path)) {
     return next();
   }
@@ -1546,35 +1552,10 @@ app.get('/api/environment', (_req: Request, res: Response) => {
   });
 });
 
-// Switch environment between production and demonstration (Always creates a backup first)
-app.post('/api/environment/switch', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role !== 'superadmin') {
-    return res.status(403).json({ error: 'Access denied: Only SuperAdmin can switch application environments' });
-  }
-
-  const { target_environment } = req.body;
-  if (target_environment !== 'production' && target_environment !== 'demonstration') {
-    return res.status(400).json({ error: 'Target environment must be either "production" or "demonstration"' });
-  }
-
-  const result = storageManager.switchEnvironment(target_environment);
-  syncDatabaseReferences();
-
-  logAuditEvent(
-    'klinik_platform',
-    user.id,
-    user.name,
-    user.role,
-    'DATA_ISOLATION_VERIFIED',
-    'medium',
-    `SuperAdmin switched environment from ${result.previous} to ${result.current}. Pre-switch backup created: ${result.backup}`
-  );
-
-  res.json({
-    success: true,
-    message: `Environment successfully switched to ${target_environment}.`,
-    ...result,
+// Demonstration mode is permanently disabled in production
+app.post('/api/environment/switch', (_req: AuthenticatedRequest, res: Response) => {
+  return res.status(410).json({
+    error: 'Demonstration mode is permanently disabled. AfyaConnect operates exclusively on production data.',
   });
 });
 
@@ -1610,29 +1591,11 @@ app.get('/api/environment/backups', (req: AuthenticatedRequest, res: Response) =
   res.json({ backups: storageManager.listBackups() });
 });
 
-// Reset demonstration environment (Strictly blocked in production)
-app.post('/api/environment/reset-demo', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role !== 'superadmin') {
-    return res.status(403).json({ error: 'Access denied: SuperAdmin required to reset demonstration sandbox' });
-  }
-
-  try {
-    const result = storageManager.resetDemonstrationData();
-    syncDatabaseReferences();
-    logAuditEvent(
-      'klinik_platform',
-      user.id,
-      user.name,
-      user.role,
-      'DEMO_DATA_RESET',
-      'medium',
-      `Demonstration sandbox reset to default sample state by ${user.name}`
-    );
-    res.json(result);
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
+// Reset demonstration environment (Permanently disabled)
+app.post('/api/environment/reset-demo', (_req: AuthenticatedRequest, res: Response) => {
+  return res.status(410).json({
+    error: 'Safety violation: Demo reset is permanently disabled in Production mode.',
+  });
 });
 
 // ==========================================
@@ -1643,6 +1606,19 @@ app.post('/api/environment/reset-demo', (req: AuthenticatedRequest, res: Respons
 app.get('/api/system/env-health', (_req: Request, res: Response) => {
   const report = envConfigManager.getEnvironmentAuditReport();
   res.json({ success: true, report });
+});
+
+// 1b. Live Supabase Schema & Connection Probe
+app.get('/api/system/supabase-health', async (_req: Request, res: Response) => {
+  try {
+    const probe = await supabaseRepository.probeCoreTables();
+    res.json({ success: true, supabase: probe });
+  } catch (err: any) {
+    res.status(503).json({
+      success: false,
+      error: err?.message || 'Unable to connect to AfyaConnect Supabase services.',
+    });
+  }
 });
 
 // 2. Real-time Process & Infrastructure Telemetry
@@ -1891,15 +1867,15 @@ app.get('/api/auth/pipeline-audit', (req: AuthenticatedRequest, res: Response) =
       {
         stage: 'tenant_id',
         status: 'verified',
-        value: user.pharmacy_id || 'pharmacy-a',
+        value: user.pharmacy_id || 'unscoped',
         description: 'Multi-tenant database isolation partition verified',
       },
       {
         stage: 'facility_id',
         status: 'verified',
-        value: facility ? facility.id : 'pharmacy-a',
-        facility_name: facility ? facility.name : 'AfyaCare Heights Chemist',
-        description: 'Premise license PPB/RET/2023/04481 partition verified',
+        value: facility ? facility.id : (user.pharmacy_id || 'unscoped'),
+        facility_name: facility ? facility.name : 'Unassigned Facility',
+        description: 'Facility premise partition verified',
       },
       {
         stage: 'role',
@@ -5357,7 +5333,10 @@ app.post('/api/patients', (req: AuthenticatedRequest, res: Response) => {
     }
   }
 
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id / facility_id is required to register a patient.' });
+  }
   const newId = `patient-${Date.now()}`;
   const ptNum = `PT-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -5402,12 +5381,13 @@ app.post('/api/patients', (req: AuthenticatedRequest, res: Response) => {
     }
   }
 
+  const now = new Date().toISOString();
   const newPatient: PatientRecord = {
     id: newId,
     pharmacy_id: pharmacyId,
     patient_number: ptNum,
     name: req.body.name,
-    dob: req.body.dob || '1975-01-01',
+    dob: req.body.dob || '',
     gender: req.body.gender || 'Female',
     phone: req.body.phone,
     email: req.body.email || '',
@@ -5428,15 +5408,21 @@ app.post('/api/patients', (req: AuthenticatedRequest, res: Response) => {
       sms_consent: true,
       whatsapp_consent: true,
       sponsor_consent: !!req.body.sponsor_id,
-      consent_date: new Date().toISOString(),
+      consent_date: now,
       version: 'v2.1-KE-ODPC-COMPLIANT',
       captured_by: `${user.name} (${user.role})`,
     },
-    created_at: new Date().toISOString(),
+    created_at: now,
+    created_by: user.id,
+    created_by_name: user.name,
+    updated_by: user.id,
+    updated_by_name: user.name,
+    updated_at: now,
   };
 
   patients.unshift(newPatient);
   entitlementEngine.recordUsage(pharmacyId, 'patient', 1);
+  storageManager.scheduleSave();
 
   logAuditEvent(
     pharmacyId,
@@ -5485,6 +5471,10 @@ app.put('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
     if (req.body.email !== undefined) patient.email = req.body.email;
     if (req.body.address !== undefined) patient.address = req.body.address;
     if (req.body.emergency_contact !== undefined) patient.emergency_contact = req.body.emergency_contact;
+    patient.updated_by = user.id;
+    patient.updated_by_name = user.name;
+    patient.updated_at = new Date().toISOString();
+    storageManager.scheduleSave();
 
     logAuditEvent(
       patient.pharmacy_id,
@@ -5618,8 +5608,13 @@ app.put('/api/patients/:id', (req: AuthenticatedRequest, res: Response) => {
     );
   }
 
-  const { id: _ignoredId, pharmacy_id: _ignoredPhId, ...safeUpdates } = req.body;
-  Object.assign(patient, safeUpdates);
+  const { id: _ignoredId, pharmacy_id: _ignoredPhId, created_by: _cb, created_by_name: _cbn, ...safeUpdates } = req.body;
+  Object.assign(patient, safeUpdates, {
+    updated_by: user.id,
+    updated_by_name: user.name,
+    updated_at: new Date().toISOString(),
+  });
+  storageManager.scheduleSave();
   res.json(patient);
 });
 
@@ -5916,7 +5911,10 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     return res.status(403).json({ error: 'Unauthorized to add inventory stock' });
   }
 
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id / facility_id is required to add inventory.' });
+  }
   const isSupplement = req.body.item_type === 'supplement';
   const now = new Date().toISOString();
   const parsedPurchaseCost =
@@ -5939,7 +5937,7 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     reorder_level: parsedReorder,
     unit_price_kes: Number(req.body.unit_price_kes) || 10,
     batch_number: req.body.batch_number || `BATCH-${Date.now().toString().slice(-5)}`,
-    expiry_date: req.body.expiry_date || '2027-12-31',
+    expiry_date: req.body.expiry_date || '',
     storage_condition: req.body.storage_condition || 'Store below 25°C',
     status: parsedStock <= parsedReorder ? 'low_stock' : 'in_stock',
     serving_size: req.body.serving_size || '',
@@ -5966,6 +5964,12 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     is_opening_balance: Boolean(req.body.is_opening_balance),
     is_essential_or_emergency: Boolean(req.body.is_essential_or_emergency),
     purchasing_restricted: Boolean(req.body.purchasing_restricted),
+    created_by: user.id,
+    created_by_name: user.name,
+    updated_by: user.id,
+    updated_by_name: user.name,
+    created_at: now,
+    updated_at: now,
   };
 
   if (isBatchExpiredNairobi(newItem)) {
@@ -5973,6 +5977,7 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
   }
 
   inventory.push(newItem);
+  storageManager.scheduleSave();
 
   if (parsedStock > 0) {
     appendStockMovementLedger({
@@ -6041,6 +6046,9 @@ app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response)
 
   item.current_stock = prevStock + addedStock;
   item.last_restocked_at = now;
+  item.updated_by = user.id;
+  item.updated_by_name = user.name;
+  item.updated_at = now;
   if (!item.received_at) item.received_at = now;
   item.is_opening_balance = false;
   if (item.status !== 'quarantined') {
@@ -6050,6 +6058,7 @@ app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response)
       ? 'low_stock'
       : 'in_stock';
   }
+  storageManager.scheduleSave();
 
   appendStockMovementLedger({
     pharmacy_id: item.pharmacy_id,
@@ -6141,6 +6150,9 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
     max_stock_level: req.body.max_stock_level !== undefined ? Number(req.body.max_stock_level) : currentItem.max_stock_level,
     is_essential_or_emergency: req.body.is_essential_or_emergency !== undefined ? Boolean(req.body.is_essential_or_emergency) : currentItem.is_essential_or_emergency,
     purchasing_restricted: req.body.purchasing_restricted !== undefined ? Boolean(req.body.purchasing_restricted) : currentItem.purchasing_restricted,
+    updated_by: user.id,
+    updated_by_name: user.name,
+    updated_at: new Date().toISOString(),
   };
 
   if (updatedItem.status !== 'quarantined' && isBatchExpiredNairobi(updatedItem)) {
@@ -6148,6 +6160,7 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
   }
 
   inventory[itemIndex] = updatedItem;
+  storageManager.scheduleSave();
 
   const priceChanged = prevPrice !== newPrice;
   logAuditEvent(
@@ -6161,6 +6174,121 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
   );
 
   res.json(updatedItem);
+});
+
+// ==========================================
+// 4B. PHARMACY PURCHASE ORDERS (TENANT SCOPED)
+// ==========================================
+app.get('/api/purchase-orders', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role === 'patient' || user.role === 'courier') {
+    return res.status(403).json({ error: 'Unauthorized to access pharmacy purchase orders' });
+  }
+  const pharmacyId = user.role === 'superadmin' ? (req.query.pharmacy_id as string | undefined) : user.pharmacy_id;
+  const scoped = pharmacyId && pharmacyId !== 'all'
+    ? purchaseOrders.filter((po) => po.pharmacy_id === pharmacyId)
+    : user.role === 'superadmin'
+    ? purchaseOrders
+    : [];
+  const sorted = [...scoped].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  res.json(sorted);
+});
+
+app.post('/api/purchase-orders', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Unauthorized to create purchase orders' });
+  }
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to create a purchase order.' });
+  }
+  const items = Array.isArray(req.body.items) ? req.body.items : [];
+  if (items.length === 0) {
+    return res.status(400).json({ error: 'Purchase order must contain at least one line item.' });
+  }
+
+  const now = new Date().toISOString();
+  const newOrder: PurchaseOrder = {
+    id: `po-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    po_number: req.body.po_number || `PO-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+    pharmacy_id: pharmacyId,
+    supplier_id: req.body.supplier_id || '',
+    supplier_name: req.body.supplier_name || '',
+    supplier_code: req.body.supplier_code || '',
+    supplier_phone: req.body.supplier_phone || '',
+    supplier_email: req.body.supplier_email || '',
+    supplier_lead_time: req.body.supplier_lead_time || '',
+    requisition_date: req.body.requisition_date || now.slice(0, 10),
+    expected_delivery_date: req.body.expected_delivery_date || '',
+    destination_branch: req.body.destination_branch || 'Main Dispensary',
+    urgency: req.body.urgency || 'Routine',
+    payment_terms: req.body.payment_terms || '',
+    status: req.body.status || 'Pending Approval',
+    items,
+    total_amount_kes: Number(req.body.total_amount_kes) || items.reduce((s: number, i: any) => s + Number(i.subtotal_kes || 0), 0),
+    requisition_notes: req.body.requisition_notes || '',
+    requested_by_name: user.name,
+    requested_by_role: user.role,
+    created_at: now,
+  };
+
+  purchaseOrders.unshift(newOrder);
+  db.purchaseOrders = purchaseOrders;
+  storageManager.scheduleSave();
+
+  logAuditEvent(
+    pharmacyId,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Created Purchase Order ${newOrder.po_number} for ${newOrder.supplier_name} (KES ${newOrder.total_amount_kes.toLocaleString()})`
+  );
+
+  res.status(201).json(newOrder);
+});
+
+app.patch('/api/purchase-orders/:id/status', (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Unauthorized to update purchase order status' });
+  }
+  const order = purchaseOrders.find((p) => p.id === req.params.id);
+  if (!order) {
+    return res.status(404).json({ error: 'Purchase order not found.' });
+  }
+  if (user.role !== 'superadmin' && user.pharmacy_id !== order.pharmacy_id) {
+    return res.status(403).json({ error: 'Tenant isolation violation: Cannot modify purchase order for another pharmacy.' });
+  }
+  const { status, grn_number } = req.body;
+  if (!status) {
+    return res.status(400).json({ error: 'Purchase order status is required.' });
+  }
+  const now = new Date().toISOString();
+  order.status = status;
+  if (status === 'PO Approved' || status === 'Sent to Supplier') {
+    order.approved_by_name = order.approved_by_name || user.name;
+    order.approved_at = order.approved_at || now;
+  }
+  if (status === 'Delivered') {
+    order.received_at = now;
+    if (grn_number) order.grn_number = grn_number;
+  }
+  storageManager.scheduleSave();
+
+  logAuditEvent(
+    order.pharmacy_id,
+    user.id,
+    user.name,
+    user.role,
+    'SETTINGS_UPDATED',
+    'info',
+    `Updated Purchase Order ${order.po_number} status to ${status}`
+  );
+
+  res.json(order);
 });
 
 // POS Routes
@@ -6190,7 +6318,10 @@ app.get('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
 // POST /api/pos/sales - Record POS transaction & deduct stock
 app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const pharmacyId = user.pharmacy_id || req.body.pharmacy_id || 'pharmacy-a';
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to complete a POS sale.' });
+  }
   const targetPharmacy = pharmacies.find((p) => p.id === pharmacyId);
 
   const {
@@ -6303,7 +6434,7 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     id: `sale-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     receipt_number: `REC-${Date.now().toString().slice(-6)}`,
     pharmacy_id: pharmacyId,
-    pharmacy_name: targetPharmacy ? targetPharmacy.name : 'AfyaCare Chemist',
+    pharmacy_name: targetPharmacy ? targetPharmacy.name : 'Registered Pharmacy',
     branch_id: req.body.branch_id || 'main',
     branch_name: req.body.branch_name || 'Main Dispensary',
     cashier_id: user.id,
@@ -6460,6 +6591,7 @@ app.post('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
   const patient = patients.find((p) => p.id === req.body.patient_id);
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
 
+  const now = new Date().toISOString();
   const newRx: Prescription = {
     id: `rx-${Date.now()}`,
     pharmacy_id: patient.pharmacy_id,
@@ -6467,13 +6599,19 @@ app.post('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
     patient_name: patient.name,
     prescription_code: `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
     prescriber_name: req.body.prescriber_name || user.name,
-    prescriber_reg_no: req.body.prescriber_reg_no || 'KMPDC/2022/8812',
+    prescriber_reg_no: req.body.prescriber_reg_no || '',
     status: 'pending_verification',
     items: req.body.items || [],
-    created_at: new Date().toISOString(),
+    created_at: now,
+    created_by: user.id,
+    created_by_name: user.name,
+    updated_by: user.id,
+    updated_by_name: user.name,
+    updated_at: now,
   };
 
   prescriptions.unshift(newRx);
+  storageManager.scheduleSave();
 
   logAuditEvent(
     patient.pharmacy_id,
@@ -6500,11 +6638,16 @@ app.patch('/api/prescriptions/:id/verify', (req: AuthenticatedRequest, res: Resp
   const rx = prescriptions.find((p) => p.id === req.params.id);
   if (!rx) return res.status(404).json({ error: 'Prescription not found' });
 
+  const verifiedAt = new Date().toISOString();
   rx.status = 'verified';
   rx.verified_by_id = user.id;
   rx.verified_by_name = user.name;
-  rx.verified_at = new Date().toISOString();
+  rx.verified_at = verifiedAt;
   rx.verification_notes = req.body.notes || 'Clinically evaluated for contraindications and dosage safety.';
+  rx.updated_by = user.id;
+  rx.updated_by_name = user.name;
+  rx.updated_at = verifiedAt;
+  storageManager.scheduleSave();
 
   logAuditEvent(
     rx.pharmacy_id,
@@ -6610,8 +6753,13 @@ app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Res
     notes,
   };
 
+  const dispNow = new Date().toISOString();
+  const dispPatient = patients.find((p) => p.id === rx.patient_id);
   dispensingRecords.unshift(newDispense);
   rx.status = 'dispensed';
+  rx.updated_by = user.id;
+  rx.updated_by_name = user.name;
+  rx.updated_at = dispNow;
 
   // Create or update Automated Prescription Renewal Alert
   const newAlert: RenewalAlert = {
@@ -6619,7 +6767,7 @@ app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Res
     pharmacy_id: rx.pharmacy_id,
     patient_id: rx.patient_id,
     patient_name: rx.patient_name,
-    patient_phone: '+254 712 345 678',
+    patient_phone: dispPatient?.phone || '',
     prescription_id: rx.id,
     medicine_name: invItem ? invItem.brand_name : 'Prescription Medicine',
     next_refill_date: nextRefill,
@@ -6629,6 +6777,7 @@ app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Res
     adherence_score: 95,
   };
   renewalAlerts.unshift(newAlert);
+  storageManager.scheduleSave();
 
   logAuditEvent(
     rx.pharmacy_id,
@@ -6974,7 +7123,8 @@ app.post('/api/refills/request', (req: AuthenticatedRequest, res: Response) => {
 app.get('/api/refills', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role === 'patient') {
-    const ptId = user.associated_patient_id || 'patient-001';
+    const ptId = user.associated_patient_id;
+    if (!ptId) return res.json([]);
     const patientRefills = refillRequests.filter((r) => r.patient_id === ptId);
     return res.json(patientRefills);
   }
@@ -7003,7 +7153,8 @@ app.get('/api/refills', (req: AuthenticatedRequest, res: Response) => {
 // Submit a new refill request (Patient or authorized Caregiver)
 app.post('/api/refills', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : req.body.patient_id;
+  const patientId = user.role === 'patient' ? user.associated_patient_id : req.body.patient_id;
+  if (!patientId) return res.status(400).json({ error: 'patient_id is required' });
   const patient = patients.find((p) => p.id === patientId);
 
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
@@ -7115,7 +7266,8 @@ app.patch('/api/refills/:id/status', (req: AuthenticatedRequest, res: Response) 
 // Get dose events for a patient
 app.get('/api/dose-events', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : (req.query.patient_id as string || 'patient-001');
+  const patientId = user.role === 'patient' ? user.associated_patient_id : (req.query.patient_id as string);
+  if (!patientId) return res.json([]);
 
   const events = doseEvents.filter((d) => d.patient_id === patientId);
   res.json(events);
@@ -7124,7 +7276,8 @@ app.get('/api/dose-events', (req: AuthenticatedRequest, res: Response) => {
 // Log a dose event (Confirm taken or record missed)
 app.post('/api/dose-events', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : req.body.patient_id;
+  const patientId = user.role === 'patient' ? user.associated_patient_id : req.body.patient_id;
+  if (!patientId) return res.status(400).json({ error: 'patient_id is required' });
   const patient = patients.find((p) => p.id === patientId);
 
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
@@ -7189,7 +7342,8 @@ app.post('/api/dose-events', (req: AuthenticatedRequest, res: Response) => {
 app.get('/api/vital-alerts', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role === 'patient') {
-    const ptId = user.associated_patient_id || 'patient-001';
+    const ptId = user.associated_patient_id;
+    if (!ptId) return res.json([]);
     return res.json(vitalAlerts.filter((a) => a.patient_id === ptId));
   }
 
@@ -7201,8 +7355,9 @@ app.get('/api/vital-alerts', (req: AuthenticatedRequest, res: Response) => {
 app.post('/api/vital-alerts', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const { patient_id, vital_id, metric, value, severity, message, rule_triggered, patient_action } = req.body;
+  if (!patient_id) return res.status(400).json({ error: 'patient_id is required' });
 
-  const patient = patients.find((p) => p.id === (patient_id || 'patient-001'));
+  const patient = patients.find((p) => p.id === patient_id);
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
 
   const newAlert: VitalAlert = {
@@ -7276,7 +7431,8 @@ app.patch('/api/vital-alerts/:id/review', (req: AuthenticatedRequest, res: Respo
 // Get structured messages
 app.get('/api/structured-messages', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : (req.query.patient_id as string || 'patient-001');
+  const patientId = user.role === 'patient' ? user.associated_patient_id : (req.query.patient_id as string);
+  if (!patientId) return res.json([]);
 
   const list = structuredMessages.filter((m) => m.patient_id === patientId);
   res.json(list);
@@ -7285,7 +7441,8 @@ app.get('/api/structured-messages', (req: AuthenticatedRequest, res: Response) =
 // Send a structured message
 app.post('/api/structured-messages', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const patientId = user.role === 'patient' ? (user.associated_patient_id || 'patient-001') : req.body.patient_id;
+  const patientId = user.role === 'patient' ? user.associated_patient_id : req.body.patient_id;
+  if (!patientId) return res.status(400).json({ error: 'patient_id is required' });
   const patient = patients.find((p) => p.id === patientId);
 
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
@@ -7860,8 +8017,8 @@ app.get('/api/communication/pharmacy/:id/profile', (req: AuthenticatedRequest, r
 
   res.json({
     ...profile,
-    pharmacy_name: pharmacy?.name || 'AfyaCare Heights Chemist',
-    pharmacy_code: pharmacy?.pharmacy_code || 'AFYA-001',
+    pharmacy_name: pharmacy?.name || 'Registered Facility',
+    pharmacy_code: pharmacy?.pharmacy_code || '',
   });
 });
 
@@ -8049,104 +8206,10 @@ app.post('/api/communication/send', async (req: AuthenticatedRequest, res: Respo
 app.post('/api/communication/simulate-fallback-test', async (req: AuthenticatedRequest, res: Response) => {
   if (storageManager.isProduction()) {
     return res.status(403).json({
-      error: 'Prohibited in Production: Simulated fallback testing is restricted to demonstration environments.',
+      error: 'Prohibited in Production: Simulated fallback testing is permanently disabled.',
     });
   }
-
-  const user = req.user!;
-  const { pharmacy_id, primary_provider = 'MOBILE_SASA', fallback_provider = 'RP_DIGITAL', recipient = '+254712345678', channel = 'sms' } = req.body;
-  const activePharmacyId = user.role === 'superadmin' ? (pharmacy_id || 'pharmacy-a') : user.pharmacy_id;
-
-  const commId = `test-comm-${Date.now()}`;
-  const startPrimary = new Date().toISOString();
-  const endPrimary = new Date(Date.now() + 120).toISOString();
-
-  // Primary attempt simulated failure
-  const primaryAttempt: ProviderAttempt = {
-    id: `att-sim-1-${Date.now()}`,
-    communication_id: commId,
-    pharmacy_id: activePharmacyId,
-    provider_id: primary_provider,
-    provider_name: primary_provider === 'MOBILE_SASA' ? 'Mobile Sasa' : primary_provider,
-    channel: channel as any,
-    attempt_number: 1,
-    request_timestamp: startPrimary,
-    response_timestamp: endPrimary,
-    status: 'FAILED',
-    error_code: 'GATEWAY_TIMEOUT_504',
-    error_message: `${primary_provider} carrier link timeout (504 Gateway Timeout). Condition satisfied for automated failover.`,
-    cost: 0,
-    currency: 'KES',
-    is_fallback: false,
-  };
-  communicationEngine.attemptsLog.unshift(primaryAttempt);
-
-  // Fallback attempt succeeds
-  const startFallback = new Date(Date.now() + 150).toISOString();
-  const endFallback = new Date(Date.now() + 280).toISOString();
-  const fallbackAdapter = providerRegistry.getAdapter(fallback_provider) || providerRegistry.getAdapter('RP_DIGITAL')!;
-
-  const fallbackAttempt: ProviderAttempt = {
-    id: `att-sim-2-${Date.now()}`,
-    communication_id: commId,
-    pharmacy_id: activePharmacyId,
-    provider_id: fallback_provider,
-    provider_name: fallbackAdapter.name,
-    channel: channel as any,
-    attempt_number: 2,
-    request_timestamp: startFallback,
-    response_timestamp: endFallback,
-    provider_message_id: `FB-${fallback_provider}-${Date.now()}`,
-    status: 'SENT',
-    cost: 0.85,
-    currency: 'KES',
-    is_fallback: true,
-  };
-  communicationEngine.attemptsLog.unshift(fallbackAttempt);
-
-  const event: CommunicationEvent = {
-    id: commId,
-    pharmacy_id: activePharmacyId,
-    patient_id: 'patient-001',
-    patient_name: 'Mzee Juma Kimani',
-    staff_id: user.id,
-    staff_name: user.name,
-    channel: channel as any,
-    direction: 'outbound',
-    event_type: 'refill_reminder',
-    provider: fallbackAdapter.name.toLowerCase().replace(/\s+/g, '_'),
-    provider_id: fallback_provider,
-    provider_name: fallbackAdapter.name,
-    bouquet: 'PREMIUM',
-    provider_message_id: fallbackAttempt.provider_message_id!,
-    tracking_id: `TRK-SIM-${Date.now()}`,
-    recipient,
-    message_content: 'SIMULATION: Primary provider failed; automated fallback triggered.',
-    status: 'sent',
-    timestamp: new Date().toISOString(),
-    cost: 0.85,
-    currency: 'KES',
-    attempts_count: 2,
-    is_fallback: true,
-  };
-  communications.unshift(event);
-
-  logAuditEvent(
-    activePharmacyId,
-    user.id,
-    user.name,
-    user.role,
-    'COMMUNICATION_SENT',
-    'warning',
-    `Fallback Simulation: Primary [${primary_provider}] failed (504 Timeout) ➔ Automated Failover to [${fallback_provider}] SUCCEEDED. Both attempts logged into provider_attempts.`
-  );
-
-  res.json({
-    success: true,
-    message: `Automated failover verified: Primary [${primary_provider}] failed, fallback [${fallback_provider}] succeeded.`,
-    attempts: [primaryAttempt, fallbackAttempt],
-    event,
-  });
+  return res.status(410).json({ error: 'Simulation endpoints are permanently disabled.' });
 });
 
 // 12. Patient Communication Preferences (Rule 20)
@@ -8207,7 +8270,7 @@ app.post('/api/patients/:id/communication-preferences', (req: AuthenticatedReque
   communicationEngine.patientPreferences.set(patientId, updated);
 
   logAuditEvent(
-    user.pharmacy_id || 'pharmacy-a',
+    user.pharmacy_id || 'klinik_platform',
     user.id,
     user.name,
     user.role,
@@ -8275,14 +8338,22 @@ app.get('/api/communication/templates', (req: AuthenticatedRequest, res: Respons
 // 14. Universal Inbound Webhook for Two-Way SMS (Rule 26)
 app.post('/api/webhooks/communication/:provider', (req: Request, res: Response) => {
   const { provider } = req.params;
-  const { from, text = '', keyword, message_id } = req.body;
-  const upper = text.trim().toUpperCase();
+  const { from, text = '', message_id } = req.body;
+  const upper = String(text).trim().toUpperCase();
+  const normalizedFrom = String(from || '').replace(/[^0-9]/g, '').slice(-9);
+  const matchedPatient = normalizedFrom
+    ? patients.find((p) => String(p.phone || '').replace(/[^0-9]/g, '').endsWith(normalizedFrom))
+    : undefined;
+  const matchedPharmacy = matchedPatient
+    ? pharmacies.find((ph) => ph.id === matchedPatient.pharmacy_id)
+    : undefined;
+  const pharmacyLabel = matchedPharmacy?.name || 'your AfyaConnect pharmacy';
 
   const inboundEvent: CommunicationEvent = {
     id: `inb-${Date.now()}`,
-    pharmacy_id: 'pharmacy-a',
-    patient_id: 'patient-001',
-    patient_name: 'Mzee Juma Kimani',
+    pharmacy_id: matchedPatient?.pharmacy_id || 'klinik_platform',
+    patient_id: matchedPatient?.id || '',
+    patient_name: matchedPatient?.name || String(from || 'Unmatched Sender'),
     staff_id: 'system',
     staff_name: `${provider.toUpperCase()} Inbound Webhook`,
     channel: 'two_way',
@@ -8291,21 +8362,22 @@ app.post('/api/webhooks/communication/:provider', (req: Request, res: Response) 
     provider: provider.toLowerCase(),
     provider_id: provider.toUpperCase(),
     provider_message_id: message_id || `INB-${Date.now()}`,
-    recipient: 'AFYACARE',
+    recipient: 'AFYACONNECT',
     message_content: text,
     status: 'delivered',
     timestamp: new Date().toISOString(),
   };
 
   communications.unshift(inboundEvent);
+  storageManager.scheduleSave();
 
-  let replyText = 'Thank you for contacting AfyaCare. Your message has been received by your pharmacy.';
+  let replyText = 'Thank you for contacting AfyaConnect. Your message has been received by your pharmacy.';
   if (upper.includes('REFILL')) {
-    replyText = 'Thank you. AfyaCare Heights Chemist has registered your refill request. A clinical staff member will review and confirm delivery details.';
+    replyText = `Thank you. ${pharmacyLabel} has registered your refill request. A clinical staff member will review and confirm delivery details.`;
   } else if (upper.includes('STOP')) {
-    replyText = 'You have successfully opted out of automated AfyaCare notifications. Text START at any time to re-enable.';
+    replyText = 'You have successfully opted out of automated AfyaConnect notifications. Text START at any time to re-enable.';
   } else if (upper.includes('HELP')) {
-    replyText = 'AfyaCare Support: For emergency clinical questions call +254 20 790 0000 or visit AfyaCare Heights Chemist.';
+    replyText = `AfyaConnect Support: Please contact ${pharmacyLabel} directly for urgent clinical guidance.`;
   }
 
   res.json({
@@ -9110,9 +9182,12 @@ const handleTelephonyWebhook = (req: Request, res: Response) => {
     }
   }
 
-  // Fallback to first active config
+  // Fallback to first active config or configured pharmacy
   if (!config) {
-    config = telephonyConfigs[0] || getOrCreateTelephonyConfig('pharmacy-1791962027266-876');
+    config = telephonyConfigs[0] || (pharmacies[0]?.id ? getOrCreateTelephonyConfig(pharmacies[0].id) : undefined);
+  }
+  if (!config) {
+    return res.status(404).json({ error: 'No active pharmacy telephony configuration matched this webhook.' });
   }
 
   const result = rpDigitalTelephonyService.processWebhookPayload(
@@ -9724,7 +9799,10 @@ app.post('/api/delivery-tasks', (req: AuthenticatedRequest, res: Response) => {
     tamper_seal_number,
   } = req.body;
 
-  const targetPharmacyId = pharmacy_id || user.pharmacy_id || 'pharmacy-a';
+  const targetPharmacyId = pharmacy_id || user.pharmacy_id;
+  if (!targetPharmacyId || targetPharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to schedule a delivery.' });
+  }
   if (user.role !== 'superadmin' && user.pharmacy_id !== targetPharmacyId) {
     return res.status(403).json({ error: 'Tenant isolation violation: Cannot schedule delivery for another pharmacy.' });
   }
@@ -10661,7 +10739,7 @@ app.post('/api/fleet-couriers', (req: AuthenticatedRequest, res: Response) => {
   // Also maintain mirror in couriers list for backwards compatibility
   couriers.push({
     id: newCourier.id,
-    pharmacy_id: resolvedPrimaryPharmacyId || user.pharmacy_id || 'pharmacy-a',
+    pharmacy_id: resolvedPrimaryPharmacyId || user.pharmacy_id || 'all',
     name: newCourier.full_name,
     courier_type: 'third_party_logistics',
     phone: newCourier.phone,
@@ -11860,8 +11938,8 @@ app.post('/api/deliveries/:id/rate', (req: AuthenticatedRequest, res: Response) 
 app.get('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role === 'patient') {
-    // Patients can only see their own sponsor basic info
-    return res.json(sponsors.filter((s) => s.id === 'sponsor-a-1'));
+    const pt = patients.find((p) => p.id === user.associated_patient_id);
+    return res.json(pt?.sponsor_id ? sponsors.filter((s) => s.id === pt.sponsor_id) : []);
   }
   if (user.role === 'superadmin') return res.json(sponsors);
   res.json(sponsors.filter((s) => s.pharmacy_id === user.pharmacy_id));
@@ -11869,7 +11947,10 @@ app.get('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
 
 app.post('/api/sponsors', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to register a sponsor.' });
+  }
   const newSponsor: Sponsor = {
     id: `sponsor-${Date.now()}`,
     pharmacy_id: pharmacyId,
@@ -11914,7 +11995,10 @@ app.get('/api/payers', (req: AuthenticatedRequest, res: Response) => {
 
 app.post('/api/payers', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id || 'pharmacy-a' : user.pharmacy_id;
+  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to register a payer.' });
+  }
   const newPayer: Payer = {
     id: `payer-${Date.now()}`,
     pharmacy_id: pharmacyId,
@@ -12010,7 +12094,7 @@ app.patch('/api/care-circles/:id/permissions', (req: AuthenticatedRequest, res: 
   };
 
   logAuditEvent(
-    user.pharmacy_id || 'pharmacy-a',
+    user.pharmacy_id || 'klinik_platform',
     user.id,
     user.name,
     user.role,
@@ -12026,7 +12110,7 @@ app.patch('/api/care-circles/:id/permissions', (req: AuthenticatedRequest, res: 
 app.get('/api/sponsors/:id/clinical-data', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   logAuditEvent(
-    user.pharmacy_id || 'pharmacy-a',
+    user.pharmacy_id || 'klinik_platform',
     user.id,
     user.name,
     user.role,
@@ -12480,7 +12564,7 @@ app.get('/api/access-review', (req: AuthenticatedRequest, res: Response) => {
     const riskFlags: string[] = [];
     if (!u.mfa_enabled) riskFlags.push('Missing MFA on Privileged Role');
     if (isDormant) riskFlags.push(`Dormant Account (>30 Days Inactive: ${daysInactive}d)`);
-    if (u.role === 'assistant' && u.pharmacy_id === 'pharmacy-a' && !u.mfa_enabled) {
+    if (u.role === 'assistant' && !u.mfa_enabled) {
       riskFlags.push('High-risk unauthenticated access to dispensing records');
     }
 
@@ -13629,7 +13713,8 @@ app.post('/api/refill-requests', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const { prescription_id, medicine_name, notes, delivery_needed } = req.body;
 
-  const patientId = user.role === 'patient' ? user.associated_patient_id || 'patient-001' : req.body.patient_id;
+  const patientId = user.role === 'patient' ? user.associated_patient_id : req.body.patient_id;
+  if (!patientId) return res.status(400).json({ error: 'patient_id is required' });
   const patient = patients.find((p) => p.id === patientId);
 
   const targetPharmacyId = patient ? patient.pharmacy_id : user.pharmacy_id;
@@ -14158,7 +14243,10 @@ app.put('/api/subscription/payment-config', (req: AuthenticatedRequest, res: Res
 // 5. Get current pharmacy subscription, usage & entitlements
 app.get('/api/subscription/current', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const tenantId = user.pharmacy_id;
+  if (!tenantId || tenantId === 'all') {
+    return res.status(400).json({ error: 'A valid facility pharmacy_id is required to inspect current subscription.' });
+  }
   evaluateSubscriptionLifecycleAndReminders();
   const sub = entitlementEngine.getSubscription(tenantId);
   const pharmacy = pharmacies.find((p) => p.id === tenantId);
@@ -15266,26 +15354,20 @@ app.post('/api/subscription/pharmacy/:id/status', (req: AuthenticatedRequest, re
   res.json({ success: true, subscription: sub });
 });
 
-// 9. Sales / Demo Mode Plan Switcher (Rule 16: Allows live demoing of Basic, Standard, Premium without real billing)
-app.post('/api/subscription/pharmacy/:id/demo-plan', (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  const pharmacyId = req.params.id;
-  const { demo_plan } = req.body; // 'basic' | 'standard' | 'premium' | null
-
-  const sub = entitlementEngine.setDemoPlan(pharmacyId, demo_plan);
-
-  res.json({
-    success: true,
-    demo_mode: sub.demo_mode,
-    active_plan: sub.demo_mode && sub.demo_plan ? sub.demo_plan : sub.plan,
-    subscription: sub,
+// 9. Demo Mode Plan Switcher (Permanently disabled in production)
+app.post('/api/subscription/pharmacy/:id/demo-plan', (_req: AuthenticatedRequest, res: Response) => {
+  return res.status(410).json({
+    error: 'Demo subscription plan overrides are permanently disabled in production.',
   });
 });
 
 // 10. Check Feature Entitlement for current session
 app.get('/api/subscription/check/:feature', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const tenantId = user.pharmacy_id;
+  if (!tenantId || tenantId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to check feature entitlements.' });
+  }
   const featureId = req.params.feature as FeatureId;
 
   const access = entitlementEngine.canAccessFeature(tenantId, featureId);
@@ -15295,7 +15377,10 @@ app.get('/api/subscription/check/:feature', (req: AuthenticatedRequest, res: Res
 // 11. Check Usage Limits for a metric
 app.get('/api/subscription/limits/:metric', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const tenantId = user.pharmacy_id;
+  if (!tenantId || tenantId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to check usage limits.' });
+  }
   const metric = req.params.metric as any;
 
   const check = entitlementEngine.checkUsageLimit(tenantId, metric);
@@ -15441,7 +15526,10 @@ app.get('/api/subscription/pharmacy/:id/quota-status', (req: AuthenticatedReques
 // Current tenant quota status
 app.get('/api/subscription/quota-status', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const tenantId = user.pharmacy_id || 'pharmacy-a';
+  const tenantId = user.pharmacy_id;
+  if (!tenantId || tenantId === 'all') {
+    return res.status(400).json({ error: 'A valid pharmacy_id is required to check quota status.' });
+  }
   // Forward to pharmacy endpoint
   req.params.id = tenantId;
   const handler = (app as any)._router.stack.find((r: any) => r.route?.path === '/api/subscription/pharmacy/:id/quota-status')?.route?.stack?.[0]?.handle;
@@ -16137,9 +16225,14 @@ app.post('/api/reports/operating-expenses', (req: AuthenticatedRequest, res: Res
       return res.status(400).json({ error: 'Category, description, and valid positive amount are required.' });
     }
 
+    const pharmacyId = user.pharmacy_id;
+    if (!pharmacyId || pharmacyId === 'all') {
+      return res.status(400).json({ error: 'A valid pharmacy_id is required to record an operating expense.' });
+    }
+
     const newExpense: OperatingExpense = {
       id: `exp-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      pharmacy_id: user.pharmacy_id || 'pharmacy-a',
+      pharmacy_id: pharmacyId,
       category,
       description: description.trim(),
       amount_kes: Number(amount_kes),
@@ -16155,7 +16248,7 @@ app.post('/api/reports/operating-expenses', (req: AuthenticatedRequest, res: Res
     storageManager.saveImmediate();
 
     logAuditEvent(
-      user.pharmacy_id || 'pharmacy-a',
+      pharmacyId,
       user.id,
       user.name,
       user.role,
@@ -16190,7 +16283,7 @@ app.delete('/api/reports/operating-expenses/:id', (req: AuthenticatedRequest, re
     storageManager.saveImmediate();
 
     logAuditEvent(
-      user.pharmacy_id || 'pharmacy-a',
+      expense.pharmacy_id || user.pharmacy_id || 'klinik_platform',
       user.id,
       user.name,
       user.role,
@@ -16208,9 +16301,12 @@ app.delete('/api/reports/operating-expenses/:id', (req: AuthenticatedRequest, re
 // 3. Automated & Scheduled Reports Configuration
 app.get('/api/reports/scheduled', (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  let pharmacyId = user.pharmacy_id || 'pharmacy-a';
+  let pharmacyId = user.pharmacy_id;
   if (user.role === 'superadmin' && req.query.pharmacy_id) {
     pharmacyId = req.query.pharmacy_id as string;
+  }
+  if (!pharmacyId || pharmacyId === 'all') {
+    return res.json([]);
   }
 
   let configs = scheduledReports.filter((s) => s.pharmacy_id === pharmacyId);
@@ -16324,7 +16420,10 @@ app.post('/api/reports/scheduled', (req: AuthenticatedRequest, res: Response) =>
     const user = req.user!;
     const { report_type, title, frequency, delivery_channel, recipients, is_enabled } = req.body;
 
-    const pharmacyId = user.pharmacy_id || 'pharmacy-a';
+    const pharmacyId = user.pharmacy_id;
+    if (!pharmacyId || pharmacyId === 'all') {
+      return res.status(400).json({ error: 'A valid pharmacy_id is required to schedule a report.' });
+    }
     const newConfig: ScheduledReportConfig = {
       id: `sched-${pharmacyId}-${Date.now()}`,
       pharmacy_id: pharmacyId,

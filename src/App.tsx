@@ -225,6 +225,7 @@ export default function App() {
     } catch (err) {
       console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
       setActivePharmacy(null);
+      setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
 
     setIsLoggedOut(false);
@@ -240,6 +241,7 @@ export default function App() {
         setPatients(ptList);
       } catch (err) {
         console.error('[AfyaConnect] Error fetching patients on login:', err);
+        setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
       }
     }
 
@@ -335,13 +337,13 @@ export default function App() {
           s.role !== 'klinik_internal_staff' &&
           s.role !== 'klinik_group_ceo'
         ) {
-          const ptList = await api.getPatients().catch(() => []);
+          const ptList = await api.getPatients();
           setPatients(ptList);
         }
       }
     } catch (e: any) {
       console.error('[AfyaConnect] Error loading initial pharmacy records:', e);
-      setDbError(e.message || 'Failed to connect to production database storage');
+      setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }

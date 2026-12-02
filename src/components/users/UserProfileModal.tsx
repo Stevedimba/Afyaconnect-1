@@ -344,11 +344,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono text-emerald-900">
                   <div className="p-2 bg-white/70 rounded-lg border border-emerald-200/60">
                     <span className="text-emerald-700/80 block text-[10px] font-sans font-medium">Tenant ID</span>
-                    <span className="font-bold truncate block">{currentUser.pharmacy_id || 'pharmacy-a'}</span>
+                    <span className="font-bold truncate block">{currentUser.pharmacy_id || 'Unassigned'}</span>
                   </div>
                   <div className="p-2 bg-white/70 rounded-lg border border-emerald-200/60">
                     <span className="text-emerald-700/80 block text-[10px] font-sans font-medium">Facility Partition</span>
-                    <span className="font-bold truncate block">{currentPharmacy?.pharmacy_code || 'AFYA-NBI-01'}</span>
+                    <span className="font-bold truncate block">{currentPharmacy?.pharmacy_code || '—'}</span>
                   </div>
                   <div className="p-2 bg-white/70 rounded-lg border border-emerald-200/60">
                     <span className="text-emerald-700/80 block text-[10px] font-sans font-medium">Role Level</span>
@@ -883,7 +883,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     <Globe className="w-4 h-4 text-slate-500 shrink-0" />
                     <div className="min-w-0">
                       <span className="text-[10px] text-slate-400 block font-medium">Session Partition</span>
-                      <span className="font-mono text-slate-900 truncate block">{currentUser.pharmacy_id || 'pharmacy-a'}</span>
+                      <span className="font-mono text-slate-900 truncate block">{currentUser.pharmacy_id || 'Unassigned'}</span>
                     </div>
                   </div>
 

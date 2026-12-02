@@ -50,7 +50,14 @@ async function runHardeningTests() {
     // Check that all masked secrets NEVER contain raw secret values
     let rawSecretExposed = false;
     for (const [key, maskedVal] of Object.entries(healthSummary.masked_secrets)) {
-      if (typeof maskedVal === 'string' && maskedVal.length > 0 && !maskedVal.includes('*') && !maskedVal.includes('•') && !maskedVal.includes('[NOT SET]')) {
+      if (
+        typeof maskedVal === 'string' &&
+        maskedVal.length > 0 &&
+        !maskedVal.includes('*') &&
+        !maskedVal.includes('•') &&
+        !maskedVal.includes('[NOT SET]') &&
+        maskedVal !== 'NOT_CONFIGURED'
+      ) {
         rawSecretExposed = true;
         break;
       }
@@ -71,14 +78,14 @@ async function runHardeningTests() {
       `Tracked ${healthSummary.subsystems.length} subsystems: ${healthSummary.subsystems.map(s => s.name).join(', ')}`
     );
 
-    const supabaseConfigured = Boolean(
-      healthSummary.subsystems.some(s => s.endpoint_host.includes('supabase.co'))
-    );
+    const supabaseSubsystem = healthSummary.subsystems.find((s) => s.id === 'vault_document_storage');
     recordTest(
       'Module 1: Supabase Cloud Integration',
-      'Supabase Client & Publishable Key Initialization',
-      supabaseConfigured,
-      `Supabase cluster endpoint initialized at xoylofgflkdffluabkqu.supabase.co with client-side publishable key.`
+      'Environment-Driven Supabase Initialization & No Hardcoded Keys',
+      Boolean(supabaseSubsystem),
+      supabaseSubsystem?.configured
+        ? `Supabase subsystem configured via environment at ${supabaseSubsystem.endpoint_host}.`
+        : `Supabase subsystem safely awaiting runtime environment variables (${supabaseSubsystem?.endpoint_host || 'NOT_CONFIGURED'}).`
     );
   } catch (err: any) {
     recordTest('Module 1: Environment Configuration', 'Secrets Sanitization', false, err.message);

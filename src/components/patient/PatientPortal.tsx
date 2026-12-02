@@ -39,6 +39,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
   const [refillRequested, setRefillRequested] = useState(false);
   const [currentSection, setCurrentSection] = useState<string>(activeSection || 'my-health');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleSectionClick = (sectionId: string) => {
     setCurrentSection(sectionId);
@@ -84,6 +85,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
   }, [patientId]);
 
   const loadPatientPortalData = async () => {
+    setLoadError(null);
     try {
       const [pt, vList, rxList, alerts, comms] = await Promise.all([
         api.getPatient(patientId),
@@ -112,6 +114,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
       }
     } catch (e) {
       console.error(e);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -171,6 +174,21 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
   };
 
   if (!patient) {
+    if (loadError) {
+      return (
+        <div className="p-8 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-3 text-xs text-rose-800 max-w-lg mx-auto my-8">
+          <AlertCircle className="w-6 h-6 text-rose-600 mx-auto" />
+          <p className="font-semibold">{loadError}</p>
+          <button
+            type="button"
+            onClick={loadPatientPortalData}
+            className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="p-12 text-center text-slate-400 text-sm">
         Loading your health profile...
@@ -195,7 +213,7 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
                 Chronic Care Patient · ID: <span className="font-mono text-slate-700">{patient.patient_number}</span>
               </p>
               <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
-                Clinical Pharmacist: {patient.assigned_pharmacist_name || 'Pharm. Faith Mwangi'}
+                Clinical Pharmacist: {patient.assigned_pharmacist_name || 'Assigned Clinical Pharmacist'}
               </div>
             </div>
           </div>
@@ -321,11 +339,11 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
                 <p className="text-xs text-emerald-200/80 max-w-xl">
                   Log your daily home readings to give your pharmacist complete visibility before each refill review. Latest BP:{' '}
                   <strong className="text-white">
-                    {vitals[0]?.systolic_bp ? `${vitals[0].systolic_bp}/${vitals[0].diastolic_bp} mmHg` : '130/84 mmHg'}
+                    {vitals[0]?.systolic_bp && vitals[0]?.diastolic_bp ? `${vitals[0].systolic_bp}/${vitals[0].diastolic_bp} mmHg` : 'Not recorded'}
                   </strong>{' '}
                   · Glucose:{' '}
                   <strong className="text-white">
-                    {vitals[0]?.blood_glucose_mg_dl ? `${vitals[0].blood_glucose_mg_dl} mg/dL` : '118 mg/dL'}
+                    {vitals[0]?.blood_glucose_mg_dl ? `${vitals[0].blood_glucose_mg_dl} mg/dL` : 'Not recorded'}
                   </strong>
                 </p>
               </div>

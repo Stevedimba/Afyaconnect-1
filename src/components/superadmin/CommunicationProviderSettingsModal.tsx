@@ -47,7 +47,7 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
 
   // Test Connection Modal state
   const [testingProvider, setTestingProvider] = useState<ProviderId | null>(null);
-  const [testRecipient, setTestRecipient] = useState('+254 712 345 678');
+  const [testRecipient, setTestRecipient] = useState('');
   const [testChannel, setTestChannel] = useState<CommunicationChannel>('sms');
   const [testOutput, setTestOutput] = useState<any>(null);
   const [testing, setTesting] = useState(false);
@@ -125,7 +125,7 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
       setSimulating(true);
       setSimResult(null);
       const res = await api.simulateCommunicationFallback({
-        pharmacy_id: 'pharmacy-a',
+        pharmacy_id: '',
         channel: simChannel,
       });
       setSimResult(res);

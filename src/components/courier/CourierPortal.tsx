@@ -78,10 +78,10 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
     total_completed_count: 0,
     pending_payment_kes: 0,
     paid_deliveries_kes: 0,
-    acceptance_rate_pct: 98,
-    completion_rate_pct: 99,
-    avg_rating: 4.9,
-    ratings_count: 12,
+    acceptance_rate_pct: 0,
+    completion_rate_pct: 0,
+    avg_rating: 0,
+    ratings_count: 0,
   });
 
   const [availableRequests, setAvailableRequests] = useState<DeliveryTask[]>([]);
@@ -90,6 +90,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
   const [earnings, setEarnings] = useState<CourierEarning[]>([]);
   const [notifications, setNotifications] = useState<CourierNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Audio Chime State
@@ -153,14 +154,15 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
   };
 
   const loadData = async () => {
+    setLoadError(null);
     try {
       const [summaryRes, requestsData, activeData, historyData, earningsRes, notifsData] = await Promise.all([
-        api.getCourierDashboardSummary().catch(() => ({ success: false, summary: null, courier: null })),
-        api.getCourierRequests().catch(() => []),
-        api.getCourierActiveDeliveries().catch(() => []),
-        api.getCourierHistory().catch(() => []),
-        api.getCourierEarnings().catch(() => ({ success: false, earnings: [] })),
-        api.getCourierNotifications().catch(() => []),
+        api.getCourierDashboardSummary(),
+        api.getCourierRequests(),
+        api.getCourierActiveDeliveries(),
+        api.getCourierHistory(),
+        api.getCourierEarnings(),
+        api.getCourierNotifications(),
       ]);
 
       if (summaryRes?.summary) {
@@ -182,6 +184,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
       prevRequestsCount.current = requestsData ? requestsData.length : 0;
     } catch (err) {
       console.error('Error loading courier portal data:', err);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -441,13 +444,15 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                   {courierProfile?.full_name || currentUser.name}
                 </span>
                 <span className="font-mono text-[10px] text-orange-300 font-semibold bg-orange-950/80 px-2 py-0.5 rounded border border-orange-800/60">
-                  {courierProfile?.courier_id_code || currentUser.employee_id || 'CR-1048'}
+                  {courierProfile?.courier_id_code || currentUser.employee_id || 'Courier'}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-400 truncate">
-                <span className="truncate">{courierProfile?.fleet_partner_name || 'BodaMed Rapid Logistics'}</span>
+                <span className="truncate">{courierProfile?.fleet_partner_name || 'Assigned Fleet Partner'}</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-emerald-400 font-medium">⭐ {courierProfile?.avg_rating || 4.9}</span>
+                <span className="text-emerald-400 font-medium">
+                  {courierProfile?.avg_rating ? `⭐ ${courierProfile.avg_rating}` : 'No ratings yet'}
+                </span>
               </div>
             </div>
           </div>
@@ -495,6 +500,24 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
           </div>
         </div>
       </header>
+
+      {loadError && (
+        <div className="max-w-5xl mx-auto w-full px-4 pt-3">
+          <div className="p-3.5 rounded-xl border bg-rose-950/80 border-rose-800 text-rose-200 text-xs font-medium flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{loadError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={loadData}
+              className="px-3 py-1 bg-rose-700 hover:bg-rose-600 text-white rounded-lg font-semibold cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Floating Feedback Banner */}
       {feedbackMessage && (
@@ -1390,15 +1413,15 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
                 </div>
                 <div>
                   <span className="text-slate-500">Plate Number:</span>
-                  <p className="font-mono font-bold text-slate-200 mt-0.5">{courierProfile?.vehicle_registration || 'KMDE 482B'}</p>
+                  <p className="font-mono font-bold text-slate-200 mt-0.5">{courierProfile?.vehicle_registration || 'Not registered'}</p>
                 </div>
                 <div>
                   <span className="text-slate-500">Operating Area:</span>
-                  <p className="font-semibold text-slate-200 mt-0.5">{courierProfile?.operating_area || 'Nairobi Central'}</p>
+                  <p className="font-semibold text-slate-200 mt-0.5">{courierProfile?.operating_area || 'Not specified'}</p>
                 </div>
                 <div>
                   <span className="text-slate-500">Fleet Partner:</span>
-                  <p className="font-semibold text-slate-200 mt-0.5">{courierProfile?.fleet_partner_name || 'BodaMed Logistics'}</p>
+                  <p className="font-semibold text-slate-200 mt-0.5">{courierProfile?.fleet_partner_name || 'Independent Courier'}</p>
                 </div>
               </div>
 

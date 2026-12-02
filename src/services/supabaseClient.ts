@@ -1,40 +1,51 @@
 /**
  * AfyaConnect Supabase Client Service
- * Initialises Supabase JS client for multi-tenant authentication, realtime events,
- * and secure document storage across Vite client and Node server contexts.
+ * Initialises Supabase JS client exclusively from environment configuration
+ * across Vite client and Node server contexts. No hardcoded credentials.
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-// Resolves Supabase credentials from Vite (import.meta.env), Next/generic env, or verified project defaults
 const SUPABASE_URL =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
   (typeof import.meta !== 'undefined' && (import.meta.env as any)?.NEXT_PUBLIC_SUPABASE_URL) ||
   (typeof process !== 'undefined' && process.env?.SUPABASE_URL) ||
-  'https://xoylofgflkdffluabkqu.supabase.co';
+  '';
 
 const SUPABASE_PUBLISHABLE_KEY =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
   (typeof import.meta !== 'undefined' && (import.meta.env as any)?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
+  (typeof import.meta !== 'undefined' && (import.meta.env as any)?.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
   (typeof process !== 'undefined' && (process.env?.SUPABASE_PUBLISHABLE_KEY || process.env?.SUPABASE_ANON_KEY)) ||
-  'sb_publishable_IXOUdLLZpxeBEBlwkavqpA_QVXL31kv';
+  '';
+
+export function isSupabaseConfigured(): boolean {
+  return Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+}
 
 /**
- * Singleton Supabase Client Instance
+ * Singleton Supabase Client Instance (null when env vars are not configured)
  */
-export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-  },
-});
+export const supabase: SupabaseClient | null = isSupabaseConfigured()
+  ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+      },
+    })
+  : null;
 
 /**
  * Helper to obtain the configured Supabase client
  */
 export function getSupabaseClient(): SupabaseClient {
+  if (!supabase) {
+    throw new Error(
+      'Unable to connect to AfyaConnect Supabase services: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) are not configured.'
+    );
+  }
   return supabase;
 }
 
@@ -47,9 +58,16 @@ export async function testSupabaseConnection(): Promise<{
   latency_ms: number;
   error?: string;
 }> {
+  if (!supabase) {
+    return {
+      connected: false,
+      endpoint: SUPABASE_URL || 'NOT_CONFIGURED',
+      latency_ms: 0,
+      error: 'Supabase environment variables are not configured.',
+    };
+  }
   const startTime = Date.now();
   try {
-    // Ping public auth session endpoint or health check
     const { error } = await supabase.auth.getSession();
     const latency_ms = Date.now() - startTime;
     return {

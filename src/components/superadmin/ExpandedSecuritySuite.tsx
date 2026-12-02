@@ -614,45 +614,50 @@ export const ExpandedSecuritySuite: React.FC<ExpandedSecuritySuiteProps> = ({
         )}
 
         {/* 5. ACTIVE SESSIONS */}
-        {activeSecTab === 'sessions' && (
-          <div className="space-y-4 text-xs">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <div>
-                <h3 className="font-bold text-slate-900 text-xs">Active Platform Sessions</h3>
-                <p className="text-[11px] text-slate-500">Live authenticated JWT tokens with idle timeout tracking.</p>
-              </div>
-              <span className="text-[11px] font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded">
-                6 Active Sessions
-              </span>
-            </div>
-
-            <div className="space-y-2.5">
-              {[
-                { user: 'Dr. Sarah Nduta', role: 'superadmin', tenant: 'Klinik Platform', ip: '102.219.208.14', device: 'Chrome / macOS (Nairobi)', idle: '2 mins' },
-                { user: 'David Ochieng', role: 'admin', tenant: 'AfyaCare Heights Chemist', ip: '102.219.208.22', device: 'Firefox / Windows (Nairobi)', idle: '5 mins' },
-                { user: 'Pharm. Faith Mwangi', role: 'pharmacist', tenant: 'AfyaCare Heights Chemist', ip: '102.219.208.31', device: 'Safari / iPad OS (Nairobi CBD)', idle: '8 mins' },
-                { user: 'Grace Wanjiku', role: 'admin', tenant: 'Eldoret Metro Pharmacy', ip: '41.89.20.10', device: 'Chrome / Windows (Eldoret)', idle: '14 mins' },
-                { user: 'Dr. Omar Salim', role: 'admin', tenant: 'Coast Care Pharmacy', ip: '197.232.1.8', device: 'Chrome / Ubuntu (Mombasa)', idle: '22 mins' },
-              ].map((sess, idx) => (
-                <div key={idx} className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-slate-900 flex items-center gap-2">
-                      <span>{sess.user}</span>
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-mono uppercase bg-slate-200 text-slate-800">{sess.role}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                      {sess.tenant} · {sess.device} · IP: {sess.ip}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[10px] text-slate-400">Idle: {sess.idle}</div>
-                    <span className="text-[10px] text-emerald-600 font-bold font-mono">ACTIVE</span>
-                  </div>
+        {activeSecTab === 'sessions' && (() => {
+          const loginEvents = auditLogs.filter((log) => log.event === 'LOGIN').slice(0, 10);
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-xs">Recent Authenticated Sessions</h3>
+                  <p className="text-[11px] text-slate-500">Authenticated sign-in events recorded in the audit ledger.</p>
                 </div>
-              ))}
+                <span className="text-[11px] font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded">
+                  {loginEvents.length} Recorded {loginEvents.length === 1 ? 'Session' : 'Sessions'}
+                </span>
+              </div>
+
+              {loginEvents.length === 0 ? (
+                <div className="p-8 text-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500">
+                  No authenticated session records logged yet.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {loginEvents.map((log) => (
+                    <div key={log.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-bold text-slate-900 flex items-center gap-2">
+                          <span>{log.user_name || log.user_id}</span>
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono uppercase bg-slate-200 text-slate-800">{log.user_role}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                          {log.pharmacy_name || log.pharmacy_id || 'Platform'} · {log.details || 'Authenticated session'}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] text-slate-400">
+                          {log.timestamp ? new Date(log.timestamp).toLocaleString() : '—'}
+                        </div>
+                        <span className="text-[10px] text-emerald-600 font-bold font-mono">LOGGED</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* 6. BREAK-GLASS */}
         {activeSecTab === 'breakglass' && (

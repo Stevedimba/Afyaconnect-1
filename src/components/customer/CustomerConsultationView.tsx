@@ -77,6 +77,8 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const [professionals, setProfessionals] = useState<EnrichedPublicProfessional[]>([]);
   const [appointments, setAppointments] = useState<ConsultationAppointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Filters
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -153,17 +155,19 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
   const loadInitialData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [catRes, profRes, apptRes] = await Promise.all([
-        api.getPublicFacilityCategories().catch(() => ({ professional_categories: [] })),
-        api.getPublicVerifiedProfessionals().catch(() => ({ professionals: [] })),
-        api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
+        api.getPublicFacilityCategories(),
+        api.getPublicVerifiedProfessionals(),
+        api.getConsultationAppointments(currentUser.id),
       ]);
       setCategories(catRes.professional_categories || []);
       setProfessionals((profRes.professionals || []) as EnrichedPublicProfessional[]);
       setAppointments(apptRes.appointments || []);
     } catch (err) {
       console.error('Failed to load consultation directory:', err);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -429,12 +433,13 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     e.preventDefault();
     if (!activeAppt || !chatMessage.trim()) return;
     setIsSendingMessage(true);
+    setActionError(null);
     try {
       const res = await api.sendConsultationMessage(activeAppt.id, chatMessage.trim(), currentUser.id);
       setSessionMessages((prev) => [...prev, res.message]);
       setChatMessage('');
     } catch (err: any) {
-      alert(err.message || 'Failed to send message');
+      setActionError(err.message || 'Failed to send message');
     } finally {
       setIsSendingMessage(false);
     }
@@ -487,6 +492,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   };
 
   const handleCancelAppointment = async (appt: ConsultationAppointment) => {
+    setActionError(null);
     try {
       const res = await api.updateConsultationStatus(
         appt.id,
@@ -495,7 +501,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
       );
       setAppointments((prev) => prev.map((a) => (a.id === appt.id ? res.appointment : a)));
     } catch (err: any) {
-      alert(err.message || 'Could not cancel appointment.');
+      setActionError(err.message || 'Could not cancel appointment.');
     }
   };
 
@@ -587,6 +593,34 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
           </React.Fragment>
         ))}
       </div>
+
+      {loadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadInitialData}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button type="button" onClick={() => setActionError(null)} className="font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {bookingNotice && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 flex items-center justify-between gap-3">
@@ -791,7 +825,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
           {appointments.length === 0 ? (
             <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3">
               <Calendar className="w-8 h-8 text-slate-300 mx-auto" />
-              <div className="text-sm font-semibold text-slate-900">No consultations booked yet</div>
+              <div className="text-sm font-semibold text-slate-900">No consultations recorded yet.</div>
               <p className="text-xs text-slate-500">
                 Browse verified healthcare professionals to schedule an in-person, phone, video, or chat consultation.
               </p>

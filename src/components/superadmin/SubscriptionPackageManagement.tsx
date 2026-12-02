@@ -166,7 +166,7 @@ export const SubscriptionPackageManagement: React.FC<SubscriptionPackageManageme
   });
 
   // Simulator State
-  const [simTenantId, setSimTenantId] = useState<string>('pharmacy-a');
+  const [simTenantId, setSimTenantId] = useState<string>('');
   const [simFeatureId, setSimFeatureId] = useState<FeatureId>('chronic_care');
   const [simResult, setSimResult] = useState<any>(null);
 

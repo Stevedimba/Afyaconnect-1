@@ -326,8 +326,8 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
     setIsSubmitting(true);
     try {
       const payload: PosSalePayload = {
-        pharmacy_id: activePharmacy?.id || 'pharmacy-a',
-        pharmacy_name: activePharmacy?.name || 'AfyaCare Chemist',
+        pharmacy_id: activePharmacy?.id || currentUser.pharmacy_id || '',
+        pharmacy_name: activePharmacy?.name || 'Registered Dispensary',
         cashier_id: currentUser.id,
         cashier_name: currentUser.name,
         customer_type: customerType,

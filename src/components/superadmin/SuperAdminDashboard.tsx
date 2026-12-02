@@ -238,7 +238,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
   // Communications Test Bench state
   const [testChannel, setTestChannel] = useState<'voice' | 'sms' | 'whatsapp'>('sms');
-  const [testRecipient, setTestRecipient] = useState('+254 712 345 678');
+  const [testRecipient, setTestRecipient] = useState('');
   const [testOutput, setTestOutput] = useState<any>(null);
   const [testing, setTesting] = useState(false);
 

@@ -1108,6 +1108,11 @@ export interface PatientRecord {
   adherence_score?: number;
   risk_level?: 'low' | 'medium' | 'high' | 'critical' | string;
   risk_factors?: string[];
+  created_by?: string;
+  created_by_name?: string;
+  updated_by?: string;
+  updated_by_name?: string;
+  updated_at?: string;
 }
 
 export type InventoryItemType = 'medication' | 'supplement';
@@ -1186,6 +1191,12 @@ export interface InventoryItem {
   price?: number;
   form?: string;
   requires_prescription?: boolean;
+  created_by?: string;
+  created_by_name?: string;
+  updated_by?: string;
+  updated_by_name?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface PosCartItem {
@@ -1275,6 +1286,11 @@ export interface Prescription {
   completed_at?: string;
   completion_notes?: string;
   created_at: string;
+  created_by?: string;
+  created_by_name?: string;
+  updated_by?: string;
+  updated_by_name?: string;
+  updated_at?: string;
 }
 
 export interface DispensingRecord {

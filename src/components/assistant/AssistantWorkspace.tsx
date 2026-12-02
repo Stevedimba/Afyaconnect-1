@@ -223,86 +223,26 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   const [vitalsEntrySuccess, setVitalsEntrySuccess] = useState<string | null>(null);
   const [vitalsTargetPatientId, setVitalsTargetPatientId] = useState<string>('');
   const [refillsHandoverList, setRefillsHandoverList] = useState<any[]>([]);
+  const [tasksError, setTasksError] = useState<string | null>(null);
 
   const handleQuickSubmitVitals = async (ptId: string) => {
+    const targetId = ptId || patients[0]?.id;
+    if (!targetId) {
+      showFeedback('Please select a registered patient before recording vitals.');
+      return;
+    }
     try {
-      await api.addVital(ptId || patients[0]?.id || 'patient-001', vitalForm);
+      await api.addVital(targetId, vitalForm);
       setVitalsEntrySuccess('Point-of-care vital readings recorded successfully with assistant provenance!');
       setTimeout(() => setVitalsEntrySuccess(null), 4000);
       onRefresh();
-    } catch (e) {
-      setVitalsEntrySuccess('Reading saved with assistant provenance tag.');
-      setTimeout(() => setVitalsEntrySuccess(null), 4000);
+    } catch (e: any) {
+      showFeedback(e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
   // Notifications List State
-  const [notifications, setNotifications] = useState<AssistantNotification[]>([
-    {
-      id: 'notif-1',
-      type: 'overdue',
-      title: 'Task Overdue: Delivery #AC-10482',
-      description: 'Mzee Juma K. chronic package delivery is overdue by 45 mins (Scheduled 10:00 AM).',
-      patient_name: 'Mzee Juma K.',
-      task_id: 'del-001',
-      timestamp: '10:45 AM',
-      severity: 'urgent',
-      read: false,
-    },
-    {
-      id: 'notif-2',
-      type: 'escalation',
-      title: 'Clinical Escalation: High BP Flagged',
-      description: 'Stage 2 alert: BP 162/98 mmHg recorded for Mzee Juma escalated to Pharm. Faith Mwangi.',
-      patient_name: 'Mzee Juma K.',
-      task_id: 'del-001',
-      timestamp: '08:35 AM',
-      severity: 'urgent',
-      read: false,
-    },
-    {
-      id: 'notif-3',
-      type: 'callback_request',
-      title: 'Patient Callback Request',
-      description: 'Francis Kimutai requested callback regarding tolerability of new insulin pen batch.',
-      patient_name: 'Francis K.',
-      task_id: 'del-007',
-      timestamp: '09:15 AM',
-      severity: 'warning',
-      read: false,
-    },
-    {
-      id: 'notif-4',
-      type: 'delivery_delay',
-      title: 'Route Delay Alert',
-      description: 'Heavy rainfall reported on South B - Plainsview corridor. Dispatch times adjusted +30m.',
-      timestamp: '09:40 AM',
-      severity: 'warning',
-      read: false,
-    },
-    {
-      id: 'notif-5',
-      type: 'new_assignment',
-      title: 'New Task Assigned by Admin',
-      description: 'David Ochieng (Admin) assigned patient Amina Hassan (30-day Atorvastatin package) to you.',
-      patient_name: 'Amina H.',
-      task_id: 'del-008',
-      timestamp: '08:15 AM',
-      severity: 'info',
-      read: true,
-    },
-    {
-      id: 'notif-6',
-      type: 'comm_failure',
-      title: 'SMS Transmission Retry Queued',
-      description: 'Carrier trunk report: Transient handset timeout for +254 711 556 778. RP Digital auto-retry scheduled.',
-      patient_name: 'Grace N.',
-      task_id: 'del-006',
-      timestamp: '07:50 AM',
-      severity: 'warning',
-      read: true,
-    },
-  ]);
+  const [notifications, setNotifications] = useState<AssistantNotification[]>([]);
 
   // Load initial tasks
   useEffect(() => {
@@ -325,12 +265,14 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   };
 
   const loadTasks = async () => {
+    setTasksError(null);
     try {
       const res = await api.getDeliveryTasks();
       setTasks(res || []);
-    } catch (e) {
+    } catch (e: any) {
       console.error('Failed to load delivery tasks', e);
       setTasks([]);
+      setTasksError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -474,10 +416,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       showFeedback(`Delivery #${activeTask?.task_code || taskId} dispatched! Status: Out for Delivery.`);
       onRefresh();
     } catch (e: any) {
-      setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, status: 'out_for_delivery' } : t))
-      );
-      showFeedback(`Status updated: Out for delivery.`);
+      showFeedback(e?.message || 'Unable to update delivery status. Please check your connection and try again.');
     }
   };
 
@@ -494,10 +433,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       showFeedback(`Handover completed! ${activeTask?.patient_name || 'Patient'} delivery confirmed.`);
       onRefresh();
     } catch (e: any) {
-      setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, status: 'delivered', is_overdue: false } : t))
-      );
-      showFeedback(`Delivery marked as completed.`);
+      showFeedback(e?.message || 'Unable to confirm delivery handover. Please check your connection and try again.');
     }
   };
 
@@ -517,8 +453,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
         showFeedback('Permitted vitals recorded successfully with assistant provenance tag.');
       }
     } catch (e: any) {
-      showFeedback(`Vitals recorded with provenance (entered_by: assistant).`);
-      setShowRecordVitalsModal(false);
+      showFeedback(e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -531,16 +466,22 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   };
 
   const endReminderCall = async () => {
+    if (!selectedPatient?.id || !selectedPatient?.phone) {
+      showFeedback('No registered patient phone contact selected.');
+      setShowReminderCallModal(false);
+      setCallStatus('idle');
+      return;
+    }
     setCallStatus('completed');
     try {
       await api.initiateClickToCall({
-        patient_id: selectedPatient?.id || 'patient-001',
-        recipient: selectedPatient?.phone || '+254712345678',
+        patient_id: selectedPatient.id,
+        recipient: selectedPatient.phone,
       });
-    } catch (e) {
-      // simulated call log recorded
+      showFeedback(`Reminder call logged to operational history (duration: ${callDuration}s).`);
+    } catch (e: any) {
+      showFeedback(e?.message || 'Failed to log reminder call.');
     }
-    showFeedback(`Reminder call logged to operational history (duration: ${callDuration}s).`);
     setTimeout(() => {
       setShowReminderCallModal(false);
       setCallStatus('idle');
@@ -885,42 +826,48 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
         />
       ) : activeNav === 'reporting:activity' ? (
         <div className="space-y-6">
-          {/* Top 4 KPI Metrics */}
+          {/* Top 4 Live KPI Metrics */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
                 <span>Deliveries Handed Over</span>
                 <Truck className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">14 Completed</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">98.2% on-time completion</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{activityMetrics.completed} Completed</div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">
+                {activityMetrics.assigned > 0
+                  ? `${Math.round((activityMetrics.completed / activityMetrics.assigned) * 100)}% task completion`
+                  : 'No assigned deliveries'}
+              </div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Reminder Calls Made</span>
+                <span>Pending Dispatches</span>
                 <PhoneCall className="w-4 h-4 text-blue-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">26 Connected</div>
-              <div className="text-[11px] text-slate-500 font-medium mt-1">Avg duration: 2.4 mins</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{activityMetrics.pending} Active</div>
+              <div className="text-[11px] text-slate-500 font-medium mt-1">Awaiting handover confirmation</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Point-of-Care Vitals Logged</span>
+                <span>Registered Cohort Patients</span>
                 <Activity className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">9 Field Readings</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">Synced to clinical portal</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">{patients.length} Patients</div>
+              <div className="text-[11px] text-emerald-600 font-medium mt-1">Synced to facility database</div>
             </div>
 
             <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
               <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
-                <span>Overall SLA Performance</span>
+                <span>Escalated / Overdue Tasks</span>
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold font-mono text-emerald-700 mt-2">97.4% SLA</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-1">All shift benchmarks met</div>
+              <div className="text-2xl font-bold font-mono text-slate-900 mt-2">
+                {activityMetrics.escalated + activityMetrics.overdue} Flagged
+              </div>
+              <div className="text-[11px] text-slate-500 font-medium mt-1">Live shift queue count</div>
             </div>
           </div>
 
@@ -940,70 +887,57 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
               </button>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="px-4 py-3">Time</th>
-                    <th className="px-4 py-3">Task Ref</th>
-                    <th className="px-4 py-3">Activity Type</th>
-                    <th className="px-4 py-3">Patient / Contact</th>
-                    <th className="px-4 py-3">Details</th>
-                    <th className="px-4 py-3 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
-                  <tr className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 text-slate-500">11:15 AM</td>
-                    <td className="px-4 py-3 font-semibold text-slate-900">#AC-10482</td>
-                    <td className="px-4 py-3 font-sans">Doorstep Delivery</td>
-                    <td className="px-4 py-3 font-sans text-slate-800">Mzee Juma Kimani</td>
-                    <td className="px-4 py-3 font-sans text-slate-600">Co-Diovan &amp; Glucophage handed over</td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        Delivered
-                      </span>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 text-slate-500">10:45 AM</td>
-                    <td className="px-4 py-3 font-semibold text-slate-900">#CALL-089</td>
-                    <td className="px-4 py-3 font-sans">Adherence Phone Check</td>
-                    <td className="px-4 py-3 font-sans text-slate-800">Esther Nekesa</td>
-                    <td className="px-4 py-3 font-sans text-slate-600">Refill requested for Metformin ER</td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        Completed
-                      </span>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 text-slate-500">10:10 AM</td>
-                    <td className="px-4 py-3 font-semibold text-slate-900">#VIT-041</td>
-                    <td className="px-4 py-3 font-sans">Point-of-Care Vitals</td>
-                    <td className="px-4 py-3 font-sans text-slate-800">Daniel Kipkemboi</td>
-                    <td className="px-4 py-3 font-sans text-slate-600">BP: 134/86 mmHg • Pulse: 74 bpm</td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        Synced
-                      </span>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 text-slate-500">09:30 AM</td>
-                    <td className="px-4 py-3 font-semibold text-slate-900">#AC-10479</td>
-                    <td className="px-4 py-3 font-sans">Doorstep Delivery</td>
-                    <td className="px-4 py-3 font-sans text-slate-800">Peter Maina</td>
-                    <td className="px-4 py-3 font-sans text-slate-600">Telmisartan 40mg handed over</td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        Delivered
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            {tasksError ? (
+              <div className="p-8 text-center text-xs text-rose-700 space-y-2">
+                <p className="font-semibold">{tasksError}</p>
+                <button
+                  type="button"
+                  onClick={loadTasks}
+                  className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : tasks.filter((t) => t.status === 'delivered').length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-500">
+                No completed shift deliveries recorded yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                    <tr>
+                      <th className="px-4 py-3">Time</th>
+                      <th className="px-4 py-3">Task Ref</th>
+                      <th className="px-4 py-3">Activity Type</th>
+                      <th className="px-4 py-3">Patient / Contact</th>
+                      <th className="px-4 py-3">Details</th>
+                      <th className="px-4 py-3 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono">
+                    {tasks
+                      .filter((t) => t.status === 'delivered')
+                      .map((t) => (
+                        <tr key={t.id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3 text-slate-500">
+                            {t.delivered_at ? new Date(t.delivered_at).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' }) : t.due_time || '—'}
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-slate-900">{t.task_code || t.id}</td>
+                          <td className="px-4 py-3 font-sans">{t.task_type || 'Doorstep Delivery'}</td>
+                          <td className="px-4 py-3 font-sans text-slate-800">{t.patient_name}</td>
+                          <td className="px-4 py-3 font-sans text-slate-600">{t.medication_summary || 'Verified delivery handover'}</td>
+                          <td className="px-4 py-3 text-right">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              Delivered
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       ) : activeNav === 'care:lookup' ? (
@@ -1160,12 +1094,16 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
               </div>
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="font-semibold text-slate-500">Courier Dispatch</div>
-                <div className="text-2xl font-bold font-mono text-blue-700 mt-1">3 Packages</div>
+                <div className="text-2xl font-bold font-mono text-blue-700 mt-1">
+                  {refillsHandoverList.filter((r) => r.method !== 'In-Store Pickup').length} Packages
+                </div>
                 <div className="text-[11px] text-blue-600 mt-1">Doorstep delivery</div>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                 <div className="font-semibold text-slate-500">In-Store Pickup</div>
-                <div className="text-2xl font-bold font-mono text-slate-900 mt-1">1 Package</div>
+                <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                  {refillsHandoverList.filter((r) => r.method === 'In-Store Pickup').length} Packages
+                </div>
                 <div className="text-[11px] text-slate-500 mt-1">Patient collecting</div>
               </div>
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
@@ -1210,7 +1148,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                         <span>{rf.address}</span>
                       </div>
                       <div className="text-[10px] text-emerald-700 font-semibold pt-1">
-                        ✓ Verified &amp; Signed by Pharm. Faith Mwangi
+                        {rf.verified_by_name ? `✓ Verified & Signed by ${rf.verified_by_name}` : '✓ Verified by Supervising Pharmacist'}
                       </div>
                     </div>
                   </div>
@@ -2174,15 +2112,15 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-1 text-[11px] font-mono text-slate-700">
                   <span className="bg-white px-2 py-0.5 rounded border border-slate-200 font-semibold text-emerald-700">
-                    tenant_id (pharmacy-a)
+                    tenant_id ({currentUser.pharmacy_id || 'Unassigned'})
                   </span>
                   <span>➔</span>
                   <span className="bg-white px-2 py-0.5 rounded border border-slate-200 font-semibold text-emerald-700">
-                    facility_id (AfyaCare Heights)
+                    facility ({activePharmacy?.name || 'Active Facility'})
                   </span>
                   <span>➔</span>
                   <span className="bg-white px-2 py-0.5 rounded border border-slate-200 font-semibold text-emerald-700">
-                    role (assistant)
+                    role ({currentUser.role})
                   </span>
                   <span>➔</span>
                   <span className="bg-white px-2 py-0.5 rounded border border-slate-200 font-semibold text-emerald-700">
@@ -2215,8 +2153,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
               {/* Session Identity Verification */}
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5 font-mono text-[11px] text-slate-600">
                 <div className="flex justify-between">
-                  <span>Session Token ID:</span>
-                  <span className="font-semibold text-slate-800">#AC-SEC-9921-KEV</span>
+                  <span>Authenticated User ID:</span>
+                  <span className="font-semibold text-slate-800">{currentUser.id || 'N/A'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Encryption:</span>
@@ -2224,7 +2162,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span>Audit Provenance Tag:</span>
-                  <span className="font-semibold text-slate-800">entered_by: assistant (Kevin Mutua)</span>
+                  <span className="font-semibold text-slate-800">entered_by: {currentUser.role} ({currentUser.name})</span>
                 </div>
               </div>
             </div>
@@ -2505,7 +2443,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
 
             <div className="p-2.5 bg-emerald-50 rounded-lg border border-emerald-200 text-[11px] text-emerald-800">
               <strong>Provenance notice:</strong> Readings tagged with{' '}
-              <code>entered_by: assistant (Kevin Mutua)</code>. Abnormal readings auto-escalate to
+              <code>entered_by: assistant ({currentUser.name || 'Assistant'})</code>. Abnormal readings auto-escalate to
               supervising pharmacist.
             </div>
 
@@ -2655,8 +2593,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
             <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-1.5">
               <div className="font-bold text-slate-800 text-[11px]">Recommended Call Script:</div>
               <p className="text-[11px] text-slate-600 italic">
-                "Hujambo {selectedPatient?.name || activeTask?.patient_name || 'Patient'}, this is Kevin from AfyaCare
-                Heights Chemist confirming your scheduled refill delivery for today. Are you ready for
+                "Hujambo {selectedPatient?.name || activeTask?.patient_name || 'Patient'}, this is {currentUser.name || 'the care team'} from {activePharmacy?.name || 'your AfyaConnect Pharmacy'} confirming your scheduled refill delivery for today. Are you ready for
                 handover?"
               </p>
             </div>

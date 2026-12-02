@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import type { PurchaseOrder } from '../types/purchaseOrder';
 import {
   PharmacyTenant,
   UserSession,
@@ -266,29 +267,6 @@ import {
   buildRoleTemplatesForDepartment,
 } from '../data/defaultKlinikInternal';
 import {
-  INITIAL_PHARMACIES,
-  INITIAL_USERS,
-  INITIAL_PATIENTS,
-  INITIAL_VITALS,
-  INITIAL_INVENTORY,
-  INITIAL_PRESCRIPTIONS,
-  INITIAL_DISPENSING,
-  INITIAL_RENEWAL_ALERTS,
-  INITIAL_COMMUNICATIONS,
-  INITIAL_SPONSORS,
-  INITIAL_PAYERS,
-  INITIAL_CAREGIVERS,
-  INITIAL_CARE_CIRCLES,
-  INITIAL_DELIVERY_TASKS,
-  INITIAL_COURIERS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_REFILL_REQUESTS,
-  INITIAL_VITAL_ALERTS,
-  INITIAL_STRUCTURED_MESSAGES,
-  INITIAL_DOSE_EVENTS,
-  INITIAL_POS_SALES,
-} from './mockData';
-import {
   INITIAL_REGULATORY_POSTURE,
   INITIAL_ACTION_REQUIRED,
   INITIAL_ONBOARDING_STAGES,
@@ -540,6 +518,7 @@ export interface DatabaseState {
   dpiaRecords?: DPIARecord[];
   legalReconciliationMatrix?: LegalReconciliationItem[];
   outstandingLegalDecisions?: OutstandingLegalDecision[];
+  purchaseOrders?: PurchaseOrder[];
 }
 
 export const DEFAULT_PLATFORM_PAYMENT_CONFIG: PlatformPaymentConfig = {
@@ -584,12 +563,8 @@ class StorageManager {
 
   constructor() {
     this.ensureDirectories();
-    // Default environment is production unless explicitly set in env
-    const configuredEnv = process.env.AFYACONNECT_ENV?.toLowerCase() === 'demonstration'
-      ? 'demonstration'
-      : 'production';
-    this.activeEnv = configuredEnv;
-    this.loadOrCreateDatabase(this.activeEnv);
+    this.activeEnv = 'production';
+    this.loadOrCreateDatabase('production');
   }
 
   private ensureDirectories() {
@@ -851,226 +826,7 @@ class StorageManager {
       dpiaRecords: JSON.parse(JSON.stringify(DEFAULT_DPIA_RECORDS)),
       legalReconciliationMatrix: JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX)),
       outstandingLegalDecisions: JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS)),
-    };
-  }
-
-  /**
-   * Create sample state for isolated demonstration / development sandbox.
-   */
-  public createDemonstrationState(): DatabaseState {
-    const now = new Date().toISOString();
-    return {
-      environment: 'demonstration',
-      initialized_at: now,
-      last_updated_at: now,
-      pharmacies: JSON.parse(JSON.stringify(INITIAL_PHARMACIES)),
-      users: JSON.parse(JSON.stringify(INITIAL_USERS)),
-      patients: JSON.parse(JSON.stringify(INITIAL_PATIENTS)),
-      vitals: JSON.parse(JSON.stringify(INITIAL_VITALS)),
-      inventory: JSON.parse(JSON.stringify(INITIAL_INVENTORY)),
-      prescriptions: JSON.parse(JSON.stringify(INITIAL_PRESCRIPTIONS)),
-      dispensingRecords: JSON.parse(JSON.stringify(INITIAL_DISPENSING)),
-      renewalAlerts: JSON.parse(JSON.stringify(INITIAL_RENEWAL_ALERTS)),
-      communications: JSON.parse(JSON.stringify(INITIAL_COMMUNICATIONS)),
-      sponsors: JSON.parse(JSON.stringify(INITIAL_SPONSORS)),
-      payers: JSON.parse(JSON.stringify(INITIAL_PAYERS)),
-      caregivers: JSON.parse(JSON.stringify(INITIAL_CAREGIVERS)),
-      careCircles: JSON.parse(JSON.stringify(INITIAL_CARE_CIRCLES)),
-      deliveryTasks: JSON.parse(JSON.stringify(INITIAL_DELIVERY_TASKS)),
-      auditLogs: JSON.parse(JSON.stringify(INITIAL_AUDIT_LOGS)),
-      refillRequests: JSON.parse(JSON.stringify(INITIAL_REFILL_REQUESTS)),
-      vitalAlerts: JSON.parse(JSON.stringify(INITIAL_VITAL_ALERTS)),
-      structuredMessages: JSON.parse(JSON.stringify(INITIAL_STRUCTURED_MESSAGES)),
-      doseEvents: JSON.parse(JSON.stringify(INITIAL_DOSE_EVENTS)),
-      posSales: JSON.parse(JSON.stringify(INITIAL_POS_SALES)),
-      regulatoryPosture: JSON.parse(JSON.stringify(INITIAL_REGULATORY_POSTURE)),
-      actionRequiredItems: JSON.parse(JSON.stringify(INITIAL_ACTION_REQUIRED)),
-      onboardingStages: JSON.parse(JSON.stringify(INITIAL_ONBOARDING_STAGES)),
-      integrationMetrics: JSON.parse(JSON.stringify(INITIAL_INTEGRATION_METRICS)),
-      dataFlowMapItems: JSON.parse(JSON.stringify(INITIAL_DATA_FLOW_MAP)),
-      dataSubjectRequests: JSON.parse(JSON.stringify(INITIAL_DATA_SUBJECT_REQUESTS)),
-      privilegedExportLogs: JSON.parse(JSON.stringify(INITIAL_PRIVILEGED_EXPORTS)),
-      activeSupportSessions: JSON.parse(JSON.stringify(ACTIVE_SUPPORT_SESSIONS)),
-      telephonyConfigs: [],
-      callRecords: [],
-      voiceCampaigns: [],
-      voicePrompts: [],
-      telephonyWebhookEvents: [],
-      invoices: [],
-      sasapayConfigs: [],
-      paymentTransactions: [],
-      callbackProcessingRecords: [],
-      reconciliationExceptions: [],
-      paymentSubmissions: [],
-      platformPaymentConfig: { ...DEFAULT_PLATFORM_PAYMENT_CONFIG },
-      subscriptionNotificationLogs: [],
-      inAppNotifications: [],
-      couriers: JSON.parse(JSON.stringify(INITIAL_COURIERS)),
-      operatingExpenses: [],
-      scheduledReports: [],
-      legalDocuments: JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_SUMMARIES)),
-      legalDocumentVersions: JSON.parse(JSON.stringify(DEFAULT_LEGAL_DOCUMENT_VERSIONS)),
-      userConsents: [],
-      pharmacyComplianceProfiles: [],
-      complianceDocuments: [],
-      returnRequests: [],
-      refundTransactions: [],
-      deliveryIncidents: [],
-      privacyRequests: [],
-      complianceSettings: { ...DEFAULT_COMPLIANCE_SETTINGS },
-      complianceNotifications: [],
-      journeyDefinitions: JSON.parse(JSON.stringify(DEFAULT_JOURNEY_DEFINITIONS)),
-      journeyMilestones: JSON.parse(JSON.stringify(DEFAULT_JOURNEY_MILESTONES)),
-      participantJourneys: [],
-      journeyEvents: [],
-      onboardingTasks: [],
-      growthCommunicationTemplates: JSON.parse(JSON.stringify(DEFAULT_GROWTH_COMMUNICATION_TEMPLATES)),
-      growthCommunicationLogs: [],
-      participantHealthScores: [],
-      growthHealthWeightConfigs: JSON.parse(JSON.stringify(DEFAULT_HEALTH_WEIGHT_CONFIGS)),
-      participantFeedback: [],
-      accountManagerAssignments: [],
-      referralRecords: [],
-      commercialKpiSnapshots: [],
-      professionalCategories: JSON.parse(JSON.stringify(DEFAULT_PROFESSIONAL_CATEGORIES)),
-      platformServiceCategories: JSON.parse(JSON.stringify(DEFAULT_PLATFORM_SERVICE_CATEGORIES)),
-      professionals: [],
-      professionalCredentials: [],
-      professionalServices: [],
-      professionalAvailability: [],
-      consultationAppointments: [],
-      consultationSessions: [],
-      consultationMessages: [],
-      consultationTranscriptNotes: [],
-      consultationPaymentSubmissions: [],
-      suspiciousPaymentFlags: [],
-      consultationPrescriptions: [],
-      prescriptionFulfilmentRequests: [],
-      corporateClients: [],
-      corporateMembers: [],
-      corporateEntitlements: [],
-      corporateTransactions: [],
-      corporateInvoices: [],
-      corporatePayments: [],
-      financeWallets: [],
-      walletLedgerEntries: [],
-      walletHolds: [],
-      settlementTransactions: [],
-      financeDisputes: [],
-      financePaymentDestinations: [],
-      withdrawalRequests: [],
-      withdrawalBatches: [],
-      facilityBillingProfiles: [],
-      platformFeeRuleHistory: [],
-      facilityCreditAccounts: [],
-      facilityDebtLedger: [],
-      corporateServiceFeeRecords: [],
-      facilityPlatformInvoices: [],
-      facilityInvoicePaymentSubmissions: [],
-      facilityAccountRestrictions: [],
-      financialReconciliationItems: [],
-      financeAuditLogs: [],
-      settlementJobLogs: [],
-      financeSettingsHistory: [],
-      nonPharmacySubscriptionPlans: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_PLANS)),
-      nonPharmacySubscriptionFeatures: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_FEATURES)),
-      nonPharmacyAddonCatalog: JSON.parse(JSON.stringify(DEFAULT_NON_PHARMACY_ADDONS)),
-      facilitySubscriptions: [],
-      facilitySubscriptionEntitlements: [],
-      nonPharmacySubscriptionAddons: [],
-      nonPharmacySubscriptionPayments: [],
-      nonPharmacySubscriptionInvoices: [],
-      subscriptionChangeRequests: [],
-      subscriptionAuditLogs: [],
-      subscriptionNotifications: [],
-      providerTaxProfiles: [],
-      taxProfileAuditLogs: [],
-      sellerAllocations: [],
-      bookingReceipts: [],
-      sellerTaxInvoices: [],
-      etimsTransmissions: [],
-      glAccounts: [],
-      glJournalEntries: [],
-      splitRefunds: [],
-      taxCreditNotes: [],
-      marketplaceFeeConfig: JSON.parse(JSON.stringify(DEFAULT_MARKETPLACE_FEE_CONFIG)),
-      marketplaceFeeAudits: [],
-      centreRoleDefinitions: JSON.parse(JSON.stringify(DEFAULT_CENTRE_ROLE_DEFINITIONS)),
-      centreDepartments: [],
-      facilityUserAssignments: [],
-      sensitiveRoleChangeRequests: [],
-      clinicalBreakGlassGrants: [],
-      centrePatientRegistrations: [],
-      centreClinicalRecords: [],
-      centrePrescriptions: [],
-      centreLabRequests: [],
-      centreCounsellingRecords: [],
-      corporateWellnessPackages: [],
-      centreRbacAuditLogs: [],
-      klinikDepartments: JSON.parse(JSON.stringify(DEFAULT_KLINIK_DEPARTMENTS)),
-      klinikRoleTemplates: JSON.parse(JSON.stringify(DEFAULT_KLINIK_ROLE_TEMPLATES)),
-      klinikInternalStaff: [],
-      klinikInternalSessions: [],
-      klinikCrossDeptHandovers: [],
-      klinikDepartmentTasks: [],
-      klinikEscalations: [],
-      klinikDepartmentAnnouncements: [],
-      klinikInternalNotifications: [],
-      klinikFinancialRequests: [],
-      klinikCommercialLeads: [],
-      klinikStaffAuditLogs: [],
-      klinikGroupCeoProfiles: [],
-      klinikCeoSessions: [],
-      ceoBusinessUnits: [],
-      ceoObjectives: [],
-      ceoDepartmentKpis: [],
-      ceoExecutiveTasks: [],
-      ceoDecisions: [],
-      ceoDepartmentReports: [],
-      ceoDepartmentBudgets: [],
-      ceoEnterpriseRisks: [],
-      ceoAuditLogs: [],
-      clinicalDocuments: [],
-      clinicalPrescriptions: [],
-      clinicalLaboratoryRequests: [],
-      clinicalSpecialistReferrals: [],
-      referralSubmissions: [],
-      referralFacilityResponses: [],
-      clinicalResultsUploads: [],
-      practitionerResultsReviews: [],
-      clinicalDocumentAccessLogs: [],
-      documentNotifications: [],
-      counsellingRateCards: [],
-      counsellingRateCardSettings: [],
-      counsellingNegotiatedRates: [],
-      counsellingRateCardAuditLogs: [],
-      counsellingEapPackages: [],
-      counsellingClientProfiles: [],
-      counsellingBookingCases: [],
-      counsellingIntakeRecords: [],
-      counsellingConsentRecords: [],
-      counsellingSafeguardingAlerts: [],
-      counsellingCrisisConfigs: [],
-      counsellingSosIncidents: [],
-      suicideRiskAssessments: [],
-      clientSafetyPlans: [],
-      stockMovementLedger: [],
-      stocktakes: [],
-      stockPurchaseOrders: [],
-      stockIntelligenceConfigs: [],
-      monthlyHealthSnapshots: [],
-      processingResponsibilityMatrix: JSON.parse(JSON.stringify(DEFAULT_PROCESSING_RESPONSIBILITY_MATRIX)),
-      providerDpaAgreements: [],
-      subProcessors: JSON.parse(JSON.stringify(DEFAULT_SUB_PROCESSORS)),
-      consentTouchpoints: [],
-      minorGuardianConsents: [],
-      dataRetentionRules: JSON.parse(JSON.stringify(DEFAULT_DATA_RETENTION_RULES)),
-      legalHolds: [],
-      deletionCertificates: [],
-      dataBreachIncidents: [],
-      dpiaRecords: JSON.parse(JSON.stringify(DEFAULT_DPIA_RECORDS)),
-      legalReconciliationMatrix: JSON.parse(JSON.stringify(DEFAULT_LEGAL_RECONCILIATION_MATRIX)),
-      outstandingLegalDecisions: JSON.parse(JSON.stringify(DEFAULT_OUTSTANDING_LEGAL_DECISIONS)),
+      purchaseOrders: [],
     };
   }
 
@@ -1452,82 +1208,7 @@ class StorageManager {
           }
         }
 
-        // Seed default fleet partner if none exists
-        if (this.state.fleetPartners.length === 0) {
-          this.state.fleetPartners.push({
-            id: 'fleet-bodamed-01',
-            fleet_name: 'BodaMed Rapid Logistics Ltd',
-            business_registration: 'CPR/2024/984210',
-            contact_person: 'David Maina (Fleet Dispatch Manager)',
-            phone: '+254 722 555 101',
-            email: 'fleet@bodamed.co.ke',
-            operating_counties: ['Nairobi County', 'Kiambu County', 'Machakos County'],
-            status: 'active',
-            commission_rate_pct: 15,
-            total_couriers: 1,
-            active_deliveries_count: 0,
-            total_deliveries: 42,
-            notes: 'Certified temperature-controlled pharmaceutical courier under Kenya Pharmacy and Poisons Board (PPB) Good Distribution Practice (GDP).',
-            created_at: '2026-01-15T08:00:00Z',
-          });
-        }
-
-        // Seed default courier profile if none exists
-        if (this.state.courierProfiles.length === 0) {
-          this.state.courierProfiles.push({
-            id: 'CR-1048',
-            courier_id_code: 'CR-1048',
-            fleet_partner_id: 'fleet-bodamed-01',
-            fleet_partner_name: 'BodaMed Rapid Logistics Ltd',
-            full_name: 'Peter Mwangi (Express Rider)',
-            phone: '+254 712 345 678',
-            email: 'rider@bodamed.co.ke',
-            vehicle_type: 'motorbike',
-            vehicle_registration: 'KMDE 482B',
-            operating_area: 'Nairobi Central, Westlands & Kilimani',
-            emergency_contact: {
-              name: 'Grace Mwangi',
-              phone: '+254 722 888 999',
-              relationship: 'Spouse',
-            },
-            profile_photo_url: '',
-            status: 'active',
-            is_online: true,
-            current_location: {
-              lat: -1.2683,
-              lng: 36.8111,
-              last_updated: new Date().toISOString(),
-              address: 'Parklands Road, Westlands, Nairobi',
-            },
-            acceptance_rate_pct: 98,
-            completion_rate_pct: 99,
-            average_delivery_minutes: 24,
-            on_time_rate_pct: 97,
-            total_deliveries: 42,
-            avg_rating: 4.9,
-            ratings_count: 38,
-            created_by_id: 'superadmin',
-            created_by_name: 'Platform SuperAdmin',
-            created_at: '2026-02-01T08:00:00Z',
-          });
-
-          // Ensure courier user account exists in users collection
-          if (!this.state.users.some((u) => u.email === 'rider@bodamed.co.ke' || (u.phone && u.phone.includes('712345678')))) {
-            this.state.users.push({
-              id: 'user-courier-peter',
-              pharmacy_id: 'all',
-              name: 'Peter Mwangi',
-              email: 'rider@bodamed.co.ke',
-              role: 'courier' as any,
-              phone: '+254 712 345 678',
-              status: 'active',
-              mfa_enabled: false,
-              temp_password: 'Afya#2026',
-              employee_id: 'CR-1048',
-              created_at: new Date().toISOString(),
-            });
-          }
-        }
+        if (!this.state.purchaseOrders) this.state.purchaseOrders = [];
 
         if (!this.state.defaultDeliveryPricing) {
           this.state.defaultDeliveryPricing = {
@@ -1553,7 +1234,7 @@ class StorageManager {
           }
         }
         // Strict Production Data Isolation: Never auto-seed sample records in production
-        // Invoices, transactions, patients, and inventory must only be created through authorized production workflows.
+        // Invoices, transactions, patients, couriers, and inventory must only be created through authorized workflows.
 
         if (recoveredFromFallback) {
           this.saveImmediate();
@@ -1563,12 +1244,8 @@ class StorageManager {
       }
     }
 
-    // Initialize fresh state for environment only when no primary, mirror, or valid backup exists
-    if (env === 'production') {
-      this.state = this.createPristineProductionState();
-    } else {
-      this.state = this.createDemonstrationState();
-    }
+    // Initialize pristine state when no primary, mirror, or valid backup exists
+    this.state = this.createPristineProductionState();
     this.saveImmediate();
     console.log(`[AfyaConnect DB] Initialized fresh ${env.toUpperCase()} database at ${filePath}`);
   }
@@ -1689,42 +1366,20 @@ class StorageManager {
   }
 
   /**
-   * Safe Environment Switch: Always backs up current data first.
+   * Switching to demonstration mode is permanently disabled in production.
    */
   public switchEnvironment(targetEnv: EnvironmentMode): { previous: EnvironmentMode; current: EnvironmentMode; backup: string } {
-    if (this.activeEnv === targetEnv) {
-      return { previous: this.activeEnv, current: targetEnv, backup: 'none' };
+    if (targetEnv !== 'production') {
+      throw new Error('Safety violation: Switching to demonstration mode is permanently disabled in production.');
     }
-
-    // 1. Mandatory backup before switching
-    const backupInfo = this.createBackup(`pre-switch-to-${targetEnv}`);
-
-    // 2. Persist active state before leaving
-    this.saveImmediate();
-
-    // 3. Switch and load
-    this.activeEnv = targetEnv;
-    this.loadOrCreateDatabase(targetEnv);
-
-    return {
-      previous: backupInfo.backup_file.includes('production') ? 'production' : 'demonstration',
-      current: targetEnv,
-      backup: backupInfo.backup_file,
-    };
+    return { previous: this.activeEnv, current: 'production', backup: 'none' };
   }
 
   /**
-   * Reset demonstration data. STRICTLY PROHIBITED in production!
+   * Reset demonstration data. Permanently forbidden in production.
    */
   public resetDemonstrationData(): { success: boolean; message: string } {
-    if (this.activeEnv === 'production') {
-      throw new Error('Safety violation: Demo reset is forbidden in Production mode.');
-    }
-
-    this.createBackup('pre-demo-reset');
-    this.state = this.createDemonstrationState();
-    this.saveImmediate();
-    return { success: true, message: 'Demonstration sandbox reset to default sample records.' };
+    throw new Error('Safety violation: Demo reset is forbidden in Production mode.');
   }
 
   /**

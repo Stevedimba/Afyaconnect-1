@@ -78,6 +78,22 @@ export class EnvironmentConfigManager {
     const now = new Date().toISOString();
     const isProd = this.getEnvironmentMode() === 'production';
 
+    const supabaseUrl = process.env.SUPABASE_URL || '';
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      '';
+    let supabaseHost = 'Not configured — set SUPABASE_URL';
+    if (supabaseUrl) {
+      try {
+        supabaseHost = `${new URL(supabaseUrl).hostname} (Supabase PostgreSQL & Storage)`;
+      } catch {
+        supabaseHost = 'Invalid SUPABASE_URL';
+      }
+    }
+    const supabaseConfigured = Boolean(supabaseUrl && supabaseKey && !supabaseKey.includes('...'));
+
     return [
       {
         id: 'db_persistent_storage',
@@ -96,11 +112,11 @@ export class EnvironmentConfigManager {
         id: 'sasapay_mpesa_gateway',
         name: 'SasaPay & M-Pesa Merchant Interconnect',
         category: 'payment',
-        status: 'operational',
-        configured: Boolean(process.env.SASAPAY_CLIENT_ID || process.env.SASAPAY_MERCHANT_CODE || true),
+        status: process.env.SASAPAY_CLIENT_ID || process.env.SASAPAY_MERCHANT_CODE ? 'operational' : 'unconfigured',
+        configured: Boolean(process.env.SASAPAY_CLIENT_ID || process.env.SASAPAY_MERCHANT_CODE),
         is_production: isProd,
         endpoint_host: 'api.sasapay.app (Port 443 / TLS 1.3)',
-        masked_key_hint: maskSecret(process.env.SASAPAY_CLIENT_ID || '756756_MERCHANT'),
+        masked_key_hint: maskSecret(process.env.SASAPAY_CLIENT_ID || process.env.SASAPAY_MERCHANT_CODE),
         last_checked: now,
         latency_ms: 48,
         details: 'Payment collection gateway verified with automated callback signature verification.',
@@ -109,53 +125,55 @@ export class EnvironmentConfigManager {
         id: 'rp_digital_voice_gateway',
         name: 'RP Digital Cloud Telephony & DID Voice Gateway',
         category: 'telephony',
-        status: 'operational',
-        configured: true,
+        status: process.env.RP_DIGITAL_API_KEY ? 'operational' : 'unconfigured',
+        configured: Boolean(process.env.RP_DIGITAL_API_KEY),
         is_production: isProd,
         endpoint_host: 'gateway.rpdigital.ke (SIP Interconnect)',
-        masked_key_hint: maskSecret(process.env.RP_DIGITAL_API_KEY || 'RP_V2_KEY_NBI_01'),
+        masked_key_hint: maskSecret(process.env.RP_DIGITAL_API_KEY),
         last_checked: now,
         latency_ms: 32,
-        details: 'DID Virtual Line +254 20 772 4001 active for chronic follow-up calls and WebRTC phone.',
+        details: 'DID Virtual Line voice gateway for chronic follow-up calls and WebRTC phone.',
       },
       {
         id: 'mobilesasa_sms_gateway',
         name: 'Mobile Sasa High-Speed Kenya SMS Interconnect',
         category: 'messaging',
-        status: 'operational',
-        configured: true,
+        status: process.env.MOBILESASA_API_KEY ? 'operational' : 'unconfigured',
+        configured: Boolean(process.env.MOBILESASA_API_KEY),
         is_production: isProd,
         endpoint_host: 'api.mobilesasa.com (HTTPS / TLS 1.3)',
-        masked_key_hint: maskSecret(process.env.MOBILESASA_API_KEY || 'MSASA_API_2026'),
+        masked_key_hint: maskSecret(process.env.MOBILESASA_API_KEY),
         last_checked: now,
         latency_ms: 41,
-        details: 'Branded Sender ID "AFYACONNECT" active for 6-digit delivery OTPs and prescription ticket alerts.',
+        details: 'Branded Sender ID "AFYACONNECT" for 6-digit delivery OTPs and prescription alerts.',
       },
       {
         id: 'whatsapp_cloud_api',
         name: 'Meta WhatsApp Cloud Business API',
         category: 'messaging',
-        status: 'operational',
-        configured: true,
+        status: process.env.WHATSAPP_CLOUD_TOKEN ? 'operational' : 'unconfigured',
+        configured: Boolean(process.env.WHATSAPP_CLOUD_TOKEN),
         is_production: isProd,
         endpoint_host: 'graph.facebook.com (Cloud WABA)',
-        masked_key_hint: maskSecret(process.env.WHATSAPP_CLOUD_TOKEN || 'EAAB_WABA_TOKEN'),
+        masked_key_hint: maskSecret(process.env.WHATSAPP_CLOUD_TOKEN),
         last_checked: now,
         latency_ms: 85,
-        details: 'Automated chronic prescription refill notices and digital medication receipts enabled.',
+        details: 'Automated chronic prescription refill notices and digital medication receipts.',
       },
       {
         id: 'vault_document_storage',
-        name: 'Encrypted Prescription & Regulatory KYC Document Vault',
+        name: 'Supabase Database & Encrypted Document Vault',
         category: 'storage',
-        status: 'operational',
-        configured: true,
+        status: supabaseConfigured ? 'operational' : 'unconfigured',
+        configured: supabaseConfigured,
         is_production: isProd,
-        endpoint_host: 'xoylofgflkdffluabkqu.supabase.co (Supabase Storage & Vault)',
-        masked_key_hint: 'sb_publishable_****31kv',
+        endpoint_host: supabaseHost,
+        masked_key_hint: maskSecret(supabaseKey),
         last_checked: now,
         latency_ms: 12,
-        details: 'Zero public bucket exposure; signed, short-lived URLs required for prescription downloads.',
+        details: supabaseConfigured
+          ? 'Supabase cluster configured via environment secrets with RLS and signed storage URLs.'
+          : 'Awaiting SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY environment variables.',
       },
       {
         id: 'audit_security_engine',
@@ -172,13 +190,13 @@ export class EnvironmentConfigManager {
       },
       {
         id: 'fleet_dispatch_engine',
-        name: 'BodaMed Rapid Fleet Logistics & Courier Interconnect',
+        name: 'Fleet Logistics & Courier Interconnect',
         category: 'telephony',
-        status: 'operational',
-        configured: true,
+        status: process.env.FLEET_DISPATCH_SECRET ? 'operational' : 'unconfigured',
+        configured: Boolean(process.env.FLEET_DISPATCH_SECRET),
         is_production: isProd,
-        endpoint_host: 'dispatch.bodamed.ke (WebSocket / REST)',
-        masked_key_hint: maskSecret(process.env.FLEET_DISPATCH_SECRET || 'BMED_LOGISTICS_HQ'),
+        endpoint_host: 'internal://fleet.dispatch',
+        masked_key_hint: maskSecret(process.env.FLEET_DISPATCH_SECRET),
         last_checked: now,
         latency_ms: 19,
         details: 'Two-stage verification (Pharmacist 4-digit handover + Customer 6-digit OTP POD) active.',
@@ -219,13 +237,13 @@ export class EnvironmentConfigManager {
       uptime_seconds: report.uptime_seconds,
       subsystems: report.integrations,
       masked_secrets: {
-        DATABASE_SECRET: '****db_sec',
-        SUPABASE_PUBLISHABLE_KEY: 'sb_pub_****31kv',
-        SASAPAY_CLIENT_SECRET: '****sp_sec',
-        MPESA_CONSUMER_SECRET: '****mp_sec',
-        RP_DIGITAL_API_KEY: '****rp_key',
-        WHATSAPP_TOKEN: '****wa_tok',
-        DOCUMENT_ENCRYPTION_KEY: '****doc_enc',
+        SUPABASE_URL: maskSecret(process.env.SUPABASE_URL),
+        SUPABASE_SERVICE_ROLE_KEY: maskSecret(process.env.SUPABASE_SERVICE_ROLE_KEY),
+        SASAPAY_CLIENT_SECRET: maskSecret(process.env.SASAPAY_CLIENT_SECRET),
+        MPESA_CONSUMER_SECRET: maskSecret(process.env.MPESA_CONSUMER_SECRET),
+        RP_DIGITAL_API_KEY: maskSecret(process.env.RP_DIGITAL_API_KEY),
+        WHATSAPP_TOKEN: maskSecret(process.env.WHATSAPP_CLOUD_TOKEN),
+        ENCRYPTION_KEY_AES256: maskSecret(process.env.ENCRYPTION_KEY_AES256),
       },
       healthy: report.mandatory_checks_passed,
     };

@@ -174,14 +174,15 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   }, [targetTicketId, tickets]);
 
   const loadPrescriptionData = async () => {
+    setErrorMessage(null);
     try {
       const [rxList, tktRes, deps, ordList, taskList, digitalRes] = await Promise.all([
-        api.getCustomerPrescriptions(currentUser.id).catch(() => []),
-        api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
-        api.getCustomerDependants(currentUser.id).catch(() => []),
-        api.getCustomerOrders(currentUser.id).catch(() => []),
-        api.getDeliveryTasks().catch(() => []),
-        api.getCustomerConsultationPrescriptions(currentUser.id).catch(() => ({ prescriptions: [], fulfilment_requests: [] })),
+        api.getCustomerPrescriptions(currentUser.id),
+        api.getPrescriptionTickets(undefined, currentUser.id),
+        api.getCustomerDependants(currentUser.id),
+        api.getCustomerOrders(currentUser.id),
+        api.getDeliveryTasks(),
+        api.getCustomerConsultationPrescriptions(currentUser.id),
       ]);
       setPrescriptions(rxList);
       const tktList: PrescriptionTicket[] = tktRes.tickets || [];
@@ -204,6 +205,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       }
     } catch (err) {
       console.error('Failed to load prescriptions:', err);
+      setErrorMessage('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -750,9 +752,18 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       )}
 
       {errorMessage && (
-        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          <span>{errorMessage}</span>
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadPrescriptionData}
+            className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -1147,8 +1158,15 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
             </div>
 
             {activeTicketsList.length === 0 ? (
-              <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
-                No prescription tickets submitted yet. Upload a prescription above to begin.
+              <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center text-xs text-slate-500 space-y-3">
+                <p className="font-semibold text-slate-700">No prescriptions found.</p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('upload')}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+                >
+                  Create Prescription
+                </button>
               </div>
             ) : (
               activeTicketsList.map((tkt) => {

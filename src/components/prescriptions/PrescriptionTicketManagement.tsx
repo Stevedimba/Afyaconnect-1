@@ -255,7 +255,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
       }
     } catch (err: any) {
       if (!silent) {
-        setErrorMessage(err.message || 'Failed to load prescription tickets.');
+        setErrorMessage('Unable to connect to AfyaConnect services. Please check your connection and try again.');
       }
     } finally {
       if (!silent) setLoading(false);
@@ -631,22 +631,14 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
         setAvailableFleets(res.fleets || []);
         setSelectedCourierId(res.couriers[0].id);
       } else {
-        // Fallback default certified pharma rider
-        const fallback = [
-          {
-            id: 'CR-1048',
-            full_name: 'Peter Mwangi (Express Rider)',
-            phone: '+254 712 345 678',
-            vehicle_registration: 'KMDE 482B',
-            vehicle_type: 'motorbike',
-            fleet_partner_name: 'BodaMed Rapid Logistics Ltd',
-          },
-        ];
-        setAvailableCouriers(fallback);
-        setSelectedCourierId('CR-1048');
+        setAvailableCouriers([]);
+        setAvailableFleets(res?.fleets || []);
+        setSelectedCourierId('');
       }
-    } catch {
-      // silent fallback
+    } catch (err: any) {
+      setAvailableCouriers([]);
+      setSelectedCourierId('');
+      setErrorMessage(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -1076,12 +1068,24 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
           <div className="p-4">
             <SkeletonTable rows={5} columns={8} />
           </div>
+        ) : errorMessage && tickets.length === 0 ? (
+          <div className="p-10 text-center text-xs text-rose-700 space-y-3">
+            <AlertCircle className="w-8 h-8 mx-auto text-rose-500" />
+            <p className="font-semibold">{errorMessage}</p>
+            <button
+              type="button"
+              onClick={() => loadTickets(false)}
+              className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
         ) : filteredTickets.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-400 space-y-2">
             <FileText className="w-8 h-8 mx-auto text-slate-300" />
-            <p className="font-semibold text-slate-700">No prescription tickets found in this view</p>
+            <p className="font-semibold text-slate-700">No prescriptions found.</p>
             <p className="text-[11px] text-slate-400">
-              When patients upload scripts and select this pharmacy premise, new tickets will appear here instantly.
+              When patients submit prescriptions for this pharmacy premise, tickets will appear here.
             </p>
           </div>
         ) : (
@@ -2271,7 +2275,7 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                               <span className="font-bold text-purple-950">Courier Assigned / In Transit</span>
                               <p className="text-[11px] text-slate-600 mt-0.5">
                                 Rider: <strong>{selectedTicket.assigned_courier_name || 'Express Rider'}</strong> • Fleet:{' '}
-                                {selectedTicket.assigned_fleet_name || 'BodaMed Rapid Logistics Ltd'} • Task: {selectedTicket.delivery_task_id || 'N/A'}
+                                {selectedTicket.assigned_fleet_name || 'Assigned Fleet'} • Task: {selectedTicket.delivery_task_id || 'N/A'}
                               </p>
                               <p className="text-[11px] text-slate-600 mt-1">
                                 Rider Handover OTP:{' '}

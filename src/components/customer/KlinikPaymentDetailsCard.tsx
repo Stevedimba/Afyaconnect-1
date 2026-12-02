@@ -54,7 +54,7 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
   referenceId,
   isPaid = false,
   mpesaReceipt,
-  defaultPhone = '+254 712 345 678',
+  defaultPhone = '',
   onSimulateMpesaStk,
   onConfirmBankReference,
   isLoading = false,

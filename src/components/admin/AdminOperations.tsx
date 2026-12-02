@@ -88,13 +88,9 @@ import { ReceiveStockModal } from '../inventory/ReceiveStockModal';
 import { HelpGuideModal } from '../layout/HelpGuideModal';
 import { CreatePurchaseOrderModal } from '../pharmacy/CreatePurchaseOrderModal';
 import { ViewPurchaseOrderModal } from '../pharmacy/ViewPurchaseOrderModal';
-import {
-  loadPurchaseOrders,
-  savePurchaseOrders,
-  saveSinglePurchaseOrder,
-  VERIFIED_KENYAN_SUPPLIERS,
-} from '../../data/purchaseOrderStore';
+import { VERIFIED_KENYAN_SUPPLIERS } from '../../data/purchaseOrderStore';
 import { PurchaseOrder, PurchaseOrderStatus } from '../../types/purchaseOrder';
+import type { Prescription } from '../../types';
 import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicketManagement';
 import { DeliveryPricingSettings } from './DeliveryPricingSettings';
 import { PharmacyComplianceAndReturns } from '../pharmacy/PharmacyComplianceAndReturns';
@@ -124,7 +120,9 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const [sponsors, setSponsors] = useState<Sponsor[]>([]);
   const [renewalAlerts, setRenewalAlerts] = useState<RenewalAlert[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedConditionFilter, setSelectedConditionFilter] = useState<string>('all');
 
@@ -193,19 +191,14 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   });
 
   // Purchase Order & Supplier Requisitions State
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() =>
-    loadPurchaseOrders(activePharmacy?.id)
-  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [poError, setPoError] = useState<string | null>(null);
   const [showCreatePoModal, setShowCreatePoModal] = useState(false);
   const [targetSupplierForPo, setTargetSupplierForPo] = useState<string | undefined>(undefined);
   const [selectedPoForView, setSelectedPoForView] = useState<PurchaseOrder | null>(null);
   const [showViewPoModal, setShowViewPoModal] = useState(false);
   const [poSearchQuery, setPoSearchQuery] = useState('');
   const [poStatusFilter, setPoStatusFilter] = useState<string>('all');
-
-  useEffect(() => {
-    setPurchaseOrders(loadPurchaseOrders(activePharmacy?.id));
-  }, [activePharmacy?.id]);
 
   useEffect(() => {
     if (activeSection === 'pharmacy:create_po') {
@@ -224,53 +217,39 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     setShowViewPoModal(true);
   };
 
-  const handleViewPoByRefOrSupplier = (poRefOrCode: string) => {
+  const handleViewPoByRefOrSupplier = (supplierCode: string) => {
     const matchPo = purchaseOrders.find(
       (p) =>
-        poRefOrCode.toLowerCase().includes(p.po_number.toLowerCase()) ||
-        p.po_number.toLowerCase().includes(poRefOrCode.toLowerCase()) ||
-        p.supplier_code.toLowerCase() === poRefOrCode.toLowerCase()
+        p.supplier_code.toLowerCase() === supplierCode.toLowerCase() ||
+        p.po_number.toLowerCase() === supplierCode.toLowerCase()
     );
     if (matchPo) {
       handleViewPo(matchPo);
     } else {
-      handleOpenCreatePo(poRefOrCode);
+      handleOpenCreatePo(supplierCode);
     }
   };
 
   const handleOrderCreated = (newPo: PurchaseOrder) => {
-    const updated = saveSinglePurchaseOrder(newPo, activePharmacy?.id);
-    setPurchaseOrders(updated);
+    setPurchaseOrders((prev) => [newPo, ...prev.filter((p) => p.id !== newPo.id)]);
     setSelectedPoForView(newPo);
     setShowViewPoModal(true);
   };
 
-  const handleUpdatePoStatus = (orderId: string, newStatus: PurchaseOrderStatus) => {
-    const updated = purchaseOrders.map((p) =>
-      p.id === orderId
-        ? {
-            ...p,
-            status: newStatus,
-            received_at: newStatus === 'Delivered' ? new Date().toLocaleString() : p.received_at,
-            grn_number:
-              newStatus === 'Delivered'
-                ? p.grn_number || `GRN-2026-${Math.floor(100 + Math.random() * 900)}`
-                : p.grn_number,
-          }
-        : p
-    );
-    setPurchaseOrders(updated);
-    savePurchaseOrders(updated, activePharmacy?.id);
-    if (selectedPoForView && selectedPoForView.id === orderId) {
-      setSelectedPoForView({
-        ...selectedPoForView,
-        status: newStatus,
-        received_at: newStatus === 'Delivered' ? new Date().toLocaleString() : selectedPoForView.received_at,
-        grn_number:
-          newStatus === 'Delivered'
-            ? selectedPoForView.grn_number || `GRN-2026-${Math.floor(100 + Math.random() * 900)}`
-            : selectedPoForView.grn_number,
-      });
+  const handleUpdatePoStatus = async (orderId: string, newStatus: PurchaseOrderStatus) => {
+    try {
+      setPoError(null);
+      const grn =
+        newStatus === 'Delivered'
+          ? `GRN-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`
+          : undefined;
+      const updatedOrder = await api.updatePurchaseOrderStatus(orderId, newStatus, grn);
+      setPurchaseOrders((prev) => prev.map((p) => (p.id === orderId ? updatedOrder : p)));
+      if (selectedPoForView && selectedPoForView.id === orderId) {
+        setSelectedPoForView(updatedOrder);
+      }
+    } catch (err: any) {
+      setPoError(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -363,40 +342,38 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   }, [activePharmacy?.id]);
 
   const loadAdminData = async () => {
+    const activePharmId = activePharmacy?.id || activeUser?.pharmacy_id || '';
+    if (!activePharmId) return;
+    setAdminLoadError(null);
     try {
-      const activePharmId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
-      const [uList, sList, rList, iList, aList, dList, qStatus, cList] = await Promise.all([
+      const [uList, sList, rList, iList, rxList, aList, dList, poList, qStatus, cList] = await Promise.all([
         api.getUsers(),
         api.getSponsors(),
         api.getRenewalAlerts(),
         api.getInventory(),
+        api.getPrescriptions(),
         api.getAuditLogs(),
         api.getDeliveryTasks(),
-        api.getPharmacyQuotaStatus(activePharmacy?.id).catch((err) => {
-          console.warn('[AdminOperations] Could not fetch quota status:', err);
-          return null;
-        }),
-        api.getCouriers(activePharmId).catch((err) => {
-          console.warn('[AdminOperations] Could not fetch couriers:', err);
-          return [];
-        }),
+        api.getPurchaseOrders(activePharmId),
+        api.getPharmacyQuotaStatus(activePharmacy?.id).catch(() => null),
+        api.getCouriers(activePharmId).catch(() => []),
       ]);
       setUsers(uList);
       setSponsors(sList);
       setRenewalAlerts(rList);
       setInventory(iList);
+      setPrescriptions(rxList || []);
       setAuditLogs(aList);
       setDeliveryTasks(dList || []);
+      setPurchaseOrders(poList || []);
       setCouriers(cList || []);
 
       if (qStatus) {
         setQuotaStatus(qStatus);
-        // NOTE: Quota notification modal is deliberately NOT triggered on load/login.
-        // It is only triggered on-demand when the administrator attempts to provision
-        // an entity that exceeds the allowable quota cap (e.g., adding user, branch, or feature).
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setAdminLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -436,66 +413,74 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       await api.updateDeliveryStatus(id, newStatus);
       const updated = await api.getDeliveryTasks();
       setDeliveryTasks(updated);
-      // Also reload couriers to keep delivery count metrics in sync
-      const activePharmId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
-      const updatedCouriers = await api.getCouriers(activePharmId).catch(() => []);
-      setCouriers(updatedCouriers);
+      const activePharmId = activePharmacy?.id || activeUser?.pharmacy_id || '';
+      if (activePharmId) {
+        const updatedCouriers = await api.getCouriers(activePharmId).catch(() => []);
+        setCouriers(updatedCouriers);
+      }
       setDeliverySuccessMsg(`Delivery task status updated to ${newStatus.replace('_', ' ')}.`);
       setTimeout(() => setDeliverySuccessMsg(null), 3500);
     } catch (e: any) {
-      alert(e.message || 'Failed to update delivery status');
+      setCourierFeedback({
+        type: 'error',
+        message: e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+      });
     }
   };
 
   const handleScheduleDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetPt = patients.find((p) => p.id === (newDeliveryForm.patient_id || patients[0]?.id)) || patients[0];
-    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+    const targetPt = patients.find((p) => p.id === newDeliveryForm.patient_id);
+    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || '';
 
-    // Find assigned courier from list, or pick the first active courier or fallback assistant
-    const assignedCourier = couriers.find((c) => c.id === newDeliveryForm.courier_id) ||
+    if (!pharmacyId || !targetPt) {
+      setCourierFeedback({ type: 'error', message: 'Please select a registered patient before dispatching.' });
+      return;
+    }
+
+    const assignedCourier =
+      couriers.find((c) => c.id === newDeliveryForm.courier_id) ||
       couriers.find((c) => c.status === 'active');
+
+    if (!assignedCourier) {
+      setCourierFeedback({ type: 'error', message: 'Please register and activate a courier partner before scheduling a dispatch.' });
+      return;
+    }
 
     const newTaskPayload: Partial<DeliveryTask> = {
       pharmacy_id: pharmacyId,
-      patient_id: targetPt?.id || 'patient-001',
-      patient_name: targetPt?.name || 'Patient Handover',
-      patient_number: targetPt?.patient_number || 'AFYA-PT-1008',
-      medication_summary: newDeliveryForm.medication_summary || 'Prescribed Chronic Care Package (30-day supply)',
-      item_count: 2,
+      patient_id: targetPt.id,
+      patient_name: targetPt.name,
+      patient_number: targetPt.patient_number,
+      medication_summary: newDeliveryForm.medication_summary,
+      item_count: 1,
       supply_days: 30,
-      delivery_window: newDeliveryForm.delivery_window || 'After 10:00 AM',
+      delivery_window: newDeliveryForm.delivery_window || 'Morning (08:00 AM - 11:00 AM)',
       due_time: '11:00 AM',
       task_type: 'delivery',
       priority: 'normal',
       is_overdue: false,
       escalated: false,
-      recipient_name: targetPt?.name || 'Recipient',
-      delivery_address: newDeliveryForm.delivery_address || targetPt?.address || 'Plainsview Estate, Nairobi',
-      contact_phone: newDeliveryForm.contact_phone || targetPt?.phone || '+254 712 345 678',
-      assigned_to_id: assignedCourier ? assignedCourier.id : 'user-assistant-a',
-      assigned_to_name: assignedCourier ? `${assignedCourier.name} (${assignedCourier.vehicle_type || 'Courier'})` : 'Kevin Mutua (Field Courier)',
-      courier_id: assignedCourier?.id,
-      courier_name: assignedCourier?.name,
-      courier_phone: assignedCourier?.phone,
+      recipient_name: targetPt.name,
+      delivery_address: newDeliveryForm.delivery_address || targetPt.address || '',
+      contact_phone: newDeliveryForm.contact_phone || targetPt.phone || '',
+      assigned_to_id: assignedCourier.id,
+      assigned_to_name: `${assignedCourier.name} (${assignedCourier.vehicle_type || 'Courier'})`,
+      courier_id: assignedCourier.id,
+      courier_name: assignedCourier.name,
+      courier_phone: assignedCourier.phone,
       status: 'pending',
       scheduled_date: new Date().toISOString().split('T')[0],
-      delivery_notes: newDeliveryForm.notes || 'Handle with care. Tamper-proof seal verified.',
+      delivery_notes: newDeliveryForm.notes || '',
       doorstep_instructions: 'Contactless handover. Verify patient identification before unsealing.',
     };
 
     try {
       const res = await api.createDeliveryTask(newTaskPayload);
-      if (res.success && res.task) {
-        setDeliveryTasks([res.task, ...deliveryTasks]);
-      } else {
-        const fallbackTask: DeliveryTask = {
-          id: `del-${Date.now()}`,
-          task_code: `#AC-${Math.floor(10000 + Math.random() * 90000)}`,
-          ...(newTaskPayload as any),
-        };
-        setDeliveryTasks([fallbackTask, ...deliveryTasks]);
+      if (!res.success || !res.task) {
+        throw new Error((res as { message?: string }).message || 'Unable to schedule delivery task.');
       }
+      setDeliveryTasks([res.task, ...deliveryTasks]);
       setShowScheduleDeliveryModal(false);
       setNewDeliveryForm({
         patient_id: '',
@@ -506,10 +491,13 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         courier_id: '',
         notes: '',
       });
-      setDeliverySuccessMsg(`Delivery task scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'field courier'}.`);
+      setDeliverySuccessMsg(`Delivery task scheduled and assigned to ${assignedCourier.name}.`);
       setTimeout(() => setDeliverySuccessMsg(null), 3500);
     } catch (err: any) {
-      alert(err.message || 'Failed to schedule delivery');
+      setCourierFeedback({
+        type: 'error',
+        message: err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+      });
     }
   };
 
@@ -531,7 +519,8 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const handleConfirmCourierStatusChange = async () => {
     if (!courierSuspendPrompt) return;
     const { courier, action } = courierSuspendPrompt;
-    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || '';
+    if (!pharmacyId) return;
 
     setIsProcessingCourierStatus(true);
     try {
@@ -572,7 +561,8 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     );
     if (!confirmed) return;
 
-    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876';
+    const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || '';
+    if (!pharmacyId) return;
     try {
       const res = await api.deleteCourier(pharmacyId, courier.id);
       if (res.success) {
@@ -696,6 +686,21 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
   return (
     <div className="space-y-6">
+      {adminLoadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between gap-3 text-xs text-rose-900">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{adminLoadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadAdminData()}
+            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg transition-colors cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* ========================================================================= */}
       {/* 1. ACTION-ORIENTED PHARMACY DASHBOARD (When isOverview is active) */}
       {/* ========================================================================= */}
@@ -1080,6 +1085,24 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </div>
               </div>
 
+              {patients.length === 0 ? (
+                <div className="p-10 text-center space-y-3 bg-slate-50/40">
+                  <Users className="w-8 h-8 text-slate-300 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-800">No patients registered yet.</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddPatient}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Register First Patient</span>
+                  </button>
+                </div>
+              ) : filteredPatients.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  No patients match your search criteria.
+                </div>
+              ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
@@ -1164,6 +1187,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           )}
 
@@ -1419,15 +1443,11 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {VERIFIED_KENYAN_SUPPLIERS.slice(0, 4).map((sup) => {
-                  const matchingPo = purchaseOrders.find(
-                    (p) =>
-                      p.supplier_code === sup.code ||
-                      (sup.activePO && sup.activePO.includes(p.po_number))
-                  );
+                  const matchingPo = purchaseOrders.find((p) => p.supplier_code === sup.code);
                   const activePoText = matchingPo
                     ? `${matchingPo.po_number} (${matchingPo.items.map((i) => `${i.item_name.split(' ')[0]} ${i.quantity} packs`).join(', ')})`
-                    : sup.activePO || 'No active purchase order';
-                  const status = matchingPo ? matchingPo.status : (sup.status || 'Verified');
+                    : 'No active purchase order';
+                  const status = matchingPo ? matchingPo.status : 'Verified';
 
                   return (
                     <div key={sup.id} className="p-3.5 border border-slate-200 rounded-lg bg-slate-50 space-y-1.5 hover:border-slate-300 transition-all">
@@ -1471,10 +1491,10 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleViewPoByRefOrSupplier(sup.activePO || sup.code)}
+                            onClick={() => handleViewPoByRefOrSupplier(matchingPo ? matchingPo.po_number : sup.code)}
                             className="text-blue-600 hover:text-blue-800 underline font-medium cursor-pointer"
                           >
-                            View Requisition
+                            {matchingPo ? 'View Requisition' : 'Create Requisition'}
                           </button>
                         </div>
                       </div>
@@ -1690,98 +1710,124 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
             </div>
           )}
 
-          {(activeSection === 'pharmacy:dispensing' || activeSection === 'pharmacy:prescriptions') && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Dispensing Register &amp; Electronic Prescriptions Verification
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Dual verification sign-off and dispensing safety audit logs
-                  </p>
+              {poError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+                  {poError}
                 </div>
-              </div>
+              )}
 
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-2">
-                <div className="font-semibold text-slate-900">Active Prescriptions in Verification Queue</div>
-                <div className="divide-y divide-slate-200">
-                  <div className="py-2 flex items-center justify-between">
+              {(activeSection === 'pharmacy:dispensing' || activeSection === 'pharmacy:prescriptions') && (
+                <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div>
-                      <div className="font-bold text-slate-900">Rx-8891 · Esther Muthoni</div>
-                      <div className="text-slate-600 text-[11px]">Metformin 500mg BD + Amlodipine 5mg OD</div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Dispensing Register &amp; Electronic Prescriptions Verification
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Dual verification sign-off and dispensing safety audit logs
+                      </p>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                      Verified by Pharm. Faith
-                    </span>
                   </div>
-                  <div className="py-2 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-slate-900">Rx-8894 · Juma Kimani</div>
-                      <div className="text-slate-600 text-[11px]">Amlodipine 10mg OD + Atorvastatin 20mg Nocte</div>
+
+                  {prescriptions.length === 0 ? (
+                    <div className="p-8 bg-slate-50 rounded-lg border border-slate-200 text-center space-y-3">
+                      <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+                      <p className="text-sm font-semibold text-slate-800">No prescriptions found.</p>
+                      <button
+                        type="button"
+                        onClick={() => onTabChange && onTabChange('prescription_tickets')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Create Prescription</span>
+                      </button>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
-                      Pending Pharmacist Sign-off
-                    </span>
-                  </div>
+                  ) : (
+                    <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-2">
+                      <div className="font-semibold text-slate-900">Active Prescriptions in Verification Queue</div>
+                      <div className="divide-y divide-slate-200">
+                        {prescriptions.slice(0, 10).map((rx) => (
+                          <div key={rx.id} className="py-2 flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-bold text-slate-900">
+                                {rx.prescription_code || rx.id} · {rx.patient_name || rx.patient_id}
+                              </div>
+                              <div className="text-slate-600 text-[11px]">
+                                {(rx.items || []).map((m) => `${m.medicine_name} ${m.dosage}`).join(' + ') || 'Medication order'}
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2.5 py-1 rounded-full font-bold text-[10px] ${
+                                rx.status === 'dispensed' || rx.status === 'verified'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {rx.status === 'dispensed' || rx.status === 'verified'
+                                ? `Verified${rx.verified_by_name ? ` by ${rx.verified_by_name}` : ''}`
+                                : rx.status}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* 4. CARE SUB-SECTIONS (Refill Queue, Intervention Queue, Care Plans, Wellness) */}
-      {/* ========================================================================= */}
-      {isCareSubSection && (
-        activePharmacy?.subscription_plan === 'basic' ? (
-          <FeatureGatedCard
-            featureId="refill_management"
-            featureName="Refill Prediction Engine & Care Protocols"
-            requiredPlan="standard"
-            currentPlan="basic"
-            pharmacyId={activePharmacy.id}
-            onUpgradeSuccess={(newPlan) => {
-              activePharmacy.subscription_plan = newPlan;
-              onRefresh();
-            }}
-          />
-        ) : (
-        <div className="space-y-6">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
-            {[
-              { id: 'care:refills', label: 'Refill Queue' },
-              { id: 'care:interventions', label: 'Intervention Queue' },
-              { id: 'care:plans', label: 'Care Plans' },
-              { id: 'care:wellness', label: 'Wellness' },
-            ].map((sub) => {
-              const isActive = activeSection === sub.id;
-              return (
-                <button
-                  key={sub.id}
-                  onClick={() => onTabChange && onTabChange(sub.id)}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {sub.label}
-                </button>
-              );
-            })}
-          </div>
+          {/* ========================================================================= */}
+          {/* 4. CARE SUB-SECTIONS (Refill Queue, Intervention Queue, Care Plans, Wellness) */}
+          {/* ========================================================================= */}
+          {isCareSubSection && (
+            activePharmacy?.subscription_plan === 'basic' ? (
+              <FeatureGatedCard
+                featureId="refill_management"
+                featureName="Refill Prediction Engine & Care Protocols"
+                requiredPlan="standard"
+                currentPlan="basic"
+                pharmacyId={activePharmacy.id}
+                onUpgradeSuccess={(newPlan) => {
+                  activePharmacy.subscription_plan = newPlan;
+                  onRefresh();
+                }}
+              />
+            ) : (
+            <div className="space-y-6">
+              <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+                {[
+                  { id: 'care:refills', label: 'Refill Queue' },
+                  { id: 'care:interventions', label: 'Intervention Queue' },
+                  { id: 'care:plans', label: 'Care Plans' },
+                  { id: 'care:wellness', label: 'Wellness' },
+                ].map((sub) => {
+                  const isActive = activeSection === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      onClick={() => onTabChange && onTabChange(sub.id)}
+                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  {activeSection === 'care:refills' && 'Monthly Chronic Refill Queue (28 Due · 7 Overdue)'}
-                  {activeSection === 'care:interventions' && 'Clinical Interventions & Safety Queue (3 High Priority)'}
-                  {activeSection === 'care:plans' && 'Personalized Chronic Disease Care Plans'}
-                  {activeSection === 'care:wellness' && 'Patient Remote Wellness & Vitals Monitoring'}
-                </h3>
+              <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {activeSection === 'care:refills' && `Monthly Chronic Refill Queue (${renewalAlerts.length} Due)`}
+                      {activeSection === 'care:interventions' && 'Clinical Interventions & Safety Queue'}
+                      {activeSection === 'care:plans' && 'Personalized Chronic Disease Care Plans'}
+                      {activeSection === 'care:wellness' && 'Patient Remote Wellness & Vitals Monitoring'}
+                    </h3>
                 <p className="text-xs text-slate-500">
                   Automated renewal triggers, adherence notifications &amp; pharmacist oversight
                 </p>
@@ -3184,7 +3230,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         isOpen={showCreateUserModal}
         onClose={() => setShowCreateUserModal(false)}
         currentUserRole="admin"
-        currentPharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876'}
+        currentPharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || ''}
         allPharmacies={allPharmacies}
         onUserCreated={(newUser) => {
           setUsers((prev) => [...prev, newUser]);
@@ -3308,10 +3354,10 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         onClose={() => setShowPatientModal(false)}
         mode={patientModalMode}
         patient={selectedPatientForEdit}
-        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876'}
-        pharmacyName={activePharmacy?.name || 'AfyaCare Chemist'}
+        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || ''}
+        pharmacyName={activePharmacy?.name || ''}
         currentUserRole={activeUser?.role || 'admin'}
-        currentUserName={activeUser?.name || 'Pharmacy Administrator'}
+        currentUserName={activeUser?.name || ''}
         currentUserId={activeUser?.id}
         onSaved={() => {
           setShowPatientModal(false);
@@ -3455,9 +3501,6 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                         {c.name} ({c.courier_type === 'in_house_rider' ? 'In-House Rider' : c.courier_type === 'third_party_logistics' ? '3PL Agency' : 'Assistant'}) - {c.phone} {c.status === 'suspended' ? '[SUSPENDED]' : ''}
                       </option>
                     ))}
-                    {couriers.length === 0 && (
-                      <option value="user-assistant-a">Kevin Mutua (Field Courier / Assistant)</option>
-                    )}
                   </select>
                 </div>
               </div>
@@ -3518,7 +3561,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
           setTimeout(() => setCourierFeedback(null), 4000);
         }}
         courier={selectedCourierForEdit}
-        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || 'pharmacy-1791962027266-876'}
+        pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || ''}
         branches={activePharmacy?.branches || []}
       />
 
@@ -3662,8 +3705,8 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         onClose={() => setShowCreatePoModal(false)}
         inventory={inventory}
         activePharmacy={activePharmacy}
-        currentUserName={activeUser?.name || 'Dan Kago'}
-        currentUserRole={activeUser?.role || 'Admin'}
+        currentUserName={activeUser?.name || ''}
+        currentUserRole={activeUser?.role || 'admin'}
         initialSupplierCode={targetSupplierForPo}
         onOrderCreated={handleOrderCreated}
       />

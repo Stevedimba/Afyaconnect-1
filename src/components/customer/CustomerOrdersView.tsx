@@ -169,13 +169,14 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   }, [targetOrderId, orders]);
 
   const loadOrders = async () => {
+    setOrderErrorNotice(null);
     try {
       const [data, tasks, returnsData, refundsData, ticketRes] = await Promise.all([
         api.getCustomerOrders(currentUser.id),
-        api.getDeliveryTasks().catch(() => []),
-        api.getMyReturnRequests().catch(() => []),
-        api.getComplianceRefunds().catch(() => []),
-        api.getPrescriptionTickets(undefined, currentUser.id).catch(() => ({ tickets: [] })),
+        api.getDeliveryTasks(),
+        api.getMyReturnRequests(),
+        api.getComplianceRefunds(),
+        api.getPrescriptionTickets(undefined, currentUser.id),
       ]);
       setOrders(data);
       setDeliveryTasks(tasks);
@@ -193,6 +194,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       }
     } catch (err) {
       console.error('Failed to load orders:', err);
+      setOrderErrorNotice('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -343,6 +345,22 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
           + Order Medicines
         </button>
       </div>
+
+      {orderErrorNotice && !selectedOrder && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{orderErrorNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadOrders}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Orders List (5 cols) */}
@@ -760,7 +778,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   {ratingSuccess ? (
                     <div className="p-3 bg-emerald-50 text-emerald-800 rounded-lg text-xs font-medium flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Thank you! Your feedback and rating for courier rider {matchedDeliveryTask.assigned_courier_name || 'Peter Mwangi'} has been recorded.</span>
+                      <span>Thank you! Your feedback and rating for courier rider {matchedDeliveryTask.assigned_courier_name || 'Assigned Courier'} has been recorded.</span>
                     </div>
                   ) : (
                     <div className="space-y-2 pt-1 border-t border-slate-200/80">

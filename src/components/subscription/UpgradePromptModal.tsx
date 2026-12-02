@@ -45,7 +45,7 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
     'Patient retention and refill conversion analytics',
   ],
   currentPlan = 'basic',
-  pharmacyId = 'pharmacy-a',
+  pharmacyId = '',
   onUpgradeSuccess,
   onOpenComparison,
 }) => {

@@ -104,9 +104,9 @@ export const CustomerHealthRecordsView: React.FC<CustomerHealthRecordsViewProps>
 AFYACONNECT KENYA - OFFICIAL PATIENT HEALTH PASSPORT SUMMARY
 ============================================================
 Patient Name: ${customer?.full_name || currentUser.name}
-Customer ID: ${customer?.customer_id || 'AFYA-PT-001'}
+Customer ID: ${customer?.customer_id || currentUser.id || 'N/A'}
 Date of Birth: ${customer?.dob || 'N/A'} (Gender: ${customer?.gender || 'N/A'})
-County/Town: ${customer?.county || 'Nairobi'}, ${customer?.town || 'Westlands'}
+County/Town: ${customer?.county ? `${customer.county}${customer?.town ? `, ${customer.town}` : ''}` : 'N/A'}
 SHA / Insurance Number: ${customer?.sha_number || 'None'}
 Emergency Contact: ${customer?.emergency_contact_name || 'N/A'} (${customer?.emergency_contact_phone || 'N/A'})
 

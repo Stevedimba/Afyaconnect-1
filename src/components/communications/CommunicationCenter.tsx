@@ -85,6 +85,8 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
   );
   const [sending, setSending] = useState(false);
   const [dispatchResult, setDispatchResult] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Selected attempt inspection
   const [inspectedCommId, setInspectedCommId] = useState<string | null>(null);
@@ -127,10 +129,12 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
     requiredPlan: 'standard',
   });
 
-  const pharmacyId = activePharmacy?.id || 'pharmacy-a';
+  const pharmacyId = activePharmacy?.id || '';
 
   useEffect(() => {
-    loadAllData();
+    if (pharmacyId) {
+      loadAllData();
+    }
   }, [pharmacyId]);
 
   useEffect(() => {
@@ -140,14 +144,16 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
   }, [selectedBouquet, smsProv, waProv, voiceProv]);
 
   const loadAllData = async () => {
+    if (!pharmacyId) return;
     try {
       setLoading(true);
+      setLoadError(null);
       const [commsData, attData, provData, tempLoc, profData] = await Promise.all([
         api.getCommunications(),
         api.getCommunicationAttempts(pharmacyId),
         api.getCommunicationProviders(),
-        api.getCommunicationTemplates().catch(() => []),
-        api.getPharmacyCommunicationProfile(pharmacyId).catch(() => null),
+        api.getCommunicationTemplates(),
+        api.getPharmacyCommunicationProfile(pharmacyId),
       ]);
 
       setCommunications(commsData);
@@ -169,6 +175,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
       }
     } catch (e) {
       console.error('Failed to load communication center data', e);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -195,12 +202,12 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
       const patient = patients.find((p) => p.id === selectedPatientId);
       let rendered = tmpl.body;
       rendered = rendered.replace(/{{patient_name}}/g, patient?.name || 'Valued Patient');
-      rendered = rendered.replace(/{{pharmacy_name}}/g, activePharmacy?.name || 'AfyaCare Heights Chemist');
-      rendered = rendered.replace(/{{refill_date}}/g, '05 Oct 2026');
-      rendered = rendered.replace(/{{medication_name}}/g, 'Losartan 50mg');
-      rendered = rendered.replace(/{{appointment_date}}/g, '12 Oct 2026');
-      rendered = rendered.replace(/{{appointment_time}}/g, '10:00 AM');
-      rendered = rendered.replace(/{{pharmacy_phone}}/g, activePharmacy?.phone || '+254 700 000 111');
+      rendered = rendered.replace(/{{pharmacy_name}}/g, activePharmacy?.name || 'Assigned Pharmacy');
+      rendered = rendered.replace(/{{refill_date}}/g, patient?.next_refill_date ? new Date(patient.next_refill_date).toLocaleDateString() : 'Scheduled Refill Date');
+      rendered = rendered.replace(/{{medication_name}}/g, 'Prescribed Medication');
+      rendered = rendered.replace(/{{appointment_date}}/g, 'Scheduled Date');
+      rendered = rendered.replace(/{{appointment_time}}/g, 'Scheduled Time');
+      rendered = rendered.replace(/{{pharmacy_phone}}/g, activePharmacy?.phone || '');
       setMessageBody(rendered);
       if (tmpl.channel === 'whatsapp') setComposerChannel('whatsapp');
       else if (tmpl.channel === 'sms') setComposerChannel('sms');
@@ -208,12 +215,17 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
   };
 
   const handleDispatchMessage = async () => {
+    const patient = patients.find((p) => p.id === selectedPatientId);
+    const recipient = customPhone.trim() || patient?.phone || '';
+    if (!recipient) {
+      setActionNotice({ type: 'error', message: 'Please select a patient with a phone number or enter a recipient number.' });
+      return;
+    }
+
     setSending(true);
     setDispatchResult(null);
+    setActionNotice(null);
     try {
-      const patient = patients.find((p) => p.id === selectedPatientId);
-      const recipient = customPhone.trim() || patient?.phone || '+254 712 345 678';
-
       const res = await api.sendCommunicationEngine({
         pharmacy_id: pharmacyId,
         patient_id: patient?.id,
@@ -227,7 +239,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
       await loadAllData();
       onRefresh();
     } catch (err: any) {
-      alert(`Dispatch error: ${err.message}`);
+      setActionNotice({ type: 'error', message: `Dispatch error: ${err.message}` });
     } finally {
       setSending(false);
     }
@@ -281,11 +293,11 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
           },
         },
       });
-      alert('Pharmacy communication bouquet & routing updated successfully.');
+      setActionNotice({ type: 'success', message: 'Pharmacy communication bouquet & routing updated successfully.' });
       await loadAllData();
       onRefresh();
     } catch (e: any) {
-      alert(`Failed to save settings: ${e.message}`);
+      setActionNotice({ type: 'error', message: `Failed to save settings: ${e.message}` });
     } finally {
       setSavingSettings(false);
     }
@@ -295,6 +307,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
     try {
       setCampaignLaunching(true);
       setCampaignOutput(null);
+      setActionNotice(null);
       // Filter recipients based on cohort
       let targetList = patients;
       if (campaignCohort === 'refill_due') {
@@ -305,14 +318,13 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
         );
       }
 
-      const phones = targetList.map((p) => p.phone);
       let count = 0;
       for (const p of targetList.slice(0, 5)) {
         await api.sendCommunicationEngine({
           pharmacy_id: pharmacyId,
           patient_id: p.id,
           recipient: p.phone,
-          message: `Hujambo ${p.name}, ABC Pharmacy reminder: Your routine chronic medication review is scheduled this week. Reply HELP for assistance.`,
+          message: `Hujambo ${p.name}, ${activePharmacy?.name || 'AfyaConnect Pharmacy'} reminder: Your routine chronic medication review is scheduled this week. Reply HELP for assistance.`,
           channel: campaignChannel,
           event_type: 'campaign',
         });
@@ -322,7 +334,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
       setCampaignOutput(`Successfully dispatched campaign to ${count} patients with verified consent via ${profile?.channels?.sms?.primary_provider || 'Mobile Sasa'}.`);
       await loadAllData();
     } catch (e: any) {
-      alert(`Campaign dispatch failed: ${e.message}`);
+      setActionNotice({ type: 'error', message: `Campaign dispatch failed: ${e.message}` });
     } finally {
       setCampaignLaunching(false);
     }
@@ -334,7 +346,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
     ['delivered', 'sent', 'read'].includes(String(c.status).toLowerCase())
   ).length;
   const failedCount = communications.filter((c) => String(c.status).toLowerCase() === 'failed').length;
-  const deliveryRate = totalSent > 0 ? Math.round((deliveredCount / totalSent) * 100) : 98;
+  const deliveryRate = totalSent > 0 ? Math.round((deliveredCount / totalSent) * 100) : 0;
   const smsCount = communications.filter((c) => c.channel === 'sms').length;
   const waCount = communications.filter((c) => c.channel === 'whatsapp').length;
   const voiceCount = communications.filter((c) => c.channel === 'voice' || (c.channel as string) === 'call').length;
@@ -342,7 +354,6 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
 
   // Selected patient for messaging
   const selectedPatient = patients.find((p) => p.id === selectedPatientId);
-  const targetPhone = customPhone.trim() || selectedPatient?.phone || '+254 712 345 678';
 
   // ODPC Privacy Shield check
   const hasSensitiveMedicalTerm = /(hypertension|diabetes|asthma|hiv|cancer|cardiac|insulin)/i.test(messageBody);
@@ -421,6 +432,34 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
         })}
       </div>
 
+      {loadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadAllData}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {actionNotice && (
+        <div
+          className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+            actionNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span>{actionNotice.message}</span>
+          <button type="button" onClick={() => setActionNotice(null)} className="font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* ======================================================== */}
       {/* SUBTAB 1: DASHBOARD (Section 23 & 48)                     */}
       {/* ======================================================== */}
@@ -455,9 +494,11 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
             <div className="p-3.5 bg-white rounded-xl border border-slate-200 shadow-xs">
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Failed / Failover</span>
               <div className="text-xl font-bold text-amber-700 font-mono mt-0.5">
-                {failedCount} <span className="text-xs text-slate-400 font-sans font-normal">/ {profile?.usage?.fallback_count || 1} fb</span>
+                {failedCount} <span className="text-xs text-slate-400 font-sans font-normal">/ {profile?.usage?.fallback_count ?? 0} fb</span>
               </div>
-              <span className="text-[10px] text-slate-500">100% failover success</span>
+              <span className="text-[10px] text-slate-500">
+                {(profile?.usage?.fallback_count ?? 0) > 0 ? 'Automatic failover tracked' : 'No failovers recorded'}
+              </span>
             </div>
 
             <div className="p-3.5 bg-white rounded-xl border border-slate-200 shadow-xs">
@@ -577,7 +618,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
                     <div>
                       <div className="font-bold text-slate-900">{p.name}</div>
                       <div className="text-[10px] text-slate-500 font-mono">
-                        Latency: {p.metrics?.avg_latency_ms || 32}ms · Delivery: {p.metrics?.delivery_rate || 98.6}%
+                        Latency: {p.metrics?.avg_latency_ms ?? 0}ms · Delivery: {p.metrics?.delivery_rate ?? 0}%
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-emerald-100 text-emerald-800">
@@ -719,7 +760,7 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder={selectedPatient?.phone || '+254 712 345 678'}
+                  placeholder={selectedPatient?.phone || '+254 7XX XXX XXX'}
                   value={customPhone}
                   onChange={(e) => setCustomPhone(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
@@ -777,10 +818,14 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
                 </span>
               </div>
               <div className="text-[11px] text-slate-600 space-y-1">
-                <div>Patient: <strong>{selectedPatient?.name}</strong></div>
-                <div>Language: <strong>English & Kiswahili</strong></div>
-                <div>Source: <strong>Pharmacist Intake (Verified)</strong></div>
-                <div className="text-[10px] text-slate-400 font-mono">Timestamp: 2026-09-01T10:00:00Z</div>
+                <div>Patient: <strong>{selectedPatient?.name || 'None selected'}</strong></div>
+                <div>Language: <strong>{(selectedPatient as { preferred_language?: string } | null)?.preferred_language === 'sw' ? 'Kiswahili' : 'English'}</strong></div>
+                <div>Source: <strong>{selectedPatient?.consent ? 'Patient Consent Recorded' : 'Pending Consent Verification'}</strong></div>
+                {selectedPatient?.consent?.consent_date && (
+                  <div className="text-[10px] text-slate-400 font-mono">
+                    Timestamp: {selectedPatient.consent.consent_date}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1083,14 +1128,32 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
               </div>
 
               <div className="space-y-2">
-                <div className="p-2.5 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-between">
-                  <div>
-                    <span className="text-emerald-400 font-bold">Attempt #1: Primary Provider</span>
-                    <div className="text-[11px] text-slate-300">Carrier: Mobile Sasa · Status: DELIVERED · Cost: KES 0.80</div>
-                    <div className="text-[10px] text-slate-400">Request: 2026-09-30T07:45:10Z · Response: 2026-09-30T07:45:10Z (42ms)</div>
+                {attempts.filter((a) => a.communication_id === inspectedCommId).length === 0 ? (
+                  <div className="p-3 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-slate-400">
+                    No attempt logs recorded for this message.
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 text-[10px] font-bold">SUCCESS</span>
-                </div>
+                ) : (
+                  attempts
+                    .filter((a) => a.communication_id === inspectedCommId)
+                    .map((att, idx) => (
+                      <div key={att.id || idx} className="p-2.5 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-between">
+                        <div>
+                          <span className="text-emerald-400 font-bold">
+                            Attempt #{att.attempt_number ?? idx + 1}: {att.provider_id}
+                          </span>
+                          <div className="text-[11px] text-slate-300">
+                            Carrier: {att.provider_name || att.provider_id} · Status: {att.status} · Cost: KES {(att.cost ?? 0).toFixed(2)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Request: {att.request_timestamp}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 text-[10px] font-bold uppercase">
+                          {att.status}
+                        </span>
+                      </div>
+                    ))
+                )}
               </div>
             </div>
           )}
@@ -1210,19 +1273,19 @@ export const CommunicationCenter: React.FC<CommunicationCenterProps> = ({
                 <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
                   <div className="p-2 bg-slate-50 rounded-lg">
                     <span className="text-slate-400 block text-[9px] font-sans">DELIVERY RATE</span>
-                    <strong className="text-emerald-700 text-sm">{p.metrics?.delivery_rate || 98.6}%</strong>
+                    <strong className="text-emerald-700 text-sm">{p.metrics?.delivery_rate ?? 0}%</strong>
                   </div>
                   <div className="p-2 bg-slate-50 rounded-lg">
                     <span className="text-slate-400 block text-[9px] font-sans">AVG LATENCY</span>
-                    <strong className="text-blue-700 text-sm">{p.metrics?.avg_latency_ms || 38}ms</strong>
+                    <strong className="text-blue-700 text-sm">{p.metrics?.avg_latency_ms ?? 0}ms</strong>
                   </div>
                   <div className="p-2 bg-slate-50 rounded-lg">
                     <span className="text-slate-400 block text-[9px] font-sans">SENT UNITS</span>
-                    <strong className="text-slate-800">{p.metrics?.sent_count?.toLocaleString() || '14,820'}</strong>
+                    <strong className="text-slate-800">{(p.metrics?.sent_count ?? 0).toLocaleString()}</strong>
                   </div>
                   <div className="p-2 bg-slate-50 rounded-lg">
                     <span className="text-slate-400 block text-[9px] font-sans">FAILED UNITS</span>
-                    <strong className="text-slate-800">{p.metrics?.failed_count || 12}</strong>
+                    <strong className="text-slate-800">{p.metrics?.failed_count ?? 0}</strong>
                   </div>
                 </div>
 

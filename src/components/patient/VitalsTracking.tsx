@@ -348,7 +348,7 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
             </div>
             <p className="text-xs text-slate-500">
               Log daily blood pressure, blood glucose, and heart rate for chronic care management. Measurements are monitored by your clinical pharmacist,{' '}
-              <strong className="text-slate-800">{patient.assigned_pharmacist_name || 'Pharm. Faith Mwangi'}</strong>.
+              <strong className="text-slate-800">{patient.assigned_pharmacist_name || 'your assigned clinical pharmacist'}</strong>.
             </p>
           </div>
 
@@ -864,7 +864,7 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px]">
             <span className="text-slate-500">Assigned Pharmacist:</span>
             <span className="font-semibold text-slate-800">
-              {patient.assigned_pharmacist_name?.split(',')[0] || 'Pharm. Faith'}
+              {patient.assigned_pharmacist_name?.split(',')[0] || 'Unassigned'}
             </span>
           </div>
         </div>

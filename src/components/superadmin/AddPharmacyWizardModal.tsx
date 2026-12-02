@@ -99,7 +99,7 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
 
   // Step 7: Test Communication
   const [testChannel, setTestChannel] = useState<CommunicationChannel>('sms');
-  const [testRecipient, setTestRecipient] = useState('+254 712 345 678');
+  const [testRecipient, setTestRecipient] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<any>(null);
   const [smsTested, setSmsTested] = useState(false);

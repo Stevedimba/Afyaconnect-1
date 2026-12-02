@@ -27,23 +27,26 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
   const [appointments, setAppointments] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [viewerReceiptBookingId, setViewerReceiptBookingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     loadPayments();
   }, [currentUser.id]);
 
   const loadPayments = async () => {
+    setLoadError(null);
     try {
       const [ordList, consultList, apptRes] = await Promise.all([
-        api.getCustomerOrders(currentUser.id).catch(() => []),
-        api.getCustomerConsultations(currentUser.id).catch(() => []),
-        api.getConsultationAppointments(currentUser.id).catch(() => ({ appointments: [] })),
+        api.getCustomerOrders(currentUser.id),
+        api.getCustomerConsultations(currentUser.id),
+        api.getConsultationAppointments(currentUser.id),
       ]);
       setOrders(ordList);
       setConsultations(consultList);
       setAppointments(apptRes.appointments || []);
     } catch (err) {
       console.error('Failed to load payments:', err);
+      setLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
     }
   };
 
@@ -132,6 +135,19 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
           </span>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadPayments}
+            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Official Settlement Channels */}
       <KlinikPaymentDetailsCard

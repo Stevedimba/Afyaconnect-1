@@ -31,7 +31,7 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
 
   // Privileged Export Form Modal
   const [showExportModal, setShowExportModal] = useState(false);
-  const [exportTenantId, setExportTenantId] = useState(pharmacies[0]?.id || 'pharmacy-a');
+  const [exportTenantId, setExportTenantId] = useState(pharmacies[0]?.id || '');
   const [exportPurpose, setExportPurpose] = useState('');
   const [exportFormat, setExportFormat] = useState<'fhir_json' | 'csv'>('fhir_json');
   const [exportAnonymised, setExportAnonymised] = useState(true);
