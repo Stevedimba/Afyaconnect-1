@@ -6,36 +6,58 @@
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL =
+const SUPABASE_URL = (
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_URL) ||
   (typeof import.meta !== 'undefined' && (import.meta.env as any)?.NEXT_PUBLIC_SUPABASE_URL) ||
   (typeof process !== 'undefined' && process.env?.SUPABASE_URL) ||
-  '';
+  ''
+).trim();
 
-const SUPABASE_PUBLISHABLE_KEY =
+const SUPABASE_PUBLISHABLE_KEY = (
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPABASE_ANON_KEY) ||
   (typeof import.meta !== 'undefined' && (import.meta.env as any)?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) ||
   (typeof import.meta !== 'undefined' && (import.meta.env as any)?.NEXT_PUBLIC_SUPABASE_ANON_KEY) ||
   (typeof process !== 'undefined' && (process.env?.SUPABASE_PUBLISHABLE_KEY || process.env?.SUPABASE_ANON_KEY)) ||
-  '';
+  ''
+).trim();
 
-export function isSupabaseConfigured(): boolean {
-  return Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+function isValidHttpUrl(value: string): boolean {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
-/**
- * Singleton Supabase Client Instance (null when env vars are not configured)
- */
-export const supabase: SupabaseClient | null = isSupabaseConfigured()
-  ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+export function isSupabaseConfigured(): boolean {
+  return isValidHttpUrl(SUPABASE_URL) && Boolean(SUPABASE_PUBLISHABLE_KEY);
+}
+
+function initSupabaseClient(): SupabaseClient | null {
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+  try {
+    return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },
-    })
-  : null;
+    });
+  } catch (err) {
+    console.warn('[AfyaConnect Supabase] Failed to initialize client:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/**
+ * Singleton Supabase Client Instance (null when env vars are missing or invalid)
+ */
+export const supabase: SupabaseClient | null = initSupabaseClient();
 
 /**
  * Helper to obtain the configured Supabase client
@@ -43,7 +65,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured()
 export function getSupabaseClient(): SupabaseClient {
   if (!supabase) {
     throw new Error(
-      'Unable to connect to AfyaConnect Supabase services: VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) are not configured.'
+      'Unable to connect to AfyaConnect Supabase services: VITE_SUPABASE_URL (must be a valid HTTP/HTTPS URL) and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY) are not validly configured.'
     );
   }
   return supabase;
@@ -63,7 +85,9 @@ export async function testSupabaseConnection(): Promise<{
       connected: false,
       endpoint: SUPABASE_URL || 'NOT_CONFIGURED',
       latency_ms: 0,
-      error: 'Supabase environment variables are not configured.',
+      error: SUPABASE_URL && !isValidHttpUrl(SUPABASE_URL)
+        ? 'Invalid Supabase URL configuration: must be a valid HTTP or HTTPS URL.'
+        : 'Supabase environment variables are not configured.',
     };
   }
   const startTime = Date.now();

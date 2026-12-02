@@ -39,14 +39,24 @@ const CORE_TABLES: CoreClinicalTable[] = [
 export class SupabaseServerRepository {
   private client: SupabaseClient | null = null;
 
+  private isValidHttpUrl(value?: string): boolean {
+    if (!value) return false;
+    try {
+      const parsed = new URL(value.trim());
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
   public isConfigured(): boolean {
-    const url = process.env.SUPABASE_URL;
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    return Boolean(url && serviceKey && !serviceKey.includes('...'));
+    const url = process.env.SUPABASE_URL?.trim();
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    return Boolean(this.isValidHttpUrl(url) && serviceKey && !serviceKey.includes('...'));
   }
 
   public getConfiguredHost(): string {
-    const url = process.env.SUPABASE_URL;
+    const url = process.env.SUPABASE_URL?.trim();
     if (!url) return 'not_configured';
     try {
       return new URL(url).hostname;
@@ -58,16 +68,20 @@ export class SupabaseServerRepository {
   public getAdminClient(): SupabaseClient | null {
     if (!this.isConfigured()) return null;
     if (!this.client) {
-      this.client = createClient(
-        process.env.SUPABASE_URL as string,
-        process.env.SUPABASE_SERVICE_ROLE_KEY as string,
-        {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false,
-          },
-        }
-      );
+      try {
+        this.client = createClient(
+          (process.env.SUPABASE_URL as string).trim(),
+          (process.env.SUPABASE_SERVICE_ROLE_KEY as string).trim(),
+          {
+            auth: {
+              persistSession: false,
+              autoRefreshToken: false,
+            },
+          }
+        );
+      } catch {
+        return null;
+      }
     }
     return this.client;
   }
