@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 const { PrismaClient } = require('@prisma/client');
 const app = express();
 const prisma = new PrismaClient();
@@ -59,6 +60,14 @@ app.post('/api/admin/pharmacies/:id/approve', async (req,res)=>{
   });
   res.json(updated);
 });
+/ Serve React frontend
+app.use(express.static(path.join(__dirname, 'dist')));
 
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api')) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+});
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, ()=>console.log('AfyaConnect running on '+PORT));
