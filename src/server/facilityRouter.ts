@@ -36,6 +36,7 @@ import {
 import { DatabaseState, storageManager } from './storage.ts';
 import { entitlementEngine } from './subscription/FeatureEntitlementEngine.ts';
 import { botAuthDefenseMiddleware } from './botDefenseFramework.ts';
+import { sendSasaSMS } from '../services/sasaSms.js';
 import {
   isNonPharmacyFacility,
   professionalSubscriptionEngine,
@@ -868,7 +869,12 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
     const facilityCounty = String(county || 'Nairobi County').trim();
 
     const dupFacility = db.pharmacies.find(
-      (p) => p.name.trim().toLowerCase() === trimmedName.toLowerCase() && p.county.toLowerCase() === facilityCounty.toLowerCase()
+      (p) =>
+        Boolean(p) &&
+        typeof p.name === 'string' &&
+        typeof p.county === 'string' &&
+        p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+        p.county.toLowerCase() === facilityCounty.toLowerCase()
     );
     if (dupFacility) {
       return res.status(409).json({
@@ -876,7 +882,9 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
       });
     }
 
-    const dupUser = db.users.find((u) => u.email.trim().toLowerCase() === trimmedAdminEmail);
+    const dupUser = db.users.find(
+      (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+    );
     if (dupUser) {
       return res.status(409).json({
         error: `Email "${trimmedAdminEmail}" is already registered. Facility emails must be unique.`,
@@ -1490,6 +1498,34 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
     );
 
     storageManager.saveImmediate();
+
+    const envSuperAdminPhone =
+      typeof process.env.SUPERADMIN_PHONE === 'string' && process.env.SUPERADMIN_PHONE.trim()
+        ? process.env.SUPERADMIN_PHONE.trim()
+        : (typeof process.env.SUPER_ADMIN_PHONE === 'string' && process.env.SUPER_ADMIN_PHONE.trim()
+            ? process.env.SUPER_ADMIN_PHONE.trim()
+            : '');
+    const dbSuperAdminPhone =
+      db.users.find(
+        (u) =>
+          Boolean(u) &&
+          u.role === 'superadmin' &&
+          u.status === 'active' &&
+          typeof u.phone === 'string' &&
+          u.phone.trim() &&
+          u.phone.trim() !== '+254 700 000 000'
+      )?.phone?.trim() || '';
+    const superAdminPhone = envSuperAdminPhone || dbSuperAdminPhone;
+    if (!superAdminPhone) {
+      console.warn(
+        '[SasaSMS] Missing environment variable: SUPERADMIN_PHONE is undefined or empty (and no non-placeholder SuperAdmin phone configured); skipping facility registration SMS.'
+      );
+    } else {
+      void sendSasaSMS(
+        superAdminPhone,
+        `New AfyaConnect pharmacy: ${trimmedName} pending approval`
+      ).catch((smsErr) => console.error('[SasaSMS Facility Register Error]', smsErr));
+    }
 
     ensureProviderDpasSynced();
     let providerDpaRecord: any = undefined;

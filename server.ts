@@ -12,6 +12,7 @@ import {
   communicationEngine,
   providerRegistry,
 } from './src/server/communicationProvider.ts';
+import { sendSasaSMS } from './src/services/sasaSms.js';
 import {
   validatePartnerAcceptanceInput,
   buildAndPersistPartnerAcceptance,
@@ -2041,18 +2042,26 @@ app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) =
 
   // 2. Uniqueness Constraints
   const duplicateName = pharmacies.find(
-    (p) => p.name.trim().toLowerCase() === trimmedName.toLowerCase() && p.county.toLowerCase() === facilityCounty.toLowerCase()
+    (p) =>
+      Boolean(p) &&
+      typeof p.name === 'string' &&
+      typeof p.county === 'string' &&
+      p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+      p.county.toLowerCase() === facilityCounty.toLowerCase()
   );
   if (duplicateName) {
     return res.status(409).json({
-      error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code}).`,
+      error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code || duplicateName.id}).`,
     });
   }
 
   if (registration_number && typeof registration_number === 'string' && registration_number.trim()) {
     const trimmedReg = registration_number.trim();
     const duplicateReg = pharmacies.find(
-      (p) => p.registration_number && p.registration_number.toLowerCase() === trimmedReg.toLowerCase()
+      (p) =>
+        Boolean(p) &&
+        typeof p.registration_number === 'string' &&
+        p.registration_number.toLowerCase() === trimmedReg.toLowerCase()
     );
     if (duplicateReg) {
       return res.status(409).json({
@@ -2061,7 +2070,9 @@ app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) =
     }
   }
 
-  const duplicateUser = users.find((u) => u.email.trim().toLowerCase() === trimmedAdminEmail);
+  const duplicateUser = users.find(
+    (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+  );
   if (duplicateUser) {
     return res.status(409).json({
       error: `User account with email "${trimmedAdminEmail}" is already registered on the platform.`,
@@ -2383,15 +2394,22 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
 
     // 2. Uniqueness Constraints
     const duplicateName = pharmacies.find(
-      (p) => p.name.trim().toLowerCase() === trimmedName.toLowerCase() && p.county.toLowerCase() === facilityCounty.toLowerCase()
+      (p) =>
+        Boolean(p) &&
+        typeof p.name === 'string' &&
+        typeof p.county === 'string' &&
+        p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+        p.county.toLowerCase() === facilityCounty.toLowerCase()
     );
     if (duplicateName) {
       return res.status(409).json({
-        error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code}).`,
+        error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code || duplicateName.id}).`,
       });
     }
 
-    const duplicateUser = users.find((u) => u.email.trim().toLowerCase() === trimmedAdminEmail);
+    const duplicateUser = users.find(
+      (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+    );
     if (duplicateUser) {
       if (duplicateUser.role === 'patient') {
         return res.status(409).json({
@@ -2403,11 +2421,12 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
       });
     }
 
-    if (admin_phone) {
+    if (typeof admin_phone === 'string' && admin_phone.trim()) {
       const cleanAdminPhone = admin_phone.replace(/[^0-9]/g, '');
       const duplicatePhone = users.find((u) => {
-        const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-        return cleanAdminPhone && uPhone && (uPhone === cleanAdminPhone || uPhone.endsWith(cleanAdminPhone) || cleanAdminPhone.endsWith(uPhone));
+        if (!u || typeof u.phone !== 'string') return false;
+        const uPhone = u.phone.replace(/[^0-9]/g, '');
+        return Boolean(cleanAdminPhone && uPhone && (uPhone === cleanAdminPhone || uPhone.endsWith(cleanAdminPhone) || cleanAdminPhone.endsWith(uPhone)));
       });
       if (duplicatePhone) {
         if (duplicatePhone.role === 'patient') {
@@ -2809,6 +2828,35 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
       return res.status(500).json({ error: 'Database persistence error saving new pharmacy profile.' });
     }
 
+    // Notify Super Admin via Mobile Sasa SMS (non-blocking, safely guarded)
+    const envSuperAdminPhone =
+      typeof process.env.SUPERADMIN_PHONE === 'string' && process.env.SUPERADMIN_PHONE.trim()
+        ? process.env.SUPERADMIN_PHONE.trim()
+        : (typeof process.env.SUPER_ADMIN_PHONE === 'string' && process.env.SUPER_ADMIN_PHONE.trim()
+            ? process.env.SUPER_ADMIN_PHONE.trim()
+            : '');
+    const dbSuperAdminPhone =
+      users.find(
+        (u) =>
+          Boolean(u) &&
+          u.role === 'superadmin' &&
+          u.status === 'active' &&
+          typeof u.phone === 'string' &&
+          u.phone.trim() &&
+          u.phone.trim() !== '+254 700 000 000'
+      )?.phone?.trim() || '';
+    const superAdminPhone = envSuperAdminPhone || dbSuperAdminPhone;
+    if (!superAdminPhone) {
+      console.warn(
+        '[SasaSMS] Missing environment variable: SUPERADMIN_PHONE is undefined or empty (and no non-placeholder SuperAdmin phone configured); skipping signup SMS.'
+      );
+    } else {
+      void sendSasaSMS(
+        superAdminPhone,
+        `New AfyaConnect pharmacy: ${trimmedName} pending approval`
+      ).catch((smsErr) => console.error('[SasaSMS Self-Signup Error]', smsErr));
+    }
+
     const token = `token-${newAdmin.id}-${Date.now()}`;
 
     res.status(201).json({
@@ -2949,7 +2997,7 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
     }
   }
 
-  // Send congratulatory SMS notification via communication router
+  // Send congratulatory SMS notification via communication router & Mobile Sasa SMS
   const recipientPhone = adminUser?.phone || pharmacy.phone;
   if (recipientPhone) {
     communicationRouter
@@ -2959,6 +3007,19 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
         `Congratulations! Your pharmacy facility "${pharmacy.name}" (${pharmacy.pharmacy_code}) has been reviewed and approved by AfyaConnect SuperAdmin. You can now log in at https://afyaconnect.ai.studio with your registered email (${adminUser?.email || pharmacy.email}) and password. Welcome aboard!`
       )
       .catch((err) => console.error('[Approval SMS Error]', err));
+  }
+
+  const pharmacySmsPhone =
+    (typeof pharmacy.phone === 'string' && pharmacy.phone.trim()) ||
+    (typeof adminUser?.phone === 'string' && adminUser.phone.trim()) ||
+    '';
+  if (!pharmacySmsPhone) {
+    console.warn(`[SasaSMS] Missing pharmacy phone for facility ${pharmacy.id}; skipping approval SMS.`);
+  } else {
+    void sendSasaSMS(
+      pharmacySmsPhone,
+      'Welcome to AfyaConnect, your pharmacy is now active.'
+    ).catch((smsErr) => console.error('[SasaSMS Approval Error]', smsErr));
   }
 
   logAuditEvent(
@@ -3572,18 +3633,24 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
     role === 'professional' ||
     role === 'pharmacist';
 
+  const cleanQueryDigits = query.replace(/[^0-9]/g, '');
   const pharmacy = livePharmacies.find(
     (p) =>
-      p.id.toLowerCase() === query ||
-      p.pharmacy_code.toLowerCase() === query ||
-      p.email.toLowerCase() === query ||
-      p.phone.replace(/[^0-9]/g, '').includes(query.replace(/[^0-9]/g, ''))
+      Boolean(p) &&
+      ((typeof p.id === 'string' && p.id.toLowerCase() === query) ||
+        (typeof p.pharmacy_code === 'string' && p.pharmacy_code.toLowerCase() === query) ||
+        (typeof p.email === 'string' && p.email.toLowerCase() === query) ||
+        (Boolean(cleanQueryDigits) &&
+          typeof p.phone === 'string' &&
+          p.phone.replace(/[^0-9]/g, '').includes(cleanQueryDigits)))
   );
 
   if (!pharmacy) {
-    const adminUser = liveUsers.find((u) => u.email.toLowerCase() === query);
+    const adminUser = liveUsers.find(
+      (u) => Boolean(u) && typeof u.email === 'string' && u.email.toLowerCase() === query
+    );
     if (adminUser && adminUser.pharmacy_id) {
-      const pharm = livePharmacies.find((p) => p.id === adminUser.pharmacy_id);
+      const pharm = livePharmacies.find((p) => Boolean(p) && p.id === adminUser.pharmacy_id);
       if (pharm) {
         return res.json({ found: true, pharmacy: pharm, admin_email: adminUser.email, admin_phone: adminUser.phone });
       }
@@ -3591,7 +3658,7 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
     return res.json({ found: false });
   }
 
-  const admin = liveUsers.find((u) => u.pharmacy_id === pharmacy.id && isFacilityLeadRole(u.role));
+  const admin = liveUsers.find((u) => Boolean(u) && u.pharmacy_id === pharmacy.id && isFacilityLeadRole(u.role));
   res.json({
     found: true,
     pharmacy,
@@ -3602,7 +3669,7 @@ app.get('/api/pharmacies/public-lookup', (req: Request, res: Response) => {
 
 // Dedicated Public Live Approval Status Check for Self-Registered Applicants
 app.get('/api/pharmacies/:id/approval-status', (req: Request, res: Response) => {
-  const target = (req.params.id || '').trim().toLowerCase();
+  const target = (typeof req.params.id === 'string' ? req.params.id : '').trim().toLowerCase();
   if (!target) {
     return res.status(400).json({ error: 'Pharmacy identifier is required' });
   }
@@ -3610,10 +3677,11 @@ app.get('/api/pharmacies/:id/approval-status', (req: Request, res: Response) => 
   const liveDb = storageManager.getState();
   const pharmacy = liveDb.pharmacies.find(
     (p) =>
-      p.id.toLowerCase() === target ||
-      p.pharmacy_code.toLowerCase() === target ||
-      p.email.toLowerCase() === target ||
-      p.name.toLowerCase() === target
+      Boolean(p) &&
+      ((typeof p.id === 'string' && p.id.toLowerCase() === target) ||
+        (typeof p.pharmacy_code === 'string' && p.pharmacy_code.toLowerCase() === target) ||
+        (typeof p.email === 'string' && p.email.toLowerCase() === target) ||
+        (typeof p.name === 'string' && p.name.toLowerCase() === target))
   );
 
   if (!pharmacy) {
@@ -7818,6 +7886,57 @@ app.post('/api/communication/providers/:id/test', async (req: AuthenticatedReque
     res.json({ success: result.success, result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Direct Mobile Sasa SMS Test Endpoint (SuperAdmin & Admin)
+app.post('/api/test-sms', async (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user;
+  if (!user || (user.role !== 'superadmin' && user.role !== 'admin')) {
+    return res.status(403).json({
+      error: 'Only SuperAdmin or Facility Admin can send test SMS messages.',
+    });
+  }
+
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+
+  if (!phone || phone.length < 7 || phone.length > 20) {
+    return res.status(400).json({ error: 'Valid phone number is required.' });
+  }
+  if (!message || message.length > 640) {
+    return res.status(400).json({ error: 'Message is required and must be 640 characters or fewer.' });
+  }
+
+  try {
+    const result = await sendSasaSMS(phone, message);
+    logAuditEvent(
+      user.pharmacy_id || 'klinik_platform',
+      user.id,
+      user.name,
+      user.role,
+      'SETTINGS_UPDATED',
+      'low',
+      `Dispatched Mobile Sasa test SMS to ${result.phone || phone} (status: ${result.ok ? 'sent' : 'failed'}).`
+    );
+
+    if (!result.ok) {
+      return res.status(result.skipped ? 503 : 502).json({
+        success: false,
+        ...result,
+      });
+    }
+
+    return res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err: any) {
+    console.error('[Test SMS Endpoint Error]', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to dispatch test SMS.',
+    });
   }
 });
 
