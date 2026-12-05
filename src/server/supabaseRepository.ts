@@ -170,35 +170,43 @@ export class SupabaseServerRepository {
     }
   }
 
+ private getEnv(name: string): string {
+    try {
+      const v = (globalThis as any)?.process?.env?.[name];
+      if (v) return String(v);
+    } catch {}
+    try {
+      const m = (import.meta as any)?.env?.[name];
+      if (m) return String(m);
+    } catch {}
+    return '';
+  }
+
   private resolveUrl(): string {
     return (
-      process.env.SUPABASE_URL ||
-      process.env.VITE_SUPABASE_URL ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      this.getEnv('SUPABASE_URL') ||
+      this.getEnv('VITE_SUPABASE_URL') ||
+      this.getEnv('NEXT_PUBLIC_SUPABASE_URL') ||
       ''
     ).trim();
   }
 
   private resolveKey(): { key: string; isServiceRole: boolean } {
-    const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const serviceKey = this.getEnv('SUPABASE_SERVICE_ROLE_KEY').trim();
     if (serviceKey && !serviceKey.includes('...')) {
       return { key: serviceKey, isServiceRole: true };
     }
     const fallbackKey = (
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.SUPABASE_PUBLISHABLE_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
-      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      this.getEnv('SUPABASE_ANON_KEY') ||
+      this.getEnv('SUPABASE_PUBLISHABLE_KEY') ||
+      this.getEnv('VITE_SUPABASE_ANON_KEY') ||
+      this.getEnv('VITE_SUPABASE_PUBLISHABLE_KEY') ||
+      this.getEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY') ||
+      this.getEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
       ''
     ).trim();
-    if (fallbackKey && !fallbackKey.includes('...')) {
-      return { key: fallbackKey, isServiceRole: false };
-    }
-    return { key: '', isServiceRole: false };
+    return { key: fallbackKey, isServiceRole: false };
   }
-
   public isConfigured(): boolean {
     const url = this.resolveUrl();
     const { key } = this.resolveKey();
