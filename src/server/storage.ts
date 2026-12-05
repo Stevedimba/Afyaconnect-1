@@ -552,7 +552,7 @@ export const PRODUCTION_BOOTSTRAP_SUPERADMIN: UserSession = {
   phone: '+254 700 000 000',
   status: 'active',
   mfa_enabled: true,
-  avatar_url: '/src/assets/images/afyacare_brand_mark_1790238513603.jpg',
+  avatar_url: '/assets/images/afyacare_brand_mark_1790238513603.webp',
   employee_id: 'AFYA-HQ-001',
 };
 

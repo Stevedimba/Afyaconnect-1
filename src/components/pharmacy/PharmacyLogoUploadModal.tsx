@@ -23,15 +23,15 @@ interface PharmacyLogoUploadModalProps {
 const PRESET_LOGOS = [
   {
     name: 'AfyaCare Emerald Cross',
-    url: '/src/assets/images/afyacare_brand_mark_1790238513603.jpg',
+    url: '/assets/images/afyacare_brand_mark_1790238513603.webp',
   },
   {
     name: 'Clinical Rx Crest',
-    url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=200&auto=format&fit=crop&q=80',
+    url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=200&auto=format&fit=crop&q=80&fm=webp',
   },
   {
     name: 'Modern Med Pill',
-    url: 'https://images.unsplash.com/photo-1576602976047-174e57a47881?w=200&auto=format&fit=crop&q=80',
+    url: 'https://images.unsplash.com/photo-1576602976047-174e57a47881?w=200&auto=format&fit=crop&q=80&fm=webp',
   },
 ];
 
@@ -168,6 +168,8 @@ export const PharmacyLogoUploadModal: React.FC<PharmacyLogoUploadModalProps> = (
                   <img
                     src={previewUrl}
                     alt={pharmacy.name}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -240,6 +242,8 @@ export const PharmacyLogoUploadModal: React.FC<PharmacyLogoUploadModalProps> = (
                   <img
                     src={preset.url}
                     alt={preset.name}
+                    loading="lazy"
+                    decoding="async"
                     className="w-10 h-10 rounded-md object-cover border border-slate-100"
                   />
                   <span className="text-[10px] font-medium text-slate-700 leading-tight">

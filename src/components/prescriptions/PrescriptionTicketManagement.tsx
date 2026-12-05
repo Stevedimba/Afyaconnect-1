@@ -1531,6 +1531,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                         <img
                           src={api.getTicketAttachmentUrl(selectedTicket.id)}
                           alt="Prescription Document"
+                          loading="lazy"
+                          decoding="async"
                           style={{
                             transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
                             transition: 'transform 0.2s ease',
@@ -1657,6 +1659,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                                     <img
                                       src={msg.attachment_url}
                                       alt={msg.attachment_name || 'Patient Attachment'}
+                                      loading="lazy"
+                                      decoding="async"
                                       className="max-h-24 max-w-full rounded border border-slate-300 shadow-xs hover:opacity-90"
                                     />
                                     <span className="text-[10px] text-blue-600 underline block mt-0.5">
@@ -2465,6 +2469,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                 <img
                   src={api.getTicketAttachmentUrl(selectedTicket.id)}
                   alt="Full Prescription View"
+                  loading="lazy"
+                  decoding="async"
                   style={{ transform: `scale(${zoomLevel}) rotate(${rotation}deg)` }}
                   className="max-h-[80vh] w-auto object-contain rounded-lg"
                 />

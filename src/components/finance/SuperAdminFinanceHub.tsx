@@ -2346,7 +2346,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             </div>
             {consultPayPreviewDoc.mime && consultPayPreviewDoc.mime.startsWith('image/') ? (
               <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
-                <img src={consultPayPreviewDoc.url} alt={consultPayPreviewDoc.title} className="max-h-[65vh] object-contain" />
+                <img src={consultPayPreviewDoc.url} alt={consultPayPreviewDoc.title} loading="lazy" decoding="async" className="max-h-[65vh] object-contain" />
               </div>
             ) : (
               <iframe

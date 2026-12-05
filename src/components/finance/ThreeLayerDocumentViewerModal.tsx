@@ -257,7 +257,7 @@ export const ThreeLayerDocumentViewerModal: React.FC<ThreeLayerDocumentViewerMod
 
             {isIssued && qrDataUrl ? (
               <div className="shrink-0 flex flex-col items-center p-2 bg-white border border-slate-200 rounded-lg">
-                <img src={qrDataUrl} alt="KRA eTIMS Verification QR" className="w-28 h-28" />
+                <img src={qrDataUrl} alt="KRA eTIMS Verification QR" loading="lazy" decoding="async" className="w-28 h-28" />
                 <span className="text-[10px] font-mono text-slate-600 mt-1">eTIMS VERIFIED QR</span>
               </div>
             ) : (

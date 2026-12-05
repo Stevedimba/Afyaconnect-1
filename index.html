@@ -11,9 +11,56 @@
     <meta property="og:description" content="Enterprise multi-tenant pharmacy management system with inventory tracking, patient records, automated renewal alerts, chronic care management, and RP Digital communication center." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      @keyframes acPulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 0.85; } }
+      .ac-skel-root { min-height: 100vh; background: #020617; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; justify-content: space-between; padding: 16px 24px; box-sizing: border-box; }
+      .ac-skel-bar { max-width: 1280px; width: 100%; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid rgba(30,41,59,0.8); }
+      .ac-skel-box { background: #1e293b; border-radius: 10px; animation: acPulse 1.4s ease-in-out infinite; }
+      .ac-skel-main { max-width: 1280px; width: 100%; margin: 24px auto; }
+      .ac-skel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-top: 28px; }
+      .ac-skel-card { background: #0f172a; border: 1px solid rgba(51,65,85,0.6); border-radius: 16px; padding: 24px; height: 280px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
+    </style>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin:0;background:#020617;">
+    <div id="root">
+      <div class="ac-skel-root" aria-busy="true" aria-label="Loading AfyaConnect">
+        <div class="ac-skel-bar">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="ac-skel-box" style="width:44px;height:44px;"></div>
+            <div>
+              <div class="ac-skel-box" style="width:136px;height:22px;margin-bottom:6px;"></div>
+              <div class="ac-skel-box" style="width:210px;height:12px;"></div>
+            </div>
+          </div>
+          <div class="ac-skel-box" style="width:140px;height:38px;"></div>
+        </div>
+        <div class="ac-skel-main">
+          <div style="text-align:center;max-width:560px;margin:0 auto;">
+            <div class="ac-skel-box" style="width:220px;height:24px;margin:0 auto 12px;"></div>
+            <div class="ac-skel-box" style="width:85%;height:32px;margin:0 auto 10px;"></div>
+            <div class="ac-skel-box" style="width:65%;height:14px;margin:0 auto;"></div>
+          </div>
+          <div class="ac-skel-grid">
+            <div class="ac-skel-card">
+              <div><div class="ac-skel-box" style="width:42px;height:42px;margin-bottom:16px;"></div><div class="ac-skel-box" style="width:72%;height:20px;margin-bottom:10px;"></div><div class="ac-skel-box" style="width:92%;height:12px;margin-bottom:8px;"></div><div class="ac-skel-box" style="width:78%;height:12px;"></div></div>
+              <div class="ac-skel-box" style="width:100%;height:42px;"></div>
+            </div>
+            <div class="ac-skel-card">
+              <div><div class="ac-skel-box" style="width:42px;height:42px;margin-bottom:16px;"></div><div class="ac-skel-box" style="width:68%;height:20px;margin-bottom:10px;"></div><div class="ac-skel-box" style="width:88%;height:12px;margin-bottom:8px;"></div><div class="ac-skel-box" style="width:74%;height:12px;"></div></div>
+              <div class="ac-skel-box" style="width:100%;height:42px;"></div>
+            </div>
+            <div class="ac-skel-card">
+              <div><div class="ac-skel-box" style="width:42px;height:42px;margin-bottom:16px;"></div><div class="ac-skel-box" style="width:70%;height:20px;margin-bottom:10px;"></div><div class="ac-skel-box" style="width:90%;height:12px;margin-bottom:8px;"></div><div class="ac-skel-box" style="width:70%;height:12px;"></div></div>
+              <div class="ac-skel-box" style="width:100%;height:42px;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="ac-skel-bar" style="border-bottom:none;border-top:1px solid rgba(30,41,59,0.8);padding-top:14px;padding-bottom:0;">
+          <div class="ac-skel-box" style="width:180px;height:12px;"></div>
+          <div class="ac-skel-box" style="width:240px;height:12px;"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

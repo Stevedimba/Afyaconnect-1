@@ -1,40 +1,96 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { AppShell } from './components/layout/AppShell';
-import { IdorSecurityTester } from './components/security/IdorSecurityTester';
-import { GitHubConnectorModal } from './components/github/GitHubConnectorModal';
-import { SuperAdminDashboard } from './components/superadmin/SuperAdminDashboard';
-import { ClinicalPharmacistWorkspace } from './components/pharmacist/ClinicalPharmacistWorkspace';
-import { AssistantWorkspace } from './components/assistant/AssistantWorkspace';
-import { PatientPortal } from './components/patient/PatientPortal';
-import { AdminOperations } from './components/admin/AdminOperations';
-import { InventoryManagement } from './components/inventory/InventoryManagement';
-import { StockIntelligenceWorkspace } from './components/inventory/StockIntelligenceWorkspace';
-import { PharmacyPosView } from './components/pos/PharmacyPosView';
-import { CommunicationCenter } from './components/communications/CommunicationCenter';
-import { TelephonyHub } from './components/telephony/TelephonyHub';
-import { PharmacyLogoUploadModal } from './components/pharmacy/PharmacyLogoUploadModal';
-import { RoleAccessMatrixModal } from './components/security/RoleAccessMatrixModal';
-import { UserProfileModal } from './components/users/UserProfileModal';
-import { FirstLoginPasswordModal } from './components/auth/FirstLoginPasswordModal';
-import { InactivityWarningModal } from './components/auth/InactivityWarningModal';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { LoginScreen } from './components/auth/LoginScreen';
-import { RoleReportsView } from './components/reports/RoleReportsView';
-import { CustomerPortalDashboard } from './components/customer/CustomerPortalDashboard';
-import { CourierPortal } from './components/courier/CourierPortal';
-import { ProfessionalCentreDashboard } from './components/centre/ProfessionalCentreDashboard';
-import { CorporateManagementView } from './components/corporate/CorporateManagementView';
-import { SuperAdminFinanceHub } from './components/finance/SuperAdminFinanceHub';
-import { FacilityFinanceDashboard } from './components/finance/FacilityFinanceDashboard';
-import { CorporateClientPortalView } from './components/finance/CorporateClientPortalView';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } from './types';
-import { api, getSession, setSession, clearSession } from './services/api';
+import { api, getSession, setSession } from './services/api';
 import { isCentreStaffRole } from './data/defaultCentreRbac';
 import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
-import { PublicLegalPage } from './components/legal/PublicLegalPage';
-import { KlinikInternalPortal } from './components/klinik/KlinikInternalPortal';
-import { GroupCeoPortal } from './components/ceo/GroupCeoPortal';
+
+const AppShell = lazy(() =>
+  import('./components/layout/AppShell').then((m) => ({ default: m.AppShell }))
+);
+const IdorSecurityTester = lazy(() =>
+  import('./components/security/IdorSecurityTester').then((m) => ({ default: m.IdorSecurityTester }))
+);
+const GitHubConnectorModal = lazy(() =>
+  import('./components/github/GitHubConnectorModal').then((m) => ({ default: m.GitHubConnectorModal }))
+);
+const SuperAdminDashboard = lazy(() =>
+  import('./components/superadmin/SuperAdminDashboard').then((m) => ({ default: m.SuperAdminDashboard }))
+);
+const ClinicalPharmacistWorkspace = lazy(() =>
+  import('./components/pharmacist/ClinicalPharmacistWorkspace').then((m) => ({ default: m.ClinicalPharmacistWorkspace }))
+);
+const AssistantWorkspace = lazy(() =>
+  import('./components/assistant/AssistantWorkspace').then((m) => ({ default: m.AssistantWorkspace }))
+);
+const PatientPortal = lazy(() =>
+  import('./components/patient/PatientPortal').then((m) => ({ default: m.PatientPortal }))
+);
+const AdminOperations = lazy(() =>
+  import('./components/admin/AdminOperations').then((m) => ({ default: m.AdminOperations }))
+);
+const InventoryManagement = lazy(() =>
+  import('./components/inventory/InventoryManagement').then((m) => ({ default: m.InventoryManagement }))
+);
+const StockIntelligenceWorkspace = lazy(() =>
+  import('./components/inventory/StockIntelligenceWorkspace').then((m) => ({ default: m.StockIntelligenceWorkspace }))
+);
+const PharmacyPosView = lazy(() =>
+  import('./components/pos/PharmacyPosView').then((m) => ({ default: m.PharmacyPosView }))
+);
+const CommunicationCenter = lazy(() =>
+  import('./components/communications/CommunicationCenter').then((m) => ({ default: m.CommunicationCenter }))
+);
+const TelephonyHub = lazy(() =>
+  import('./components/telephony/TelephonyHub').then((m) => ({ default: m.TelephonyHub }))
+);
+const PharmacyLogoUploadModal = lazy(() =>
+  import('./components/pharmacy/PharmacyLogoUploadModal').then((m) => ({ default: m.PharmacyLogoUploadModal }))
+);
+const RoleAccessMatrixModal = lazy(() =>
+  import('./components/security/RoleAccessMatrixModal').then((m) => ({ default: m.RoleAccessMatrixModal }))
+);
+const UserProfileModal = lazy(() =>
+  import('./components/users/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
+);
+const FirstLoginPasswordModal = lazy(() =>
+  import('./components/auth/FirstLoginPasswordModal').then((m) => ({ default: m.FirstLoginPasswordModal }))
+);
+const InactivityWarningModal = lazy(() =>
+  import('./components/auth/InactivityWarningModal').then((m) => ({ default: m.InactivityWarningModal }))
+);
+const CustomerPortalDashboard = lazy(() =>
+  import('./components/customer/CustomerPortalDashboard').then((m) => ({ default: m.CustomerPortalDashboard }))
+);
+const CourierPortal = lazy(() =>
+  import('./components/courier/CourierPortal').then((m) => ({ default: m.CourierPortal }))
+);
+const ProfessionalCentreDashboard = lazy(() =>
+  import('./components/centre/ProfessionalCentreDashboard').then((m) => ({ default: m.ProfessionalCentreDashboard }))
+);
+const CorporateManagementView = lazy(() =>
+  import('./components/corporate/CorporateManagementView').then((m) => ({ default: m.CorporateManagementView }))
+);
+const SuperAdminFinanceHub = lazy(() =>
+  import('./components/finance/SuperAdminFinanceHub').then((m) => ({ default: m.SuperAdminFinanceHub }))
+);
+const FacilityFinanceDashboard = lazy(() =>
+  import('./components/finance/FacilityFinanceDashboard').then((m) => ({ default: m.FacilityFinanceDashboard }))
+);
+const CorporateClientPortalView = lazy(() =>
+  import('./components/finance/CorporateClientPortalView').then((m) => ({ default: m.CorporateClientPortalView }))
+);
+const PublicLegalPage = lazy(() =>
+  import('./components/legal/PublicLegalPage').then((m) => ({ default: m.PublicLegalPage }))
+);
+const KlinikInternalPortal = lazy(() =>
+  import('./components/klinik/KlinikInternalPortal').then((m) => ({ default: m.KlinikInternalPortal }))
+);
+const GroupCeoPortal = lazy(() =>
+  import('./components/ceo/GroupCeoPortal').then((m) => ({ default: m.GroupCeoPortal }))
+);
 
 export default function App() {
   const initialSession = getSession();
@@ -212,42 +268,12 @@ export default function App() {
       setIsFirstLoginModalOpen(true);
     }
 
-    // Refresh scoped data for this user before switching out of login screen
-    try {
-      const phList = await api.getPharmacies();
-      setPharmacies(phList);
-      if (user.role !== 'superadmin') {
-        const match = phList.find((p) => p.id === user.pharmacy_id) || phList[0] || null;
-        setActivePharmacy(match);
-      } else {
-        setActivePharmacy(phList[0] || null);
-      }
-    } catch (err) {
-      console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
-      setActivePharmacy(null);
-      setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
-    }
-
-    setIsLoggedOut(false);
-
-    if (
-      user.role !== 'superadmin' &&
-      user.role !== 'patient' &&
-      user.role !== 'klinik_internal_staff' &&
-      user.role !== 'klinik_group_ceo'
-    ) {
-      try {
-        const ptList = await api.getPatients();
-        setPatients(ptList);
-      } catch (err) {
-        console.error('[AfyaConnect] Error fetching patients on login:', err);
-        setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
-      }
-    }
-
+    // Transition to workspace immediately with skeleton while fetching scoped data in parallel (non-blocking)
     setImpersonatedTenant(null);
+    setDbError(null);
+    setLoading(true);
 
-    // Set default tab for role
+    // Set default tab for role immediately
     if (user.role === 'superadmin') {
       setActiveTab('tenants');
     } else if (user.role === 'finance_officer') {
@@ -270,7 +296,44 @@ export default function App() {
       setActiveTab('courier:home');
     }
 
-    // Check if any updated policies require customer re-consent
+    setIsLoggedOut(false);
+    setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
+    setTimeout(() => setNotification(null), 3500);
+
+    const shouldFetchPatients =
+      user.role !== 'superadmin' &&
+      user.role !== 'patient' &&
+      user.role !== 'klinik_internal_staff' &&
+      user.role !== 'klinik_group_ceo';
+
+    // Non-blocking parallel background hydration
+    void Promise.all([
+      api.getPharmacies().then((phList) => {
+        setPharmacies(phList);
+        if (user.role !== 'superadmin') {
+          const match = phList.find((p) => p.id === user.pharmacy_id) || phList[0] || null;
+          setActivePharmacy(match);
+        } else {
+          setActivePharmacy(phList[0] || null);
+        }
+      }).catch((err) => {
+        console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
+        setActivePharmacy(null);
+        setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      }),
+      shouldFetchPatients
+        ? api.getPatients().then((ptList) => {
+            setPatients(ptList);
+          }).catch((err) => {
+            console.error('[AfyaConnect] Error fetching patients on login:', err);
+            setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+          })
+        : Promise.resolve(),
+    ]).finally(() => {
+      setLoading(false);
+    });
+
+    // Check if any updated policies require customer re-consent (non-blocking)
     if (user.role === 'patient') {
       api
         .getReconsentStatus()
@@ -284,9 +347,6 @@ export default function App() {
         })
         .catch(() => {});
     }
-
-    setNotification(`Signed in as ${user.name} (${user.role.toUpperCase()})`);
-    setTimeout(() => setNotification(null), 3500);
   };
 
   const [dbError, setDbError] = useState<string | null>(null);
@@ -452,11 +512,13 @@ export default function App() {
 
   if (publicLegalSlug) {
     return (
-      <PublicLegalPage
-        slug={publicLegalSlug}
-        onNavigateSlug={(slug) => navigatePublicLegal(slug)}
-        onBack={() => navigatePublicLegal(null)}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
+        <PublicLegalPage
+          slug={publicLegalSlug}
+          onNavigateSlug={(slug) => navigatePublicLegal(slug)}
+          onBack={() => navigatePublicLegal(null)}
+        />
+      </Suspense>
     );
   }
 
@@ -481,7 +543,7 @@ export default function App() {
   // CUSTOMER / PATIENT PORTAL ENVIRONMENT (SHARED PRODUCTION URL)
   if (currentUser.role === 'patient') {
     return (
-      <>
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
         <CustomerPortalDashboard
           currentUser={currentUser}
           allPharmacies={pharmacies}
@@ -494,15 +556,17 @@ export default function App() {
             <span>{notification}</span>
           </div>
         )}
-        <InactivityWarningModal
-          isOpen={inactivityWarningSeconds !== null}
-          remainingSeconds={inactivityWarningSeconds ?? 15}
-          onStayLoggedIn={() => {
-            lastActivityRef.current = Date.now();
-            setInactivityWarningSeconds(null);
-          }}
-          onLogout={handleLogout}
-        />
+        {inactivityWarningSeconds !== null && (
+          <InactivityWarningModal
+            isOpen={true}
+            remainingSeconds={inactivityWarningSeconds}
+            onStayLoggedIn={() => {
+              lastActivityRef.current = Date.now();
+              setInactivityWarningSeconds(null);
+            }}
+            onLogout={handleLogout}
+          />
+        )}
         {pendingReconsentPolicies.length > 0 && (
           <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs shadow-2xl">
@@ -566,14 +630,14 @@ export default function App() {
             </div>
           </div>
         )}
-      </>
+      </Suspense>
     );
   }
 
   // DEDICATED FLEET COURIER & RIDER PORTAL (MOBILE-FIRST WORKSPACE)
   if (currentUser.role === 'courier') {
     return (
-      <>
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
         <CourierPortal
           currentUser={currentUser}
           activeTab={activeTab}
@@ -587,21 +651,24 @@ export default function App() {
             <span>{notification}</span>
           </div>
         )}
-        <InactivityWarningModal
-          isOpen={inactivityWarningSeconds !== null}
-          remainingSeconds={inactivityWarningSeconds ?? 15}
-          onStayLoggedIn={() => {
-            lastActivityRef.current = Date.now();
-            setInactivityWarningSeconds(null);
-          }}
-          onLogout={handleLogout}
-        />
-      </>
+        {inactivityWarningSeconds !== null && (
+          <InactivityWarningModal
+            isOpen={true}
+            remainingSeconds={inactivityWarningSeconds}
+            onStayLoggedIn={() => {
+              lastActivityRef.current = Date.now();
+              setInactivityWarningSeconds(null);
+            }}
+            onLogout={handleLogout}
+          />
+        )}
+      </Suspense>
     );
   }
 
   return (
-    <AppShell
+    <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
+      <AppShell
       currentRole={currentRole}
       currentUser={currentUser}
       activePharmacy={activePharmacy}
@@ -675,6 +742,7 @@ export default function App() {
         <SkeletonPage />
       ) : (
         <ErrorBoundary fallbackTitle="AfyaConnect Workspace Error" onReset={refreshData}>
+          <Suspense fallback={<SkeletonPage />}>
           {/* SUPERADMIN VIEWS */}
           {currentRole === 'superadmin' && (
             (activeTab === 'telephony' || activeTab.startsWith('telephony')) ? (
@@ -902,89 +970,113 @@ export default function App() {
               </p>
             </div>
           )}
+          </Suspense>
         </ErrorBoundary>
       )}
 
-      {/* IDOR & Security Verification Suite Modal — SuperAdmin Only */}
-      {currentRole === 'superadmin' && (
-        <IdorSecurityTester
-          isOpen={isSecurityModalOpen}
-          onClose={() => setIsSecurityModalOpen(false)}
-        />
+      {/* IDOR & Security Verification Suite Modal — SuperAdmin Only (lazy loaded on demand) */}
+      {currentRole === 'superadmin' && isSecurityModalOpen && (
+        <Suspense fallback={null}>
+          <IdorSecurityTester
+            isOpen={isSecurityModalOpen}
+            onClose={() => setIsSecurityModalOpen(false)}
+          />
+        </Suspense>
       )}
 
-      {/* GitHub Repository Connector Modal — SuperAdmin Only */}
-      {currentRole === 'superadmin' && (
-        <GitHubConnectorModal
-          isOpen={isGitHubModalOpen}
-          onClose={() => setIsGitHubModalOpen(false)}
-        />
+      {/* GitHub Repository Connector Modal — SuperAdmin Only (lazy loaded on demand) */}
+      {currentRole === 'superadmin' && isGitHubModalOpen && (
+        <Suspense fallback={null}>
+          <GitHubConnectorModal
+            isOpen={isGitHubModalOpen}
+            onClose={() => setIsGitHubModalOpen(false)}
+          />
+        </Suspense>
       )}
 
-      {/* Global Pharmacy Logo Upload Modal */}
-      <PharmacyLogoUploadModal
-        isOpen={showLogoModal}
-        onClose={() => setShowLogoModal(false)}
-        pharmacy={activePharmacy}
-        onLogoUpdated={handlePharmacyUpdated}
-      />
-
-      {/* Role-Based Access Control (RBAC) Permissions Matrix Modal — SuperAdmin Only */}
-      {currentRole === 'superadmin' && (
-        <RoleAccessMatrixModal
-          isOpen={isRbacModalOpen}
-          onClose={() => setIsRbacModalOpen(false)}
-          currentRole={currentRole}
-        />
+      {/* Global Pharmacy Logo Upload Modal (lazy loaded on demand) */}
+      {showLogoModal && (
+        <Suspense fallback={null}>
+          <PharmacyLogoUploadModal
+            isOpen={showLogoModal}
+            onClose={() => setShowLogoModal(false)}
+            pharmacy={activePharmacy}
+            onLogoUpdated={handlePharmacyUpdated}
+          />
+        </Suspense>
       )}
 
-      {/* User Profile & Password Change Modal */}
-      <UserProfileModal
-        isOpen={isUserProfileModalOpen}
-        onClose={() => setIsUserProfileModalOpen(false)}
-        currentUser={currentUser}
-        currentPharmacy={activePharmacy || undefined}
-        onOpenRbacMatrix={currentRole === 'superadmin' ? () => setIsRbacModalOpen(true) : undefined}
-        onPharmacyUpdated={(updatedPh) => {
-          setActivePharmacy(updatedPh);
-          setPharmacies((prev) => prev.map((p) => (p.id === updatedPh.id ? updatedPh : p)));
-        }}
-        onOpenSubscriptions={() => {
-          setIsUserProfileModalOpen(false);
-          if (currentUser.role === 'superadmin') {
-            setActiveTab('subscriptions');
-          } else {
-            setActiveTab('subscription');
-          }
-        }}
-        onLogout={handleLogout}
-        onTriggerFirstLoginPrompt={() => setIsFirstLoginModalOpen(true)}
-      />
+      {/* Role-Based Access Control (RBAC) Permissions Matrix Modal — SuperAdmin Only (lazy loaded on demand) */}
+      {currentRole === 'superadmin' && isRbacModalOpen && (
+        <Suspense fallback={null}>
+          <RoleAccessMatrixModal
+            isOpen={isRbacModalOpen}
+            onClose={() => setIsRbacModalOpen(false)}
+            currentRole={currentRole}
+          />
+        </Suspense>
+      )}
 
-      {/* 1st Login Password Setup Prompt Modal (All Profiles) */}
-      <FirstLoginPasswordModal
-        isOpen={isFirstLoginModalOpen}
-        currentUser={currentUser}
-        onSuccess={(updatedUser) => {
-          setCurrentUser(updatedUser);
-          setSession(updatedUser);
-          setIsFirstLoginModalOpen(false);
-          setNotification(`Password secured for ${updatedUser.name} (${updatedUser.role.toUpperCase()})`);
-          setTimeout(() => setNotification(null), 3500);
-        }}
-        onClose={() => setIsFirstLoginModalOpen(false)}
-      />
+      {/* User Profile & Password Change Modal (lazy loaded on demand) */}
+      {isUserProfileModalOpen && (
+        <Suspense fallback={null}>
+          <UserProfileModal
+            isOpen={isUserProfileModalOpen}
+            onClose={() => setIsUserProfileModalOpen(false)}
+            currentUser={currentUser}
+            currentPharmacy={activePharmacy || undefined}
+            onOpenRbacMatrix={currentRole === 'superadmin' ? () => setIsRbacModalOpen(true) : undefined}
+            onPharmacyUpdated={(updatedPh) => {
+              setActivePharmacy(updatedPh);
+              setPharmacies((prev) => prev.map((p) => (p.id === updatedPh.id ? updatedPh : p)));
+            }}
+            onOpenSubscriptions={() => {
+              setIsUserProfileModalOpen(false);
+              if (currentUser.role === 'superadmin') {
+                setActiveTab('subscriptions');
+              } else {
+                setActiveTab('subscription');
+              }
+            }}
+            onLogout={handleLogout}
+            onTriggerFirstLoginPrompt={() => setIsFirstLoginModalOpen(true)}
+          />
+        </Suspense>
+      )}
 
-      {/* 1-Minute Inactivity Warning Modal */}
-      <InactivityWarningModal
-        isOpen={inactivityWarningSeconds !== null}
-        remainingSeconds={inactivityWarningSeconds ?? 15}
-        onStayLoggedIn={() => {
-          lastActivityRef.current = Date.now();
-          setInactivityWarningSeconds(null);
-        }}
-        onLogout={handleLogout}
-      />
+      {/* 1st Login Password Setup Prompt Modal (lazy loaded on demand) */}
+      {isFirstLoginModalOpen && (
+        <Suspense fallback={null}>
+          <FirstLoginPasswordModal
+            isOpen={isFirstLoginModalOpen}
+            currentUser={currentUser}
+            onSuccess={(updatedUser) => {
+              setCurrentUser(updatedUser);
+              setSession(updatedUser);
+              setIsFirstLoginModalOpen(false);
+              setNotification(`Password secured for ${updatedUser.name} (${updatedUser.role.toUpperCase()})`);
+              setTimeout(() => setNotification(null), 3500);
+            }}
+            onClose={() => setIsFirstLoginModalOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* 1-Minute Inactivity Warning Modal (lazy loaded on demand) */}
+      {inactivityWarningSeconds !== null && (
+        <Suspense fallback={null}>
+          <InactivityWarningModal
+            isOpen={true}
+            remainingSeconds={inactivityWarningSeconds}
+            onStayLoggedIn={() => {
+              lastActivityRef.current = Date.now();
+              setInactivityWarningSeconds(null);
+            }}
+            onLogout={handleLogout}
+          />
+        </Suspense>
+      )}
     </AppShell>
+    </Suspense>
   );
 }

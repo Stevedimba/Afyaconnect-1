@@ -1953,6 +1953,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                                       <img
                                         src={msg.attachment_url}
                                         alt={msg.attachment_name || 'Patient Attachment'}
+                                        loading="lazy"
+                                        decoding="async"
                                         className="max-h-40 max-w-xs object-cover rounded-lg border border-slate-300 shadow-xs group-hover:opacity-90"
                                       />
                                       <span className="text-[10px] text-blue-600 underline block mt-1">
@@ -2057,6 +2059,8 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                 <img
                   src={selectedTicketForReview.file_url}
                   alt="Prescription"
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-[70vh] object-contain rounded-lg shadow-sm"
                 />
               )}

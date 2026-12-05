@@ -163,8 +163,9 @@ export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="h-9 px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0">
                 <img
-                  src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.png"
+                  src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.webp"
                   alt="Klinik Telehealth"
+                  decoding="async"
                   className="h-7 w-auto object-contain"
                 />
               </div>

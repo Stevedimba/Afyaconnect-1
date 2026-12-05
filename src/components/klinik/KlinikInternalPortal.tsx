@@ -486,6 +486,7 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
             <img
               src={staff.profile_photo_url}
               alt={staff.full_name}
+              decoding="async"
               className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
             />
           ) : (

@@ -2418,6 +2418,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                 <img
                   src={previewReceiptUrl}
                   alt="Payment Receipt Preview"
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-[65vh] max-w-full rounded-lg object-contain shadow-xs"
                 />
               ) : (

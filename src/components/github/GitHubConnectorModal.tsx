@@ -191,6 +191,8 @@ export const GitHubConnectorModal: React.FC<{
                   <img
                     src="https://avatars.githubusercontent.com/u/74706412?v=4"
                     alt="Steve Dimba"
+                    loading="lazy"
+                    decoding="async"
                     className="w-12 h-12 rounded-full border-2 border-emerald-400 object-cover shadow"
                   />
                   <div>

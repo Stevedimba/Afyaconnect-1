@@ -1028,6 +1028,8 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                             <img
                               src={s.profile_photo_url}
                               alt={s.full_name}
+                              loading="lazy"
+                              decoding="async"
                               className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                             />
                           ) : (

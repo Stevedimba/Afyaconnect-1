@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
   Mail,
   Key,
@@ -29,10 +29,20 @@ import {
 } from 'lucide-react';
 import { UserSession, PharmacyTenant } from '../../types';
 import { api, clearSession } from '../../services/api';
-import { PharmacySelfSignUpModal } from './PharmacySelfSignUpModal';
-import { CustomerAuthModal } from './CustomerAuthModal';
-import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
 import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
+
+const PharmacySelfSignUpModal = lazy(() =>
+  import('./PharmacySelfSignUpModal').then((m) => ({ default: m.PharmacySelfSignUpModal }))
+);
+const CustomerAuthModal = lazy(() =>
+  import('./CustomerAuthModal').then((m) => ({ default: m.CustomerAuthModal }))
+);
+const PrivacyPolicyModal = lazy(() =>
+  import('../common/LegalModals').then((m) => ({ default: m.PrivacyPolicyModal }))
+);
+const TermsOfServiceModal = lazy(() =>
+  import('../common/LegalModals').then((m) => ({ default: m.TermsOfServiceModal }))
+);
 
 interface LoginScreenProps {
   onLogin: (user: UserSession) => void;
@@ -398,8 +408,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         <div className="flex items-center gap-3 min-w-0">
           <div className="bg-white rounded-xl p-1 sm:p-1.5 shadow-sm border border-slate-700/60 flex items-center justify-center shrink-0">
             <img
-              src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.png"
+              src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.webp"
               alt="Klinik Telehealth"
+              decoding="async"
               className="h-8 sm:h-10 w-auto object-contain"
             />
           </div>
@@ -1491,40 +1502,56 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       )}
 
-      {/* Pharmacy Self Sign-Up Wizard Modal */}
-      <PharmacySelfSignUpModal
-        isOpen={isSelfSignUpOpen}
-        initialPharmacy={rejectedPharmacy}
-        initialStep={rejectedPharmacy ? 7 : 1}
-        onClose={() => {
-          setIsSelfSignUpOpen(false);
-          setRejectedPharmacy(null);
-          setRejectionFeedback(null);
-        }}
-        onSuccess={(user) => {
-          setIsSelfSignUpOpen(false);
-          onLogin(user);
-        }}
-      />
+      {/* Pharmacy Self Sign-Up Wizard Modal (lazy loaded on demand) */}
+      {isSelfSignUpOpen && (
+        <Suspense fallback={null}>
+          <PharmacySelfSignUpModal
+            isOpen={isSelfSignUpOpen}
+            initialPharmacy={rejectedPharmacy}
+            initialStep={rejectedPharmacy ? 7 : 1}
+            onClose={() => {
+              setIsSelfSignUpOpen(false);
+              setRejectedPharmacy(null);
+              setRejectionFeedback(null);
+            }}
+            onSuccess={(user) => {
+              setIsSelfSignUpOpen(false);
+              onLogin(user);
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* Customer / Patient Auth Modal */}
-      <CustomerAuthModal
-        isOpen={isCustomerModalOpen}
-        initialMode={customerModalMode}
-        onClose={() => setIsCustomerModalOpen(false)}
-        onSwitchToFacility={() => {
-          setIsCustomerModalOpen(false);
-          setActivePortalDoor('facility');
-        }}
-        onSuccess={(user) => {
-          setIsCustomerModalOpen(false);
-          onLogin(user);
-        }}
-      />
+      {/* Customer / Patient Auth Modal (lazy loaded on demand) */}
+      {isCustomerModalOpen && (
+        <Suspense fallback={null}>
+          <CustomerAuthModal
+            isOpen={isCustomerModalOpen}
+            initialMode={customerModalMode}
+            onClose={() => setIsCustomerModalOpen(false)}
+            onSwitchToFacility={() => {
+              setIsCustomerModalOpen(false);
+              setActivePortalDoor('facility');
+            }}
+            onSuccess={(user) => {
+              setIsCustomerModalOpen(false);
+              onLogin(user);
+            }}
+          />
+        </Suspense>
+      )}
 
-      {/* Privacy Policy & Terms of Service Modals */}
-      <PrivacyPolicyModal isOpen={showPrivacyModal} onClose={() => setShowPrivacyModal(false)} />
-      <TermsOfServiceModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />
+      {/* Privacy Policy & Terms of Service Modals (lazy loaded on demand) */}
+      {showPrivacyModal && (
+        <Suspense fallback={null}>
+          <PrivacyPolicyModal isOpen={showPrivacyModal} onClose={() => setShowPrivacyModal(false)} />
+        </Suspense>
+      )}
+      {showTermsModal && (
+        <Suspense fallback={null}>
+          <TermsOfServiceModal isOpen={showTermsModal} onClose={() => setShowTermsModal(false)} />
+        </Suspense>
+      )}
 
       {/* Klinik Internal Staff Invitation / Recovery Activation Modal */}
       {showInviteModal && (

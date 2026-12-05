@@ -511,8 +511,10 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
           <div className="flex items-center gap-3 mb-2.5">
             <div className="bg-white rounded-lg p-1 shadow-sm shrink-0">
               <img
-                src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.png"
+                src="/assets/aistudio/Klinik-Telehealth-LOGO_61b54137.webp"
                 alt="Klinik Telehealth"
+                loading="lazy"
+                decoding="async"
                 className="h-8 w-auto object-contain"
               />
             </div>

@@ -1447,6 +1447,8 @@ export const PharmacyReviewApprovalModal: React.FC<PharmacyReviewApprovalModalPr
                   <img
                     src={previewDoc.dataUrl}
                     alt={previewDoc.fileName}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-[52vh] max-w-full object-contain rounded-lg shadow-sm"
                   />
                 </div>

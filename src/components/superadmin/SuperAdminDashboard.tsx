@@ -1206,7 +1206,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 </div>
                 {saCredPreview.mime && saCredPreview.mime.startsWith('image/') ? (
                   <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
-                    <img src={saCredPreview.url} alt={saCredPreview.title} className="max-h-[65vh] object-contain" />
+                    <img src={saCredPreview.url} alt={saCredPreview.title} loading="lazy" decoding="async" className="max-h-[65vh] object-contain" />
                   </div>
                 ) : (
                   <iframe
@@ -1968,6 +1968,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                 <img
                                   src={pharmacy.logo_url}
                                   alt={pharmacy.name}
+                                  loading="lazy"
+                                  decoding="async"
                                   className="w-full h-full object-cover"
                                 />
                               ) : (
@@ -2135,6 +2137,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                       <img
                         src={selectedPharmacy.logo_url}
                         alt={selectedPharmacy.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                     ) : (

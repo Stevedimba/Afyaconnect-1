@@ -134,7 +134,7 @@ export const Tenant360Modal: React.FC<Tenant360ModalProps> = ({
               style={{ borderColor: tenant.brand_color || '#10b981' }}
             >
               {tenant.logo_url ? (
-                <img src={tenant.logo_url} alt={tenant.name} className="w-full h-full object-cover" />
+                <img src={tenant.logo_url} alt={tenant.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
               ) : (
                 <Building2 className="w-5 h-5 text-emerald-400" />
               )}

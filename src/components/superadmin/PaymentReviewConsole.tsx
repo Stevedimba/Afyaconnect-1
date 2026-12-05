@@ -1109,6 +1109,8 @@ export const PaymentReviewConsole: React.FC<PaymentReviewConsoleProps> = ({ onRe
                 <img
                   src={previewReceiptUrl}
                   alt="Payment Receipt Slip"
+                  loading="lazy"
+                  decoding="async"
                   className="max-h-[60vh] max-w-full rounded-lg object-contain shadow-xs"
                 />
               ) : (

@@ -1,4 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
+import compression from 'compression';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
@@ -185,6 +187,7 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 app.set('trust proxy', 1);
+app.use(compression({ threshold: 1024 }));
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '50mb' }));
@@ -16568,6 +16571,26 @@ app.post('/api/reports/scheduled', (req: AuthenticatedRequest, res: Response) =>
 
 // Vite Middleware Integration (Mounting Vite in Dev mode)
 async function startServer() {
+  // Serve compressed WebP equivalents for legacy /src/assets/images/*.jpg avatar paths in persisted records
+  app.get('/src/assets/images/:filename', (req: Request, res: Response, next: NextFunction) => {
+    const safeName = path.basename(String(req.params.filename || ''));
+    const webpName = safeName.replace(/\.(jpe?g|png)$/i, '.webp');
+    const candidateDirs = [
+      path.resolve(__dirname, 'dist', 'assets', 'images'),
+      path.resolve(__dirname, 'public', 'assets', 'images'),
+      path.resolve(__dirname, 'src', 'assets', 'images'),
+    ];
+    for (const dir of candidateDirs) {
+      const target = path.join(dir, webpName);
+      if (fs.existsSync(target)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.type('image/webp');
+        return res.sendFile(target);
+      }
+    }
+    return next();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -16576,9 +16599,26 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
+    const distPath = path.resolve(__dirname, 'dist');
+    const immutableAssetPattern = /\.(js|mjs|css|webp|png|jpe?g|gif|svg|ico|woff2?|ttf|eot)$/i;
+    app.use(
+      express.static(distPath, {
+        etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (immutableAssetPattern.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }
 

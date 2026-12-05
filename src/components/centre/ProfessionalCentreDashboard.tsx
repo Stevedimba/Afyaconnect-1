@@ -3880,7 +3880,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
             </div>
             {credPreviewDoc.mime && credPreviewDoc.mime.startsWith('image/') ? (
               <div className="flex justify-center bg-slate-100 rounded-lg p-3 max-h-[70vh] overflow-auto">
-                <img src={credPreviewDoc.url} alt={credPreviewDoc.title} className="max-h-[65vh] object-contain" />
+                <img src={credPreviewDoc.url} alt={credPreviewDoc.title} loading="lazy" decoding="async" className="max-h-[65vh] object-contain" />
               </div>
             ) : (
               <iframe
