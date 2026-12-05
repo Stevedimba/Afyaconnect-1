@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import { storageManager } from './storage.ts';
+import { supabaseRepository } from './supabaseRepository.ts';
 import {
   AuditLog,
   ComplianceNotification,
@@ -845,7 +846,7 @@ complianceRouter.put('/api/compliance/settings', (req: AuthedReq, res: Response)
 // 4. PHARMACY COMPLIANCE PROFILE, LICENSING & DOCUMENT UPLOADS
 // ==========================================
 
-complianceRouter.get('/api/compliance/pharmacies', (req: AuthedReq, res: Response) => {
+complianceRouter.get('/api/compliance/pharmacies', async (req: AuthedReq, res: Response) => {
   const user = resolveAuthenticatedUser(req);
   if (!user || !['superadmin', 'admin', 'pharmacist', 'pharmTech', 'assistant'].includes(user.role)) {
     return res.status(403).json({ error: 'Forbidden: Pharmacy compliance records are restricted to authorized facility staff and SuperAdmin.' });
@@ -860,7 +861,10 @@ complianceRouter.get('/api/compliance/pharmacies', (req: AuthedReq, res: Respons
     const documents = requestedPhId
       ? (db.complianceDocuments || []).filter((d) => d.pharmacy_id === requestedPhId)
       : db.complianceDocuments || [];
-    return res.json({ success: true, profiles, documents, pharmacies: db.pharmacies });
+    const supaResult = supabaseRepository.isConfigured()
+      ? await supabaseRepository.selectFacilities()
+      : { data: [], error: null };
+    return res.json({ success: true, profiles, documents, pharmacies: supaResult.data || [] });
   }
 
   const requestedPhId = req.query.pharmacy_id as string | undefined;

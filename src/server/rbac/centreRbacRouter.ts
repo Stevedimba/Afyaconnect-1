@@ -20,6 +20,7 @@ import {
   CLINICAL_SENSITIVE_CATEGORIES,
 } from '../../data/defaultCentreRbac.ts';
 import { storageManager } from '../storage.ts';
+import { supabaseRepository } from '../supabaseRepository.ts';
 import {
   centreRbacEngine,
   getNormalizedFacilityType,
@@ -90,7 +91,7 @@ function sanitizeUserForResponse(u: UserSession) {
 // 1. MULTI-FACILITY ASSIGNMENT & CONTEXT ENDPOINTS
 // ==========================================
 
-centreRbacRouter.get('/api/auth/my-facilities', (req: AuthedReq, res: Response) => {
+centreRbacRouter.get('/api/auth/my-facilities', async (req: AuthedReq, res: Response) => {
   const user = resolveReqUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
   if (user.status !== 'active') {
@@ -100,10 +101,12 @@ centreRbacRouter.get('/api/auth/my-facilities', (req: AuthedReq, res: Response) 
     });
   }
 
-  const db = centreRbacEngine.ensureRbacCollections();
+  const supaFacilities = supabaseRepository.isConfigured()
+    ? (await supabaseRepository.selectFacilities()).data
+    : [];
   if (user.role === 'superadmin') {
     return res.json({
-      facilities: db.pharmacies.map((p) => ({
+      facilities: supaFacilities.map((p) => ({
         facility_id: p.id,
         facility_name: p.name,
         pharmacy_code: p.pharmacy_code,
@@ -117,7 +120,7 @@ centreRbacRouter.get('/api/auth/my-facilities', (req: AuthedReq, res: Response) 
   const assignments = centreRbacEngine.getUserFacilityAssignments(user.id).filter((a) => a.status === 'active');
   const assignedIds = new Set(assignments.map((a) => a.facility_id));
 
-  const facilities = db.pharmacies
+  const facilities = supaFacilities
     .filter((p) => assignedIds.has(p.id) || (assignments.length === 0 && p.id === user.pharmacy_id))
     .map((p) => {
       const a = assignments.find((x) => x.facility_id === p.id);
@@ -137,7 +140,7 @@ centreRbacRouter.get('/api/auth/my-facilities', (req: AuthedReq, res: Response) 
   res.json({ facilities });
 });
 
-centreRbacRouter.post('/api/auth/switch-facility', (req: AuthedReq, res: Response) => {
+centreRbacRouter.post('/api/auth/switch-facility', async (req: AuthedReq, res: Response) => {
   const user = resolveReqUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
   if (user.status !== 'active') {
@@ -148,7 +151,9 @@ centreRbacRouter.post('/api/auth/switch-facility', (req: AuthedReq, res: Respons
   if (!facility_id) return res.status(400).json({ error: 'facility_id is required.' });
 
   const db = centreRbacEngine.ensureRbacCollections();
-  const fac = db.pharmacies.find((p) => p.id === facility_id);
+  const fac =
+    db.pharmacies.find((p) => p.id === facility_id) ||
+    (supabaseRepository.isConfigured() ? (await supabaseRepository.selectFacilityById(facility_id)).data : null);
   if (!fac) return res.status(404).json({ error: 'Target facility not found.' });
 
   if (user.role === 'superadmin') {

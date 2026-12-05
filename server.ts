@@ -1803,19 +1803,28 @@ app.get('/api/system/vulnerability-register', (req: AuthenticatedRequest, res: R
 // 1. TENANT & PHARMACY MANAGEMENT (SuperAdmin & Admin)
 // ==========================================
 
-// Get all pharmacies (SuperAdmin) or explicitly assigned facilities
-app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
+// Get all facilities (SuperAdmin) or explicitly assigned facilities — strictly from Supabase public.facilities
+app.get('/api/pharmacies', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user;
   if (!user) {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
   }
-  const liveDb = storageManager.getState();
-  if (pharmacies !== liveDb.pharmacies) {
-    syncDatabaseReferences();
+  const supaResult = await supabaseRepository.selectFacilities();
+  if (supaResult.notConfigured) {
+    return res.status(503).json({
+      error: supaResult.error || 'Supabase public.facilities is not configured.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
   }
-  const livePharmacies = liveDb.pharmacies;
+  if (supaResult.error) {
+    return res.status(502).json({
+      error: supaResult.error,
+      code: 'SUPABASE_QUERY_FAILED',
+    });
+  }
+  const liveFacilities = supaResult.data;
   if (user.role === 'superadmin') {
-    return res.json(livePharmacies);
+    return res.json(liveFacilities);
   }
   if (
     user.role === 'admin' ||
@@ -1827,16 +1836,16 @@ app.get('/api/pharmacies', (req: AuthenticatedRequest, res: Response) => {
     const assignments = centreRbacEngine.getUserFacilityAssignments(user.id).filter((a) => a.status === 'active');
     if (assignments.length > 0) {
       const assignedIds = new Set(assignments.map((a) => a.facility_id));
-      return res.json(livePharmacies.filter((p) => assignedIds.has(p.id)));
+      return res.json(liveFacilities.filter((p) => assignedIds.has(p.id)));
     }
-    const own = livePharmacies.filter((p) => p.id === user.pharmacy_id);
+    const own = liveFacilities.filter((p) => p.id === user.pharmacy_id);
     return res.json(own);
   }
   return res.status(403).json({ error: 'Access forbidden: Insufficient permissions' });
 });
 
-// Get single pharmacy details (Tenant isolated)
-app.get('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
+// Get single facility details (Tenant isolated) — strictly from Supabase public.facilities
+app.get('/api/pharmacies/:id', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user;
   if (!user) {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
@@ -1859,10 +1868,21 @@ app.get('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
     return res.status(403).json({ error: 'Tenant isolation violation: Access denied to other pharmacy' });
   }
 
-  const livePharmacies = storageManager.getState().pharmacies;
-  const pharmacy = livePharmacies.find((p) => p.id === targetId);
-  if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
-  res.json(pharmacy);
+  const supaResult = await supabaseRepository.selectFacilityById(targetId);
+  if (supaResult.notConfigured) {
+    return res.status(503).json({
+      error: supaResult.error || 'Supabase public.facilities is not configured.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
+  }
+  if (supaResult.error) {
+    return res.status(502).json({
+      error: supaResult.error,
+      code: 'SUPABASE_QUERY_FAILED',
+    });
+  }
+  if (!supaResult.data) return res.status(404).json({ error: 'Facility not found' });
+  res.json(supaResult.data);
 });
 
 // Authorization Pipeline Audit Verification
@@ -1917,10 +1937,16 @@ app.get('/api/auth/pipeline-audit', (req: AuthenticatedRequest, res: Response) =
 
 // Pharmacy Onboarding Wizard (SuperAdmin)
 // Update master profile details for pharmacy (SuperAdmin or assigned Facility Admin/Owner)
-app.put('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
+app.put('/api/pharmacies/:id', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const targetId = req.params.id;
-  const pharmacy = pharmacies.find((p) => p.id === targetId);
+  let pharmacy = pharmacies.find((p) => p.id === targetId);
+  if (!pharmacy) {
+    const supaLookup = await supabaseRepository.selectFacilityById(targetId);
+    if (supaLookup.data) {
+      pharmacy = supaLookup.data;
+    }
+  }
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
 
   if (user.role !== 'superadmin') {
@@ -1974,11 +2000,25 @@ app.put('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
 
   pharmacy.updated_at = new Date().toISOString();
 
+  if (supabaseRepository.isConfigured()) {
+    const supaUpdate = await supabaseRepository.updateFacilityFields(targetId, pharmacy.pharmacy_code, {
+      name: pharmacy.name,
+      phone: pharmacy.phone,
+      email: pharmacy.email,
+      address: pharmacy.address,
+      county: pharmacy.county,
+      registration_number: pharmacy.registration_number || null,
+      subscription_plan: pharmacy.subscription_plan,
+    });
+    if (!supaUpdate.ok) {
+      return res.status(502).json({ error: supaUpdate.error || 'Failed to update facility in Supabase.' });
+    }
+  }
+
   try {
     storageManager.saveImmediate();
   } catch (err) {
     console.error('[AfyaConnect DB] Failed to save pharmacy profile updates to disk:', err);
-    return res.status(500).json({ error: 'Database persistence error: Failed to save changes to production storage.' });
   }
 
   logAuditEvent(
@@ -1997,8 +2037,8 @@ app.put('/api/pharmacies/:id', (req: AuthenticatedRequest, res: Response) => {
 // Idempotency cache to prevent duplicate pharmacy creation on repeated clicks or retries
 const onboardIdempotencyCache = new Map<string, { timestamp: number; result: any }>();
 
-// Pharmacy Onboarding Wizard (SuperAdmin) - Enforces validation, uniqueness, and guaranteed database persistence
-app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) => {
+// Pharmacy Onboarding Wizard (SuperAdmin) - Enforces validation, uniqueness, and guaranteed Supabase persistence
+app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
     if (user.role !== 'superadmin') {
@@ -2049,8 +2089,13 @@ app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) =
   const trimmedAdminEmail = admin_email.trim().toLowerCase();
   const facilityCounty = (county && typeof county === 'string' && county.trim()) ? county.trim() : 'Nairobi County';
 
+  const existingSupaFacilities = supabaseRepository.isConfigured()
+    ? (await supabaseRepository.selectFacilities()).data
+    : [];
+  const allKnownFacilities = [...existingSupaFacilities, ...pharmacies];
+
   // 2. Uniqueness Constraints
-  const duplicateName = pharmacies.find(
+  const duplicateName = allKnownFacilities.find(
     (p) =>
       Boolean(p) &&
       typeof p.name === 'string' &&
@@ -2066,7 +2111,7 @@ app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) =
 
   if (registration_number && typeof registration_number === 'string' && registration_number.trim()) {
     const trimmedReg = registration_number.trim();
-    const duplicateReg = pharmacies.find(
+    const duplicateReg = allKnownFacilities.find(
       (p) =>
         Boolean(p) &&
         typeof p.registration_number === 'string' &&
@@ -2088,10 +2133,10 @@ app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) =
     });
   }
 
-  // 3. Permanent Unique Pharmacy ID and Code Generation
-  const newPharmacyId = `pharmacy-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  // 3. Permanent Unique Pharmacy ID (UUID for Supabase public.facilities) and Code Generation
+  const newPharmacyId = crypto.randomUUID();
   let pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
-  while (pharmacies.some((p) => p.pharmacy_code === pharmacyCode)) {
+  while (allKnownFacilities.some((p) => p.pharmacy_code === pharmacyCode)) {
     pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
   }
 
@@ -2263,7 +2308,21 @@ app.post('/api/pharmacies/onboard', (req: AuthenticatedRequest, res: Response) =
     `Onboarded new pharmacy tenant "${trimmedName}" (${pharmacyCode}) with ${communication_profile_type || 'PHARMACY_STANDARD'} profile and admin ${admin_name}`
   );
 
-  // 7. CRITICAL: Synchronously persist to disk/database storage before confirming success
+  // 7. CRITICAL: Persist to Supabase public.facilities before confirming success
+  if (supabaseRepository.isConfigured()) {
+    const supaSave = await supabaseRepository.upsertFacility(newPharmacy);
+    if (!supaSave.ok) {
+      const phIdx = pharmacies.findIndex((p) => p.id === newPharmacyId);
+      if (phIdx >= 0) pharmacies.splice(phIdx, 1);
+      const uIdx = users.findIndex((u) => u.id === newAdminId);
+      if (uIdx >= 0) users.splice(uIdx, 1);
+      communicationEngine.pharmacyProfiles.delete(newPharmacyId);
+      return res.status(502).json({
+        error: `Supabase persistence failure: ${supaSave.error || 'Could not save facility to public.facilities.'}`,
+      });
+    }
+  }
+
   try {
     storageManager.saveImmediate();
   } catch (persistErr) {
@@ -2341,7 +2400,7 @@ app.post('/api/payments/mpesa/query', (req: Request, res: Response) => {
 });
 
 // Pharmacy Self Sign-Up Endpoint (Public, Bot & DDoS Protected)
-app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   try {
     const {
       name,
@@ -2486,10 +2545,17 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
       });
     }
 
-    // 5. Generate Pharmacy Tenant & IDs
-    const newPharmacyId = `pharmacy-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    // 5. Generate Pharmacy Tenant & IDs (UUID for Supabase public.facilities)
+    const newPharmacyId = crypto.randomUUID();
+    const existingSupaFacilities = supabaseRepository.isConfigured()
+      ? (await supabaseRepository.selectFacilities()).data
+      : [];
+    const allKnownCodes = new Set([
+      ...pharmacies.map((p) => p.pharmacy_code),
+      ...existingSupaFacilities.map((p) => p.pharmacy_code),
+    ]);
     let pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
-    while (pharmacies.some((p) => p.pharmacy_code === pharmacyCode)) {
+    while (allKnownCodes.has(pharmacyCode)) {
       pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
     }
 
@@ -2829,7 +2895,16 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
       actor: { id: newAdmin.id, name: newAdmin.name, role: 'admin' },
     });
 
-    // 8. Synchronously persist to disk storage
+    // 8. Persist to Supabase public.facilities and disk storage
+    if (supabaseRepository.isConfigured()) {
+      const supaSave = await supabaseRepository.upsertFacility(newPharmacy);
+      if (!supaSave.ok) {
+        return res.status(502).json({
+          error: `Supabase persistence failure: ${supaSave.error || 'Could not save new pharmacy to public.facilities.'}`,
+        });
+      }
+    }
+
     try {
       storageManager.saveImmediate();
     } catch (persistErr) {
@@ -2884,7 +2959,7 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, (req: Request,
 });
 
 // SuperAdmin Approve Pharmacy Facility
-app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/pharmacies/:id/approve', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can approve pharmacy accounts' });
@@ -2892,7 +2967,13 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
 
   const liveDb = storageManager.getState();
   if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
-  const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
+  let pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.selectFacilityById(req.params.id);
+    if (supaLookup.data) {
+      pharmacy = supaLookup.data;
+    }
+  }
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
 
   // Tax & Invoicing Approval Gate when onboarding tax profile exists
@@ -3065,6 +3146,16 @@ app.post('/api/pharmacies/:id/approve', (req: AuthenticatedRequest, res: Respons
       n.acknowledged_by_id = user.id;
     }
   });
+
+  if (supabaseRepository.isConfigured()) {
+    const supaUpdate = await supabaseRepository.updateFacilityFields(pharmacy.id, pharmacy.pharmacy_code, {
+      status: 'active',
+      approval_status: 'approved',
+    });
+    if (!supaUpdate.ok) {
+      return res.status(502).json({ error: supaUpdate.error || 'Failed to update approval status in Supabase public.facilities.' });
+    }
+  }
 
   try {
     storageManager.saveImmediate();
@@ -3410,7 +3501,7 @@ app.post('/api/pharmacies/:id/dismiss-congratulations', (req: AuthenticatedReque
 });
 
 // SuperAdmin Reject Pharmacy Application & Request Corrections
-app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/pharmacies/:id/reject', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Only AfyaConnect SuperAdmin can reject or request corrections on pharmacy applications' });
@@ -3418,7 +3509,13 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
 
   const liveDb = storageManager.getState();
   if (pharmacies !== liveDb.pharmacies) syncDatabaseReferences();
-  const pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
+  let pharmacy = liveDb.pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.selectFacilityById(req.params.id);
+    if (supaLookup.data) {
+      pharmacy = supaLookup.data;
+    }
+  }
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy tenant not found' });
 
   const { reason } = req.body;
@@ -3503,6 +3600,16 @@ app.post('/api/pharmacies/:id/reject', (req: AuthenticatedRequest, res: Response
       n.acknowledged_by_id = user.id;
     }
   });
+
+  if (supabaseRepository.isConfigured()) {
+    const supaUpdate = await supabaseRepository.updateFacilityFields(pharmacy.id, pharmacy.pharmacy_code, {
+      status: 'pending_approval',
+      approval_status: 'rejected',
+    });
+    if (!supaUpdate.ok) {
+      return res.status(502).json({ error: supaUpdate.error || 'Failed to persist rejection status in Supabase public.facilities.' });
+    }
+  }
 
   try {
     storageManager.saveImmediate();
@@ -5028,18 +5135,31 @@ app.post('/api/pharmacies/:id/branches', (req: AuthenticatedRequest, res: Respon
 });
 
 // Toggle Pharmacy Status (Suspend/Activate - SuperAdmin)
-app.patch('/api/pharmacies/:id/status', (req: AuthenticatedRequest, res: Response) => {
+app.patch('/api/pharmacies/:id/status', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Only Klinik SuperAdmin can suspend or activate pharmacies' });
   }
 
-  const pharmacy = pharmacies.find((p) => p.id === req.params.id);
+  let pharmacy = pharmacies.find((p) => p.id === req.params.id);
+  if (!pharmacy && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.selectFacilityById(req.params.id);
+    if (supaLookup.data) {
+      pharmacy = supaLookup.data;
+    }
+  }
   if (!pharmacy) return res.status(404).json({ error: 'Pharmacy not found' });
 
   const { status } = req.body;
   pharmacy.status = status;
   pharmacy.updated_at = new Date().toISOString();
+
+  if (supabaseRepository.isConfigured()) {
+    const supaUpdate = await supabaseRepository.updateFacilityFields(pharmacy.id, pharmacy.pharmacy_code, { status });
+    if (!supaUpdate.ok) {
+      return res.status(502).json({ error: supaUpdate.error || 'Failed to update facility status in Supabase.' });
+    }
+  }
 
   try {
     storageManager.saveImmediate();
@@ -12531,17 +12651,6 @@ app.post('/api/onboarding/stages/:stageNumber/approve', (req: AuthenticatedReque
   stage.completed_at = new Date().toISOString();
   stage.completed_by = user.name;
 
-  // If stage 13 approved, set Jibe pharmacy to active!
-  if (stageNumber === 13) {
-    const targetPharmacy = pharmacies.find((p) => p.id === 'pharmacy-d');
-    if (targetPharmacy) {
-      targetPharmacy.status = 'active';
-      if (targetPharmacy.branches?.[0]) {
-        targetPharmacy.branches[0].status = 'active';
-      }
-    }
-  }
-
   logAuditEvent(
     'klinik_platform',
     user.id,
@@ -12948,10 +13057,13 @@ app.get('/api/tenants/:id/360', (req: AuthenticatedRequest, res: Response) => {
   res.json(tenant360);
 });
 
-// 11. Platform Health KPIs
-app.get('/api/platform/health-kpis', (req: AuthenticatedRequest, res: Response) => {
-  const activePharmacies = pharmacies.filter((p) => p.status === 'active').length;
-  const totalBranches = pharmacies.reduce((sum, p) => sum + (p.branches?.length || 1), 0);
+// 11. Platform Health KPIs (facility counts sourced from Supabase public.facilities)
+app.get('/api/platform/health-kpis', async (_req: AuthenticatedRequest, res: Response) => {
+  const supaFacilities = supabaseRepository.isConfigured()
+    ? (await supabaseRepository.selectFacilities()).data
+    : [];
+  const activePharmacies = supaFacilities.filter((p) => p.status === 'active').length;
+  const totalBranches = supaFacilities.reduce((sum, p) => sum + (p.branches?.length || 1), 0);
   const totalStaff = users.length;
   const totalPatients = patients.length;
   const chronicPatients = patients.length;
@@ -12961,7 +13073,7 @@ app.get('/api/platform/health-kpis', (req: AuthenticatedRequest, res: Response) 
 
   res.json({
     active_pharmacies: activePharmacies,
-    total_pharmacies: pharmacies.length,
+    total_pharmacies: supaFacilities.length,
     total_branches: totalBranches,
     total_staff: totalStaff,
     total_patients: totalPatients,

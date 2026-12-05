@@ -263,6 +263,57 @@ import {
   HealthScoreDimensionWeights,
 } from '../types';
 import type { PurchaseOrder, PurchaseOrderStatus } from '../types/purchaseOrder';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
+
+function mapFacilityRowToTenant(row: Record<string, any>): PharmacyTenant {
+  const now = new Date().toISOString();
+  const status = (row.status || 'pending_approval') as PharmacyTenant['status'];
+  const facilityType =
+    row.facility_type === 'professional_centre' ||
+    String(row.facility_code || '').toUpperCase().startsWith('AFPC-')
+      ? 'professional_centre'
+      : 'pharmacy';
+
+  return {
+    id: String(row.id),
+    pharmacy_code: String(row.facility_code || row.pharmacy_code || ''),
+    facility_type: facilityType,
+    practice_mode: row.practice_mode || undefined,
+    licensing_body: row.licensing_body || undefined,
+    name: String(row.name || 'Unnamed Facility'),
+    registration_number: String(row.registration_number || ''),
+    phone: String(row.phone || ''),
+    email: String(row.email || ''),
+    county: String(row.county || 'Nairobi County'),
+    sub_county: row.sub_county || undefined,
+    address: String(row.address || ''),
+    latitude: typeof row.latitude === 'number' ? row.latitude : undefined,
+    longitude: typeof row.longitude === 'number' ? row.longitude : undefined,
+    operating_hours: row.operating_hours || undefined,
+    status,
+    approval_status: (row.approval_status || (status === 'active' ? 'approved' : 'pending_approval')) as any,
+    subscription_plan: (row.subscription_plan || 'standard') as PharmacyTenant['subscription_plan'],
+    communication_profile_type: 'PHARMACY_STANDARD',
+    communications: {
+      voice_enabled: false,
+      did_number: String(row.phone || ''),
+      did_provider: 'RP Digital Phone',
+      voice_mode: 'shared',
+      sms_enabled: true,
+      sms_mode: 'shared',
+      sms_sender: 'AFYACONNECT',
+      whatsapp_enabled: false,
+      whatsapp_number: '',
+      whatsapp_mode: 'shared',
+      status: status === 'active' ? 'active' : 'disabled',
+      usage: { sms_count: 0, whatsapp_count: 0, voice_minutes: 0, calls_count: 0, failed_count: 0 },
+    },
+    branches: [],
+    consultation_config: row.consultation_config || undefined,
+    created_at: row.created_at || now,
+    updated_at: row.updated_at || row.created_at || now,
+  };
+}
 
 export type BotDefenseMode = 'standard' | 'strict' | 'under_attack';
 
@@ -456,23 +507,43 @@ const getHeaders = (overrideHeaders?: Record<string, string>) => ({
 });
 
 export const api = {
-  // Pharmacies
+  // Facilities / Pharmacies (strictly Supabase public.facilities via server SELECT or direct Supabase SELECT)
   async getPharmacies(): Promise<PharmacyTenant[]> {
     const res = await fetch('/api/pharmacies', { headers: getHeaders() });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    if (res.ok) {
+      return res.json();
     }
-    return res.json();
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    if (res.status === 503 && err.code === 'SUPABASE_NOT_CONFIGURED' && isSupabaseConfigured() && supabase) {
+      const { data, error } = await supabase
+        .from('facilities')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        throw new Error(error.message || 'Failed to query public.facilities from Supabase.');
+      }
+      return (data || []).map((row) => mapFacilityRowToTenant(row));
+    }
+    throw new Error(err.error || `HTTP ${res.status}`);
   },
 
   async getPharmacy(id: string): Promise<PharmacyTenant> {
     const res = await fetch(`/api/pharmacies/${id}`, { headers: getHeaders() });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || `HTTP ${res.status}`);
+    if (res.ok) {
+      return res.json();
     }
-    return res.json();
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    if (res.status === 503 && err.code === 'SUPABASE_NOT_CONFIGURED' && isSupabaseConfigured() && supabase) {
+      const { data, error } = await supabase
+        .from('facilities')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) throw new Error('Facility not found');
+      return mapFacilityRowToTenant(data);
+    }
+    throw new Error(err.error || `HTTP ${res.status}`);
   },
 
   async updatePharmacy(id: string, updates: Partial<PharmacyTenant>): Promise<PharmacyTenant> {

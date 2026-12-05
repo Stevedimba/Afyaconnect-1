@@ -34,6 +34,7 @@ import {
   UserSession,
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
+import { supabaseRepository } from './supabaseRepository.ts';
 import { entitlementEngine } from './subscription/FeatureEntitlementEngine.ts';
 import { botAuthDefenseMiddleware } from './botDefenseFramework.ts';
 import { sendSasaSMS } from '../services/sasaSms.js';
@@ -657,11 +658,15 @@ facilityRouter.get('/api/public/facility-categories', (_req: Request, res: Respo
   });
 });
 
-facilityRouter.get('/api/public/facilities', (req: Request, res: Response) => {
+facilityRouter.get('/api/public/facilities', async (req: Request, res: Response) => {
   const db = ensureFacilityCollections();
   const { facility_type, county, search } = req.query;
 
-  let list = db.pharmacies.filter((p) => {
+  const supaResult = supabaseRepository.isConfigured()
+    ? await supabaseRepository.selectFacilities()
+    : { data: [], error: 'Supabase not configured' };
+
+  let list = (supaResult.data || []).filter((p) => {
     if (p.status !== 'active') return false;
     if (isNonPharmacyFacility(p)) {
       return professionalSubscriptionEngine.isMarketplaceVisible(p.id).visible;
@@ -796,7 +801,7 @@ facilityRouter.get('/api/public/professionals/:profId/slots', (req: Request, res
  * Unified Multi-Facility Self-Registration Endpoint
  * Supports both PHARMACY FACILITY & PROFESSIONAL CENTRE (individual or multi_professional)
  */
-facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   try {
     const db = ensureFacilityCollections();
     const {
@@ -868,7 +873,12 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
     const trimmedAdminEmail = String(admin_email).trim().toLowerCase();
     const facilityCounty = String(county || 'Nairobi County').trim();
 
-    const dupFacility = db.pharmacies.find(
+    const existingSupaFacilities = supabaseRepository.isConfigured()
+      ? (await supabaseRepository.selectFacilities()).data
+      : [];
+    const allKnownFacilities = [...existingSupaFacilities, ...db.pharmacies];
+
+    const dupFacility = allKnownFacilities.find(
       (p) =>
         Boolean(p) &&
         typeof p.name === 'string' &&
@@ -939,11 +949,10 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
     }
 
     const now = new Date().toISOString();
-    const prefix = facType === 'pharmacy' ? 'pharmacy' : 'centre';
-    const newFacilityId = `${prefix}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const newFacilityId = crypto.randomUUID();
     const codePrefix = facType === 'pharmacy' ? 'AFYA' : 'AFPC';
     let facilityCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
-    while (db.pharmacies.some((p) => p.pharmacy_code === facilityCode)) {
+    while (allKnownFacilities.some((p) => p.pharmacy_code === facilityCode)) {
       facilityCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
     }
     const formattedKyc: Record<string, PharmacyKycDocument> = {};
@@ -1496,6 +1505,15 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, (req: 
       'high',
       `Registered new ${facType}${pMode ? ` (${pMode})` : ''} "${trimmedName}" (${facilityCode}). Pending SuperAdmin verification.`
     );
+
+    if (supabaseRepository.isConfigured()) {
+      const supaSave = await supabaseRepository.upsertFacility(newFacility);
+      if (!supaSave.ok) {
+        return res.status(502).json({
+          error: `Supabase persistence failure: ${supaSave.error || 'Could not save new facility to public.facilities.'}`,
+        });
+      }
+    }
 
     storageManager.saveImmediate();
 

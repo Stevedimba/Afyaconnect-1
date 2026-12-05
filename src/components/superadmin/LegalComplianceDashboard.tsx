@@ -933,7 +933,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
           <div className="space-y-3">
             {pharmacyList.length === 0 && pharmacyProfiles.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-400 border border-slate-200 rounded-xl">
-                No pharmacies registered yet.
+                No facilities registered yet.
               </div>
             ) : (
               (pharmacyList.length > 0 ? pharmacyList : pharmacyProfiles.map((pr) => ({ id: pr.pharmacy_id, name: pr.pharmacy_name, status: 'active' } as any))).map((ph: PharmacyTenant) => {

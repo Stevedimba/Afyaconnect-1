@@ -88,7 +88,7 @@ export const OnboardingEngineView: React.FC<OnboardingEngineViewProps> = ({ onRe
               </h2>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Active Evaluation: <strong className="text-white">Jibe Pharmacy Ltd (AFYA-004 · Kisumu County)</strong>
+              Active Evaluation: <strong className="text-white">Live Facility Onboarding &amp; Regulatory Checklist</strong>
             </p>
           </div>
 

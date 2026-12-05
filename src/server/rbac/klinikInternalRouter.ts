@@ -22,6 +22,7 @@ import {
   KLINIK_PERMISSION_ACTIONS,
 } from '../../data/defaultKlinikInternal';
 import { storageManager } from '../storage';
+import { supabaseRepository } from '../supabaseRepository';
 import { klinikInternalEngine, ReportRangeType } from './KlinikInternalEngine';
 import { botAuthDefenseMiddleware } from '../botDefenseFramework.ts';
 
@@ -888,7 +889,7 @@ klinikInternalRouter.patch('/api/klinik/bd/leads/:id', (req: AuthedReq, res: Res
 });
 
 // B. CUSTOMER SUCCESS: Onboarding, Facility Adoption & Support Overview
-klinikInternalRouter.get('/api/klinik/cs/overview', (req: AuthedReq, res: Response) => {
+klinikInternalRouter.get('/api/klinik/cs/overview', async (req: AuthedReq, res: Response) => {
   const auth = klinikInternalEngine.authorize({
     user: resolveReqUser(req),
     module: 'cs_onboarding',
@@ -898,7 +899,10 @@ klinikInternalRouter.get('/api/klinik/cs/overview', (req: AuthedReq, res: Respon
   if (!auth.allowed) return res.status(auth.status).json({ error: auth.error, code: auth.code });
 
   const db = klinikInternalEngine.ensureCollections();
-  const facilities = (db.pharmacies || []).map((p) => ({
+  const supaFacilities = supabaseRepository.isConfigured()
+    ? (await supabaseRepository.selectFacilities()).data
+    : [];
+  const facilities = supaFacilities.map((p) => ({
     id: p.id,
     name: p.name,
     pharmacy_code: p.pharmacy_code,
@@ -914,7 +918,7 @@ klinikInternalRouter.get('/api/klinik/cs/overview', (req: AuthedReq, res: Respon
 });
 
 // C. PHARMACY OPERATIONS: Pharmacy Monitoring, Order Fulfilment Summaries & Operational Flagging
-klinikInternalRouter.get('/api/klinik/po/overview', (req: AuthedReq, res: Response) => {
+klinikInternalRouter.get('/api/klinik/po/overview', async (req: AuthedReq, res: Response) => {
   const auth = klinikInternalEngine.authorize({
     user: resolveReqUser(req),
     module: 'po_facilities',
@@ -924,7 +928,10 @@ klinikInternalRouter.get('/api/klinik/po/overview', (req: AuthedReq, res: Respon
   if (!auth.allowed) return res.status(auth.status).json({ error: auth.error, code: auth.code });
 
   const db = klinikInternalEngine.ensureCollections();
-  const pharmacies = (db.pharmacies || [])
+  const supaFacilities = supabaseRepository.isConfigured()
+    ? (await supabaseRepository.selectFacilities()).data
+    : [];
+  const pharmacies = supaFacilities
     .filter((p) => p.facility_type !== 'professional_centre')
     .map((p) => {
       const invCount = (db.inventory || []).filter((i) => i.pharmacy_id === p.id).length;
@@ -995,7 +1002,7 @@ klinikInternalRouter.get('/api/klinik/lo/overview', (req: AuthedReq, res: Respon
 });
 
 // E. CLINICAL GOVERNANCE: Independent Credential Verification, Audits & Scoped Record Inspection
-klinikInternalRouter.get('/api/klinik/cg/overview', (req: AuthedReq, res: Response) => {
+klinikInternalRouter.get('/api/klinik/cg/overview', async (req: AuthedReq, res: Response) => {
   const auth = klinikInternalEngine.authorize({
     user: resolveReqUser(req),
     module: 'cg_credentials',
@@ -1005,6 +1012,9 @@ klinikInternalRouter.get('/api/klinik/cg/overview', (req: AuthedReq, res: Respon
   if (!auth.allowed) return res.status(auth.status).json({ error: auth.error, code: auth.code });
 
   const db = klinikInternalEngine.ensureCollections();
+  const supaFacilities = supabaseRepository.isConfigured()
+    ? (await supabaseRepository.selectFacilities()).data
+    : [];
   const professionals = (db.professionals || []).map((p) => ({
     id: p.id,
     facility_id: p.facility_id,
@@ -1015,7 +1025,7 @@ klinikInternalRouter.get('/api/klinik/cg/overview', (req: AuthedReq, res: Respon
     verification_status: p.verification_status,
     created_at: p.created_at,
   }));
-  const centres = (db.pharmacies || [])
+  const centres = supaFacilities
     .filter((p) => p.facility_type === 'professional_centre')
     .map((c) => ({
       id: c.id,

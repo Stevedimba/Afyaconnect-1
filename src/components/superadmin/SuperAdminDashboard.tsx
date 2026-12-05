@@ -470,9 +470,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     }
   }, [effectiveTab]);
 
-  // Ensure selectedPharmacy is populated as soon as pharmacies array arrives
+  // Keep selectedPharmacy synchronized with real facilities list (reset to null when empty)
   useEffect(() => {
-    if (!selectedPharmacy && pharmacies.length > 0) {
+    if (pharmacies.length === 0) {
+      if (selectedPharmacy) setSelectedPharmacy(null);
+      return;
+    }
+    if (!selectedPharmacy || !pharmacies.some((p) => p.id === selectedPharmacy.id)) {
       setSelectedPharmacy(pharmacies[0]);
     }
   }, [pharmacies, selectedPharmacy]);
@@ -490,10 +494,14 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       setInternalTab('tenants');
       if (onTabChange) onTabChange('tenants');
     } else if (level === 'tenant') {
-      setTenant360Target(selectedPharmacy || pharmacies[0]);
+      const target = selectedPharmacy || pharmacies[0];
+      if (target) setTenant360Target(target);
     } else if (level === 'branch') {
-      setBranchDetailsTarget(selectedPharmacy || pharmacies[0]);
-      setBranchDetailsActiveBranch((selectedPharmacy || pharmacies[0]).branches?.[0] || null);
+      const target = selectedPharmacy || pharmacies[0];
+      if (target) {
+        setBranchDetailsTarget(target);
+        setBranchDetailsActiveBranch(target.branches?.[0] || null);
+      }
     } else if (level === 'user') {
       setInternalTab('access_review');
       if (onTabChange) onTabChange('access_review');
@@ -576,7 +584,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           </button>
 
           <button
-            onClick={() => setSupportModeTarget(selectedPharmacy || pharmacies[0])}
+            onClick={() => {
+              const target = selectedPharmacy || pharmacies[0];
+              if (target) setSupportModeTarget(target);
+            }}
             className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
             title="Start an audited SuperAdmin support mode session on a tenant"
           >
@@ -1925,16 +1936,16 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <tr>
                       <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
                         <Building2 className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-                        <p className="font-semibold text-slate-700 text-sm">No pharmacies registered yet</p>
+                        <p className="font-semibold text-slate-700 text-sm">No facilities registered yet</p>
                         <p className="text-slate-400 text-xs mt-1 mb-4">
-                          Onboard your first pharmacy tenant to initialize multi-tenant operations.
+                          Onboard your first facility tenant to initialize multi-tenant operations.
                         </p>
                         <button
                           onClick={() => setShowOnboardingWizard(true)}
                           className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Onboard First Pharmacy</span>
+                          <span>Onboard First Facility</span>
                         </button>
                       </td>
                     </tr>
