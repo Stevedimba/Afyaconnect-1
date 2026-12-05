@@ -77,13 +77,17 @@ export class EnvironmentConfigManager {
   public getIntegrationStatus(): IntegrationConnectionHealth[] {
     const now = new Date().toISOString();
     const isProd = this.getEnvironmentMode() === 'production';
-
-    const supabaseUrl = process.env.SUPABASE_URL || '';
-    const supabaseKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_PUBLISHABLE_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      '';
+const _metaEnv = (import.meta as any).env || {};
+const _procEnv = typeof process !== 'undefined' ? (process.env as any) : {};
+const supabaseUrl = _metaEnv.VITE_SUPABASE_URL || _metaEnv.SUPABASE_URL || _procEnv.SUPABASE_URL || '';
+const supabaseKey =
+  _metaEnv.VITE_SUPABASE_SERVICE_ROLE_KEY ||
+  _metaEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  _metaEnv.VITE_SUPABASE_ANON_KEY ||
+  _procEnv.SUPABASE_SERVICE_ROLE_KEY ||
+  _procEnv.SUPABASE_PUBLISHABLE_KEY ||
+  _procEnv.SUPABASE_ANON_KEY ||
+  '';      '';
     let supabaseHost = 'Not configured — set SUPABASE_URL';
     if (supabaseUrl) {
       try {
