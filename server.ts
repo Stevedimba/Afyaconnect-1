@@ -187,6 +187,12 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 app.set('trust proxy', 1);
+
+// Instant lightweight healthcheck endpoint (no auth, no DB, no rate-limit overhead)
+app.get('/health', (_req: Request, res: Response) => {
+  return res.status(200).json({ status: 'ok' });
+});
+
 app.use(compression({ threshold: 1024 }));
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -16598,8 +16604,12 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
+    app.get('/', (_req, res) => {
+      return res.status(200).json({ status: 'ok' });
+    });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
+    const indexHtmlPath = path.resolve(distPath, 'index.html');
     const immutableAssetPattern = /\.(js|mjs|css|webp|png|jpe?g|gif|svg|ico|woff2?|ttf|eot)$/i;
     app.use(
       express.static(distPath, {
@@ -16616,9 +16626,19 @@ async function startServer() {
         },
       })
     );
+    app.get('/', (_req, res) => {
+      if (fs.existsSync(indexHtmlPath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.sendFile(indexHtmlPath);
+      }
+      return res.status(200).json({ status: 'ok' });
+    });
     app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.sendFile(path.resolve(distPath, 'index.html'));
+      if (fs.existsSync(indexHtmlPath)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        return res.sendFile(indexHtmlPath);
+      }
+      return res.status(200).json({ status: 'ok' });
     });
   }
 
