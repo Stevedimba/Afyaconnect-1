@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { PurchaseOrder } from '../types/purchaseOrder';
+import { computeInventoryStockStatus } from './supabaseRepository.ts';
 import {
   PharmacyTenant,
   UserSession,
@@ -1236,6 +1237,32 @@ class StorageManager {
         // Strict Production Data Isolation: Never auto-seed sample records in production
         // Invoices, transactions, patients, couriers, and inventory must only be created through authorized workflows.
 
+        // Migrate any early records saved under stale Westlands ID to live Westlands ID before deduping
+        const staleMigRes = migrateStaleFacilityState(
+          this.state,
+          STALE_WESTLANDS_FACILITY_ID,
+          LIVE_WESTLANDS_FACILITY_ID
+        );
+        if (staleMigRes.changed) {
+          recoveredFromFallback = true;
+          console.log(
+            `[AfyaConnect DB] Migrated stale facility ${STALE_WESTLANDS_FACILITY_ID} -> ${LIVE_WESTLANDS_FACILITY_ID}:`,
+            staleMigRes
+          );
+        }
+
+        // One-time startup deduplication of inventory across all facilities by (facility_id/pharmacy_id + batch_number), keeping the oldest row
+        if (Array.isArray(this.state.inventory) && this.state.inventory.length > 0) {
+          const deduped = dedupeInventoryCollection(this.state.inventory);
+          if (deduped.removedCount > 0) {
+            this.state.inventory = deduped.items;
+            recoveredFromFallback = true;
+            console.log(
+              `[AfyaConnect DB] Deduplicated inventory on load: removed ${deduped.removedCount} duplicate row(s), kept ${deduped.items.length} unique batch row(s).`
+            );
+          }
+        }
+
         if (recoveredFromFallback) {
           this.saveImmediate();
         }
@@ -1390,6 +1417,357 @@ class StorageManager {
     this.state = targetState;
     this.saveImmediate();
   }
+
+  public migrateStaleFacilityRecords(
+    staleId: string = STALE_WESTLANDS_FACILITY_ID,
+    liveId: string = LIVE_WESTLANDS_FACILITY_ID
+  ): {
+    changed: boolean;
+    migratedCounts: Record<string, number>;
+    mergedInventoryCount: number;
+    removedInventoryCount: number;
+  } {
+    const res = migrateStaleFacilityState(this.state, staleId, liveId);
+    if (res.changed) {
+      this.saveImmediate();
+    }
+    return res;
+  }
+}
+
+export function dedupeInventoryCollection(
+  items: InventoryItem[]
+): { items: InventoryItem[]; removedCount: number } {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { items: [], removedCount: 0 };
+  }
+
+  // Sort deterministically by oldest created_at first so duplicates retain the oldest row
+  const indexed = items.map((item, idx) => {
+    const parsedTime = item.created_at ? Date.parse(item.created_at) : NaN;
+    return {
+      item,
+      idx,
+      ts: Number.isFinite(parsedTime) ? parsedTime : Number.MAX_SAFE_INTEGER,
+    };
+  });
+  indexed.sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.idx - b.idx));
+
+  const seenByKey = new Set<string>();
+  const kept: InventoryItem[] = [];
+  let removedCount = 0;
+
+  for (const entry of indexed) {
+    const item = entry.item;
+    const facilityId = String(item.pharmacy_id || (item as any).facility_id || '').trim();
+    const batch = String(item.batch_number || '').trim().toLowerCase();
+    const key = batch ? `${facilityId}::${batch}` : `id::${item.id || entry.idx}`;
+    if (seenByKey.has(key)) {
+      removedCount += 1;
+      continue;
+    }
+    seenByKey.add(key);
+    kept.push(item);
+  }
+
+  return { items: kept, removedCount };
+}
+
+export const STALE_WESTLANDS_FACILITY_ID = '00feb823-b7c8-4482-a498-9293d885986a';
+export const LIVE_WESTLANDS_FACILITY_ID = '00feb823-b7c8-44b2-a496-b293ddd58b0a';
+
+export function migrateStaleFacilityState(
+  state: DatabaseState,
+  staleId: string = STALE_WESTLANDS_FACILITY_ID,
+  liveId: string = LIVE_WESTLANDS_FACILITY_ID
+): {
+  changed: boolean;
+  migratedCounts: Record<string, number>;
+  mergedInventoryCount: number;
+  removedInventoryCount: number;
+} {
+  const migratedCounts: Record<string, number> = {};
+  let mergedInventoryCount = 0;
+  let removedInventoryCount = 0;
+  let changed = false;
+
+  if (!staleId || !liveId || staleId === liveId) {
+    return { changed: false, migratedCounts, mergedInventoryCount, removedInventoryCount };
+  }
+
+  const now = new Date().toISOString();
+  const bumpCount = (key: string, by = 1) => {
+    migratedCounts[key] = (migratedCounts[key] || 0) + by;
+    changed = true;
+  };
+
+  // 1. Migrate & merge Inventory (sum current_stock if brand_name + batch_number or batch_number already exists under liveId)
+  if (Array.isArray(state.inventory) && state.inventory.length > 0) {
+    const staleRows = state.inventory.filter(
+      (item) => item.pharmacy_id === staleId || (item as any).facility_id === staleId
+    );
+    if (staleRows.length > 0) {
+      staleRows.sort((a, b) => {
+        const ta = a.created_at ? Date.parse(a.created_at) : Number.MAX_SAFE_INTEGER;
+        const tb = b.created_at ? Date.parse(b.created_at) : Number.MAX_SAFE_INTEGER;
+        return ta - tb;
+      });
+
+      const removeIds = new Set<string>();
+      for (const sItem of staleRows) {
+        console.log('[Facility Migration] Found stale inventory item:', {
+          id: sItem.id,
+          stale_facility_id: staleId,
+          brand_name: sItem.brand_name,
+          batch_number: sItem.batch_number,
+          current_stock: sItem.current_stock,
+          unit_price_kes: sItem.unit_price_kes,
+        });
+
+        const sBatch = String(sItem.batch_number || '').trim().toLowerCase();
+        const sBrand = String(sItem.brand_name || '').trim().toLowerCase();
+
+        const liveMatch = state.inventory.find((lItem) => {
+          if (removeIds.has(lItem.id) || lItem.id === sItem.id) return false;
+          const lFac = String(lItem.pharmacy_id || (lItem as any).facility_id || '').trim();
+          if (lFac !== liveId) return false;
+          const lBatch = String(lItem.batch_number || '').trim().toLowerCase();
+          if (sBatch && lBatch) {
+            return lBatch === sBatch;
+          }
+          const lBrand = String(lItem.brand_name || '').trim().toLowerCase();
+          return Boolean(sBrand && lBrand === sBrand && lBatch === sBatch);
+        });
+
+        if (liveMatch) {
+          const mergedQty = (Number(liveMatch.current_stock) || 0) + (Number(sItem.current_stock) || 0);
+          liveMatch.current_stock = mergedQty;
+          liveMatch.pharmacy_id = liveId;
+          (liveMatch as any).facility_id = liveId;
+          liveMatch.status = computeInventoryStockStatus(mergedQty, liveMatch.reorder_level, liveMatch.status);
+          liveMatch.updated_at = now;
+          removeIds.add(sItem.id);
+          mergedInventoryCount += 1;
+          bumpCount('inventory');
+        } else {
+          sItem.pharmacy_id = liveId;
+          (sItem as any).facility_id = liveId;
+          sItem.updated_at = now;
+          bumpCount('inventory');
+        }
+      }
+
+      if (removeIds.size > 0) {
+        state.inventory = state.inventory.filter((item) => !removeIds.has(item.id));
+        removedInventoryCount += removeIds.size;
+      }
+
+      // Final sweep: ensure zero stale references remain
+      const beforeCleanup = state.inventory.length;
+      state.inventory = state.inventory.filter(
+        (item) => item.pharmacy_id !== staleId && (item as any).facility_id !== staleId
+      );
+      if (state.inventory.length < beforeCleanup) {
+        removedInventoryCount += beforeCleanup - state.inventory.length;
+        changed = true;
+      }
+    }
+  }
+
+  // 2. Migrate simple facility/pharmacy-scoped collections
+  const rebindCollection = (collectionName: keyof DatabaseState, fields: string[] = ['pharmacy_id', 'facility_id']) => {
+    const arr = state[collectionName] as any;
+    if (!Array.isArray(arr) || arr.length === 0) return;
+    for (const row of arr) {
+      if (!row || typeof row !== 'object') continue;
+      let rowUpdated = false;
+      for (const field of fields) {
+        if (row[field] === staleId) {
+          row[field] = liveId;
+          rowUpdated = true;
+        }
+      }
+      if (rowUpdated) {
+        if ('updated_at' in row || fieldHasTimestamp(row)) {
+          row.updated_at = now;
+        }
+        bumpCount(String(collectionName));
+      }
+    }
+  };
+
+  const fieldHasTimestamp = (row: any) => typeof row?.updated_at === 'string';
+
+  rebindCollection('prescriptions');
+  rebindCollection('prescriptionUploads');
+  rebindCollection('customerOrders');
+  rebindCollection('prescriptionTickets');
+  rebindCollection('purchaseOrders');
+  rebindCollection('stockPurchaseOrders');
+  rebindCollection('posSales');
+  rebindCollection('patients');
+  rebindCollection('deliveryTasks');
+  rebindCollection('stockMovementLedger');
+  rebindCollection('stocktakes');
+  rebindCollection('stockIntelligenceConfigs');
+  rebindCollection('users');
+  rebindCollection('auditLogs');
+  rebindCollection('communications');
+  rebindCollection('dispensingRecords');
+  rebindCollection('renewalAlerts');
+  rebindCollection('refillRequests');
+  rebindCollection('vitalAlerts');
+  rebindCollection('operatingExpenses');
+  rebindCollection('invoices');
+  rebindCollection('inAppNotifications');
+  rebindCollection('telephonyConfigs');
+  rebindCollection('callRecords');
+  rebindCollection('voiceCampaigns');
+  rebindCollection('voicePrompts');
+  rebindCollection('telephonyWebhookEvents');
+  rebindCollection('sasapayConfigs');
+  rebindCollection('returnRequests');
+  rebindCollection('refundTransactions');
+  rebindCollection('deliveryIncidents');
+  rebindCollection('pharmacyComplianceProfiles');
+  rebindCollection('complianceDocuments');
+  rebindCollection('customerConsultations', ['pharmacy_id', 'facility_id']);
+  rebindCollection('prescriptionFulfilmentRequests', ['pharmacy_id', 'facility_id']);
+
+  // 3. Migrate & Merge Finance Wallets and Ledger collections
+  if (Array.isArray(state.financeWallets) && state.financeWallets.length > 0) {
+    const staleWallet = state.financeWallets.find(
+      (w) => w.owner_type === 'facility' && w.owner_id === staleId
+    );
+    if (staleWallet) {
+      const liveWallet = state.financeWallets.find(
+        (w) => w.owner_type === 'facility' && w.owner_id === liveId
+      );
+      if (liveWallet) {
+        if (Array.isArray(state.walletLedgerEntries)) {
+          for (const entry of state.walletLedgerEntries) {
+            if (entry.wallet_id === staleWallet.id || (entry.owner_type === 'facility' && entry.owner_id === staleId)) {
+              entry.wallet_id = liveWallet.id;
+              entry.owner_id = liveId;
+              bumpCount('walletLedgerEntries');
+            }
+          }
+        }
+        if (Array.isArray(state.walletHolds)) {
+          for (const hold of state.walletHolds) {
+            if (hold.wallet_id === staleWallet.id) {
+              hold.wallet_id = liveWallet.id;
+              bumpCount('walletHolds');
+            }
+          }
+        }
+        if (Array.isArray(state.settlementTransactions)) {
+          for (const st of state.settlementTransactions) {
+            if (st.wallet_id === staleWallet.id || (st.owner_type === 'facility' && st.owner_id === staleId)) {
+              st.wallet_id = liveWallet.id;
+              st.owner_id = liveId;
+              bumpCount('settlementTransactions');
+            }
+          }
+        }
+        if (Array.isArray(state.financeDisputes)) {
+          for (const d of state.financeDisputes) {
+            if (d.wallet_id === staleWallet.id || (d as any).facility_id === staleId) {
+              d.wallet_id = liveWallet.id;
+              if ((d as any).facility_id === staleId) (d as any).facility_id = liveId;
+              bumpCount('financeDisputes');
+            }
+          }
+        }
+        if (Array.isArray(state.withdrawalRequests)) {
+          for (const wr of state.withdrawalRequests) {
+            if (wr.wallet_id === staleWallet.id || (wr.owner_type === 'facility' && wr.owner_id === staleId)) {
+              wr.wallet_id = liveWallet.id;
+              wr.owner_id = liveId;
+              bumpCount('withdrawalRequests');
+            }
+          }
+        }
+
+        liveWallet.pending_settlement_kes =
+          (Number(liveWallet.pending_settlement_kes) || 0) + (Number(staleWallet.pending_settlement_kes) || 0);
+        liveWallet.available_balance_kes =
+          (Number(liveWallet.available_balance_kes) || 0) + (Number(staleWallet.available_balance_kes) || 0);
+        liveWallet.disputed_amount_kes =
+          (Number(liveWallet.disputed_amount_kes) || 0) + (Number(staleWallet.disputed_amount_kes) || 0);
+        liveWallet.reserved_withdrawal_kes =
+          (Number(liveWallet.reserved_withdrawal_kes) || 0) + (Number(staleWallet.reserved_withdrawal_kes) || 0);
+        liveWallet.total_balance_kes =
+          liveWallet.pending_settlement_kes + liveWallet.available_balance_kes + liveWallet.disputed_amount_kes;
+        liveWallet.withdrawable_balance_kes = Math.max(
+          0,
+          liveWallet.available_balance_kes - liveWallet.reserved_withdrawal_kes
+        );
+        liveWallet.updated_at = now;
+
+        state.financeWallets = state.financeWallets.filter((w) => w.id !== staleWallet.id);
+        bumpCount('financeWallets');
+      } else {
+        staleWallet.owner_id = liveId;
+        staleWallet.updated_at = now;
+        bumpCount('financeWallets');
+      }
+    }
+  }
+
+  // Remaining finance collections keyed by owner_id or facility_id
+  const rebindFinanceOwnerOrFacility = (collectionName: keyof DatabaseState) => {
+    const arr = state[collectionName] as any;
+    if (!Array.isArray(arr) || arr.length === 0) return;
+    for (const row of arr) {
+      if (!row || typeof row !== 'object') continue;
+      let rowUpdated = false;
+      if (row.owner_type === 'facility' && row.owner_id === staleId) {
+        row.owner_id = liveId;
+        rowUpdated = true;
+      }
+      if (row.facility_id === staleId) {
+        row.facility_id = liveId;
+        rowUpdated = true;
+      }
+      if (rowUpdated) bumpCount(String(collectionName));
+    }
+  };
+
+  rebindFinanceOwnerOrFacility('walletLedgerEntries');
+  rebindFinanceOwnerOrFacility('settlementTransactions');
+  rebindFinanceOwnerOrFacility('financeDisputes');
+  rebindFinanceOwnerOrFacility('financePaymentDestinations');
+  rebindFinanceOwnerOrFacility('withdrawalRequests');
+  rebindFinanceOwnerOrFacility('facilityBillingProfiles');
+  rebindFinanceOwnerOrFacility('facilityCreditAccounts');
+  rebindFinanceOwnerOrFacility('facilityDebtLedger');
+  rebindFinanceOwnerOrFacility('corporateServiceFeeRecords');
+  rebindFinanceOwnerOrFacility('facilityPlatformInvoices');
+  rebindFinanceOwnerOrFacility('facilityInvoicePaymentSubmissions');
+  rebindFinanceOwnerOrFacility('facilityAccountRestrictions');
+  rebindFinanceOwnerOrFacility('financialReconciliationItems');
+  rebindFinanceOwnerOrFacility('financeAuditLogs');
+
+  // Remove any duplicate singleton facility finance config profiles created for both IDs
+  if (Array.isArray(state.facilityBillingProfiles)) {
+    const seen = new Set<string>();
+    state.facilityBillingProfiles = state.facilityBillingProfiles.filter((p) => {
+      if (seen.has(p.facility_id)) return false;
+      seen.add(p.facility_id);
+      return true;
+    });
+  }
+  if (Array.isArray(state.facilityCreditAccounts)) {
+    const seen = new Set<string>();
+    state.facilityCreditAccounts = state.facilityCreditAccounts.filter((c) => {
+      if (seen.has(c.facility_id)) return false;
+      seen.add(c.facility_id);
+      return true;
+    });
+  }
+
+  return { changed, migratedCounts, mergedInventoryCount, removedInventoryCount };
 }
 
 export const storageManager = new StorageManager();

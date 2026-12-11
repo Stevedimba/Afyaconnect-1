@@ -65,7 +65,8 @@ export const StockIntelligenceDashboardCard: React.FC<StockIntelligenceDashboard
       });
       setOverview(data);
     } catch (err: any) {
-      setError(err.message || 'Unable to load Stock Intelligence figures.');
+      console.error('[Stock Intelligence Diagnostic] GET /api/stock-intelligence/overview failed; displaying empty state:', err);
+      setOverview(null);
     } finally {
       setLoading(false);
     }

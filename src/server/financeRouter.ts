@@ -40,6 +40,7 @@ import { isCentreStaffRole } from '../data/defaultCentreRbac.ts';
 import { FinancialLedgerService } from './marketplace/FinancialLedgerService.ts';
 import { assertFacilityHasActiveDPA } from './compliance/ProviderDPAService.ts';
 import { calculateAgeYears } from './compliance/PatientPrivacyService.ts';
+import { getCurrentFacility } from './getCurrentFacility.ts';
 
 interface AuthedReq extends Request {
   user?: UserSession;
@@ -185,79 +186,88 @@ financeRouter.get('/api/finance/wallets', (req: AuthedReq, res: Response) => {
   res.json({ wallets: enriched });
 });
 
-financeRouter.get('/api/finance/wallets/facility/:facilityId/profile', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId)) {
-    return res.status(403).json({ error: 'Cross-tenant financial profile access denied.' });
+financeRouter.get('/api/finance/wallets/facility/:facilityId/profile', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'READ',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Facility not found.' });
+    }
+
+    const db = ensureFinanceCollections();
+    const fac = resolved.facility;
+    const facilityId = fac.id;
+
+    const wallet = getOrCreateWallet({
+      owner_type: 'facility',
+      owner_id: facilityId,
+      owner_name: fac.name,
+      facility_type: fac.facility_type === 'professional_centre' ? 'professional_centre' : 'pharmacy',
+    });
+    const billingProfile = getOrInitFacilityBillingProfile(facilityId);
+    const creditAccount = recalculateFacilityCreditAccount(facilityId);
+    const pndState = evaluateFacilityPndState(facilityId);
+    const feeHistory = db.platformFeeRuleHistory!.filter((h) => h.facility_id === facilityId);
+    const debtLedger = db.facilityDebtLedger!.filter((d) => d.facility_id === facilityId);
+    const settlements = db.settlementTransactions!.filter(
+      (s) => s.owner_type === 'facility' && s.owner_id === facilityId
+    );
+    const ledgerEntries = db.walletLedgerEntries!.filter((l) => l.wallet_id === wallet.id);
+    const corporateFeeRecords = db.corporateServiceFeeRecords!.filter((c) => c.facility_id === facilityId);
+    const invoices = db.facilityPlatformInvoices!.filter((i) => i.facility_id === facilityId);
+    const paymentSubmissions = db.facilityInvoicePaymentSubmissions!.filter((s) => s.facility_id === facilityId);
+    const restrictions = db.facilityAccountRestrictions!.filter((r) => r.facility_id === facilityId);
+    const withdrawals = db.withdrawalRequests!.filter(
+      (w) => w.owner_type === 'facility' && w.owner_id === facilityId
+    );
+    const destinations = db.financePaymentDestinations!.filter(
+      (d) => d.owner_type === 'facility' && d.owner_id === facilityId
+    );
+    const disputes = db.financeDisputes!.filter((d) => d.facility_id === facilityId);
+    const corporateClients = (db.corporateClients || []).filter((c) => c.facility_id === facilityId);
+
+    res.json({
+      facility: {
+        id: fac.id,
+        name: fac.name,
+        facility_type: fac.facility_type || 'pharmacy',
+        pharmacy_code: fac.pharmacy_code,
+        county: fac.county,
+        status: fac.status,
+      },
+      wallet,
+      billing_profile: billingProfile,
+      fee_rule_history: feeHistory,
+      credit_account: creditAccount,
+      pnd_state: {
+        ...pndState,
+        banner: pndState.is_pnd_active
+          ? 'POST NO DEBIT – FINANCIAL ACCOUNT RESTRICTED'
+          : restrictions.some((r) => !r.is_active)
+          ? 'ACCOUNT RESTORED – FINANCIAL RESTRICTIONS LIFTED'
+          : 'ACTIVE – IN GOOD STANDING',
+        pnd_details: pndState.is_pnd_active ? getFacilityPndErrorPayload(facilityId) : null,
+      },
+      debt_ledger: debtLedger,
+      settlements,
+      ledger_entries: ledgerEntries,
+      corporate_fee_records: corporateFeeRecords,
+      corporate_clients: corporateClients,
+      invoices,
+      payment_submissions: paymentSubmissions,
+      restrictions,
+      withdrawals,
+      destinations,
+      disputes,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load facility wallet profile.' });
   }
-
-  const db = ensureFinanceCollections();
-  const fac = db.pharmacies.find((p) => p.id === facilityId);
-  if (!fac) return res.status(404).json({ error: 'Facility not found.' });
-
-  const wallet = getOrCreateWallet({
-    owner_type: 'facility',
-    owner_id: facilityId,
-    owner_name: fac.name,
-    facility_type: fac.facility_type === 'professional_centre' ? 'professional_centre' : 'pharmacy',
-  });
-  const billingProfile = getOrInitFacilityBillingProfile(facilityId);
-  const creditAccount = recalculateFacilityCreditAccount(facilityId);
-  const pndState = evaluateFacilityPndState(facilityId);
-  const feeHistory = db.platformFeeRuleHistory!.filter((h) => h.facility_id === facilityId);
-  const debtLedger = db.facilityDebtLedger!.filter((d) => d.facility_id === facilityId);
-  const settlements = db.settlementTransactions!.filter(
-    (s) => s.owner_type === 'facility' && s.owner_id === facilityId
-  );
-  const ledgerEntries = db.walletLedgerEntries!.filter((l) => l.wallet_id === wallet.id);
-  const corporateFeeRecords = db.corporateServiceFeeRecords!.filter((c) => c.facility_id === facilityId);
-  const invoices = db.facilityPlatformInvoices!.filter((i) => i.facility_id === facilityId);
-  const paymentSubmissions = db.facilityInvoicePaymentSubmissions!.filter((s) => s.facility_id === facilityId);
-  const restrictions = db.facilityAccountRestrictions!.filter((r) => r.facility_id === facilityId);
-  const withdrawals = db.withdrawalRequests!.filter(
-    (w) => w.owner_type === 'facility' && w.owner_id === facilityId
-  );
-  const destinations = db.financePaymentDestinations!.filter(
-    (d) => d.owner_type === 'facility' && d.owner_id === facilityId
-  );
-  const disputes = db.financeDisputes!.filter((d) => d.facility_id === facilityId);
-  const corporateClients = (db.corporateClients || []).filter((c) => c.facility_id === facilityId);
-
-  res.json({
-    facility: {
-      id: fac.id,
-      name: fac.name,
-      facility_type: fac.facility_type || 'pharmacy',
-      pharmacy_code: fac.pharmacy_code,
-      county: fac.county,
-      status: fac.status,
-    },
-    wallet,
-    billing_profile: billingProfile,
-    fee_rule_history: feeHistory,
-    credit_account: creditAccount,
-    pnd_state: {
-      ...pndState,
-      banner: pndState.is_pnd_active
-        ? 'POST NO DEBIT – FINANCIAL ACCOUNT RESTRICTED'
-        : restrictions.some((r) => !r.is_active)
-        ? 'ACCOUNT RESTORED – FINANCIAL RESTRICTIONS LIFTED'
-        : 'ACTIVE – IN GOOD STANDING',
-      pnd_details: pndState.is_pnd_active ? getFacilityPndErrorPayload(facilityId) : null,
-    },
-    debt_ledger: debtLedger,
-    settlements,
-    ledger_entries: ledgerEntries,
-    corporate_fee_records: corporateFeeRecords,
-    corporate_clients: corporateClients,
-    invoices,
-    payment_submissions: paymentSubmissions,
-    restrictions,
-    withdrawals,
-    destinations,
-    disputes,
-  });
 });
 
 // Explicitly block any attempt to manually overwrite a wallet balance
@@ -267,30 +277,40 @@ financeRouter.all('/api/finance/wallets/:walletId/balance', (_req: Request, res:
   });
 });
 
-financeRouter.put('/api/finance/facilities/:facilityId/billing-profile', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  if (!isFinanceAdmin(user)) {
-    return res.status(403).json({ error: 'Forbidden: Only SuperAdmin or Finance Officer may configure facility fees & credit limits.' });
-  }
-  const { facilityId } = req.params;
-  const db = ensureFinanceCollections();
-  if (!db.pharmacies.some((p) => p.id === facilityId)) {
-    return res.status(404).json({ error: 'Facility not found.' });
-  }
+financeRouter.put('/api/finance/facilities/:facilityId/billing-profile', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    if (!isFinanceAdmin(user)) {
+      return res.status(403).json({ error: 'Forbidden: Only SuperAdmin or Finance Officer may configure facility fees & credit limits.' });
+    }
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'UPDATE',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Facility not found.' });
+    }
+    const facilityId = resolved.facility.id;
+    ensureFinanceCollections();
 
-  const { change_reason = 'SuperAdmin updated contractual fee & credit rules', ...updates } = req.body || {};
-  const updated = updateFacilityBillingProfile(
-    facilityId,
-    updates,
-    { id: user!.id, name: user!.name, role: user!.role },
-    change_reason
-  );
+    const { change_reason = 'SuperAdmin updated contractual fee & credit rules', ...updates } = req.body || {};
+    const updated = updateFacilityBillingProfile(
+      facilityId,
+      updates,
+      { id: user!.id, name: user!.name, role: user!.role },
+      change_reason
+    );
 
-  res.json({
-    success: true,
-    billing_profile: updated,
-    credit_account: recalculateFacilityCreditAccount(facilityId),
-  });
+    res.json({
+      success: true,
+      billing_profile: updated,
+      credit_account: recalculateFacilityCreditAccount(facilityId),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to update facility billing profile.' });
+  }
 });
 
 financeRouter.post('/api/finance/facilities/:facilityId/pnd/activate', (req: AuthedReq, res: Response) => {
@@ -754,64 +774,81 @@ financeRouter.get('/api/finance/reports', (req: AuthedReq, res: Response) => {
 // 2. FACILITY ADMIN / CENTRE ADMIN ENDPOINTS (STRICT TENANT SCOPED)
 // =============================================================================
 
-financeRouter.get('/api/finance/facility/:facilityId/summary', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId)) {
-    return res.status(403).json({ error: 'Forbidden: Cross-facility financial access denied.' });
+financeRouter.get('/api/finance/facility/:facilityId/summary', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'READ',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Facility not found.' });
+    }
+
+    const db = ensureFinanceCollections();
+    const fac = resolved.facility;
+    const facilityId = fac.id;
+
+    const wallet = getOrCreateWallet({
+      owner_type: 'facility',
+      owner_id: facilityId,
+      owner_name: fac.name,
+      facility_type: fac.facility_type === 'professional_centre' ? 'professional_centre' : 'pharmacy',
+    });
+    const billingProfile = getOrInitFacilityBillingProfile(facilityId);
+    const creditAccount = recalculateFacilityCreditAccount(facilityId);
+    const pndState = evaluateFacilityPndState(facilityId);
+    const restrictions = db.facilityAccountRestrictions!.filter((r) => r.facility_id === facilityId);
+
+    res.json({
+      facility: { id: fac.id, name: fac.name, facility_type: fac.facility_type || 'pharmacy' },
+      wallet,
+      billing_profile: billingProfile,
+      credit_account: creditAccount,
+      pnd_state: {
+        ...pndState,
+        banner: pndState.is_pnd_active
+          ? 'POST NO DEBIT – FINANCIAL ACCOUNT RESTRICTED'
+          : restrictions.some((r) => !r.is_active)
+          ? 'ACCOUNT RESTORED – FINANCIAL RESTRICTIONS LIFTED'
+          : 'ACTIVE – IN GOOD STANDING',
+        pnd_details: pndState.is_pnd_active ? getFacilityPndErrorPayload(facilityId) : null,
+      },
+      platform_payment_config: db.platformPaymentConfig,
+      settlements: db.settlementTransactions!.filter((s) => s.owner_type === 'facility' && s.owner_id === facilityId),
+      ledger_entries: db.walletLedgerEntries!.filter((l) => l.wallet_id === wallet.id),
+      corporate_fee_records: db.corporateServiceFeeRecords!.filter((c) => c.facility_id === facilityId),
+      debt_ledger: db.facilityDebtLedger!.filter((d) => d.facility_id === facilityId),
+      invoices: db.facilityPlatformInvoices!.filter((i) => i.facility_id === facilityId),
+      payment_submissions: db.facilityInvoicePaymentSubmissions!.filter((s) => s.facility_id === facilityId),
+      withdrawals: db.withdrawalRequests!.filter((w) => w.owner_type === 'facility' && w.owner_id === facilityId),
+      destinations: db.financePaymentDestinations!.filter((d) => d.owner_type === 'facility' && d.owner_id === facilityId),
+      disputes: db.financeDisputes!.filter((d) => d.facility_id === facilityId),
+      restrictions,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load facility finance summary.' });
   }
-  const db = ensureFinanceCollections();
-  const fac = db.pharmacies.find((p) => p.id === facilityId);
-  if (!fac) return res.status(404).json({ error: 'Facility not found.' });
-
-  const wallet = getOrCreateWallet({
-    owner_type: 'facility',
-    owner_id: facilityId,
-    owner_name: fac.name,
-    facility_type: fac.facility_type === 'professional_centre' ? 'professional_centre' : 'pharmacy',
-  });
-  const billingProfile = getOrInitFacilityBillingProfile(facilityId);
-  const creditAccount = recalculateFacilityCreditAccount(facilityId);
-  const pndState = evaluateFacilityPndState(facilityId);
-  const restrictions = db.facilityAccountRestrictions!.filter((r) => r.facility_id === facilityId);
-
-  res.json({
-    facility: { id: fac.id, name: fac.name, facility_type: fac.facility_type || 'pharmacy' },
-    wallet,
-    billing_profile: billingProfile,
-    credit_account: creditAccount,
-    pnd_state: {
-      ...pndState,
-      banner: pndState.is_pnd_active
-        ? 'POST NO DEBIT – FINANCIAL ACCOUNT RESTRICTED'
-        : restrictions.some((r) => !r.is_active)
-        ? 'ACCOUNT RESTORED – FINANCIAL RESTRICTIONS LIFTED'
-        : 'ACTIVE – IN GOOD STANDING',
-      pnd_details: pndState.is_pnd_active ? getFacilityPndErrorPayload(facilityId) : null,
-    },
-    platform_payment_config: db.platformPaymentConfig,
-    settlements: db.settlementTransactions!.filter((s) => s.owner_type === 'facility' && s.owner_id === facilityId),
-    ledger_entries: db.walletLedgerEntries!.filter((l) => l.wallet_id === wallet.id),
-    corporate_fee_records: db.corporateServiceFeeRecords!.filter((c) => c.facility_id === facilityId),
-    debt_ledger: db.facilityDebtLedger!.filter((d) => d.facility_id === facilityId),
-    invoices: db.facilityPlatformInvoices!.filter((i) => i.facility_id === facilityId),
-    payment_submissions: db.facilityInvoicePaymentSubmissions!.filter((s) => s.facility_id === facilityId),
-    withdrawals: db.withdrawalRequests!.filter((w) => w.owner_type === 'facility' && w.owner_id === facilityId),
-    destinations: db.financePaymentDestinations!.filter((d) => d.owner_type === 'facility' && d.owner_id === facilityId),
-    disputes: db.financeDisputes!.filter((d) => d.facility_id === facilityId),
-    restrictions,
-  });
 });
 
-financeRouter.post('/api/finance/facility/:facilityId/invoices/:invoiceId/submit-payment', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId, invoiceId } = req.params;
-  if (!isFacilityAdmin(user, facilityId, 'CREATE')) {
-    return res.status(403).json({ error: 'Forbidden.' });
-  }
-  const { submitted_amount_kes, payment_channel = 'mpesa_paybill', external_payment_ref, evidence_url, evidence_filename } =
-    req.body || {};
+financeRouter.post('/api/finance/facility/:facilityId/invoices/:invoiceId/submit-payment', async (req: AuthedReq, res: Response) => {
   try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'CREATE',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden.' });
+    }
+    const facilityId = resolved.facility.id;
+    const { invoiceId } = req.params;
+    const { submitted_amount_kes, payment_channel = 'mpesa_paybill', external_payment_ref, evidence_url, evidence_filename } =
+      req.body || {};
     const submission = submitFacilityInvoicePayment({
       invoice_id: invoiceId,
       facility_id: facilityId,
@@ -832,49 +869,66 @@ financeRouter.post('/api/finance/facility/:facilityId/invoices/:invoiceId/submit
   }
 });
 
-financeRouter.post('/api/finance/facility/:facilityId/destinations', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId, 'CREATE')) return res.status(403).json({ error: 'Forbidden.' });
-  const fac = storageManager.getState().pharmacies.find((p) => p.id === facilityId);
-  if (!fac) return res.status(404).json({ error: 'Facility not found.' });
+financeRouter.post('/api/finance/facility/:facilityId/destinations', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'CREATE',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Facility not found.' });
+    }
+    const fac = resolved.facility;
+    const facilityId = fac.id;
 
-  const { channel_type, account_name, account_number, bank_or_provider_name, branch_or_paybill, is_default } =
-    req.body || {};
-  if (!channel_type || !account_name || !account_number || !bank_or_provider_name) {
-    return res.status(400).json({ error: 'channel_type, account_name, account_number, and bank_or_provider_name are required.' });
+    const { channel_type, account_name, account_number, bank_or_provider_name, branch_or_paybill, is_default } =
+      req.body || {};
+    if (!channel_type || !account_name || !account_number || !bank_or_provider_name) {
+      return res.status(400).json({ error: 'channel_type, account_name, account_number, and bank_or_provider_name are required.' });
+    }
+    const dest = createPaymentDestination({
+      owner_type: 'facility',
+      owner_id: facilityId,
+      owner_name: fac.name,
+      channel_type,
+      account_name,
+      account_number,
+      bank_or_provider_name,
+      branch_or_paybill,
+      is_default,
+      auto_verify: isFinanceAdmin(user), // SuperAdmin can add pre-verified; facility submissions start pending unless Finance verifies
+    });
+    res.status(201).json({ success: true, destination: dest });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to create payment destination.' });
   }
-  const dest = createPaymentDestination({
-    owner_type: 'facility',
-    owner_id: facilityId,
-    owner_name: fac.name,
-    channel_type,
-    account_name,
-    account_number,
-    bank_or_provider_name,
-    branch_or_paybill,
-    is_default,
-    auto_verify: isFinanceAdmin(user), // SuperAdmin can add pre-verified; facility submissions start pending unless Finance verifies
-  });
-  res.status(201).json({ success: true, destination: dest });
 });
 
-financeRouter.post('/api/finance/facility/:facilityId/withdrawals', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId, 'CREATE')) {
-    return res.status(403).json({ error: 'Forbidden: Cross-facility withdrawal denied.' });
-  }
-  const dpaGate = assertFacilityHasActiveDPA(facilityId);
-  if (!dpaGate.allowed) {
-    return res.status(403).json({
-      error: dpaGate.error,
-      code: 'PROVIDER_DPA_REQUIRED',
-      dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
-    });
-  }
-  const { destination_id, requested_amount_kes } = req.body || {};
+financeRouter.post('/api/finance/facility/:facilityId/withdrawals', async (req: AuthedReq, res: Response) => {
   try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'CREATE',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden: Cross-facility withdrawal denied.' });
+    }
+    const facilityId = resolved.facility.id;
+    const dpaGate = assertFacilityHasActiveDPA(facilityId);
+    if (!dpaGate.allowed) {
+      return res.status(403).json({
+        error: dpaGate.error,
+        code: 'PROVIDER_DPA_REQUIRED',
+        dpa_status: dpaGate.dpa_status || dpaGate.dpa?.status,
+      });
+    }
+    const { destination_id, requested_amount_kes } = req.body || {};
     const wr = submitWithdrawalRequest({
       owner_type: 'facility',
       owner_id: facilityId,
@@ -891,35 +945,53 @@ financeRouter.post('/api/finance/facility/:facilityId/withdrawals', (req: Authed
   }
 });
 
-financeRouter.get('/api/finance/facility/:facilityId/statement', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!isFacilityAdmin(user, facilityId)) return res.status(403).json({ error: 'Forbidden.' });
-  const db = ensureFinanceCollections();
-  const wallet = getOrCreateWallet({ owner_type: 'facility', owner_id: facilityId });
-  const entries = db.walletLedgerEntries!.filter((l) => l.wallet_id === wallet.id);
+financeRouter.get('/api/finance/facility/:facilityId/statement', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'READ',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Facility not found.' });
+    }
+    const fac = resolved.facility;
+    const facilityId = fac.id;
+    const db = ensureFinanceCollections();
+    const wallet = getOrCreateWallet({
+      owner_type: 'facility',
+      owner_id: facilityId,
+      owner_name: fac.name,
+      facility_type: fac.facility_type === 'professional_centre' ? 'professional_centre' : 'pharmacy',
+    });
+    const entries = db.walletLedgerEntries!.filter((l) => l.wallet_id === wallet.id);
 
-  if (req.query.format === 'csv') {
-    const header = 'DateUTC,EntryRef,Bucket,Type,AmountKES,BalanceAfterKES,Category,Source,Narration';
-    const rows = entries.map((e) =>
-      [
-        e.created_at,
-        e.entry_ref,
-        e.bucket,
-        e.entry_type,
-        e.amount_kes.toFixed(2),
-        e.balance_after_kes.toFixed(2),
-        e.category,
-        `${e.source_type}:${e.source_id}`,
-        `"${e.narration.replace(/"/g, '""')}"`,
-      ].join(',')
-    );
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="statement-${wallet.wallet_code}.csv"`);
-    return res.send([header, ...rows].join('\n'));
+    if (req.query.format === 'csv') {
+      const header = 'DateUTC,EntryRef,Bucket,Type,AmountKES,BalanceAfterKES,Category,Source,Narration';
+      const rows = entries.map((e) =>
+        [
+          e.created_at,
+          e.entry_ref,
+          e.bucket,
+          e.entry_type,
+          e.amount_kes.toFixed(2),
+          e.balance_after_kes.toFixed(2),
+          e.category,
+          `${e.source_type}:${e.source_id}`,
+          `"${e.narration.replace(/"/g, '""')}"`,
+        ].join(',')
+      );
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="statement-${wallet.wallet_code}.csv"`);
+      return res.send([header, ...rows].join('\n'));
+    }
+
+    res.json({ wallet, entries, generated_at: new Date().toISOString() });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load facility statement.' });
   }
-
-  res.json({ wallet, entries, generated_at: new Date().toISOString() });
 });
 
 // =============================================================================

@@ -11,13 +11,15 @@ interface CourierModalProps {
   branches?: PharmacyBranch[];
 }
 
+const EMPTY_BRANCHES: PharmacyBranch[] = [];
+
 export const CourierModal: React.FC<CourierModalProps> = ({
   isOpen,
   onClose,
   onSaved,
   courier,
   pharmacyId,
-  branches = [],
+  branches = EMPTY_BRANCHES,
 }) => {
   const isEdit = !!courier;
 
@@ -38,8 +40,10 @@ export const CourierModal: React.FC<CourierModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const defaultBranchId = branches[0]?.id || '';
 
   useEffect(() => {
+    if (!isOpen) return;
     if (courier) {
       setFormData({
         name: courier.name || '',
@@ -65,14 +69,14 @@ export const CourierModal: React.FC<CourierModalProps> = ({
         vehicle_plate: '',
         national_id: '',
         coverage_zones_text: 'Nairobi CBD, Westlands, Kilimani',
-        assigned_branch_id: branches[0]?.id || '',
+        assigned_branch_id: defaultBranchId,
         status: 'active',
         suspension_reason: '',
         notes: '',
       });
     }
     setError(null);
-  }, [courier, isOpen, branches]);
+  }, [courier, isOpen, defaultBranchId]);
 
   if (!isOpen) return null;
 

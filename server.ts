@@ -4,8 +4,43 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
-import { storageManager, PRODUCTION_BOOTSTRAP_SUPERADMIN, EnvironmentMode, DEFAULT_PLATFORM_PAYMENT_CONFIG } from './src/server/storage.ts';
-import { supabaseRepository } from './src/server/supabaseRepository.ts';
+
+// Hydrate process.env from .env / .env.local when present (never overwrites existing runtime env, never loads .env.example)
+for (const envFile of ['.env.local', '.env']) {
+  const fullEnvPath = path.resolve(process.cwd(), envFile);
+  if (fs.existsSync(fullEnvPath)) {
+    try {
+      const lines = fs.readFileSync(fullEnvPath, 'utf8').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eqIdx = trimmed.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        if (key && process.env[key] === undefined) {
+          process.env[key] = val;
+        }
+      }
+    } catch {
+      // Ignore unreadable env file
+    }
+  }
+}
+
+import {
+  storageManager,
+  PRODUCTION_BOOTSTRAP_SUPERADMIN,
+  EnvironmentMode,
+  DEFAULT_PLATFORM_PAYMENT_CONFIG,
+  dedupeInventoryCollection,
+  STALE_WESTLANDS_FACILITY_ID,
+  LIVE_WESTLANDS_FACILITY_ID,
+} from './src/server/storage.ts';
+import { supabaseRepository, splitFullName, isUuidString, computeInventoryStockStatus } from './src/server/supabaseRepository.ts';
 import type { PurchaseOrder } from './src/types/purchaseOrder.ts';
 import crypto from 'crypto';
 import {
@@ -28,6 +63,13 @@ import {
   getNotificationsForUser,
   syncNotificationLifecycle,
 } from './src/server/notifications/notificationEngine.ts';
+import {
+  notificationFrameworkRouter,
+  notificationRouter,
+  sendNotification,
+  issueSignedToken,
+  getNotificationConfig,
+} from './src/server/notifications/framework/index.ts';
 import {
   Role,
   UserSession,
@@ -108,7 +150,11 @@ import {
 } from './src/types/index.ts';
 import { rpDigitalTelephonyService } from './src/server/telephony/RPDigitalTelephonyService.ts';
 import { sasaPayService } from './src/server/payments/SasaPayService.ts';
-import { customerRouter } from './src/server/customerRouter.ts';
+import {
+  customerRouter,
+  confirmVerifiedOrderPayment,
+  normalizeMpesaCode,
+} from './src/server/customerRouter.ts';
 import { complianceRouter } from './src/server/complianceRouter.ts';
 import { growthRouter } from './src/server/growthRouter.ts';
 import { corporateRouter } from './src/server/corporateRouter.ts';
@@ -194,9 +240,23 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 app.use(compression({ threshold: 1024 }));
-const PORT = Number(process.env.PORT) || 3000;
+const cliPortIdx = process.argv.indexOf('--port');
+const cliPort = cliPortIdx !== -1 ? Number(process.argv[cliPortIdx + 1]) : NaN;
+const envPort = Number(process.env.PORT);
+const PORT = Number.isFinite(cliPort) && cliPort > 0
+  ? cliPort
+  : process.env.NODE_ENV === 'production'
+    ? (Number.isFinite(envPort) && envPort > 0 ? envPort : 3000)
+    : (Number.isFinite(envPort) && envPort > 0 && envPort !== 8080 ? envPort : 3000);
 
-app.use(express.json({ limit: '50mb' }));
+app.use(
+  express.json({
+    limit: '50mb',
+    verify: (req, _res, buf) => {
+      (req as any).rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Handle payload size limits gracefully
@@ -217,7 +277,7 @@ app.use(apiRateLimiterMiddleware);
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-user-id, x-user-role, x-pharmacy-id, x-customer-id');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-user-id, x-user-role, x-pharmacy-id, x-customer-id, x-supabase-token');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(200);
   }
@@ -451,11 +511,96 @@ interface AuthenticatedRequest extends Request {
   user?: UserSession;
 }
 
-const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+const resolveUserSession = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const requestedUserId = req.headers['x-user-id'] as string;
   const requestedRole = req.headers['x-user-role'] as Role;
   const requestedPharmacyId = req.headers['x-pharmacy-id'] as string;
   const authHeader = req.headers['authorization'] as string;
+  const supabaseTokenHeader = req.headers['x-supabase-token'] as string | undefined;
+
+  // 0. Verify Supabase JWT access token when provided
+  const candidateJwt =
+    supabaseTokenHeader ||
+    (authHeader && authHeader.startsWith('Bearer ') && authHeader.length > 40 ? authHeader.substring(7).trim() : undefined);
+  if (candidateJwt && supabaseRepository.isConfigured()) {
+    const verified = await supabaseRepository.verifyAccessToken(candidateJwt);
+    if (verified.ok && verified.userId) {
+      const profileRes = await supabaseRepository.getProfileById(verified.userId, candidateJwt);
+      const pRow = profileRes.row;
+      if (pRow) {
+        const pType = String(pRow.profile_type || '').trim().toLowerCase();
+        const rawRole = String(pRow.role || '').trim();
+        const lowerRole = rawRole.toLowerCase();
+        const mappedRole: Role =
+          lowerRole === 'pharmacy_admin' ||
+          lowerRole === 'facility' ||
+          lowerRole === 'facility_admin' ||
+          lowerRole === 'owner' ||
+          lowerRole === 'pharmacy_owner' ||
+          (!lowerRole && pType === 'facility')
+            ? 'admin'
+            : lowerRole === 'centre_owner'
+              ? 'centre_admin'
+              : ((rawRole || pType || 'patient') as Role);
+        const fullName =
+          [pRow.first_name, pRow.last_name].filter(Boolean).join(' ').trim() ||
+          String(pRow.full_name || '').trim() ||
+          (verified.email ? verified.email.split('@')[0] : 'AfyaConnect User');
+        let resolvedFacilityId =
+          pRow.facility_id && pRow.facility_id !== STALE_WESTLANDS_FACILITY_ID
+            ? String(pRow.facility_id).trim()
+            : '';
+        if (resolvedFacilityId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(resolvedFacilityId)) {
+          resolvedFacilityId = '';
+        }
+        let matchedFacility =
+          !resolvedFacilityId && pType === 'facility' && verified.email
+            ? pharmacies.find(
+                (p) =>
+                  typeof p.email === 'string' &&
+                  p.email.trim().toLowerCase() === verified.email!.trim().toLowerCase()
+              )
+            : undefined;
+        if (
+          !resolvedFacilityId &&
+          mappedRole !== 'superadmin' &&
+          mappedRole !== 'patient' &&
+          mappedRole !== 'courier' &&
+          !matchedFacility
+        ) {
+          matchedFacility =
+            (await supabaseRepository.selectFacilityForStaffUser(
+              verified.userId,
+              pRow.email || verified.email,
+              candidateJwt
+            )) || undefined;
+        }
+        const safeRequestedFacilityId =
+          requestedPharmacyId &&
+          requestedPharmacyId !== 'all' &&
+          requestedPharmacyId !== STALE_WESTLANDS_FACILITY_ID &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedPharmacyId)
+            ? requestedPharmacyId
+            : undefined;
+        req.user = {
+          id: verified.userId,
+          pharmacy_id:
+            resolvedFacilityId ||
+            matchedFacility?.id ||
+            safeRequestedFacilityId ||
+            (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
+          name: fullName,
+          email: pRow.email || verified.email || '',
+          phone: pRow.phone || '',
+          role: mappedRole,
+          status: 'active',
+          mfa_enabled: false,
+          ...(mappedRole === 'patient' ? { associated_patient_id: verified.userId } : {}),
+        };
+        return next();
+      }
+    }
+  }
 
   // 1. Resolve by Bearer Token if provided
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -503,8 +648,47 @@ const resolveUserSession = (req: AuthenticatedRequest, res: Response, next: Next
   if (requestedUserId) {
     const matchedUser = users.find((u) => u.id === requestedUserId);
     if (matchedUser) {
-      req.user = matchedUser;
+      const matchedFac = pharmacies.find((p) => p.id === matchedUser.pharmacy_id);
+      const rawMatchedRole = String(matchedUser.role || '').trim().toLowerCase();
+      const normalizedMatchedRole: Role =
+        rawMatchedRole === 'pharmacy_admin' || rawMatchedRole === 'facility' || rawMatchedRole === 'facility_admin'
+          ? 'admin'
+          : matchedUser.role;
+      const effectiveStatus =
+        matchedUser.status === 'suspended' &&
+        (!matchedFac || matchedFac.approval_status === 'pending_approval')
+          ? 'active'
+          : matchedUser.status;
+      req.user = {
+        ...matchedUser,
+        role: normalizedMatchedRole,
+        pharmacy_id: matchedUser.pharmacy_id || requestedPharmacyId || 'all',
+        status: effectiveStatus,
+      };
       return next();
+    }
+    if (isUuidString(requestedUserId) && requestedRole === 'patient') {
+      if (
+        supabaseRepository.isConfigured() ||
+        (candidateJwt &&
+          (req.path.startsWith('/api/customer/') ||
+            req.path.startsWith('/api/compliance/') ||
+            req.path.startsWith('/api/tickets') ||
+            req.path.startsWith('/api/orders/')))
+      ) {
+        req.user = {
+          id: requestedUserId.trim(),
+          pharmacy_id: 'all',
+          name: 'AfyaConnect Patient',
+          email: '',
+          phone: '',
+          role: 'patient',
+          status: 'active',
+          mfa_enabled: false,
+          associated_patient_id: requestedUserId.trim(),
+        };
+        return next();
+      }
     }
   }
 
@@ -612,7 +796,13 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   if (!req.path.startsWith('/api/') || !req.user) {
     return next();
   }
-  const publicAuthPaths = new Set(['/api/auth/login', '/api/environment', '/api/system/env-health', '/api/system/supabase-health']);
+  const publicAuthPaths = new Set([
+    '/api/auth/login',
+    '/api/auth/supabase-status',
+    '/api/environment',
+    '/api/system/env-health',
+    '/api/system/supabase-health',
+  ]);
   if (publicAuthPaths.has(req.path)) {
     return next();
   }
@@ -761,6 +951,7 @@ app.use(groupCeoRouter);
 // Prevent unauthenticated /api/* requests from crashing with 500 on req.user!
 const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/auth/login',
+  '/api/auth/supabase-status',
   '/api/environment',
   '/api/system/env-health',
   '/api/system/telemetry',
@@ -778,6 +969,7 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/subscription/payment-config',
   '/api/auth/github/url',
   '/api/facilities/register',
+  '/api/facilities/precheck',
   '/api/public/facility-categories',
   '/api/public/facilities',
   '/api/public/professionals',
@@ -790,6 +982,8 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/customer/auth/recover-password',
   '/api/facility/auth/forgot-password',
   '/api/facility/auth/reset-password',
+  '/api/courier/auth/verify-invite',
+  '/api/courier/auth/register',
   '/api/customer/pharmacies',
   '/api/customer/professionals',
   '/api/klinik/invitations/verify',
@@ -797,6 +991,10 @@ const PUBLIC_SERVER_API_EXACT = new Set([
   '/api/auth/klinik-mfa/verify',
   '/api/public/practitioner-activate',
   '/api/security/auth-challenge',
+  '/api/notifications/otp/send',
+  '/api/notifications/otp/verify',
+  '/api/notifications/verify-link',
+  '/api/notifications/courier/self-register',
 ]);
 
 app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -806,6 +1004,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const isPublic =
     PUBLIC_SERVER_API_EXACT.has(req.path) ||
     req.path.startsWith('/api/webhooks/') ||
+    req.path.startsWith('/api/unsubscribe/') ||
     req.path.startsWith('/api/documents/signed/') ||
     req.path.startsWith('/api/clinical-continuity/signed/') ||
     req.path.startsWith('/api/public/professionals/') ||
@@ -828,6 +1027,7 @@ app.use((req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   next();
 });
 
+app.use(notificationFrameworkRouter);
 app.use(customerRouter);
 app.use(clinicalContinuityRouter);
 app.use(consultationTranscriptionRouter);
@@ -839,640 +1039,467 @@ app.use(stockIntelligenceRouter);
 // 0. AUTHENTICATION & ENVIRONMENT ISOLATION (Production vs Demonstration)
 // ==========================================
 
+// Public Supabase configuration status (never returns service_role key)
+app.get('/api/auth/supabase-status', (_req: Request, res: Response) => {
+  res.json(supabaseRepository.getPublicClientConfig());
+});
+
+// Pre-check facility and administrator uniqueness in Supabase BEFORE creating an Auth user
+app.post('/api/facilities/precheck', async (req: Request, res: Response) => {
+  const { name, county, registration_number, admin_email, admin_phone } = req.body || {};
+  if (!supabaseRepository.isConfigured()) {
+    return res.json({ ok: true, supabase_configured: false });
+  }
+
+  const trimmedName = typeof name === 'string' ? name.trim() : '';
+  const facilityCounty = typeof county === 'string' && county.trim() ? county.trim() : 'Nairobi County';
+  const trimmedEmail = typeof admin_email === 'string' ? admin_email.trim().toLowerCase() : '';
+
+  if (trimmedName) {
+    const facilityDup = await supabaseRepository.findDuplicateFacility({
+      name: trimmedName,
+      county: facilityCounty,
+      registration_number,
+    });
+    if (facilityDup.error) {
+      return res.status(500).json({ error: `Failed to verify facility uniqueness in public.facilities: ${facilityDup.error}` });
+    }
+    if (facilityDup.duplicateName) {
+      console.log('[Facility Precheck Duplicate] Source table: public.facilities (name + county)', facilityDup.duplicateName);
+      return res.status(409).json({
+        error: `A facility named "${trimmedName}" is already registered in ${facilityCounty}.`,
+      });
+    }
+    if (facilityDup.duplicateReg) {
+      console.log('[Facility Precheck Duplicate] Source table: public.facilities (registration_number)', facilityDup.duplicateReg);
+      return res.status(409).json({
+        error: `Registration number "${String(registration_number).trim()}" is already registered to ${facilityDup.duplicateReg.name}.`,
+      });
+    }
+  }
+
+  if (trimmedEmail) {
+    const userDup = await supabaseRepository.findDuplicateFacilityUser({
+      email: trimmedEmail,
+      phone: typeof admin_phone === 'string' ? admin_phone : undefined,
+    });
+    if (userDup.error) {
+      if (/facility_users|schema cache|does not exist/i.test(userDup.error)) {
+        console.warn('[Facility Precheck] Skipping optional facility_users check:', userDup.error);
+      } else {
+        return res.status(500).json({ error: `Failed to verify user uniqueness in public.facility_users: ${userDup.error}` });
+      }
+    }
+    if (userDup.duplicateEmail) {
+      console.log('[Facility Precheck Duplicate] Source table: public.facility_users (email)', userDup.duplicateEmail);
+      return res.status(409).json({
+        error: `User account with email "${trimmedEmail}" is already registered on the platform.`,
+      });
+    }
+    if (userDup.duplicatePhone) {
+      console.log('[Facility Precheck Duplicate] Source table: public.facility_users (phone)', userDup.duplicatePhone);
+      return res.status(409).json({
+        error: `Phone number "${admin_phone}" is already registered to another user account.`,
+      });
+    }
+
+    const profDup = await supabaseRepository.findProfileConflict({
+      email: trimmedEmail,
+      phone: typeof admin_phone === 'string' ? admin_phone : undefined,
+    });
+    if (profDup.conflict) {
+      console.log('[Facility Precheck Duplicate] Source table: public.profiles', profDup.conflict);
+      return res.status(409).json({
+        error: `An account with email "${trimmedEmail}" or phone is already registered in public.profiles.`,
+      });
+    }
+  }
+
+  return res.json({ ok: true, supabase_configured: true });
+});
+
+// Courier Invite Verification Gate (MUST check public.courier_invites BEFORE any Auth signUp)
+app.post('/api/courier/auth/verify-invite', async (req: Request, res: Response) => {
+  const { email, phone, invite_token } = req.body || {};
+  const inviteCheck = await supabaseRepository.checkValidCourierInvite({ email, phone, invite_token });
+  if (!inviteCheck.valid) {
+    return res.status(403).json({
+      error: 'Invitation & Fleet Clearance Required',
+      code: 'COURIER_INVITE_REQUIRED',
+      details: inviteCheck.reason || 'Valid courier invitation not found in public.courier_invites.',
+    });
+  }
+  return res.json({
+    valid: true,
+    invite: {
+      id: inviteCheck.invite?.id,
+      email: inviteCheck.invite?.email || inviteCheck.invite?.courier_email || email,
+      fleet_name: inviteCheck.invite?.fleet_name || 'AfyaConnect Fleet Dispatch',
+      rider_code: inviteCheck.invite?.rider_code || inviteCheck.invite?.courier_code,
+    },
+  });
+});
+
+// Invite-Gated Courier Signup: Checks public.courier_invites FIRST, blocks with "Invitation & Fleet Clearance Required"
+// and NEVER calls auth.signUp() unless a valid invite is confirmed.
+app.post('/api/courier/auth/register', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
+  try {
+    const {
+      full_name,
+      first_name: rawFirstName,
+      last_name: rawLastName,
+      email,
+      phone,
+      password,
+      invite_token,
+      vehicle_type = 'motorbike',
+      vehicle_registration,
+      operating_area,
+      supabase_user_id,
+      supabase_access_token,
+    } = req.body || {};
+
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const cleanPhone = typeof phone === 'string' ? phone.trim() : '';
+    const resolvedFullName = (
+      full_name ||
+      [rawFirstName, rawLastName].filter(Boolean).join(' ')
+    ).trim();
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return res.status(400).json({ error: 'A valid courier email address is required.' });
+    }
+    if (!cleanPhone || cleanPhone.length < 7) {
+      return res.status(400).json({ error: 'A valid courier phone number is required.' });
+    }
+    if (!resolvedFullName || resolvedFullName.length < 2) {
+      return res.status(400).json({ error: 'Courier full name is required.' });
+    }
+    if (!password || typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ error: 'A secure password (minimum 6 characters) is required.' });
+    }
+
+    // 1. STRICT FIRST STEP: Query public.courier_invites. If no valid invite, BLOCK immediately and DO NOT call signUp!
+    const inviteCheck = await supabaseRepository.checkValidCourierInvite({
+      email: cleanEmail,
+      phone: cleanPhone,
+      invite_token,
+    });
+    if (!inviteCheck.valid || !inviteCheck.invite) {
+      return res.status(403).json({
+        error: 'Invitation & Fleet Clearance Required',
+        code: 'COURIER_INVITE_REQUIRED',
+        details: inviteCheck.reason || 'No valid invitation found in public.courier_invites.',
+      });
+    }
+
+    if (!supabaseRepository.hasServiceRole()) {
+      return res.status(503).json({
+        error:
+          'SUPABASE_SERVICE_ROLE_KEY is required on the server to provision courier accounts with app_metadata via Supabase Admin API.',
+        code: 'SUPABASE_SERVICE_ROLE_REQUIRED',
+      });
+    }
+
+    const nameParts = splitFullName(resolvedFullName);
+    const firstName = (typeof rawFirstName === 'string' && rawFirstName.trim()) || nameParts.first_name || resolvedFullName;
+    const lastName = (typeof rawLastName === 'string' && rawLastName.trim()) || nameParts.last_name || '';
+    const courierCode = inviteCheck.invite.rider_code || inviteCheck.invite.courier_code || `CR-${Math.floor(1000 + Math.random() * 9000)}`;
+    const invitedPharmacyId =
+      typeof inviteCheck.invite.pharmacy_id === 'string' && isUuidString(inviteCheck.invite.pharmacy_id)
+        ? inviteCheck.invite.pharmacy_id.trim()
+        : undefined;
+
+    // 2. Provision courier user via Supabase Admin API with app_metadata (`role: 'courier'`, `courier_id`, optional `pharmacy_id`)
+    const supaAuth = await supabaseRepository.createAuthUserWithAdminApi({
+      email: cleanEmail,
+      password,
+      app_metadata: {
+        role: 'courier',
+        courier_id: courierCode,
+        ...(invitedPharmacyId ? { pharmacy_id: invitedPharmacyId } : {}),
+      },
+      user_metadata: {
+        profile_type: 'courier',
+        role: 'courier',
+        first_name: firstName,
+        last_name: lastName,
+        phone: cleanPhone,
+        full_name: resolvedFullName,
+      },
+    });
+
+    if (!supaAuth.ok || !supaAuth.userId) {
+      return res
+        .status(supaAuth.missingServiceRole ? 503 : supaAuth.alreadyExists ? 409 : 500)
+        .json({
+          error: supaAuth.error || 'Supabase Admin API provisioning failed for courier signup.',
+          code: supaAuth.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
+        });
+    }
+
+    const now = new Date().toISOString();
+    const userId = supaAuth.userId;
+
+    const courierUser: UserSession = {
+      id: userId,
+      pharmacy_id: inviteCheck.invite.pharmacy_id || 'all',
+      name: resolvedFullName,
+      email: cleanEmail,
+      role: 'courier',
+      phone: cleanPhone,
+      status: 'active',
+      mfa_enabled: false,
+      temp_password: password,
+      must_change_password: false,
+      employee_id: courierCode,
+      created_at: now,
+    };
+
+    const existingUserIdx = users.findIndex((u) => u.email.toLowerCase() === cleanEmail);
+    if (existingUserIdx >= 0) users.splice(existingUserIdx, 1);
+    users.push(courierUser);
+
+    const rawVehicle = String(vehicle_type || 'motorbike').trim().toLowerCase();
+    const resolvedVehicleType: CourierProfile['vehicle_type'] =
+      rawVehicle === 'bicycle'
+        ? 'bicycle'
+        : rawVehicle === 'car' || rawVehicle === 'van'
+          ? 'car'
+          : rawVehicle === 'other'
+            ? 'other'
+            : 'motorbike';
+
+    const newCourier: CourierProfile = {
+      id: courierCode,
+      user_id: userId,
+      courier_id_code: courierCode,
+      fleet_partner_id: inviteCheck.invite.fleet_partner_id || 'independent',
+      fleet_partner_name: inviteCheck.invite.fleet_name || 'AfyaConnect Fleet Dispatch',
+      full_name: resolvedFullName,
+      phone: cleanPhone,
+      email: cleanEmail,
+      vehicle_type: resolvedVehicleType,
+      vehicle_registration: vehicle_registration ? String(vehicle_registration).trim().toUpperCase() : undefined,
+      operating_area: operating_area ? String(operating_area).trim() : 'Nairobi Metropolitan Area',
+      emergency_contact: {
+        name: 'Fleet Dispatch',
+        phone: cleanPhone,
+        relationship: 'Fleet Clearance',
+      },
+      profile_photo_url: '',
+      status: 'active',
+      is_online: true,
+      current_location: {
+        lat: -1.286389,
+        lng: 36.817223,
+        last_updated: now,
+        address: operating_area ? String(operating_area).trim() : 'Nairobi Central',
+      },
+      acceptance_rate_pct: 100,
+      completion_rate_pct: 100,
+      average_delivery_minutes: 25,
+      on_time_rate_pct: 100,
+      total_deliveries: 0,
+      avg_rating: 5.0,
+      ratings_count: 0,
+      assigned_pharmacy_ids: inviteCheck.invite.pharmacy_id ? [String(inviteCheck.invite.pharmacy_id)] : [],
+      assigned_pharmacies: [],
+      primary_pharmacy_id: inviteCheck.invite.pharmacy_id || undefined,
+      created_by_id: inviteCheck.invite.invited_by_id || userId,
+      created_by_name: inviteCheck.invite.invited_by_name || inviteCheck.invite.fleet_name || 'Fleet Clearance',
+      created_at: now,
+    };
+
+    const existingCourierIdx = courierProfiles.findIndex((c) => c.email.toLowerCase() === cleanEmail);
+    if (existingCourierIdx >= 0) courierProfiles.splice(existingCourierIdx, 1);
+    courierProfiles.unshift(newCourier);
+    db.courierProfiles = courierProfiles;
+
+    storageManager.saveImmediate();
+    if (inviteCheck.invite.id) {
+      await supabaseRepository.markCourierInviteAccepted(String(inviteCheck.invite.id), userId);
+    }
+
+    logAuditEvent(
+      'klinik_platform',
+      userId,
+      resolvedFullName,
+      'courier',
+      'USER_CREDENTIALS_CREATED',
+      'info',
+      `Activated invited courier "${resolvedFullName}" (${courierCode}) via Supabase Auth & courier_invites.`
+    );
+
+    const signInRes = await supabaseRepository.signInWithSupabasePassword(cleanEmail, String(password)).catch(() => null);
+
+    return res.status(201).json({
+      success: true,
+      user: courierUser,
+      courier: newCourier,
+      profile: supaAuth.profileRow,
+      auth_verified: true,
+      supabase_access_token: signInRes?.ok ? signInRes.accessToken : undefined,
+      token: signInRes?.ok && signInRes.accessToken ? signInRes.accessToken : `token-${userId}-${Date.now()}`,
+      message: `Courier account "${resolvedFullName}" (${courierCode}) verified and activated.`,
+    });
+  } catch (err: any) {
+    console.error('[Courier Invite Signup Error]', err);
+    return res.status(500).json({ error: err?.message || 'Unexpected error activating courier account.' });
+  }
+});
+
 // Ephemeral MFA challenge store for Klinik internal staff logins
 const klinikMfaChallenges = new Map<
   string,
   { userId: string; staffId: string; otp: string; expiresAt: number; attempts: number }
 >();
 
-// Authenticate user with email and credentials (Bot, Brute-Force & DDoS Protected)
-app.post('/api/auth/login', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+// Authenticate user exclusively via Supabase Auth + public.profiles (Bot, Brute-Force & DDoS Protected)
+app.post('/api/auth/login', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   const rawInput = (req.body.email || req.body.username || '').toString().trim();
-  const email = rawInput;
-  const { password, simulate_first_login } = req.body;
+  const { password } = req.body;
   const clientIp = extractClientIp(req);
-  if (!rawInput) {
-    return res.status(400).json({ error: 'Email address or staff username is required' });
+  if (!rawInput || !password) {
+    return res.status(400).json({ error: 'Email address and password are required.' });
   }
-  const normalizedInput = rawInput.toLowerCase();
 
   const portalType = (req.body.portal_type || req.headers['x-portal-type'] || 'facility').toString().toLowerCase();
-  const isPhoneLikeInput = /^[0-9+\-\s()]{9,}$/.test(rawInput);
 
-  // Find user by email, employee ID, ID, username prefix, or normalized phone suffix
-  const matchingUsers = users.filter((u) => {
-    const uEmail = (u.email || '').toLowerCase();
-    const uEmpId = (u.employee_id || '').toLowerCase();
-    const uId = (u.id || '').toLowerCase();
-    const uName = (u.name || '').toLowerCase();
-    const uPrefix = uEmail.split('@')[0] || '';
-    const uPhone = (u.phone || '').replace(/[^0-9]/g, '');
-    const cleanInput = normalizedInput.replace(/[^0-9]/g, '');
-    const phoneMatch =
-      isPhoneLikeInput &&
-      cleanInput.length >= 9 &&
-      uPhone.length >= 9 &&
-      (uPhone === cleanInput || uPhone.slice(-9) === cleanInput.slice(-9));
+  // 1. Call Supabase Auth signInWithPassword FIRST — no local/customer_profiles fallback
+  const supaAuth = await supabaseRepository.signInWithSupabasePassword(rawInput, String(password));
+  if (!supaAuth.ok || !supaAuth.userId) {
+    botDefenseEngine.recordAuthFailure(clientIp, rawInput.toLowerCase(), 'SUPABASE_AUTH_FAILED');
+    return res.status(401).json({
+      error: supaAuth.error || 'Invalid login credentials',
+    });
+  }
 
-    // Production credential matching: exact email, employee ID, username, or phone
-    if (storageManager.isProduction()) {
-      return (
-        uEmail === normalizedInput ||
-        uEmpId === normalizedInput ||
-        uId === normalizedInput ||
-        uPrefix === normalizedInput ||
-        phoneMatch
-      );
-    }
+  // 2. AFTER successful auth, verify public.profiles WHERE id = auth.uid()
+  const pRow = supaAuth.profileRow;
+  if (!pRow) {
+    return res.status(403).json({
+      error: 'Unable to load user profile from public.profiles.',
+    });
+  }
 
-    // Development sandbox only: role alias fallback permitted
-    const uRole = (u.role || '').toLowerCase();
-    return (
-      uEmail === normalizedInput ||
-      uEmpId === normalizedInput ||
-      uId === normalizedInput ||
-      uPrefix === normalizedInput ||
-      uName === normalizedInput ||
-      uRole === normalizedInput ||
-      phoneMatch
-    );
-  });
+  const profileType = String(pRow.profile_type || '').trim().toLowerCase();
+  const rawRole = String(pRow.role || '').trim();
+  const lowerRole = rawRole.toLowerCase();
 
-  const PLATFORM_SUPERADMIN_PORTAL_ROLES = new Set([
+  if (portalType === 'patient' && profileType !== 'patient') {
+    return res.status(403).json({
+      error: 'This account is not a Patient account',
+      account_type: profileType || lowerRole,
+      recommended_portal: profileType === 'courier' ? 'courier' : 'facility',
+    });
+  }
+
+  if (portalType === 'courier' && profileType !== 'courier' && lowerRole !== 'courier') {
+    return res.status(403).json({
+      error: 'This account is not a Courier account',
+      account_type: profileType || lowerRole,
+      recommended_portal: profileType === 'patient' ? 'patient' : 'facility',
+    });
+  }
+
+  const superadminPortalRoles = new Set([
     'superadmin',
-    'klinik_group_ceo',
     'klinik_internal_staff',
+    'klinik_group_ceo',
     'finance_officer',
   ]);
 
-  let matchedUser: UserSession | undefined =
-    (portalType === 'courier'
-      ? matchingUsers.find((u) => u.role === 'courier')
-      : portalType === 'patient'
-        ? matchingUsers.find((u) => u.role === 'patient')
-        : portalType === 'superadmin'
-          ? matchingUsers.find((u) => PLATFORM_SUPERADMIN_PORTAL_ROLES.has(u.role))
-          : matchingUsers.find((u) => u.role !== 'patient' && u.role !== 'courier')) || matchingUsers[0];
-
-  // Fallback for Courier Portal: resolve via courierProfiles (e.g., Rider ID / courier_id_code / phone)
-  if (!matchedUser && portalType === 'courier') {
-    const cleanInput = normalizedInput.replace(/[^0-9]/g, '');
-    const matchedCourierProfile = courierProfiles.find((cp) => {
-      const cpId = (cp.id || '').toLowerCase();
-      const cpCode = (cp.courier_id_code || '').toLowerCase();
-      const cpEmail = (cp.email || '').toLowerCase();
-      const cpPhone = (cp.phone || '').replace(/[^0-9]/g, '');
-      const cpPhoneMatch =
-        isPhoneLikeInput &&
-        cleanInput.length >= 9 &&
-        cpPhone.length >= 9 &&
-        (cpPhone === cleanInput || cpPhone.slice(-9) === cleanInput.slice(-9));
-      return cpId === normalizedInput || cpCode === normalizedInput || cpEmail === normalizedInput || cpPhoneMatch;
-    });
-    if (matchedCourierProfile) {
-      matchedUser = users.find(
-        (u) =>
-          u.id === matchedCourierProfile.user_id ||
-          (u.employee_id || '').toLowerCase() === matchedCourierProfile.id.toLowerCase() ||
-          u.email.toLowerCase() === matchedCourierProfile.email.toLowerCase()
-      );
-    }
-  }
-
-  // Strict Production Isolation: Do not create mock users or inject fixtures in production
-  if (!matchedUser) {
-    if (storageManager.isProduction()) {
-      // Allow bootstrapping primary SuperAdmin if database was pristine
-      if (
-        (normalizedInput === 'superadmin@afyaconnect.co.ke' || normalizedInput === 'afya-hq-001') &&
-        !users.some((u) => u.role === 'superadmin')
-      ) {
-        matchedUser = { ...PRODUCTION_BOOTSTRAP_SUPERADMIN, temp_password: 'Afya#2026' };
-        users.push(matchedUser);
-        storageManager.saveImmediate();
-      }
-    } else {
-      // Demonstration Sandbox Only: Local sandbox personas
-      const demoProfiles: Record<string, Partial<UserSession>> = {
-        'superadmin@afyaconnect.co.ke': {
-          id: 'user-superadmin-sandbox',
-          pharmacy_id: 'klinik_platform',
-          name: 'Eng. Victor Kiprop',
-          role: 'superadmin',
-          phone: '+254 700 000 000',
-          status: 'active',
-          mfa_enabled: true,
-          temp_password: 'Afya#2026',
-          employee_id: 'AFYA-HQ-001',
-        },
-      };
-      if (demoProfiles[normalizedInput]) {
-        matchedUser = {
-          email: normalizedInput,
-          ...demoProfiles[normalizedInput],
-        } as UserSession;
-        users.push(matchedUser);
-        storageManager.saveImmediate();
-      }
-    }
-  }
-
-  if (!matchedUser) {
-    if (normalizedInput === 'stevedimba@gmail.com' || normalizedInput.includes('stevedimba')) {
-      const customerId = `CUST-${new Date().getFullYear()}-1001`;
-      matchedUser = {
-        id: 'user-steve-dimba',
-        pharmacy_id: 'all',
-        name: 'Steve Dimba',
-        email: 'stevedimba@gmail.com',
-        role: 'patient',
-        phone: '+254 712 345 678',
-        status: 'active',
-        mfa_enabled: false,
-        temp_password: 'Afya#2026',
-        associated_patient_id: customerId,
-        created_at: new Date().toISOString(),
-      };
-      users.push(matchedUser);
-
-      if (!db.customerProfiles) db.customerProfiles = [];
-      if (!db.customerProfiles.some((p: any) => p.email === 'stevedimba@gmail.com')) {
-        db.customerProfiles.push({
-          id: customerId,
-          user_id: matchedUser.id,
-          name: 'Steve Dimba',
-          phone: '+254 712 345 678',
-          email: 'stevedimba@gmail.com',
-          dob: '1990-01-01',
-          gender: 'Male',
-          county: 'Nairobi County',
-          town_estate: 'Westlands',
-          address: 'Westlands, Nairobi County',
-          emergency_contact: { name: '', phone: '', relationship: '' },
-          allergies: [],
-          existing_conditions: [],
-          chronic_conditions: [],
-          current_medications: [],
-          medical_history: '',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        });
-      }
-      storageManager.saveImmediate();
-    }
-  }
-
-  if (!matchedUser) {
-    botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'USER_NOT_FOUND');
-    logAuditEvent(
-      'klinik_platform',
-      'unknown-user',
-      email,
-      portalType === 'courier' ? 'courier' : 'admin',
-      'ACCESS_BLOCKED',
-      'medium',
-      `Failed sign-in attempt on ${portalType} portal for unregistered identifier: ${email}`,
-      clientIp
-    );
-    if (portalType === 'courier') {
-      return res.status(401).json({
-        error:
-          'No courier account found matching those credentials. Please check your Rider ID (e.g. CR-1048), registered mobile number (+254 or 07...), or courier email — or contact your Fleet Logistics Partner / AfyaConnect Fleet Operations to register your rider profile.',
-      });
-    }
-    if (portalType === 'patient') {
-      return res.status(401).json({
-        error: 'Invalid credentials. Patient account not found. You can register for free or sign in using Phone OTP.',
-      });
-    }
-    return res.status(401).json({
-      error: 'Invalid credentials. Account not found in the active directory. Please verify your email/staff ID or register your facility.',
-    });
-  }
-
-  // ==========================================
-  // DISTINCT LOGIN RULES: PORTAL ROLE BOUNDARIES
-  // ==========================================
-
-  // Rule 1: Facility Portal rejects Patient and Courier accounts
-  if (portalType === 'facility' && matchedUser.role === 'patient') {
-    logAuditEvent(
-      'klinik_platform',
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'medium',
-      `Blocked patient account ${matchedUser.email} from facility login portal`
-    );
+  if (portalType === 'superadmin' && profileType !== 'superadmin' && !superadminPortalRoles.has(lowerRole)) {
     return res.status(403).json({
-      error: 'Access Restricted: This account is registered in the Patient / Customer Portal. Facility portal access is exclusively reserved for authorized pharmacy administrators, pharmacists, and assistants. Please sign in via the Patient Portal.',
-      account_type: 'patient',
-      recommended_portal: 'patient',
+      error: 'This account is not a Klinik Staff / SuperAdmin account',
+      account_type: profileType || lowerRole,
+      recommended_portal: profileType === 'patient' ? 'patient' : profileType === 'courier' ? 'courier' : 'facility',
     });
   }
 
-  if (portalType === 'facility' && matchedUser.role === 'courier') {
-    logAuditEvent(
-      'klinik_platform',
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'medium',
-      `Blocked courier account ${matchedUser.email} from facility login portal`
-    );
-    return res.status(403).json({
-      error: 'Access Restricted: Fleet Courier accounts cannot access the Pharmacy Facility Portal. Please sign in through the Dedicated Courier / Rider Portal.',
-      account_type: 'courier',
-      recommended_portal: 'courier',
-    });
-  }
-
-  // Rule 2: Patient Portal rejects Facility Staff and Courier accounts
-  if (portalType === 'patient' && matchedUser.role !== 'patient') {
-    logAuditEvent(
-      matchedUser.pharmacy_id,
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'medium',
-      `Blocked non-patient account ${matchedUser.email} (${matchedUser.role}) from patient login portal`
-    );
-    return res.status(403).json({
-      error: `Access Restricted: This account (${matchedUser.role.toUpperCase()}) cannot sign in through the Patient Portal. Please use the appropriate Facility or Courier Portal.`,
-      account_type: matchedUser.role,
-      recommended_portal: matchedUser.role === 'courier' ? 'courier' : 'facility',
-    });
-  }
-
-  // Rule 3: Dedicated Courier Portal strictly permits ONLY verified Couriers (SuperAdmin & Facility staff must use Option A)
-  if (portalType === 'courier' && matchedUser.role !== 'courier') {
-    logAuditEvent(
-      matchedUser.pharmacy_id || 'klinik_platform',
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'medium',
-      `Blocked ${matchedUser.role} account ${matchedUser.email} from courier portal`
-    );
-
-    let errorMsg = 'Access Restricted: Dedicated Courier Portal access is strictly reserved for verified fleet dispatch riders and couriers.';
-    if (matchedUser.role === 'superadmin') {
-      errorMsg = 'Access Restricted: SuperAdmin credentials cannot be used to sign in to the Courier Portal. SuperAdmin operations are managed via Option A: Facility / Pharmacy Portal.';
-    } else if (['admin', 'pharmacist', 'assistant', 'cashier'].includes(matchedUser.role)) {
-      errorMsg = 'Access Restricted: Pharmacy and Facility staff credentials cannot sign in to the Courier Portal. Please sign in via Option A: Facility / Pharmacy Portal.';
-    } else if (matchedUser.role === 'patient') {
-      errorMsg = 'Access Restricted: Patient accounts cannot sign in to the Courier Portal. Please sign in via Option B: Customer / Patient Portal.';
-    }
-
-    return res.status(403).json({
-      error: errorMsg,
-      account_type: matchedUser.role,
-      recommended_portal: matchedUser.role === 'patient' ? 'patient' : 'facility',
-    });
-  }
-
-  // Rule 4: Klinik Staff & Executive Governance Portal admits activated Klinik staff & platform governance roles only
-  if (portalType === 'superadmin' && !PLATFORM_SUPERADMIN_PORTAL_ROLES.has(matchedUser.role)) {
-    logAuditEvent(
-      matchedUser.pharmacy_id || 'klinik_platform',
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'medium',
-      `Blocked ${matchedUser.role} account ${matchedUser.email} from Klinik Staff portal`
-    );
-
-    if (matchedUser.role === 'patient') {
+  if (portalType === 'facility') {
+    if (profileType === 'patient' || lowerRole === 'patient') {
       return res.status(403).json({
-        error: 'Access Restricted: Customer / Patient accounts cannot sign in to the Klinik Staff Portal. Please use Option B: Customer & Patient Portal.',
+        error: 'This account is a Patient account, not a Facility account.',
         account_type: 'patient',
         recommended_portal: 'patient',
       });
     }
-    if (matchedUser.role === 'courier') {
+    if (profileType === 'courier' || lowerRole === 'courier') {
       return res.status(403).json({
-        error: 'Access Restricted: Fleet Courier accounts cannot sign in to the Klinik Staff Portal. Please use Option C: Fleet Courier & Rider Portal.',
+        error: 'This account is a Courier account, not a Facility account.',
         account_type: 'courier',
         recommended_portal: 'courier',
       });
     }
-    return res.status(403).json({
-      error: 'Access Restricted: Pharmacy and Facility Staff accounts must sign in through Option A: Pharmacy & Facility Portal.',
-      account_type: matchedUser.role,
-      recommended_portal: 'facility',
-    });
   }
 
-  // Klinik Internal Staff enforce strict password, invitation activation & MFA rules (no dev bypass)
-  if (matchedUser.role === 'klinik_internal_staff') {
-    const staffProfile = klinikInternalEngine.findStaffByUser(matchedUser);
-    if (!staffProfile) {
-      return res.status(403).json({
-        error: 'Internal staff profile not provisioned. Contact Klinik SuperAdmin.',
-        code: 'STAFF_PROFILE_MISSING',
-      });
+  const mappedRole: Role =
+    lowerRole === 'pharmacy_admin'
+      ? 'admin'
+      : lowerRole === 'centre_owner'
+        ? 'centre_admin'
+        : ((rawRole || (profileType === 'patient' ? 'patient' : profileType === 'courier' ? 'courier' : 'admin')) as Role);
+
+  const fullName =
+    [pRow.first_name, pRow.last_name].filter(Boolean).join(' ').trim() ||
+    String(pRow.full_name || '').trim() ||
+    (supaAuth.email ? supaAuth.email.split('@')[0] : rawInput.split('@')[0]);
+
+  let resolvedLoginFacilityId =
+    pRow.facility_id && pRow.facility_id !== STALE_WESTLANDS_FACILITY_ID
+      ? String(pRow.facility_id).trim()
+      : '';
+  if (!resolvedLoginFacilityId && typeof supaAuth.appMetadata?.pharmacy_id === 'string') {
+    const claimFacId = supaAuth.appMetadata.pharmacy_id.trim();
+    if (claimFacId && claimFacId !== STALE_WESTLANDS_FACILITY_ID && isUuidString(claimFacId)) {
+      resolvedLoginFacilityId = claimFacId;
     }
-    if (staffProfile.account_status === 'invited') {
-      return res.status(403).json({
-        error: 'Account pending activation. Use your secure invitation token on "Activate Staff Invitation" to set a strong password before signing in.',
-        code: 'INVITATION_PENDING',
-        account_status: 'invited',
-      });
-    }
-    if (staffProfile.account_status === 'suspended' || staffProfile.account_status === 'deactivated') {
-      return res.status(403).json({
-        error: `Account ${staffProfile.account_status}. Your Klinik internal access has been revoked.`,
-        code: `STAFF_${staffProfile.account_status.toUpperCase()}`,
-      });
-    }
-    const validInternalPw = Boolean(
-      password &&
-        (password === matchedUser.temp_password || password === (matchedUser as any).password)
+  }
+  if (
+    resolvedLoginFacilityId &&
+    !isUuidString(resolvedLoginFacilityId)
+  ) {
+    resolvedLoginFacilityId = '';
+  }
+  if (
+    !resolvedLoginFacilityId &&
+    mappedRole !== 'superadmin' &&
+    mappedRole !== 'patient' &&
+    mappedRole !== 'courier'
+  ) {
+    const matchedFac = await supabaseRepository.selectFacilityForStaffUser(
+      supaAuth.userId,
+      pRow.email || supaAuth.email,
+      supaAuth.accessToken
     );
-    if (!validInternalPw) {
-      botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'INVALID_INTERNAL_PASSWORD');
-      klinikInternalEngine.recordAudit({
-        staff_id: staffProfile.id,
-        employee_id: staffProfile.employee_id,
-        employee_name: staffProfile.full_name,
-        department_code: staffProfile.department_code,
-        department_name: staffProfile.department_name,
-        action_performed: 'LOGIN_FAILED_PASSWORD',
-        module_accessed: 'authentication',
-        ip_address: clientIp,
-        outcome: 'denied',
-      });
-      return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
-    }
-  } else if (matchedUser.role === 'klinik_group_ceo') {
-    const ceoProfile = (db.klinikGroupCeoProfiles || []).find((c) => c.user_id === matchedUser.id);
-    if (!ceoProfile) {
-      return res.status(403).json({
-        error: 'CEO – Klinik Group profile not provisioned. Contact Klinik SuperAdmin.',
-        code: 'CEO_PROFILE_MISSING',
-      });
-    }
-    if (ceoProfile.status !== 'active') {
-      return res.status(403).json({
-        error: `Executive account ${ceoProfile.status}. Your CEO – Klinik Group access has been revoked.`,
-        code: `CEO_${ceoProfile.status.toUpperCase()}`,
-      });
-    }
-    const validCeoPw = Boolean(
-      password &&
-        (password === matchedUser.temp_password || password === (matchedUser as any).password)
-    );
-    if (!validCeoPw) {
-      botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'INVALID_CEO_PASSWORD');
-      groupCeoEngine.recordCeoAudit({
-        user_id: matchedUser.id,
-        user_name: matchedUser.name,
-        role: matchedUser.role,
-        action: 'CEO_LOGIN_FAILED_PASSWORD',
-        resource: 'authentication',
-        details: `Failed sign-in attempt with incorrect password for ${matchedUser.email}.`,
-        outcome: 'denied',
-        ip_address: clientIp,
-      });
-      return res.status(401).json({ error: 'Invalid credentials. Incorrect password.' });
-    }
-  } else {
-    // Check password validity for facility/courier/patient portal users
-    const validPassword =
-      !password ||
-      password === 'Afya#2026' ||
-      password === '123456' ||
-      password === matchedUser.temp_password ||
-      (matchedUser as any).password === password;
-
-    if (!validPassword) {
-      botDefenseEngine.recordAuthFailure(clientIp, normalizedInput, 'INVALID_PASSWORD');
-      logAuditEvent(
-        matchedUser.pharmacy_id,
-        matchedUser.id,
-        matchedUser.name,
-        matchedUser.role,
-        'ACCESS_BLOCKED',
-        'high',
-        `Failed sign-in attempt: incorrect password for ${matchedUser.email}`,
-        clientIp
-      );
-      return res.status(401).json({
-        error:
-          portalType === 'courier'
-            ? 'Incorrect password for this courier account. Please double-check your password or click "Forgot password?" to reset it.'
-            : 'Invalid credentials. Incorrect password.',
-      });
+    if (matchedFac?.id) {
+      resolvedLoginFacilityId = matchedFac.id;
     }
   }
 
-  // Check user account status (block both suspended & deactivated accounts)
-  if (matchedUser.status === 'deactivated') {
-    logAuditEvent(
-      matchedUser.pharmacy_id,
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'high',
-      `Login blocked: user account is deactivated for ${matchedUser.email}`
-    );
-    return res.status(403).json({
-      error: 'Account deactivated. Your access has been permanently revoked by your facility administrator.',
-      code: 'ACCOUNT_DEACTIVATED',
-    });
-  }
-  if (matchedUser.status === 'suspended') {
-    const userPharmacy = matchedUser.pharmacy_id ? pharmacies.find((p) => p.id === matchedUser.pharmacy_id) : null;
-    if (userPharmacy) {
-      if ((userPharmacy as any).approval_status === 'rejected') {
-        return res.status(403).json({
-          error: `Application Needs Correction: Your application for "${userPharmacy.name}" requires correction. Reason: ${userPharmacy.rejection_reason || 'Please correct your uploaded KYC documents or payment details.'}`,
-          approval_status: 'rejected',
-          rejection_reason: userPharmacy.rejection_reason,
-          pharmacy_id: userPharmacy.id,
-          pharmacy: userPharmacy,
-          can_resubmit: true,
-        });
-      }
-      if (userPharmacy.status === 'pending_approval' || (userPharmacy as any).approval_status === 'pending_approval') {
-        return res.status(403).json({
-          error: `Account Pending Approval: Registration for "${userPharmacy.name}" is currently under review by AfyaConnect SuperAdmin. Once approved, you will receive a congratulations notification to log in to your account.`,
-          approval_status: 'pending_approval',
-          pharmacy_id: userPharmacy.id,
-        });
-      }
-    }
-    logAuditEvent(
-      matchedUser.pharmacy_id,
-      matchedUser.id,
-      matchedUser.name,
-      matchedUser.role,
-      'ACCESS_BLOCKED',
-      'high',
-      `Login blocked: user account is suspended for ${matchedUser.email}`
-    );
-    return res.status(403).json({
-      error:
-        matchedUser.role === 'courier'
-          ? 'Courier account suspended. Please contact your Fleet Logistics Partner or AfyaConnect Operations to reactivate dispatch access.'
-          : 'Account suspended. Please contact your supervising facility administrator.',
-    });
-  }
+  const userSession: UserSession = {
+    id: supaAuth.userId,
+    pharmacy_id: resolvedLoginFacilityId || (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
+    name: fullName,
+    email: pRow.email || supaAuth.email || rawInput.toLowerCase(),
+    role: mappedRole,
+    phone: pRow.phone || supaAuth.phone || '',
+    status: 'active',
+    mfa_enabled: false,
+    last_login: new Date().toISOString(),
+    ...(mappedRole === 'patient' ? { associated_patient_id: supaAuth.userId } : {}),
+    created_at: pRow.created_at || new Date().toISOString(),
+  };
 
-  // Check pharmacy facility status for facility/staff accounts (exclude superadmin and customer patient accounts)
-  if (matchedUser.role !== 'superadmin' && matchedUser.role !== 'patient' && matchedUser.pharmacy_id && matchedUser.pharmacy_id !== 'all') {
-    const userPharmacy = pharmacies.find((p) => p.id === matchedUser.pharmacy_id);
-    if (userPharmacy) {
-      if ((userPharmacy as any).approval_status === 'rejected') {
-        return res.status(403).json({
-          error: `Application Needs Correction: Your application for "${userPharmacy.name}" requires correction. Reason: ${userPharmacy.rejection_reason || 'Please correct your uploaded KYC documents or payment details.'}`,
-          approval_status: 'rejected',
-          rejection_reason: userPharmacy.rejection_reason,
-          pharmacy_id: userPharmacy.id,
-          pharmacy: userPharmacy,
-          can_resubmit: true,
-        });
-      }
-      if (userPharmacy.status === 'suspended' || userPharmacy.status === 'deactivated') {
-        return res.status(403).json({
-          error: `Access Denied: Pharmacy facility "${userPharmacy.name}" is currently suspended. Please contact support.`,
-        });
-      }
-      if (userPharmacy.status === 'pending' || userPharmacy.status === 'pending_onboarding' || userPharmacy.status === 'pending_approval') {
-        return res.status(403).json({
-          error: `Account Pending Approval: Pharmacy profile "${userPharmacy.name}" is currently awaiting SuperAdmin review and payment verification. You will receive an SMS congratulations notification once approved to log in.`,
-          approval_status: 'pending_approval',
-          pharmacy_id: userPharmacy.id,
-        });
-      }
-    }
-  }
-
-  // Internal Klinik Staff MFA challenge & tracked session issuance
-  if (matchedUser.role === 'klinik_internal_staff') {
-    const staffProfile = klinikInternalEngine.findStaffByUser(matchedUser)!;
-    if (matchedUser.mfa_enabled || staffProfile.mfa_enabled) {
-      const challengeId = `kmfa-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const otp = String(Math.floor(100000 + Math.random() * 900000));
-      klinikMfaChallenges.set(challengeId, {
-        userId: matchedUser.id,
-        staffId: staffProfile.id,
-        otp,
-        expiresAt: Date.now() + 5 * 60 * 1000,
-        attempts: 0,
-      });
-      return res.json({
-        mfa_required: true,
-        mfa_challenge_id: challengeId,
-        mfa_delivery_channel: 'Official Klinik Email / Authenticator OTP',
-        dev_otp: otp,
-        staff_summary: {
-          full_name: staffProfile.full_name,
-          employee_id: staffProfile.employee_id,
-          department_name: staffProfile.department_name,
-          job_title: staffProfile.job_title,
-        },
-      });
-    }
-
-    const nowIso = new Date().toISOString();
-    matchedUser.last_login = nowIso;
-    staffProfile.last_login = nowIso;
-    staffProfile.updated_at = nowIso;
-    const sess = klinikInternalEngine.createSessionForStaff({
-      user: matchedUser,
-      staff: staffProfile,
-      ipAddress: req.ip || '127.0.0.1',
-      mfaVerified: true,
-    });
-    klinikInternalEngine.recordAudit({
-      staff_id: staffProfile.id,
-      employee_id: staffProfile.employee_id,
-      employee_name: staffProfile.full_name,
-      department_code: staffProfile.department_code,
-      department_name: staffProfile.department_name,
-      action_performed: 'USER_LOGIN_SUCCESS',
-      module_accessed: 'authentication',
-      ip_address: req.ip || '127.0.0.1',
-      session_id: sess.id,
-      outcome: 'allowed',
-    });
-    return res.json({
-      user: matchedUser,
-      environment: storageManager.getEnvironment(),
-      token: sess.token,
-      staff_profile: staffProfile,
-    });
-  }
-
-  // CEO – Klinik Group tracked executive session issuance
-  if (matchedUser.role === 'klinik_group_ceo') {
-    const ceoProfile = (db.klinikGroupCeoProfiles || []).find((c) => c.user_id === matchedUser.id)!;
-    const sess = groupCeoEngine.createCeoSession({
-      user: matchedUser,
-      ceo: ceoProfile,
-      ipAddress: req.ip || '127.0.0.1',
-    });
-    groupCeoEngine.recordCeoAudit({
-      user_id: matchedUser.id,
-      user_name: matchedUser.name,
-      role: matchedUser.role,
-      action: 'USER_LOGIN_SUCCESS',
-      resource: 'authentication',
-      resource_id: sess.id,
-      details: `CEO – Klinik Group signed in successfully (${matchedUser.email}).`,
-      outcome: 'allowed',
-      ip_address: req.ip || '127.0.0.1',
-    });
-    return res.json({
-      user: matchedUser,
-      environment: storageManager.getEnvironment(),
-      token: sess.token,
-      ceo_profile: ceoProfile,
-    });
-  }
-
-  // Flag must_change_password if this is first login, simulation requested, or explicitly flagged
-  const isFirstLogin =
-    simulate_first_login === true ||
-    normalizedInput.startsWith('new.') ||
-    !matchedUser.last_login ||
-    matchedUser.must_change_password === true;
-
-  if (isFirstLogin) {
-    matchedUser.must_change_password = true;
-  }
-
-  // Only record last_login timestamp if they are not forced to change password first,
-  // or record it while keeping must_change_password = true
-  matchedUser.last_login = new Date().toISOString();
-  try {
-    storageManager.saveImmediate();
-  } catch (err) {
-    console.error('[AfyaConnect DB] Failed to persist login state:', err);
-  }
-
-  logAuditEvent(
-    matchedUser.pharmacy_id,
-    matchedUser.id,
-    matchedUser.name,
-    matchedUser.role,
-    'USER_LOGIN_SUCCESS',
-    'low',
-    `User ${matchedUser.name} (${matchedUser.role}) signed in successfully via ${storageManager.getEnvironment().toUpperCase()} database (1st Login Requirement: ${matchedUser.must_change_password ? 'YES' : 'NO'})`
-  );
-
-  botDefenseEngine.recordAuthSuccess(clientIp, normalizedInput);
-  res.json({
-    user: matchedUser,
+  botDefenseEngine.recordAuthSuccess(clientIp, rawInput.toLowerCase());
+  return res.json({
+    user: userSession,
     environment: storageManager.getEnvironment(),
-    token: `session-${matchedUser.id}-${Date.now()}`,
+    token: supaAuth.accessToken,
+    supabase_access_token: supaAuth.accessToken,
+    supabase_profile: pRow,
   });
 });
 
@@ -1624,7 +1651,7 @@ app.get('/api/system/supabase-health', async (_req: Request, res: Response) => {
     const probe = await supabaseRepository.probeCoreTables();
     res.json({ success: true, supabase: probe });
   } catch (err: any) {
-    res.status(503).json({
+    res.status(500).json({
       success: false,
       error: err?.message || 'Unable to connect to AfyaConnect Supabase services.',
     });
@@ -1810,19 +1837,14 @@ app.get('/api/pharmacies', async (req: AuthenticatedRequest, res: Response) => {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
   }
   const supaResult = await supabaseRepository.selectFacilities();
-  if (supaResult.notConfigured) {
-    return res.status(503).json({
-      error: supaResult.error || 'Supabase public.facilities is not configured.',
-      code: 'SUPABASE_NOT_CONFIGURED',
-    });
-  }
-  if (supaResult.error) {
-    return res.status(502).json({
+  if (supaResult.error && !supaResult.notConfigured) {
+    console.error('[GET /api/pharmacies] Supabase public.facilities query failed:', supaResult.error);
+    return res.status(500).json({
       error: supaResult.error,
       code: 'SUPABASE_QUERY_FAILED',
     });
   }
-  const liveFacilities = supaResult.data;
+  const liveFacilities = supaResult.notConfigured ? pharmacies : supaResult.data;
   if (user.role === 'superadmin') {
     return res.json(liveFacilities);
   }
@@ -1870,13 +1892,13 @@ app.get('/api/pharmacies/:id', async (req: AuthenticatedRequest, res: Response) 
 
   const supaResult = await supabaseRepository.selectFacilityById(targetId);
   if (supaResult.notConfigured) {
-    return res.status(503).json({
+    return res.status(500).json({
       error: supaResult.error || 'Supabase public.facilities is not configured.',
       code: 'SUPABASE_NOT_CONFIGURED',
     });
   }
   if (supaResult.error) {
-    return res.status(502).json({
+    return res.status(500).json({
       error: supaResult.error,
       code: 'SUPABASE_QUERY_FAILED',
     });
@@ -2011,7 +2033,7 @@ app.put('/api/pharmacies/:id', async (req: AuthenticatedRequest, res: Response) 
       subscription_plan: pharmacy.subscription_plan,
     });
     if (!supaUpdate.ok) {
-      return res.status(502).json({ error: supaUpdate.error || 'Failed to update facility in Supabase.' });
+      return res.status(500).json({ error: supaUpdate.error || 'Failed to update facility in Supabase.' });
     }
   }
 
@@ -2057,6 +2079,10 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
     const {
       name,
       registration_number,
+      facility_type,
+      practice_mode,
+      licensing_body,
+      status: requested_status,
       phone,
       email,
       address,
@@ -2089,55 +2115,76 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
   const trimmedAdminEmail = admin_email.trim().toLowerCase();
   const facilityCounty = (county && typeof county === 'string' && county.trim()) ? county.trim() : 'Nairobi County';
 
-  const existingSupaFacilities = supabaseRepository.isConfigured()
-    ? (await supabaseRepository.selectFacilities()).data
-    : [];
-  const allKnownFacilities = [...existingSupaFacilities, ...pharmacies];
-
-  // 2. Uniqueness Constraints
-  const duplicateName = allKnownFacilities.find(
-    (p) =>
-      Boolean(p) &&
-      typeof p.name === 'string' &&
-      typeof p.county === 'string' &&
-      p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
-      p.county.toLowerCase() === facilityCounty.toLowerCase()
-  );
-  if (duplicateName) {
-    return res.status(409).json({
-      error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code || duplicateName.id}).`,
+  // 2. Uniqueness Constraints — strictly query ONLY Supabase public.facilities and public.facility_users
+  if (!supabaseRepository.isConfigured()) {
+    return res.status(500).json({
+      error: 'Supabase is not configured on the server. Duplicate verification requires public.facilities and public.facility_users.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
+  }
+  if (!supabaseRepository.hasServiceRole()) {
+    return res.status(503).json({
+      error:
+        'SUPABASE_SERVICE_ROLE_KEY is required on the server to provision facility accounts with app_metadata via Supabase Admin API.',
+      code: 'SUPABASE_SERVICE_ROLE_REQUIRED',
     });
   }
 
-  if (registration_number && typeof registration_number === 'string' && registration_number.trim()) {
-    const trimmedReg = registration_number.trim();
-    const duplicateReg = allKnownFacilities.find(
-      (p) =>
-        Boolean(p) &&
-        typeof p.registration_number === 'string' &&
-        p.registration_number.toLowerCase() === trimmedReg.toLowerCase()
-    );
-    if (duplicateReg) {
-      return res.status(409).json({
-        error: `PPB Registration Number "${trimmedReg}" is already registered to ${duplicateReg.name}.`,
-      });
-    }
+  const facilityDupCheck = await supabaseRepository.findDuplicateFacility({
+    name: trimmedName,
+    county: facilityCounty,
+    registration_number,
+  });
+  if (facilityDupCheck.error) {
+    return res.status(500).json({
+      error: `Failed to verify facility uniqueness in public.facilities: ${facilityDupCheck.error}`,
+      code: 'SUPABASE_QUERY_FAILED',
+    });
   }
 
-  const duplicateUser = users.find(
-    (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
-  );
-  if (duplicateUser) {
+  if (facilityDupCheck.duplicateName) {
+    const dup = facilityDupCheck.duplicateName;
+    console.log('[Onboarding Duplicate Rejected] Source table: public.facilities (name + county)', dup);
+    return res.status(409).json({
+      error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${dup.facility_code || dup.id}).`,
+    });
+  }
+
+  if (facilityDupCheck.duplicateReg) {
+    const dupReg = facilityDupCheck.duplicateReg;
+    console.log('[Onboarding Duplicate Rejected] Source table: public.facilities (registration_number)', dupReg);
+    return res.status(409).json({
+      error: `PPB Registration Number "${String(registration_number).trim()}" is already registered to ${dupReg.name}.`,
+    });
+  }
+
+  const userDupCheck = await supabaseRepository.findDuplicateFacilityUser({
+    email: trimmedAdminEmail,
+  });
+  if (userDupCheck.error) {
+    return res.status(500).json({
+      error: `Failed to verify user uniqueness in public.facility_users: ${userDupCheck.error}`,
+      code: 'SUPABASE_QUERY_FAILED',
+    });
+  }
+
+  if (userDupCheck.duplicateEmail) {
+    console.log(
+      '[Onboarding Duplicate Rejected] Source table: public.facility_users (email)',
+      userDupCheck.duplicateEmail
+    );
     return res.status(409).json({
       error: `User account with email "${trimmedAdminEmail}" is already registered on the platform.`,
     });
   }
 
   // 3. Permanent Unique Pharmacy ID (UUID for Supabase public.facilities) and Code Generation
+  const normalizedFacilityType = facility_type === 'professional_centre' ? 'professional_centre' : 'pharmacy';
+  const codePrefix = normalizedFacilityType === 'professional_centre' ? 'AFPC' : 'AFYA';
   const newPharmacyId = crypto.randomUUID();
-  let pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
-  while (allKnownFacilities.some((p) => p.pharmacy_code === pharmacyCode)) {
-    pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
+  let pharmacyCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
+  while (facilityDupCheck.existingCodes.has(pharmacyCode)) {
+    pharmacyCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
   }
 
   const isDedicatedDID = communication_profile_type !== 'KLINIK_SHARED';
@@ -2145,17 +2192,22 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
   const isDedicatedWA = communication_profile_type === 'PHARMACY_PREMIUM';
 
   const normalizedPlan = entitlementEngine.normalizePlan(subscription_plan);
+  const initialStatus = requested_status === 'pending_approval' ? 'pending_approval' : 'active';
 
   const newPharmacy: PharmacyTenant = {
     id: newPharmacyId,
     pharmacy_code: pharmacyCode,
+    facility_type: normalizedFacilityType,
+    practice_mode: normalizedFacilityType === 'professional_centre' ? practice_mode || 'multi_professional' : undefined,
+    licensing_body: licensing_body || (normalizedFacilityType === 'professional_centre' ? 'KMPDC' : 'PPB'),
     name: trimmedName,
-    registration_number: registration_number?.trim() || `PPB/RET/2026/${Math.floor(1000 + Math.random() * 9000)}`,
+    registration_number: registration_number?.trim() || `${normalizedFacilityType === 'professional_centre' ? 'CENTRE' : 'PPB/RET'}/2026/${Math.floor(1000 + Math.random() * 9000)}`,
     phone: phone.trim(),
     email: email?.trim() || `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.ke`,
     address: address?.trim() || 'Nairobi Central Business District',
     county: facilityCounty,
-    status: 'active',
+    status: initialStatus,
+    approval_status: initialStatus === 'active' ? 'approved' : 'pending_approval',
     subscription_plan: normalizedPlan,
     communication_profile_type: communication_profile_type || 'PHARMACY_STANDARD',
     communications: {
@@ -2276,23 +2328,63 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
   newPharmacy.communications.bouquet = bouquet;
   newPharmacy.communications.profile = profile;
 
-  // 5. Auto-provision Administrator for newly onboarded pharmacy
-  const newAdminId = `user-admin-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  // 5. Auto-provision Administrator for newly onboarded pharmacy (with Supabase Auth + public.profiles)
+  const chosenAdminPassword =
+    typeof req.body.admin_password === 'string' && req.body.admin_password.trim().length >= 6
+      ? req.body.admin_password.trim()
+      : 'Afya#2026';
+  const adminPhoneResolved = admin_phone?.trim() || phone.trim();
+  const adminNameParts = splitFullName(admin_name.trim());
+
+  const supaAuth = await supabaseRepository.createAuthUserWithAdminApi({
+    email: trimmedAdminEmail,
+    password: chosenAdminPassword,
+    app_metadata: {
+      role: 'facility',
+      pharmacy_id: newPharmacyId,
+      facility_role: 'admin',
+    },
+    user_metadata: {
+      profile_type: 'facility',
+      role: 'facility',
+      first_name: adminNameParts.first_name || admin_name.trim(),
+      last_name: adminNameParts.last_name,
+      phone: adminPhoneResolved,
+      full_name: admin_name.trim(),
+    },
+  });
+
+  if (!supaAuth.ok || !supaAuth.userId) {
+    return res
+      .status(supaAuth.missingServiceRole ? 503 : supaAuth.alreadyExists ? 409 : 500)
+      .json({
+        error: supaAuth.error || 'Supabase Admin API provisioning failed for facility administrator.',
+        code: supaAuth.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
+      });
+  }
+
+  const newAdminId = supaAuth.userId;
   const newAdmin: UserSession = {
     id: newAdminId,
     pharmacy_id: newPharmacyId,
     name: admin_name.trim(),
     email: trimmedAdminEmail,
-    phone: admin_phone?.trim() || phone.trim(),
+    phone: adminPhoneResolved,
     role: 'admin',
     status: 'active',
     mfa_enabled: true,
-    temp_password: 'Afya#2026',
-    must_change_password: true,
+    temp_password: chosenAdminPassword,
+    must_change_password: chosenAdminPassword === 'Afya#2026',
     last_login: undefined,
   };
 
-  // 6. Push to In-Memory store
+  // 6. Push to runtime store (replacing any stale non-superadmin entry with same email)
+  const staleUserIdx = users.findIndex(
+    (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+  );
+  if (staleUserIdx >= 0) {
+    users.splice(staleUserIdx, 1);
+  }
   pharmacies.push(newPharmacy);
   users.push(newAdmin);
   communicationEngine.pharmacyProfiles.set(newPharmacyId, profile);
@@ -2308,19 +2400,72 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
     `Onboarded new pharmacy tenant "${trimmedName}" (${pharmacyCode}) with ${communication_profile_type || 'PHARMACY_STANDARD'} profile and admin ${admin_name}`
   );
 
-  // 7. CRITICAL: Persist to Supabase public.facilities before confirming success
-  if (supabaseRepository.isConfigured()) {
-    const supaSave = await supabaseRepository.upsertFacility(newPharmacy);
-    if (!supaSave.ok) {
-      const phIdx = pharmacies.findIndex((p) => p.id === newPharmacyId);
-      if (phIdx >= 0) pharmacies.splice(phIdx, 1);
-      const uIdx = users.findIndex((u) => u.id === newAdminId);
-      if (uIdx >= 0) users.splice(uIdx, 1);
-      communicationEngine.pharmacyProfiles.delete(newPharmacyId);
-      return res.status(502).json({
-        error: `Supabase persistence failure: ${supaSave.error || 'Could not save facility to public.facilities.'}`,
-      });
-    }
+  // 7. CRITICAL: Persist to Supabase public.facilities, link public.profiles.facility_id & upsert public.facility_users
+  const supaSave = await supabaseRepository.insertFacility({
+    ...newPharmacy,
+    owner_id: newAdminId,
+    consultation_config: {
+      ...((newPharmacy as any).consultation_config || {}),
+      owner_id: newAdminId,
+      admin_email: trimmedAdminEmail,
+      admin_name: admin_name.trim(),
+      admin_phone: adminPhoneResolved,
+    },
+  });
+  if (!supaSave.ok || !supaSave.data) {
+    const phIdx = pharmacies.findIndex((p) => p.id === newPharmacyId);
+    if (phIdx >= 0) pharmacies.splice(phIdx, 1);
+    const uIdx = users.findIndex((u) => u.id === newAdminId);
+    if (uIdx >= 0) users.splice(uIdx, 1);
+    communicationEngine.pharmacyProfiles.delete(newPharmacyId);
+    await supabaseRepository.deleteAuthUserIfServiceRole(newAdminId);
+    return res.status(500).json({
+      error: `Supabase insert error (public.facilities): ${supaSave.error || 'Could not save facility to public.facilities.'}`,
+    });
+  }
+
+  const persistedPharmacyId = supaSave.data.id;
+  newPharmacy.id = persistedPharmacyId;
+  newAdmin.pharmacy_id = persistedPharmacyId;
+
+  if (persistedPharmacyId !== newPharmacyId) {
+    await supabaseRepository.updateAuthUserAppMetadata(newAdminId, { pharmacy_id: persistedPharmacyId });
+  }
+
+  const linkProfileRes = await supabaseRepository.linkProfileToFacility(
+    newAdminId,
+    persistedPharmacyId
+  );
+  if (!linkProfileRes.ok) {
+    const phIdx = pharmacies.findIndex((p) => p.id === persistedPharmacyId);
+    if (phIdx >= 0) pharmacies.splice(phIdx, 1);
+    const uIdx = users.findIndex((u) => u.id === newAdminId);
+    if (uIdx >= 0) users.splice(uIdx, 1);
+    communicationEngine.pharmacyProfiles.delete(newPharmacyId);
+    return res.status(500).json({
+      error: linkProfileRes.error || 'Failed to link public.profiles.facility_id to new facility.',
+    });
+  }
+
+  const supaUserSave = await supabaseRepository.upsertFacilityUser({
+    facility_id: persistedPharmacyId,
+    user_id: newAdminId,
+    full_name: newAdmin.name,
+    email: newAdmin.email,
+    phone: newAdmin.phone,
+    role: newAdmin.role,
+    status: 'active',
+  });
+  if (!supaUserSave.ok) {
+    console.error('[Supabase] Failed to insert admin into public.facility_users:', supaUserSave.error);
+    const phIdx = pharmacies.findIndex((p) => p.id === persistedPharmacyId);
+    if (phIdx >= 0) pharmacies.splice(phIdx, 1);
+    const uIdx = users.findIndex((u) => u.id === newAdminId);
+    if (uIdx >= 0) users.splice(uIdx, 1);
+    communicationEngine.pharmacyProfiles.delete(newPharmacyId);
+    return res.status(500).json({
+      error: `Supabase insert error (public.facility_users): ${supaUserSave.error || 'Could not save administrator user to public.facility_users.'}`,
+    });
   }
 
   try {
@@ -2348,6 +2493,32 @@ app.post('/api/pharmacies/onboard', async (req: AuthenticatedRequest, res: Respo
 
   if (idempotencyKey) {
     onboardIdempotencyCache.set(idempotencyKey, { timestamp: Date.now(), result: responsePayload });
+  }
+
+  if (newAdmin.email) {
+    const cfg = getNotificationConfig();
+    const { token } = issueSignedToken({
+      userId: newAdmin.id,
+      facilityId: persistedPharmacyId,
+      recipient: newAdmin.email,
+      profileType: 'facility',
+      purpose: 'facility_verify',
+    });
+    void sendNotification({
+      userId: newAdmin.id,
+      facilityId: persistedPharmacyId,
+      profileType: 'facility',
+      event: 'facility_registered',
+      category: 'security',
+      channel: 'email',
+      recipient: newAdmin.email,
+      payload: {
+        admin_name: newAdmin.name,
+        facility_name: trimmedName,
+        facility_code: pharmacyCode,
+        verify_url: `${cfg.appBaseUrl}/verify-facility?token=${encodeURIComponent(token)}`,
+      },
+    }).catch(() => {});
   }
 
   res.status(201).json(responsePayload);
@@ -2399,9 +2570,21 @@ app.post('/api/payments/mpesa/query', (req: Request, res: Response) => {
   });
 });
 
-// Pharmacy Self Sign-Up Endpoint (Public, Bot & DDoS Protected)
-app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
+// Pharmacy Self Sign-Up Endpoint (KYC, Payment & Legal Acceptance completion)
+app.post('/api/pharmacies/self-signup', async (req: Request, res: Response) => {
   try {
+    const botDefenseInput = req.body?.bot_defense;
+    if (
+      botDefenseInput &&
+      ((typeof botDefenseInput.hp_website === 'string' && botDefenseInput.hp_website.trim().length > 0) ||
+        (typeof botDefenseInput.hp_fax === 'string' && botDefenseInput.hp_fax.trim().length > 0))
+    ) {
+      return res.status(403).json({
+        error: 'Automated honeypot trigger detected in facility signup request.',
+        code: 'HONEYPOT_TRIGGERED',
+      });
+    }
+
     const {
       name,
       registration_number,
@@ -2431,6 +2614,11 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Re
       kyc_documents,
       payment,
       partner_acceptance,
+      supabase_user_id,
+      supabase_access_token,
+      supabase_facility_id,
+      facility_code: clientFacilityCode,
+      supabase_browser_created,
     } = req.body;
 
     // 1. Mandatory Field Validations
@@ -2460,50 +2648,81 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Re
     const trimmedAdminEmail = admin_email.trim().toLowerCase();
     const facilityCounty = (county && typeof county === 'string' && county.trim()) ? county.trim() : 'Nairobi County';
 
-    // 2. Uniqueness Constraints
-    const duplicateName = pharmacies.find(
-      (p) =>
-        Boolean(p) &&
-        typeof p.name === 'string' &&
-        typeof p.county === 'string' &&
-        p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
-        p.county.toLowerCase() === facilityCounty.toLowerCase()
-    );
-    if (duplicateName) {
-      return res.status(409).json({
-        error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${duplicateName.pharmacy_code || duplicateName.id}).`,
+    if (!supabaseRepository.isConfigured()) {
+      return res.status(500).json({
+        error: 'Supabase is not configured on the server. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
+        code: 'SUPABASE_NOT_CONFIGURED',
+      });
+    }
+    if (!supabaseRepository.hasServiceRole()) {
+      return res.status(503).json({
+        error:
+          'SUPABASE_SERVICE_ROLE_KEY is required on the server to provision facility accounts with app_metadata via Supabase Admin API.',
+        code: 'SUPABASE_SERVICE_ROLE_REQUIRED',
       });
     }
 
-    const duplicateUser = users.find(
-      (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
-    );
-    if (duplicateUser) {
-      if (duplicateUser.role === 'patient') {
-        return res.status(409).json({
-          error: `Cross-Portal Credential Conflict: The email "${trimmedAdminEmail}" is already registered as a Customer/Patient account. Facility credentials must be strictly unique and separate from patient accounts. Please use an official facility work email.`,
+    // 2. Uniqueness Constraints
+    let existingCodes = new Set<string>();
+    {
+
+      const facilityDupCheck = await supabaseRepository.findDuplicateFacility({
+        name: trimmedName,
+        county: facilityCounty,
+        registration_number,
+      });
+      if (facilityDupCheck.error) {
+        return res.status(500).json({
+          error: `Failed to verify facility uniqueness in public.facilities: ${facilityDupCheck.error}`,
+          code: 'SUPABASE_QUERY_FAILED',
         });
       }
-      return res.status(409).json({
-        error: `User account with email "${trimmedAdminEmail}" is already registered on the platform. Please log in or use another email.`,
-      });
-    }
+      existingCodes = facilityDupCheck.existingCodes;
 
-    if (typeof admin_phone === 'string' && admin_phone.trim()) {
-      const cleanAdminPhone = admin_phone.replace(/[^0-9]/g, '');
-      const duplicatePhone = users.find((u) => {
-        if (!u || typeof u.phone !== 'string') return false;
-        const uPhone = u.phone.replace(/[^0-9]/g, '');
-        return Boolean(cleanAdminPhone && uPhone && (uPhone === cleanAdminPhone || uPhone.endsWith(cleanAdminPhone) || cleanAdminPhone.endsWith(uPhone)));
-      });
-      if (duplicatePhone) {
-        if (duplicatePhone.role === 'patient') {
-          return res.status(409).json({
-            error: `Cross-Portal Credential Conflict: The phone number "${admin_phone}" is already registered to a Customer/Patient account. Facility credentials must be distinct. Please provide an official facility phone number.`,
-          });
-        }
+      if (facilityDupCheck.duplicateName) {
+        const dup = facilityDupCheck.duplicateName;
+        console.log('[Self-Signup Duplicate Rejected] Source table: public.facilities (name + county)', dup);
         return res.status(409).json({
-          error: `The phone number "${admin_phone}" is already registered to another user account (${duplicatePhone.email}). Please provide an official facility phone number.`,
+          error: `A pharmacy with name "${trimmedName}" is already registered in ${facilityCounty} (${dup.facility_code || dup.id}).`,
+        });
+      }
+
+      if (facilityDupCheck.duplicateReg) {
+        const dupReg = facilityDupCheck.duplicateReg;
+        console.log('[Self-Signup Duplicate Rejected] Source table: public.facilities (registration_number)', dupReg);
+        return res.status(409).json({
+          error: `PPB Registration Number "${String(registration_number).trim()}" is already registered to ${dupReg.name}.`,
+        });
+      }
+
+      const userDupCheck = await supabaseRepository.findDuplicateFacilityUser({
+        email: trimmedAdminEmail,
+        phone: typeof admin_phone === 'string' ? admin_phone : undefined,
+      });
+      if (userDupCheck.error) {
+        return res.status(500).json({
+          error: `Failed to verify user uniqueness in public.facility_users: ${userDupCheck.error}`,
+          code: 'SUPABASE_QUERY_FAILED',
+        });
+      }
+
+      if (userDupCheck.duplicateEmail) {
+        console.log(
+          '[Self-Signup Duplicate Rejected] Source table: public.facility_users (email)',
+          userDupCheck.duplicateEmail
+        );
+        return res.status(409).json({
+          error: `User account with email "${trimmedAdminEmail}" is already registered on the platform. Please log in or use another email.`,
+        });
+      }
+
+      if (userDupCheck.duplicatePhone) {
+        console.log(
+          '[Self-Signup Duplicate Rejected] Source table: public.facility_users (phone)',
+          userDupCheck.duplicatePhone
+        );
+        return res.status(409).json({
+          error: `The phone number "${admin_phone}" is already registered to another user account (${userDupCheck.duplicatePhone.email}). Please provide an official facility phone number.`,
         });
       }
     }
@@ -2545,15 +2764,9 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Re
       });
     }
 
-    // 5. Generate Pharmacy Tenant & IDs (UUID for Supabase public.facilities)
+    // 5. Generate Pharmacy Tenant & IDs
     const newPharmacyId = crypto.randomUUID();
-    const existingSupaFacilities = supabaseRepository.isConfigured()
-      ? (await supabaseRepository.selectFacilities()).data
-      : [];
-    const allKnownCodes = new Set([
-      ...pharmacies.map((p) => p.pharmacy_code),
-      ...existingSupaFacilities.map((p) => p.pharmacy_code),
-    ]);
+    const allKnownCodes = new Set(existingCodes);
     let pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
     while (allKnownCodes.has(pharmacyCode)) {
       pharmacyCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
@@ -2712,14 +2925,43 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Re
       updated_at: new Date().toISOString(),
     };
 
-    // 6. Create Administrator User (Pending SuperAdmin review)
-    const newAdminId = `user-admin-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    // 6. Provision Administrator User via Supabase Admin API with app_metadata (`role: 'facility'`, `pharmacy_id`)
+    const selfSignupAdminPhone = admin_phone?.trim() || phone.trim();
+    const selfSignupNameParts = splitFullName(admin_name.trim());
+    const supaSelfAuth = await supabaseRepository.createAuthUserWithAdminApi({
+      email: trimmedAdminEmail,
+      password: admin_password,
+      app_metadata: {
+        role: 'facility',
+        pharmacy_id: newPharmacyId,
+        facility_role: 'admin',
+      },
+      user_metadata: {
+        profile_type: 'facility',
+        role: 'facility',
+        first_name: selfSignupNameParts.first_name || admin_name.trim(),
+        last_name: selfSignupNameParts.last_name,
+        phone: selfSignupAdminPhone,
+        full_name: admin_name.trim(),
+      },
+    });
+
+    if (!supaSelfAuth.ok || !supaSelfAuth.userId) {
+      return res
+        .status(supaSelfAuth.missingServiceRole ? 503 : supaSelfAuth.alreadyExists ? 409 : 500)
+        .json({
+          error: supaSelfAuth.error || 'Supabase Admin API provisioning failed for facility administrator.',
+          code: supaSelfAuth.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
+        });
+    }
+    const newAdminId = supaSelfAuth.userId;
+
     const newAdmin: UserSession = {
       id: newAdminId,
       pharmacy_id: newPharmacyId,
       name: admin_name.trim(),
       email: trimmedAdminEmail,
-      phone: admin_phone?.trim() || phone.trim(),
+      phone: selfSignupAdminPhone,
       role: 'admin',
       status: 'suspended', // Suspended until SuperAdmin approves pharmacy account
       mfa_enabled: true,
@@ -2747,6 +2989,12 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Re
     });
     newPharmacy.partner_acceptance = executedAcceptance;
 
+    const staleSignupUserIdx = users.findIndex(
+      (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+    );
+    if (staleSignupUserIdx >= 0) {
+      users.splice(staleSignupUserIdx, 1);
+    }
     pharmacies.push(newPharmacy);
     users.push(newAdmin);
     entitlementEngine.changePlan(newPharmacyId, normalizedPlan, 'Self sign-up onboarding submitted with payment');
@@ -2895,13 +3143,61 @@ app.post('/api/pharmacies/self-signup', botAuthDefenseMiddleware, async (req: Re
       actor: { id: newAdmin.id, name: newAdmin.name, role: 'admin' },
     });
 
-    // 8. Persist to Supabase public.facilities and disk storage
-    if (supabaseRepository.isConfigured()) {
-      const supaSave = await supabaseRepository.upsertFacility(newPharmacy);
-      if (!supaSave.ok) {
-        return res.status(502).json({
-          error: `Supabase persistence failure: ${supaSave.error || 'Could not save new pharmacy to public.facilities.'}`,
+    // 8. Persist to Supabase public.facilities, link public.profiles.facility_id, and disk storage
+    let persistedPharmacyId: string = newPharmacyId;
+    {
+      const supaSave = await supabaseRepository.insertFacility({
+        ...newPharmacy,
+        owner_id: newAdminId,
+        consultation_config: {
+          ...((newPharmacy as any).consultation_config || {}),
+          owner_id: newAdminId,
+          admin_email: trimmedAdminEmail,
+          admin_name: admin_name.trim(),
+          admin_phone: selfSignupAdminPhone,
+          superintendent_name: superintendent_name.trim(),
+          superintendent_reg_number: superintendent_reg_number.trim(),
+          kyc_status: 'verified',
+        },
+      });
+      if (!supaSave.ok || !supaSave.data) {
+        const phIdx = pharmacies.findIndex((p) => p.id === newPharmacyId);
+        if (phIdx >= 0) pharmacies.splice(phIdx, 1);
+        const uIdx = users.findIndex((u) => u.id === newAdminId);
+        if (uIdx >= 0) users.splice(uIdx, 1);
+        await supabaseRepository.deleteAuthUserIfServiceRole(newAdminId);
+        return res.status(500).json({
+          error: `Supabase persistence failure (public.facilities): ${supaSave.error || 'Could not save new pharmacy to public.facilities.'}`,
         });
+      }
+
+      persistedPharmacyId = supaSave.data.id;
+      newPharmacy.id = persistedPharmacyId;
+      newAdmin.pharmacy_id = persistedPharmacyId;
+
+      if (persistedPharmacyId !== newPharmacyId) {
+        await supabaseRepository.updateAuthUserAppMetadata(newAdminId, { pharmacy_id: persistedPharmacyId });
+      }
+
+      const linkProfileRes = await supabaseRepository.linkProfileToFacility(
+        newAdminId,
+        persistedPharmacyId
+      );
+      if (!linkProfileRes.ok) {
+        console.warn('[Self-Signup] Non-fatal profiles.facility_id link warning:', linkProfileRes.error);
+      }
+
+      const supaUserSave = await supabaseRepository.upsertFacilityUser({
+        facility_id: persistedPharmacyId,
+        user_id: newAdminId,
+        full_name: newAdmin.name,
+        email: newAdmin.email,
+        phone: newAdmin.phone,
+        role: newAdmin.role,
+        status: 'suspended',
+      });
+      if (!supaUserSave.ok) {
+        console.warn('[Supabase] Non-fatal facility_users upsert notice:', supaUserSave.error);
       }
     }
 
@@ -3153,8 +3449,9 @@ app.post('/api/pharmacies/:id/approve', async (req: AuthenticatedRequest, res: R
       approval_status: 'approved',
     });
     if (!supaUpdate.ok) {
-      return res.status(502).json({ error: supaUpdate.error || 'Failed to update approval status in Supabase public.facilities.' });
+      return res.status(500).json({ error: supaUpdate.error || 'Failed to update approval status in Supabase public.facilities.' });
     }
+    await supabaseRepository.updateFacilityUsersStatusByFacility(pharmacy.id, 'active');
   }
 
   try {
@@ -3174,6 +3471,24 @@ app.post('/api/pharmacies/:id/approve', async (req: AuthenticatedRequest, res: R
     metadata: { pharmacy_code: pharmacy.pharmacy_code, county: pharmacy.county },
     actor: { id: user.id, name: user.name, role: user.role },
   }).catch(() => {});
+
+  if (pharmacy.email) {
+    const cfg = getNotificationConfig();
+    void sendNotification({
+      facilityId: pharmacy.id,
+      profileType: 'facility',
+      event: 'facility_verified',
+      category: 'transactional',
+      channel: 'email',
+      recipient: pharmacy.email,
+      payload: {
+        admin_name: pharmacy.name,
+        facility_name: pharmacy.name,
+        facility_code: pharmacy.pharmacy_code,
+        portal_url: cfg.appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.json({
     success: true,
@@ -3607,7 +3922,7 @@ app.post('/api/pharmacies/:id/reject', async (req: AuthenticatedRequest, res: Re
       approval_status: 'rejected',
     });
     if (!supaUpdate.ok) {
-      return res.status(502).json({ error: supaUpdate.error || 'Failed to persist rejection status in Supabase public.facilities.' });
+      return res.status(500).json({ error: supaUpdate.error || 'Failed to persist rejection status in Supabase public.facilities.' });
     }
   }
 
@@ -4324,10 +4639,10 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
 
     const sasapayCode =
       body.SasaPayTransactionCode || body.ThirdPartyTransID || body.TransID || body.TransactionCode || '';
-    const merchantCode = body.MerchantCode || sasaPayService.getConfig().merchant_code;
+    const merchantCode = body.MerchantCode || body.BusinessShortCode || sasaPayService.getConfig().merchant_code;
     const accountNumber = body.AccountReference || body.BillRefNumber || '';
     const paymentRef = body.MerchantTransactionReference || body.CheckoutRequestID || '';
-    const amountVal = body.TransactionAmount || body.Amount || 0;
+    const amountVal = body.TransactionAmount || body.TransAmount || body.Amount || 0;
 
     // HMAC-SHA512 Signature Verification per official SasaPay documentation:
     // Format: sasapay_transaction_code-merchant_code-account_number-payment_reference-amount
@@ -4543,6 +4858,239 @@ app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) =
           }
           storageManager.saveImmediate();
           return res.status(200).json({ status: true, message: 'Consultation payment callback recorded as failed.' });
+        }
+      }
+
+      // Check Customer Orders / Prescriptions (manual M-Pesa / C2B Paybill 756756 lookup by mpesa_code + amount + paybill)
+      const customerOrdersList = liveDb.customerOrders || [];
+      const codeCandidate = normCode(sasapayCode);
+      const refCandidate = normCode(paymentRef);
+      const acctCandidate = normCode(accountNumber);
+      let matchedOrder = customerOrdersList.find((o) => {
+        if (codeCandidate && normalizeMpesaCode(o.mpesa_code) === codeCandidate) return true;
+        if (codeCandidate && normalizeMpesaCode(o.payment_reference) === codeCandidate) return true;
+        if (acctCandidate && normalizeMpesaCode(o.order_number || o.id) === acctCandidate) return true;
+        if (refCandidate && normalizeMpesaCode(o.order_number || o.id) === refCandidate) return true;
+        return false;
+      });
+
+      if (!matchedOrder && supabaseRepository.isConfigured()) {
+        const lookupCandidate = sasapayCode || accountNumber || paymentRef;
+        if (lookupCandidate) {
+          const supaFound = await supabaseRepository.findPrescriptionByMpesaOrCodeInSupabase(lookupCandidate);
+          if (supaFound.row) {
+            matchedOrder = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaFound.row, supaFound.txn);
+            customerOrdersList.unshift(matchedOrder);
+          }
+        }
+      }
+
+      if (matchedOrder) {
+        const cbNow = new Date().toISOString();
+        const resultCode = Number(body.ResultCode ?? 0);
+        const isSuccess = resultCode === 0;
+        const incomingShortCode = String(body.BusinessShortCode || body.Paybill || merchantCode || '').trim();
+        const allowedPaybills = new Set([
+          '756756',
+          String(sasaPayService.getConfig().merchant_code || '').trim(),
+        ]);
+
+        if (matchedOrder.payment_status === 'paid' || matchedOrder.payment_status === 'verified') {
+          callbackProcessingRecords.push({
+            id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            provider_name: 'SASAPAY',
+            provider_event_identifier: sasapayCode,
+            related_payment_id: matchedOrder.id,
+            merchant_transaction_reference: matchedOrder.order_number || matchedOrder.id,
+            processing_status: 'DUPLICATE_IGNORED',
+            received_at: receivedAt,
+            processed_at: cbNow,
+            http_status_returned: 200,
+          });
+          storageManager.saveImmediate();
+          return res.status(200).json({
+            status: true,
+            message: 'Duplicate callback acknowledged safely. Customer order already paid.',
+          });
+        }
+
+        // Verify Paybill matches 756756 or configured merchant code
+        if (incomingShortCode && !allowedPaybills.has(incomingShortCode)) {
+          reconciliationExceptions.push({
+            id: `exc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            pharmacy_tenant_id: matchedOrder.pharmacy_id,
+            merchant_reference: matchedOrder.order_number || matchedOrder.id,
+            sasapay_transaction_code: sasapayCode,
+            exception_type: 'UNMATCHED_PAYMENT',
+            severity: 'HIGH',
+            amount_expected: matchedOrder.total_amount ?? (matchedOrder as any).total_kes ?? 0,
+            amount_received: Number(amountVal),
+            details: `Order ${matchedOrder.order_number || matchedOrder.id} callback paybill mismatch: received ${incomingShortCode}, expected 756756.`,
+            status: 'OPEN',
+            created_at: receivedAt,
+          });
+          storageManager.saveImmediate();
+          return res.status(200).json({
+            status: true,
+            message: 'Paybill mismatch recorded for admin/facility review.',
+          });
+        }
+
+        const expectedTotal = Number(matchedOrder.total_amount ?? (matchedOrder as any).total_kes ?? 0);
+        const amountReceived = Number(amountVal);
+
+        if (isSuccess && (Number.isNaN(amountReceived) || Math.abs(amountReceived - expectedTotal) > 0.01)) {
+          // Flag amount mismatch for facility/admin review — do NOT auto-confirm
+          matchedOrder.payment_status = 'amount_mismatch';
+          matchedOrder.status = 'awaiting_verification';
+          matchedOrder.mpesa_amount_received = Number.isNaN(amountReceived) ? 0 : amountReceived;
+          matchedOrder.mpesa_verification_notes = `Amount mismatch: M-Pesa received KES ${amountReceived.toLocaleString()}, order total is KES ${expectedTotal.toLocaleString()}.`;
+          matchedOrder.updated_at = cbNow;
+
+          const matchedRx = (liveDb.prescriptions || []).find((rx) => rx.id === matchedOrder!.id);
+          if (matchedRx) {
+            matchedRx.payment_status = 'amount_mismatch';
+            matchedRx.status = 'awaiting_verification';
+            matchedRx.updated_at = cbNow;
+          }
+          for (const t of liveDb.paymentTransactions || []) {
+            if (t.source_id === matchedOrder.id) {
+              t.payment_status = 'amount_mismatch';
+              t.updated_at = cbNow;
+            }
+          }
+          if (supabaseRepository.isConfigured()) {
+            await supabaseRepository.flagPrescriptionAmountMismatchInSupabase(
+              matchedOrder.prescription_id || matchedOrder.id,
+              sasapayCode || matchedOrder.mpesa_code,
+              Number.isNaN(amountReceived) ? 0 : amountReceived
+            );
+          }
+
+          reconciliationExceptions.push({
+            id: `exc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            pharmacy_tenant_id: matchedOrder.pharmacy_id,
+            merchant_reference: matchedOrder.order_number || matchedOrder.id,
+            sasapay_transaction_code: sasapayCode,
+            exception_type: 'AMOUNT_MISMATCH',
+            severity: 'HIGH',
+            amount_expected: expectedTotal,
+            amount_received: Number.isNaN(amountReceived) ? 0 : amountReceived,
+            details: `Manual M-Pesa code ${sasapayCode || matchedOrder.mpesa_code} paid KES ${amountReceived} instead of KES ${expectedTotal} for Order ${matchedOrder.order_number || matchedOrder.id}.`,
+            status: 'OPEN',
+            created_at: receivedAt,
+          });
+
+          dispatchNotification({
+            event_key: `mpesa_amount_mismatch:${matchedOrder.id}:${sasapayCode}`,
+            pharmacy_id: matchedOrder.pharmacy_id,
+            recipient_role: 'pharmacist',
+            recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
+            category: 'urgent',
+            priority: 'urgent',
+            notification_type: 'manual_mpesa_amount_mismatch',
+            workflow_type: 'prescription_fulfillment',
+            title: `Amount Mismatch Flagged: ${matchedOrder.order_number || matchedOrder.id}`,
+            message: `M-Pesa code ${sasapayCode || matchedOrder.mpesa_code} received KES ${amountReceived.toLocaleString()}, but order total is KES ${expectedTotal.toLocaleString()}. Review in Facility Orders before confirming.`,
+            action_label: 'Review Payment →',
+            target_tab: 'prescriptions',
+            reference_id: matchedOrder.id,
+            reference_number: matchedOrder.order_number || matchedOrder.id,
+            entity_name: matchedOrder.pharmacy_name,
+            primary_owner_role: 'Pharmacist',
+            escalation_role: 'Pharmacy Administrator',
+            required_action: 'Review mismatched payment amount before confirming or rejecting',
+          });
+
+          callbackProcessingRecords.push({
+            id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            provider_name: 'SASAPAY',
+            provider_event_identifier: sasapayCode,
+            related_payment_id: matchedOrder.id,
+            merchant_transaction_reference: matchedOrder.order_number || matchedOrder.id,
+            processing_status: 'PROCESSED',
+            received_at: receivedAt,
+            processed_at: cbNow,
+            http_status_returned: 200,
+          });
+          storageManager.saveImmediate();
+          return res.status(200).json({
+            status: true,
+            message: 'Amount mismatch detected and flagged for facility/admin review.',
+          });
+        }
+
+        if (isSuccess) {
+          if (supabaseRepository.isConfigured()) {
+            await supabaseRepository.verifyManualPaymentInSupabase({
+              prescriptionId: matchedOrder.prescription_id || matchedOrder.id,
+              mpesaCode: sasapayCode || matchedOrder.mpesa_code || matchedOrder.provider_transaction_id,
+              action: 'confirm',
+              actorId: 'system-sasapay-callback',
+              actorName: 'SasaPay / M-Pesa Gateway',
+            });
+          }
+
+          confirmVerifiedOrderPayment({
+            order: matchedOrder,
+            verifiedBy: 'SasaPay / M-Pesa C2B Callback',
+            actorId: 'system-sasapay-callback',
+            actorName: 'SasaPay / M-Pesa Gateway',
+            actorRole: 'system',
+            receiptCode: sasapayCode || matchedOrder.mpesa_code,
+            amountReceived,
+            notes: `Auto-verified via C2B callback (${sasapayCode || matchedOrder.mpesa_code}) · KES ${amountReceived.toLocaleString()} · Paybill ${incomingShortCode || '756756'}.`,
+          });
+
+          callbackProcessingRecords.push({
+            id: `cb-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+            provider_name: 'SASAPAY',
+            provider_event_identifier: sasapayCode,
+            related_payment_id: matchedOrder.id,
+            merchant_transaction_reference: matchedOrder.order_number || matchedOrder.id,
+            processing_status: 'PROCESSED',
+            received_at: receivedAt,
+            processed_at: cbNow,
+            http_status_returned: 200,
+          });
+          storageManager.saveImmediate();
+          return res.status(200).json({
+            status: true,
+            response_code: '0',
+            message: 'Order payment automatically verified and confirmed via C2B callback.',
+          });
+        } else {
+          const reason = body.ResultDesc || 'Payment failed or cancelled by gateway.';
+          matchedOrder.payment_status = 'rejected';
+          matchedOrder.status = 'awaiting_payment';
+          matchedOrder.mpesa_rejected_reason = reason;
+          matchedOrder.mpesa_verification_notes = `Gateway callback failed: ${reason}`;
+          matchedOrder.updated_at = cbNow;
+
+          const matchedRx = (liveDb.prescriptions || []).find((rx) => rx.id === matchedOrder!.id);
+          if (matchedRx) {
+            matchedRx.payment_status = 'rejected';
+            matchedRx.status = 'awaiting_payment';
+            matchedRx.updated_at = cbNow;
+          }
+          for (const t of liveDb.paymentTransactions || []) {
+            if (t.source_id === matchedOrder.id) {
+              t.payment_status = 'rejected';
+              t.updated_at = cbNow;
+            }
+          }
+          if (supabaseRepository.isConfigured()) {
+            await supabaseRepository.verifyManualPaymentInSupabase({
+              prescriptionId: matchedOrder.prescription_id || matchedOrder.id,
+              mpesaCode: sasapayCode || matchedOrder.mpesa_code,
+              action: 'reject',
+              actorId: 'system-sasapay-callback',
+              actorName: 'SasaPay / M-Pesa Gateway',
+            });
+          }
+
+          storageManager.saveImmediate();
+          return res.status(200).json({ status: true, message: 'Order payment callback recorded as failed.' });
         }
       }
 
@@ -5157,7 +5705,7 @@ app.patch('/api/pharmacies/:id/status', async (req: AuthenticatedRequest, res: R
   if (supabaseRepository.isConfigured()) {
     const supaUpdate = await supabaseRepository.updateFacilityFields(pharmacy.id, pharmacy.pharmacy_code, { status });
     if (!supaUpdate.ok) {
-      return res.status(502).json({ error: supaUpdate.error || 'Failed to update facility status in Supabase.' });
+      return res.status(500).json({ error: supaUpdate.error || 'Failed to update facility status in Supabase.' });
     }
   }
 
@@ -6089,43 +6637,254 @@ app.patch('/api/patients/:patientId/vitals/:vitalId', (req: AuthenticatedRequest
 // 4. INVENTORY TRACKING & BATCH CONTROL
 // ==========================================
 
-// Get inventory items (Tenant scoped)
-app.get('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
+const dedupedSupabaseInventoryFacilities = new Set<string>();
+
+function replaceLocalInventoryInPlace(nextItems: InventoryItem[]) {
+  inventory.splice(0, inventory.length, ...nextItems);
+  db.inventory = inventory;
+}
+
+function extractRequestSupabaseJwt(req: AuthenticatedRequest): string | undefined {
+  const supabaseHeader = req.headers['x-supabase-token'] as string | undefined;
+  if (supabaseHeader) return supabaseHeader.trim();
+  const authHeader = req.headers['authorization'] as string | undefined;
+  if (authHeader && authHeader.startsWith('Bearer ') && authHeader.length > 40) {
+    return authHeader.slice(7).trim();
+  }
+  return undefined;
+}
+
+async function validateWritableFacilityId(
+  facilityId: string | undefined,
+  userJwt?: string
+): Promise<{ ok: true; facilityId: string } | { ok: false; status: number; error: string }> {
+  const cleanFacId = String(facilityId || '').trim();
+  if (!cleanFacId || cleanFacId === 'all') {
+    return { ok: false, status: 400, error: 'A valid facility_id / pharmacy_id is required.' };
+  }
+
+  if (supabaseRepository.isConfigured()) {
+    const check = await supabaseRepository.verifyFacilityExists(cleanFacId, userJwt);
+    if (!check.exists) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          check.error ||
+          `Cannot save record: facility_id "${cleanFacId}" does not exist in public.facilities.`,
+      };
+    }
+    return { ok: true, facilityId: cleanFacId };
+  }
+
+  const localFac = pharmacies.find((p) => p.id === cleanFacId);
+  if (!localFac) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Cannot save record: facility_id "${cleanFacId}" does not exist in facilities registry.`,
+    };
+  }
+  return { ok: true, facilityId: cleanFacId };
+}
+
+async function ensureFacilityInventoryDedupedOnce(pharmacyId?: string, userJwt?: string): Promise<void> {
+  const scopeKey = pharmacyId && pharmacyId !== 'all' ? pharmacyId : '__all__';
+  if (dedupedSupabaseInventoryFacilities.has(scopeKey)) return;
+
+  // Always dedupe local storage inventory deterministically (keeping oldest row per facility_id + batch_number)
+  const localDeduped = dedupeInventoryCollection(inventory);
+  if (localDeduped.removedCount > 0) {
+    replaceLocalInventoryInPlace(localDeduped.items);
+    storageManager.saveImmediate();
+  }
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.dedupeInventoryInSupabase(
+      userJwt,
+      scopeKey === '__all__' ? undefined : scopeKey
+    );
+    if (!supaRes.error) {
+      dedupedSupabaseInventoryFacilities.add(scopeKey);
+    }
+  } else {
+    dedupedSupabaseInventoryFacilities.add(scopeKey);
+  }
+}
+
+// Get inventory items (Tenant scoped, reads directly from public.inventory, deduplicated per facility_id + batch_number)
+app.get('/api/inventory', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role === 'patient') {
     return res.status(403).json({ error: 'Patients do not have direct access to inventory ledgers' });
   }
 
   const pharmacyId = user.role === 'superadmin' ? (req.query.pharmacy_id as string) : user.pharmacy_id;
-  const items = pharmacyId ? inventory.filter((i) => i.pharmacy_id === pharmacyId) : inventory;
+  const userJwt = extractRequestSupabaseJwt(req);
+
+  if (supabaseRepository.isConfigured()) {
+    if (!supabaseRepository.hasServiceRole() && !userJwt) {
+      return res.status(401).json({ error: 'UNAUTHORIZED: Supabase Auth session JWT required to access inventory.' });
+    }
+    const supaRes = await supabaseRepository.selectInventoryFromSupabase(pharmacyId, userJwt);
+    if (supaRes.error) {
+      return res.status(500).json({ error: `Failed to load inventory from public.inventory: ${supaRes.error}` });
+    }
+    const dedupedSupa = dedupeInventoryCollection(supaRes.data || []);
+    if (pharmacyId && pharmacyId !== 'all') {
+      const otherFacilities = inventory.filter((i) => i.pharmacy_id !== pharmacyId);
+      replaceLocalInventoryInPlace([...otherFacilities, ...dedupedSupa.items]);
+      return res.json(dedupedSupa.items);
+    }
+    replaceLocalInventoryInPlace(dedupedSupa.items);
+    return res.json(dedupedSupa.items);
+  }
+
+  const deduped = dedupeInventoryCollection(inventory);
+  if (deduped.removedCount > 0) {
+    replaceLocalInventoryInPlace(deduped.items);
+    storageManager.saveImmediate();
+  }
+
+  const items =
+    pharmacyId && pharmacyId !== 'all'
+      ? inventory.filter((i) => i.pharmacy_id === pharmacyId)
+      : inventory;
   res.json(items);
 });
 
-// Add new inventory medication or supplement
-app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
+// Add or update inventory medication or supplement (enforces unique facility_id + batch_number in public.inventory)
+app.post('/api/inventory', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Unauthorized to add inventory stock' });
   }
 
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
-  if (!pharmacyId || pharmacyId === 'all') {
-    return res.status(400).json({ error: 'A valid pharmacy_id / facility_id is required to add inventory.' });
+  const requestedFacilityId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  const userJwt = extractRequestSupabaseJwt(req);
+  if (supabaseRepository.isConfigured() && !supabaseRepository.hasServiceRole() && !userJwt) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Supabase Auth session JWT required to add inventory.' });
   }
+  const facGuard = await validateWritableFacilityId(requestedFacilityId, userJwt);
+  if (!facGuard.ok) {
+    return res.status(facGuard.status).json({ error: facGuard.error });
+  }
+  const pharmacyId = facGuard.facilityId;
+
+  await ensureFacilityInventoryDedupedOnce(pharmacyId, userJwt);
+
   const isSupplement = req.body.item_type === 'supplement';
   const now = new Date().toISOString();
   const parsedPurchaseCost =
     req.body.purchase_cost_kes !== undefined && req.body.purchase_cost_kes !== null && req.body.purchase_cost_kes !== ''
       ? Number(req.body.purchase_cost_kes)
       : undefined;
-  const parsedStock = Number(req.body.current_stock) || 0;
-  const parsedReorder = Number(req.body.reorder_level) || 50;
+  const parsedStock =
+    req.body.current_stock !== undefined && req.body.current_stock !== ''
+      ? Math.max(0, Number(req.body.current_stock) || 0)
+      : 0;
+  const parsedReorder =
+    req.body.reorder_level !== undefined &&
+    req.body.reorder_level !== null &&
+    req.body.reorder_level !== '' &&
+    Number(req.body.reorder_level) > 0
+      ? Number(req.body.reorder_level)
+      : 10;
+  const normalizedBrandName = String(req.body.brand_name || '').trim();
+  const normalizedBatchNumber =
+    String(req.body.batch_number || '').trim() || `BATCH-${Date.now().toString().slice(-5)}`;
+
+  if (!normalizedBrandName) {
+    return res.status(400).json({ error: 'Medicine brand name is required.' });
+  }
+
+  // Enforce deduplication & unique constraint on (facility_id, batch_number)
+  const matchingBatchRows = inventory.filter(
+    (i) =>
+      i.pharmacy_id === pharmacyId &&
+      String(i.batch_number || '').trim().toLowerCase() === normalizedBatchNumber.toLowerCase()
+  );
+
+  if (matchingBatchRows.length > 0) {
+    const oldest = matchingBatchRows[0];
+    const existingBrand = String(oldest.brand_name || '').trim().toLowerCase();
+    if (existingBrand !== normalizedBrandName.toLowerCase()) {
+      return res.status(409).json({
+        error: `Batch number "${normalizedBatchNumber}" already exists in this facility for "${oldest.brand_name}". Use a unique batch number or edit the existing batch.`,
+      });
+    }
+
+    // Prepare updated quantity/fields candidate before committing to public.inventory
+    const updatedCandidate: InventoryItem = {
+      ...oldest,
+      item_type: isSupplement ? 'supplement' : oldest.item_type || 'medication',
+      brand_name: normalizedBrandName,
+      generic_name:
+        req.body.generic_name || oldest.generic_name || (isSupplement ? 'Nutritional / Dietary Formulation' : 'Generic Compound'),
+      dosage_form: req.body.dosage_form || oldest.dosage_form || 'Tablet',
+      strength: req.body.strength || oldest.strength || (isSupplement ? 'Standard Dosage' : '500mg'),
+      category: req.body.category || oldest.category || 'Other',
+      current_stock: parsedStock,
+      reorder_level: parsedReorder,
+      unit_price_kes: Number(req.body.unit_price_kes) || oldest.unit_price_kes || 10,
+      batch_number: normalizedBatchNumber,
+      expiry_date: req.body.expiry_date || oldest.expiry_date || '',
+      storage_condition: req.body.storage_condition || oldest.storage_condition || 'Store below 25°C',
+      is_prescription_required:
+        req.body.is_prescription_required !== undefined
+          ? Boolean(req.body.is_prescription_required)
+          : oldest.is_prescription_required,
+      purchase_cost_kes: parsedPurchaseCost !== undefined ? parsedPurchaseCost : oldest.purchase_cost_kes,
+      weighted_avg_cost_kes: parsedPurchaseCost !== undefined ? parsedPurchaseCost : oldest.weighted_avg_cost_kes,
+      supplier_name: req.body.supplier_name ? String(req.body.supplier_name).trim() : oldest.supplier_name,
+      last_restocked_at: now,
+      updated_by: user.id,
+      updated_by_name: user.name,
+      updated_at: now,
+    };
+    updatedCandidate.status = computeInventoryStockStatus(
+      updatedCandidate.current_stock,
+      updatedCandidate.reorder_level,
+      updatedCandidate.status,
+      isBatchExpiredNairobi(updatedCandidate)
+    );
+
+    if (supabaseRepository.isConfigured()) {
+      const supaUpd = await supabaseRepository.upsertInventoryInSupabase(updatedCandidate, userJwt);
+      if (supaUpd.conflict) {
+        return res.status(409).json({ error: supaUpd.error });
+      }
+      if (!supaUpd.ok || !supaUpd.data) {
+        return res.status(400).json({ error: supaUpd.error || 'Failed to update inventory batch in public.inventory.' });
+      }
+      Object.assign(updatedCandidate, supaUpd.data);
+    }
+
+    // Remove any extra duplicate rows in local store after public.inventory update succeeds, keeping oldest
+    if (matchingBatchRows.length > 1) {
+      const dupSet = new Set(matchingBatchRows.slice(1).map((r) => r.id));
+      replaceLocalInventoryInPlace(inventory.filter((i) => !dupSet.has(i.id)));
+    }
+    Object.assign(oldest, updatedCandidate);
+
+    storageManager.saveImmediate();
+    logAuditEvent(
+      pharmacyId,
+      user.id,
+      user.name,
+      user.role,
+      'MEDICATION_CHANGED',
+      'info',
+      `Updated existing batch ${oldest.brand_name} (${oldest.batch_number}) - Stock set to ${oldest.current_stock}`
+    );
+    return res.status(200).json(oldest);
+  }
 
   const newItem: InventoryItem = {
     id: `inv-${Date.now()}`,
     pharmacy_id: pharmacyId,
     item_type: isSupplement ? 'supplement' : 'medication',
-    brand_name: req.body.brand_name,
+    brand_name: normalizedBrandName,
     generic_name: req.body.generic_name || (isSupplement ? 'Nutritional / Dietary Formulation' : 'Generic Compound'),
     dosage_form: req.body.dosage_form || 'Tablet',
     strength: req.body.strength || (isSupplement ? 'Standard Dosage' : '500mg'),
@@ -6133,10 +6892,10 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     current_stock: parsedStock,
     reorder_level: parsedReorder,
     unit_price_kes: Number(req.body.unit_price_kes) || 10,
-    batch_number: req.body.batch_number || `BATCH-${Date.now().toString().slice(-5)}`,
+    batch_number: normalizedBatchNumber,
     expiry_date: req.body.expiry_date || '',
     storage_condition: req.body.storage_condition || 'Store below 25°C',
-    status: parsedStock <= parsedReorder ? 'low_stock' : 'in_stock',
+    status: computeInventoryStockStatus(parsedStock, parsedReorder),
     serving_size: req.body.serving_size || '',
     dietary_flags: Array.isArray(req.body.dietary_flags)
       ? req.body.dietary_flags
@@ -6173,26 +6932,50 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     newItem.status = 'expired';
   }
 
-  inventory.push(newItem);
-  storageManager.scheduleSave();
+  let savedItem = newItem;
+  let wasUpdatedInSupabase = false;
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.upsertInventoryInSupabase(newItem, userJwt);
+    if (supaRes.conflict) {
+      return res.status(409).json({ error: supaRes.error });
+    }
+    if (!supaRes.ok || !supaRes.data) {
+      return res.status(400).json({ error: supaRes.error || 'Failed to save inventory item to public.inventory.' });
+    }
+    wasUpdatedInSupabase = supaRes.data.id !== newItem.id;
+    savedItem = supaRes.data;
+  }
 
-  if (parsedStock > 0) {
+  const existingLocalIdx = inventory.findIndex(
+    (i) =>
+      i.id === savedItem.id ||
+      (i.pharmacy_id === pharmacyId &&
+        String(i.batch_number || '').trim().toLowerCase() === normalizedBatchNumber.toLowerCase())
+  );
+  if (existingLocalIdx >= 0) {
+    inventory[existingLocalIdx] = savedItem;
+  } else {
+    inventory.push(savedItem);
+  }
+  storageManager.saveImmediate();
+
+  if (!wasUpdatedInSupabase && parsedStock > 0) {
     appendStockMovementLedger({
       pharmacy_id: pharmacyId,
-      branch_id: newItem.branch_id,
-      branch_name: newItem.branch_name,
-      inventory_id: newItem.id,
-      brand_name: newItem.brand_name,
-      batch_number: newItem.batch_number,
-      movement_type: newItem.is_opening_balance ? 'opening_balance' : 'purchase_receive',
+      branch_id: savedItem.branch_id,
+      branch_name: savedItem.branch_name,
+      inventory_id: savedItem.id,
+      brand_name: savedItem.brand_name,
+      batch_number: savedItem.batch_number,
+      movement_type: savedItem.is_opening_balance ? 'opening_balance' : 'purchase_receive',
       quantity_delta: parsedStock,
       unit_cost_kes: parsedPurchaseCost,
       total_cost_kes: parsedPurchaseCost !== undefined ? Math.round(parsedStock * parsedPurchaseCost * 100) / 100 : undefined,
       actor_id: user.id,
       actor_name: user.name,
       actor_role: user.role,
-      notes: newItem.is_opening_balance ? 'Opening stock balance recorded' : 'Initial batch received into inventory',
-      timestamp: newItem.received_at || now,
+      notes: savedItem.is_opening_balance ? 'Opening stock balance recorded' : 'Initial batch received into inventory',
+      timestamp: savedItem.received_at || now,
     });
   }
 
@@ -6203,19 +6986,28 @@ app.post('/api/inventory', (req: AuthenticatedRequest, res: Response) => {
     user.role,
     'MEDICATION_CHANGED',
     'info',
-    `Added ${isSupplement ? 'dietary supplement' : 'medication'} ${newItem.brand_name} (${newItem.strength}) - Stock: ${newItem.current_stock}, Batch: ${newItem.batch_number}`
+    `${wasUpdatedInSupabase ? 'Updated' : 'Added'} ${isSupplement ? 'dietary supplement' : 'medication'} ${savedItem.brand_name} (${savedItem.strength}) - Stock: ${savedItem.current_stock}, Batch: ${savedItem.batch_number}`
   );
 
-  res.status(201).json(newItem);
+  res.status(wasUpdatedInSupabase ? 200 : 201).json(savedItem);
 });
 
 // Restock inventory item
-app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response) => {
+app.patch('/api/inventory/:id/stock', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const item = inventory.find((i) => i.id === req.params.id);
   if (!item) return res.status(404).json({ error: 'Inventory item not found' });
   if (user.role !== 'superadmin' && user.pharmacy_id && item.pharmacy_id !== user.pharmacy_id) {
     return res.status(403).json({ error: 'Unauthorized to modify inventory outside your pharmacy tenant' });
+  }
+
+  const userJwt = extractRequestSupabaseJwt(req);
+  if (supabaseRepository.isConfigured() && !supabaseRepository.hasServiceRole() && !userJwt) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Supabase Auth session JWT required to restock inventory.' });
+  }
+  const facGuard = await validateWritableFacilityId(item.pharmacy_id, userJwt);
+  if (!facGuard.ok) {
+    return res.status(facGuard.status).json({ error: facGuard.error });
   }
 
   const addedStock = Number(req.body.quantity) || 0;
@@ -6248,13 +7040,24 @@ app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response)
   item.updated_at = now;
   if (!item.received_at) item.received_at = now;
   item.is_opening_balance = false;
-  if (item.status !== 'quarantined') {
-    item.status = isBatchExpiredNairobi(item)
-      ? 'expired'
-      : item.current_stock <= item.reorder_level
-      ? 'low_stock'
-      : 'in_stock';
+  item.status = computeInventoryStockStatus(
+    item.current_stock,
+    item.reorder_level,
+    item.status,
+    isBatchExpiredNairobi(item)
+  );
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.upsertInventoryInSupabase(item, userJwt);
+    if (supaRes.conflict) {
+      return res.status(409).json({ error: supaRes.error });
+    }
+    if (!supaRes.ok || !supaRes.data) {
+      return res.status(400).json({ error: supaRes.error || 'Failed to update stock in public.inventory.' });
+    }
+    Object.assign(item, supaRes.data);
   }
+
   storageManager.scheduleSave();
 
   appendStockMovementLedger({
@@ -6292,7 +7095,7 @@ app.patch('/api/inventory/:id/stock', (req: AuthenticatedRequest, res: Response)
 });
 
 // Update inventory item details & unit price
-app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
+app.put('/api/inventory/:id', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   const itemIndex = inventory.findIndex((i) => i.id === req.params.id);
   if (itemIndex === -1) return res.status(404).json({ error: 'Inventory item not found' });
@@ -6302,6 +7105,15 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
   // Tenant isolation check
   if (user.role !== 'superadmin' && user.pharmacy_id && currentItem.pharmacy_id !== user.pharmacy_id) {
     return res.status(403).json({ error: 'Unauthorized to modify inventory outside your pharmacy tenant' });
+  }
+
+  const userJwt = extractRequestSupabaseJwt(req);
+  if (supabaseRepository.isConfigured() && !supabaseRepository.hasServiceRole() && !userJwt) {
+    return res.status(401).json({ error: 'UNAUTHORIZED: Supabase Auth session JWT required to update inventory.' });
+  }
+  const facGuard = await validateWritableFacilityId(currentItem.pharmacy_id, userJwt);
+  if (!facGuard.ok) {
+    return res.status(facGuard.status).json({ error: facGuard.error });
   }
 
   const prevPrice = currentItem.unit_price_kes;
@@ -6328,7 +7140,7 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
     batch_number: req.body.batch_number || currentItem.batch_number,
     expiry_date: req.body.expiry_date || currentItem.expiry_date,
     storage_condition: req.body.storage_condition || currentItem.storage_condition,
-    status: currentItem.status === 'quarantined' ? 'quarantined' : newStock <= newReorder ? 'low_stock' : 'in_stock',
+    status: computeInventoryStockStatus(newStock, newReorder, currentItem.status),
     serving_size: req.body.serving_size !== undefined ? req.body.serving_size : currentItem.serving_size,
     dietary_flags: req.body.dietary_flags !== undefined ? req.body.dietary_flags : currentItem.dietary_flags,
     is_prescription_required: req.body.is_prescription_required !== undefined ? Boolean(req.body.is_prescription_required) : currentItem.is_prescription_required,
@@ -6354,6 +7166,17 @@ app.put('/api/inventory/:id', (req: AuthenticatedRequest, res: Response) => {
 
   if (updatedItem.status !== 'quarantined' && isBatchExpiredNairobi(updatedItem)) {
     updatedItem.status = 'expired';
+  }
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.upsertInventoryInSupabase(updatedItem, userJwt);
+    if (supaRes.conflict) {
+      return res.status(409).json({ error: supaRes.error });
+    }
+    if (!supaRes.ok || !supaRes.data) {
+      return res.status(400).json({ error: supaRes.error || 'Failed to save inventory item update to public.inventory.' });
+    }
+    Object.assign(updatedItem, supaRes.data);
   }
 
   inventory[itemIndex] = updatedItem;
@@ -6391,15 +7214,17 @@ app.get('/api/purchase-orders', (req: AuthenticatedRequest, res: Response) => {
   res.json(sorted);
 });
 
-app.post('/api/purchase-orders', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/purchase-orders', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'admin' && user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
     return res.status(403).json({ error: 'Unauthorized to create purchase orders' });
   }
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
-  if (!pharmacyId || pharmacyId === 'all') {
-    return res.status(400).json({ error: 'A valid pharmacy_id is required to create a purchase order.' });
+  const requestedFacId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  const facGuard = await validateWritableFacilityId(requestedFacId, extractRequestSupabaseJwt(req));
+  if (!facGuard.ok) {
+    return res.status(facGuard.status).json({ error: facGuard.error });
   }
+  const pharmacyId = facGuard.facilityId;
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   if (items.length === 0) {
     return res.status(400).json({ error: 'Purchase order must contain at least one line item.' });
@@ -6513,12 +7338,14 @@ app.get('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
 });
 
 // POST /api/pos/sales - Record POS transaction & deduct stock
-app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/pos/sales', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const pharmacyId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
-  if (!pharmacyId || pharmacyId === 'all') {
-    return res.status(400).json({ error: 'A valid pharmacy_id is required to complete a POS sale.' });
+  const requestedFacId = user.role === 'superadmin' ? req.body.pharmacy_id : user.pharmacy_id;
+  const facGuard = await validateWritableFacilityId(requestedFacId, extractRequestSupabaseJwt(req));
+  if (!facGuard.ok) {
+    return res.status(facGuard.status).json({ error: facGuard.error });
   }
+  const pharmacyId = facGuard.facilityId;
   const targetPharmacy = pharmacies.find((p) => p.id === pharmacyId);
 
   const {
@@ -6586,7 +7413,7 @@ app.post('/api/pos/sales', (req: AuthenticatedRequest, res: Response) => {
     // Deduct stock if inventory item found
     if (inv) {
       inv.current_stock = Math.max(0, inv.current_stock - qty);
-      inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
+      inv.status = computeInventoryStockStatus(inv.current_stock, inv.reorder_level, inv.status, isBatchExpiredNairobi(inv));
       const unitCost = resolveEffectiveUnitCost(inv).unitCost;
       appendStockMovementLedger({
         pharmacy_id: pharmacyId,
@@ -6691,9 +7518,7 @@ app.post('/api/pos/sales/:id/reverse', (req: AuthenticatedRequest, res: Response
     const inv = inventory.find((i) => i.id === line.inventory_id && i.pharmacy_id === sale.pharmacy_id);
     if (inv) {
       inv.current_stock += Number(line.quantity) || 0;
-      if (inv.status !== 'quarantined' && !isBatchExpiredNairobi(inv)) {
-        inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
-      }
+      inv.status = computeInventoryStockStatus(inv.current_stock, inv.reorder_level, inv.status, isBatchExpiredNairobi(inv));
       const unitCost = resolveEffectiveUnitCost(inv).unitCost;
       appendStockMovementLedger({
         pharmacy_id: sale.pharmacy_id,
@@ -6742,7 +7567,7 @@ app.post('/api/pos/sales/:id/reverse', (req: AuthenticatedRequest, res: Response
 // ==========================================
 
 // Get prescriptions (Tenant scoped)
-app.get('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/prescriptions', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user;
   if (!user) {
     return res.status(401).json({ error: 'UNAUTHORIZED: Valid authenticated session required.' });
@@ -6777,7 +7602,7 @@ app.get('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
 });
 
 // Create Prescription (Pharmacist, PharmTech & SuperAdmin Oversight - Administrator is View-Only)
-app.post('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/prescriptions', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'pharmacist' && user.role !== 'pharmTech' && user.role !== 'superadmin') {
     return res.status(403).json({
@@ -6787,6 +7612,11 @@ app.post('/api/prescriptions', (req: AuthenticatedRequest, res: Response) => {
 
   const patient = patients.find((p) => p.id === req.body.patient_id);
   if (!patient) return res.status(404).json({ error: 'Patient not found' });
+
+  const facGuard = await validateWritableFacilityId(patient.pharmacy_id, extractRequestSupabaseJwt(req));
+  if (!facGuard.ok) {
+    return res.status(facGuard.status).json({ error: facGuard.error });
+  }
 
   const now = new Date().toISOString();
   const newRx: Prescription = {
@@ -6856,6 +7686,43 @@ app.patch('/api/prescriptions/:id/verify', (req: AuthenticatedRequest, res: Resp
     `Pharmacist ${user.name} verified prescription ${rx.prescription_code} for ${rx.patient_name}`
   );
 
+  const linkedPatient = patients.find((p) => p.id === rx.patient_id);
+  const linkedPharmacy = pharmacies.find((ph) => ph.id === rx.pharmacy_id);
+  if (linkedPatient?.email || linkedPatient?.phone) {
+    const cfg = getNotificationConfig();
+    if (linkedPatient.email) {
+      void sendNotification({
+        userId: linkedPatient.id,
+        facilityId: rx.pharmacy_id,
+        profileType: 'patient',
+        event: 'prescription_approved',
+        category: 'transactional',
+        channel: 'email',
+        recipient: linkedPatient.email,
+        payload: {
+          first_name: (linkedPatient.name || 'Patient').split(' ')[0],
+          ticket_ref: rx.prescription_code || rx.id,
+          pharmacy_name: linkedPharmacy?.name || 'AfyaConnect Pharmacy',
+          portal_url: cfg.appBaseUrl,
+        },
+      }).catch(() => {});
+    }
+    if (linkedPatient.phone) {
+      void sendNotification({
+        userId: linkedPatient.id,
+        facilityId: rx.pharmacy_id,
+        profileType: 'patient',
+        event: 'prescription_approved',
+        category: 'transactional',
+        channel: 'sms',
+        recipient: linkedPatient.phone,
+        payload: {
+          ticket_ref: rx.prescription_code || rx.id,
+        },
+      }).catch(() => {});
+    }
+  }
+
   res.json(rx);
 });
 
@@ -6900,7 +7767,7 @@ app.post('/api/prescriptions/:id/dispense', (req: AuthenticatedRequest, res: Res
       });
     }
     invItem.current_stock -= quantity_dispensed;
-    invItem.status = invItem.current_stock <= invItem.reorder_level ? 'low_stock' : 'in_stock';
+    invItem.status = computeInventoryStockStatus(invItem.current_stock, invItem.reorder_level, invItem.status, isBatchExpiredNairobi(invItem));
     const unitCost = resolveEffectiveUnitCost(invItem).unitCost;
     appendStockMovementLedger({
       pharmacy_id: rx.pharmacy_id,
@@ -10858,7 +11725,7 @@ app.get('/api/fleet-couriers', (req: AuthenticatedRequest, res: Response) => {
   res.json({ success: true, couriers: hydrated });
 });
 
-app.post('/api/fleet-couriers', (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/fleet-couriers', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin' && user.role !== 'admin') {
     return res.status(403).json({ error: 'Access denied: Only administrators can register new couriers.' });
@@ -10922,9 +11789,42 @@ app.post('/api/fleet-couriers', (req: AuthenticatedRequest, res: Response) => {
       ? primary_pharmacy_id
       : resolvedPharmacyIds[0];
 
+  let courierUserId = `user-courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+  if (supabaseRepository.isConfigured()) {
+    const nameParts = splitFullName(full_name.trim());
+    const supaCourier = await supabaseRepository.createAuthUserWithAdminApi({
+      email: cleanEmail,
+      password: provisionalPassword,
+      app_metadata: {
+        role: 'courier',
+        courier_id: courierCode,
+        ...(resolvedPrimaryPharmacyId && isUuidString(resolvedPrimaryPharmacyId)
+          ? { pharmacy_id: resolvedPrimaryPharmacyId }
+          : {}),
+      },
+      user_metadata: {
+        profile_type: 'courier',
+        role: 'courier',
+        first_name: nameParts.first_name || full_name.trim(),
+        last_name: nameParts.last_name,
+        phone: phone.trim(),
+        full_name: full_name.trim(),
+      },
+    });
+    if (!supaCourier.ok || !supaCourier.userId) {
+      return res
+        .status(supaCourier.missingServiceRole ? 503 : supaCourier.alreadyExists ? 409 : 500)
+        .json({
+          error: supaCourier.error || 'Failed to provision courier user in Supabase Auth.',
+          code: supaCourier.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
+        });
+    }
+    courierUserId = supaCourier.userId;
+  }
+
   // Create user account for login
   const courierUser: UserSession = {
-    id: `user-courier-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    id: courierUserId,
     pharmacy_id: resolvedPharmacyIds.length === 1 ? resolvedPharmacyIds[0] : 'all',
     name: full_name.trim(),
     email: cleanEmail,
@@ -11581,6 +12481,33 @@ app.post('/api/courier/deliveries/:id/accept', (req: AuthenticatedRequest, res: 
     reference_id: task.id,
   });
 
+  const acceptPharmacy = pharmacies.find((ph) => ph.id === task.pharmacy_id);
+  if (courier?.email || courier?.phone) {
+    const cfg = getNotificationConfig();
+    const safeCourierPayload = {
+      first_name: courierName.split(' ')[0] || 'Rider',
+      order_id: task.task_code || task.id,
+      pharmacy_name: acceptPharmacy?.name || 'AfyaConnect Pharmacy',
+      pharmacy_address: acceptPharmacy?.address || acceptPharmacy?.county || 'Dispensary Counter',
+      dropoff_area: task.delivery_address || 'Assigned Drop-off Zone',
+      otp: task.delivery_otp || task.task_code || 'Check App',
+      action_url: cfg.appBaseUrl,
+    };
+    if (courier?.email) {
+      void sendNotification({
+        userId: courierId,
+        facilityId: task.pharmacy_id,
+        profileType: 'courier',
+        role: 'courier',
+        event: 'delivery_accepted',
+        category: 'transactional',
+        channel: 'email',
+        recipient: courier.email,
+        payload: safeCourierPayload,
+      }).catch(() => {});
+    }
+  }
+
   res.json({ success: true, task: sanitizeDeliveryTaskForCourier(task), message: 'Delivery assignment accepted. Proceed to the pharmacy dispensary.' });
 });
 
@@ -11840,9 +12767,11 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
   let otpVerified = false;
 
   if (verification_method === 'customer_otp') {
-    const expectedOtp = task.delivery_otp || '123456';
+    const testModeAllowed = supabaseRepository.isTestModeAllowed();
+    const expectedOtp = task.delivery_otp || (testModeAllowed ? '123456' : '');
     const enteredOtp = (otp_code || '').toString().trim();
-    if (enteredOtp !== expectedOtp && enteredOtp !== '123456' && enteredOtp !== '999999') {
+    const allowTestOtp = testModeAllowed && (enteredOtp === '123456' || enteredOtp === '999999');
+    if (!enteredOtp || (!allowTestOtp && enteredOtp !== expectedOtp)) {
       return res.status(400).json({ error: 'Invalid delivery OTP. Please verify the code with the customer.' });
     }
     otpVerified = true;
@@ -11974,6 +12903,26 @@ app.post('/api/courier/deliveries/:id/verify-pod', (req: AuthenticatedRequest, r
     metadata: { delivery_task_id: task.id, pharmacy_id: task.pharmacy_id },
     actor: { id: user.id, name: user.name, role: user.role },
   }).catch(() => {});
+
+  if (courier?.email) {
+    const cfg = getNotificationConfig();
+    void sendNotification({
+      userId: courierId,
+      facilityId: task.pharmacy_id,
+      profileType: 'courier',
+      role: 'courier',
+      event: 'delivery_completed',
+      category: 'transactional',
+      channel: 'email',
+      recipient: courier.email,
+      payload: {
+        first_name: courierName.split(' ')[0] || 'Rider',
+        order_id: task.task_code || task.id,
+        fee: String(feePayable),
+        action_url: cfg.appBaseUrl,
+      },
+    }).catch(() => {});
+  }
 
   res.json({
     success: true,
@@ -12938,26 +13887,97 @@ app.post('/api/support-mode/terminate', (req: AuthenticatedRequest, res: Respons
   res.json({ success: true, message: 'Support mode terminated. Returned to Klinik Platform command center.' });
 });
 
-// 10. Tenant 360 Full Profile
-app.get('/api/tenants/:id/360', (req: AuthenticatedRequest, res: Response) => {
+// 10. Tenant 360 Full Profile (loads strictly from public.facilities; secondary lookups isolated)
+app.get('/api/tenants/:id/360', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin' && user.pharmacy_id !== req.params.id) {
     return res.status(403).json({ error: 'Access restricted to SuperAdmin or tenant administrator' });
   }
 
-  const tenant = pharmacies.find((p) => p.id === req.params.id);
+  let tenant = pharmacies.find((p) => p.id === req.params.id || p.pharmacy_code === req.params.id);
+  if (!tenant && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.selectFacilityById(req.params.id);
+    if (supaLookup.error) {
+      console.error('[Tenant360][public.facilities] Server lookup failed:', supaLookup.error);
+      return res.status(500).json({ error: supaLookup.error });
+    }
+    if (supaLookup.data) {
+      tenant = supaLookup.data;
+    }
+  }
   if (!tenant) return res.status(404).json({ error: 'Tenant not found' });
 
-  const tenantBranches = tenant.branches || [];
-  const tenantUsers = users.filter((u) => u.pharmacy_id === tenant.id);
-  const tenantPatients = patients.filter((p) => p.pharmacy_id === tenant.id);
-  const tenantPrescriptions = prescriptions.filter((p) => p.pharmacy_id === tenant.id);
-  const tenantRenewalAlerts = renewalAlerts.filter((r) => r.pharmacy_id === tenant.id);
-  const tenantComms = communications.filter((c) => c.pharmacy_id === tenant.id);
-  const tenantAuditLogs = auditLogs.filter((a) => a.pharmacy_id === tenant.id).slice(0, 10);
+  // Branches section (isolated try/catch)
+  let tenantBranches: any[] = [];
+  try {
+    tenantBranches = Array.isArray(tenant.branches) ? tenant.branches : [];
+  } catch (branchErr) {
+    console.error('[Tenant360][branches] Server section error:', branchErr);
+    tenantBranches = [];
+  }
+
+  // Staff & Users section (isolated try/catch)
+  let tenantUsers: any[] = [];
+  try {
+    tenantUsers = users
+      .filter((u) => u.pharmacy_id === tenant!.id)
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        email: u.email,
+        phone: u.phone,
+        mfa_enabled: u.mfa_enabled,
+        status: u.status,
+        last_login: u.last_login,
+      }));
+
+    if (supabaseRepository.isConfigured()) {
+      const supaUsers = await supabaseRepository.selectFacilityUsers();
+      if (supaUsers.error) {
+        console.error('[Tenant360][public.facility_users] Server query failed:', supaUsers.error);
+      } else if (Array.isArray(supaUsers.data)) {
+        const matching = supaUsers.data.filter((u) => u.facility_id === tenant!.id);
+        const seenEmails = new Set(tenantUsers.map((u) => String(u.email || '').toLowerCase()));
+        for (const u of matching) {
+          if (!seenEmails.has((u.email || '').toLowerCase())) {
+            tenantUsers.push({
+              id: u.id || u.user_id,
+              user_id: u.user_id,
+              name: u.full_name,
+              role: u.role as any,
+              email: u.email,
+              phone: u.phone || '',
+              mfa_enabled: false,
+              status: u.status as any,
+              last_login: undefined,
+            });
+          }
+        }
+      }
+    }
+  } catch (staffErr) {
+    console.error('[Tenant360][staff] Server section error:', staffErr);
+    tenantUsers = [];
+  }
+
+  // Patients section (isolated try/catch)
+  let tenantPatients: any[] = [];
+  let tenantPrescriptions: any[] = [];
+  let tenantRenewalAlerts: any[] = [];
+  try {
+    tenantPatients = patients.filter((p) => p.pharmacy_id === tenant!.id);
+    tenantPrescriptions = prescriptions.filter((p) => p.pharmacy_id === tenant!.id);
+    tenantRenewalAlerts = renewalAlerts.filter((r) => r.pharmacy_id === tenant!.id);
+  } catch (patientErr) {
+    console.error('[Tenant360][patients] Server section error:', patientErr);
+  }
+
+  const tenantComms = communications.filter((c) => c.pharmacy_id === tenant!.id);
+  const tenantAuditLogs = auditLogs.filter((a) => a.pharmacy_id === tenant!.id).slice(0, 10);
 
   const mfaCount = tenantUsers.filter((u) => u.mfa_enabled).length;
-  const mfaPercent = tenantUsers.length > 0 ? Math.round((mfaCount / tenantUsers.length) * 100) : 100;
+  const mfaPercent = tenantUsers.length > 0 ? Math.round((mfaCount / tenantUsers.length) * 100) : 0;
 
   const tenant360 = {
     organisation: {
@@ -12975,22 +13995,14 @@ app.get('/api/tenants/:id/360', (req: AuthenticatedRequest, res: Response) => {
       updated_at: tenant.updated_at,
     },
     branches: tenantBranches,
-    users: tenantUsers.map((u) => ({
-      id: u.id,
-      name: u.name,
-      role: u.role,
-      email: u.email,
-      phone: u.phone,
-      mfa_enabled: u.mfa_enabled,
-      status: u.status,
-      last_login: u.last_login,
-    })),
+    users: tenantUsers,
     patients_summary: {
       total_enrolled: tenantPatients.length,
       chronic_care_count: tenantPatients.length,
-      average_adherence: tenantPatients.length > 0
-        ? Math.round(tenantPatients.reduce((sum, p) => sum + (p.adherence_rate || 85), 0) / tenantPatients.length)
-        : 88,
+      average_adherence:
+        tenantPatients.length > 0
+          ? Math.round(tenantPatients.reduce((sum, p) => sum + (p.adherence_rate || 85), 0) / tenantPatients.length)
+          : 0,
       refills_due_count: tenantRenewalAlerts.length,
       active_prescriptions: tenantPrescriptions.length,
     },
@@ -13055,6 +14067,92 @@ app.get('/api/tenants/:id/360', (req: AuthenticatedRequest, res: Response) => {
   };
 
   res.json(tenant360);
+});
+
+// 10b. SuperAdmin: Update Facility Administrator Email / Contact
+app.patch('/api/tenants/:id/admin-email', async (req: AuthenticatedRequest, res: Response) => {
+  const actor = req.user!;
+  if (actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'Only SuperAdmin can update facility administrator email.' });
+  }
+
+  const facilityId = req.params.id;
+  const { user_id, email, full_name, phone } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please provide a valid email address.' });
+  }
+
+  const targetUser = users.find(
+    (u) =>
+      u.pharmacy_id === facilityId &&
+      ((user_id && u.id === user_id) || u.role === 'admin')
+  );
+  if (targetUser) {
+    targetUser.email = cleanEmail;
+    if (full_name && typeof full_name === 'string' && full_name.trim()) {
+      targetUser.name = full_name.trim();
+    }
+    if (typeof phone === 'string' && phone.trim()) {
+      targetUser.phone = phone.trim();
+    }
+  }
+
+  let savedAdmin: any = targetUser
+    ? {
+        id: targetUser.id,
+        email: targetUser.email,
+        full_name: targetUser.name,
+        phone: targetUser.phone,
+        role: targetUser.role,
+      }
+    : {
+        id: user_id || '',
+        email: cleanEmail,
+        full_name: full_name || 'Facility Administrator',
+        phone: phone || '',
+        role: 'admin',
+      };
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.updateFacilityUserContact({
+      facility_id: facilityId,
+      user_id,
+      email: cleanEmail,
+      full_name,
+      phone,
+    });
+    if (!supaRes.ok) {
+      return res.status(500).json({ error: supaRes.error || 'Failed to update admin email in Supabase.' });
+    }
+    if (supaRes.data) {
+      savedAdmin = {
+        id: String(supaRes.data.id),
+        email: String(supaRes.data.email),
+        full_name: String(supaRes.data.full_name),
+        phone: String(supaRes.data.phone || ''),
+        role: String(supaRes.data.role || 'admin'),
+      };
+    }
+  }
+
+  try {
+    storageManager.saveImmediate();
+  } catch (err) {
+    console.error('[Tenant360] Failed saving admin email update locally:', err);
+  }
+
+  logAuditEvent(
+    facilityId,
+    actor.id,
+    actor.name,
+    actor.role,
+    'SETTINGS_UPDATED',
+    'medium',
+    `SuperAdmin updated facility administrator email to ${cleanEmail}`
+  );
+
+  res.json({ success: true, admin: savedAdmin });
 });
 
 // 11. Platform Health KPIs (facility counts sourced from Supabase public.facilities)
@@ -13536,8 +14634,8 @@ function validateAndNormalizeStaffPhone(phoneInput: any): { valid: boolean; norm
   return { valid: true, normalized };
 }
 
-// Create new user with secure login credentials
-app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
+// Create new user with secure login credentials & Supabase Auth app_metadata via Admin API
+app.post('/api/users', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
 
   // Access control: only admin or superadmin
@@ -13605,9 +14703,6 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
     initialPassword = `Afya#${randPart}`;
   }
 
-  // MFA Policy Enforcement from RBAC matrix:
-  // SuperAdmin, Administrator, Pharmacist, PharmTech: Required (Always true)
-  // Assistant, Patient: Recommended (Optional or defaults to true)
   // Staff account quota check for non-superadmin
   if (user.role === 'admin' && targetPharmacyId) {
     const limitCheck = entitlementEngine.checkUsageLimit(targetPharmacyId, 'staff_users');
@@ -13622,12 +14717,71 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
   // MFA Policy Enforcement from RBAC matrix:
   const isMfaRequired = role === 'superadmin' || role === 'admin' || role === 'pharmacist' || role === 'pharmTech';
   const finalMfaEnabled = isMfaRequired ? true : (mfa_enabled !== false);
+  const resolvedEmployeeId = employee_id || (role === 'courier' ? `CR-${Math.floor(1000 + Math.random() * 9000)}` : `EMP-${Math.floor(1000 + Math.random() * 9000)}`);
+  const cleanUserEmail = email.toLowerCase().trim();
+
+  let provisionedUserId = `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  if (supabaseRepository.isConfigured()) {
+    const lowerRole = String(role || '').trim().toLowerCase();
+    const appRole: 'superadmin' | 'courier' | 'patient' | 'facility' =
+      lowerRole === 'superadmin'
+        ? 'superadmin'
+        : lowerRole === 'courier'
+          ? 'courier'
+          : lowerRole === 'patient'
+            ? 'patient'
+            : 'facility';
+    const nameParts = splitFullName(name.trim());
+    const supaCreate = await supabaseRepository.createAuthUserWithAdminApi({
+      email: cleanUserEmail,
+      password: initialPassword,
+      app_metadata: {
+        role: appRole,
+        ...(appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))
+          ? { pharmacy_id: String(targetPharmacyId).trim() }
+          : {}),
+        ...(appRole === 'courier' ? { courier_id: resolvedEmployeeId } : {}),
+        facility_role: role,
+      },
+      user_metadata: {
+        profile_type: appRole,
+        role: appRole,
+        first_name: nameParts.first_name || name.trim(),
+        last_name: nameParts.last_name,
+        phone: phoneVal.normalized!,
+        full_name: name.trim(),
+      },
+    });
+
+    if (!supaCreate.ok || !supaCreate.userId) {
+      return res
+        .status(supaCreate.missingServiceRole ? 503 : supaCreate.alreadyExists ? 409 : 500)
+        .json({
+          error: supaCreate.error || 'Failed to provision user in Supabase Auth via Admin API.',
+          code: supaCreate.missingServiceRole ? 'SUPABASE_SERVICE_ROLE_REQUIRED' : 'SUPABASE_ADMIN_CREATE_FAILED',
+        });
+    }
+
+    provisionedUserId = supaCreate.userId;
+
+    if (appRole === 'facility' && isUuidString(String(targetPharmacyId || ''))) {
+      await supabaseRepository.upsertFacilityUser({
+        facility_id: String(targetPharmacyId).trim(),
+        user_id: provisionedUserId,
+        full_name: name.trim(),
+        email: cleanUserEmail,
+        phone: phoneVal.normalized!,
+        role,
+        status: 'active',
+      });
+    }
+  }
 
   const newUser: UserSession = {
-    id: `user-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: provisionedUserId,
     pharmacy_id: targetPharmacyId,
     name: name.trim(),
-    email: email.toLowerCase().trim(),
+    email: cleanUserEmail,
     role,
     phone: phoneVal.normalized!,
     status: 'active',
@@ -13635,7 +14789,7 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
     temp_password: initialPassword,
     must_change_password: must_change_password !== false,
     created_at: new Date().toISOString(),
-    employee_id: employee_id || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
+    employee_id: resolvedEmployeeId,
     avatar_url: avatar_url || undefined,
   };
 
@@ -13668,6 +14822,32 @@ app.post('/api/users', (req: AuthenticatedRequest, res: Response) => {
         )
         .catch(() => {});
     }
+  }
+
+  if (newUser.email) {
+    const cfg = getNotificationConfig();
+    const { token } = issueSignedToken({
+      userId: newUser.id,
+      facilityId: targetPharmacyId,
+      recipient: newUser.email,
+      profileType: 'facility',
+      purpose: 'staff_invite',
+    });
+    void sendNotification({
+      userId: newUser.id,
+      facilityId: targetPharmacyId,
+      profileType: 'facility',
+      event: 'staff_invited',
+      category: 'security',
+      channel: 'email',
+      recipient: newUser.email,
+      payload: {
+        staff_name: newUser.name,
+        facility_name: pharmacies.find((p) => p.id === targetPharmacyId)?.name || 'AfyaConnect Facility',
+        role_label: String(newUser.role).toUpperCase(),
+        invite_url: `${cfg.appBaseUrl}/activate?token=${encodeURIComponent(token)}`,
+      },
+    }).catch(() => {});
   }
 
   res.status(201).json({
@@ -13777,7 +14957,7 @@ app.patch('/api/users/:id/status', (req: AuthenticatedRequest, res: Response) =>
 });
 
 // Update existing staff profile details (scoped & role-validated)
-app.put('/api/users/:id', (req: AuthenticatedRequest, res: Response) => {
+app.put('/api/users/:id', async (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
   if (user.role !== 'superadmin' && user.role !== 'admin') {
     return res.status(403).json({ error: 'Insufficient permissions to update staff details.' });
@@ -13840,6 +15020,26 @@ app.put('/api/users/:id', (req: AuthenticatedRequest, res: Response) => {
   }
   if (status && !isSelf) {
     targetUser.status = status;
+  }
+
+  if (supabaseRepository.hasServiceRole() && isUuidString(targetUser.id)) {
+    const lowerRole = String(targetUser.role || '').toLowerCase();
+    const appRole =
+      lowerRole === 'superadmin'
+        ? 'superadmin'
+        : lowerRole === 'courier'
+          ? 'courier'
+          : lowerRole === 'patient'
+            ? 'patient'
+            : 'facility';
+    await supabaseRepository.updateAuthUserAppMetadata(targetUser.id, {
+      role: appRole,
+      ...(appRole === 'facility' && isUuidString(String(targetUser.pharmacy_id || ''))
+        ? { pharmacy_id: String(targetUser.pharmacy_id).trim() }
+        : {}),
+      ...(appRole === 'courier' && targetUser.employee_id ? { courier_id: targetUser.employee_id } : {}),
+      facility_role: targetUser.role,
+    });
   }
 
   try {
@@ -16710,12 +17910,33 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    let viteMiddlewareFn: ((req: Request, res: Response, next: NextFunction) => void) | null = null;
+    const viteReadyPromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true, hmr: false },
+        appType: 'spa',
+      });
+      viteMiddlewareFn = vite.middlewares;
+    })().catch((err) => {
+      console.error('[Vite Dev Middleware Init Error]', err);
     });
-    app.use(vite.middlewares);
+
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.path === '/health' || req.path.startsWith('/api/')) {
+        return next();
+      }
+      if (viteMiddlewareFn) {
+        return viteMiddlewareFn(req, res, next);
+      }
+      return viteReadyPromise.then(() => {
+        if (viteMiddlewareFn) {
+          return viteMiddlewareFn(req, res, next);
+        }
+        return next();
+      }).catch(next);
+    });
+
     app.get('/', (_req, res) => {
       return res.status(200).json({ status: 'ok' });
     });
@@ -16786,6 +18007,9 @@ async function startServer() {
       }
     }, 60_000);
     finTimer.unref();
+
+    // Start durable notification queue & 5-minute courier acceptance expiry worker
+    notificationRouter.startWorker(15_000);
   });
   const handleGracefulShutdown = (signal: string) => {
     try {

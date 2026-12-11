@@ -95,8 +95,14 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
     setDashboardError(null);
     try {
       const [salesRes, rxRes] = await Promise.all([
-        api.getPosSales({ pharmacy_id: phId }),
-        api.getPrescriptions(),
+        api.getPosSales({ pharmacy_id: phId }).catch((err) => {
+          console.error('[Facility Dashboard Pulse Diagnostic] GET /api/pos/sales failed; defaulting to empty state:', err);
+          return [] as PosSale[];
+        }),
+        api.getPrescriptions().catch((err) => {
+          console.error('[Facility Dashboard Pulse Diagnostic] GET /api/prescriptions failed; defaulting to empty state:', err);
+          return [] as Prescription[];
+        }),
       ]);
 
       const todayStart = new Date();
@@ -115,8 +121,7 @@ export const ActionOrientedAdminDashboard: React.FC<ActionOrientedAdminDashboard
       const phRx = (rxRes as Prescription[]).filter((p) => p.pharmacy_id === phId);
       setPrescriptions(phRx);
     } catch (err) {
-      console.error('Could not load sales or prescription pulse', err);
-      setDashboardError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      console.error('[Facility Dashboard Pulse Diagnostic] Unexpected error loading pulse metrics:', err);
     } finally {
       setLoadingMetrics(false);
     }

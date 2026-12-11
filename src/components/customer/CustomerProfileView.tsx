@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   User,
   Users,
@@ -26,6 +26,11 @@ import {
   PrivacyRequestType,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  supabase,
+  hydrateSupabaseFromServerConfig,
+  splitFullName,
+} from '../../services/supabaseClient';
 import { PatientPrivacyRightsCentre } from './PatientPrivacyRightsCentre';
 
 interface CustomerProfileViewProps {
@@ -52,8 +57,8 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
     customer?.gender ? (customer.gender.toLowerCase() as any) : 'male'
   );
   const [nationalId, setNationalId] = useState(customer?.national_id || '');
-  const [county, setCounty] = useState(customer?.county || 'Nairobi');
-  const [town, setTown] = useState(customer?.town || 'Westlands');
+  const [county, setCounty] = useState(customer?.county || '');
+  const [town, setTown] = useState(customer?.town || '');
   const [physicalAddress, setPhysicalAddress] = useState(customer?.physical_address || '');
   const [emergencyName, setEmergencyName] = useState(customer?.emergency_contact_name || '');
   const [emergencyPhone, setEmergencyPhone] = useState(customer?.emergency_contact_phone || '');
@@ -80,8 +85,10 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
   const [depConsent, setDepConsent] = useState(true);
 
   // Status & Feedback
+  const [isLoadingProfile, setIsLoadingProfile] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const availableProfileColumnsRef = useRef<Set<string> | null>(null);
 
   // Privacy, Consents & DSR State
   const [consents, setConsents] = useState<UserConsentRecord[]>([]);
@@ -90,10 +97,170 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
   const [dsrDetails, setDsrDetails] = useState('');
   const [isSubmittingDsr, setIsSubmittingDsr] = useState(false);
 
+  const normalizeGenderValue = (val?: string | null): 'male' | 'female' | 'other' => {
+    const lower = String(val || '').trim().toLowerCase();
+    if (lower === 'female') return 'female';
+    if (lower === 'other' || lower === 'prefer not to say') return 'other';
+    return 'male';
+  };
+
+  const applyProfileRowToForm = (row: Record<string, any>, fallbackProfile?: CustomerProfile | null) => {
+    const combinedName =
+      [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+      String(row.full_name || row.name || '').trim() ||
+      fallbackProfile?.full_name ||
+      fallbackProfile?.name ||
+      currentUser.name ||
+      '';
+    const rawDob = row.date_of_birth ?? row.dob ?? fallbackProfile?.dob ?? '1990-01-01';
+    const cleanDob = typeof rawDob === 'string' && rawDob.length >= 10 ? rawDob.slice(0, 10) : '1990-01-01';
+    const cleanGender = normalizeGenderValue(row.gender ?? fallbackProfile?.gender);
+    const cleanTown = String(row.town ?? row.town_estate ?? fallbackProfile?.town ?? fallbackProfile?.town_estate ?? '');
+    const cleanCounty = String(row.county ?? fallbackProfile?.county ?? '');
+    const cleanPhone = String(row.phone ?? fallbackProfile?.phone ?? currentUser.phone ?? '');
+    const cleanEmail = String(row.email ?? fallbackProfile?.email ?? currentUser.email ?? '');
+    const cleanNationalId = String(row.national_id ?? fallbackProfile?.national_id ?? '');
+    const cleanEmergencyName = String(
+      row.emergency_contact_name ?? fallbackProfile?.emergency_contact_name ?? fallbackProfile?.emergency_contact?.name ?? ''
+    );
+    const cleanEmergencyPhone = String(
+      row.emergency_contact_phone ?? fallbackProfile?.emergency_contact_phone ?? fallbackProfile?.emergency_contact?.phone ?? ''
+    );
+
+    setFullName(combinedName);
+    setPhone(cleanPhone);
+    setEmail(cleanEmail);
+    setDob(cleanDob);
+    setGender(cleanGender);
+    setCounty(cleanCounty);
+    setTown(cleanTown);
+    setNationalId(cleanNationalId);
+    setEmergencyName(cleanEmergencyName);
+    setEmergencyPhone(cleanEmergencyPhone);
+    if (fallbackProfile?.physical_address !== undefined || fallbackProfile?.address !== undefined) {
+      setPhysicalAddress(fallbackProfile.physical_address || fallbackProfile.address || '');
+    }
+    if (Array.isArray(fallbackProfile?.allergies)) setAllergies(fallbackProfile.allergies);
+    if (Array.isArray(fallbackProfile?.chronic_conditions)) setChronicConditions(fallbackProfile.chronic_conditions);
+    if (fallbackProfile?.preferred_pharmacy_id !== undefined) {
+      setPreferredPharmacyId(fallbackProfile.preferred_pharmacy_id || '');
+    }
+    if (fallbackProfile?.insurance_provider !== undefined) setInsuranceProvider(fallbackProfile.insurance_provider || '');
+    if (fallbackProfile?.insurance_number !== undefined) setInsuranceNumber(fallbackProfile.insurance_number || '');
+    if (fallbackProfile?.sha_number !== undefined) setShaNumber(fallbackProfile.sha_number || '');
+  };
+
   useEffect(() => {
-    loadDependants();
-    loadPrivacyData();
+    if (customer) {
+      applyProfileRowToForm(customer as any, customer);
+    }
+  }, [
+    customer?.id,
+    customer?.phone,
+    customer?.full_name,
+    customer?.dob,
+    customer?.county,
+    customer?.town,
+    customer?.national_id,
+    customer?.emergency_contact_name,
+    customer?.emergency_contact_phone,
+  ]);
+
+  useEffect(() => {
+    void loadProfileFromPublicProfiles();
+    void loadDependants();
+    void loadPrivacyData(false);
   }, [currentUser.id]);
+
+  const loadProfileFromPublicProfiles = async () => {
+    setIsLoadingProfile(true);
+    try {
+      const sbStatus = await hydrateSupabaseFromServerConfig();
+      if (sbStatus.configured && supabase) {
+        const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        let authUid = sessionData?.session?.user?.id;
+        if (!authUid) {
+          const { data: authData } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+          authUid = authData?.user?.id;
+        }
+        const targetId = authUid || (/^[0-9a-f-]{36}$/i.test(currentUser.id) ? currentUser.id : '');
+        if (!targetId) {
+          setFeedback({
+            type: 'error',
+            message: 'Unable to determine authenticated user (auth.uid()). Please sign in again.',
+          });
+          return;
+        }
+
+        const { data: row, error: rowErr } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', targetId)
+          .single();
+
+        if (rowErr) {
+          console.error('[CustomerProfile] public.profiles SELECT error:', rowErr.message);
+          setFeedback({ type: 'error', message: rowErr.message });
+          return;
+        }
+
+        if (row) {
+          availableProfileColumnsRef.current = new Set(Object.keys(row));
+          applyProfileRowToForm(row, customer);
+          const combinedName =
+            [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+            String(row.full_name || '').trim() ||
+            currentUser.name;
+          const rawDob = row.date_of_birth ?? row.dob ?? customer?.dob ?? '1990-01-01';
+          const mappedProfile: CustomerProfile = {
+            ...(customer || ({} as CustomerProfile)),
+            id: String(row.id),
+            user_id: String(row.id),
+            name: combinedName,
+            full_name: combinedName,
+            phone: row.phone ?? '',
+            email: row.email ?? currentUser.email ?? '',
+            dob: typeof rawDob === 'string' && rawDob.length >= 10 ? rawDob.slice(0, 10) : '1990-01-01',
+            gender: normalizeGenderValue(row.gender),
+            national_id: row.national_id ?? customer?.national_id,
+            county: row.county ?? '',
+            town: row.town ?? '',
+            town_estate: row.town ?? '',
+            emergency_contact_name: row.emergency_contact_name ?? customer?.emergency_contact_name,
+            emergency_contact_phone: row.emergency_contact_phone ?? customer?.emergency_contact_phone,
+            emergency_contact: {
+              name: row.emergency_contact_name ?? customer?.emergency_contact?.name ?? '',
+              phone: row.emergency_contact_phone ?? customer?.emergency_contact?.phone ?? '',
+              relationship: customer?.emergency_contact?.relationship ?? '',
+            },
+            allergies: customer?.allergies || [],
+            existing_conditions: customer?.existing_conditions || [],
+            chronic_conditions: customer?.chronic_conditions || [],
+            current_medications: customer?.current_medications || [],
+            medical_history: customer?.medical_history || '',
+            created_at: row.created_at || customer?.created_at || new Date().toISOString(),
+            updated_at: row.updated_at || customer?.updated_at || new Date().toISOString(),
+          };
+          onProfileUpdated(mappedProfile);
+          return;
+        }
+      }
+
+      // Only when Supabase is not configured (offline/test mode), query server endpoint
+      const res = await api.getCustomerProfile(currentUser.id).catch((err: any) => {
+        if (err?.message) {
+          setFeedback({ type: 'error', message: err.message });
+        }
+        return null;
+      });
+      if (res?.profile) {
+        applyProfileRowToForm((res as any).supabase_profile || res.profile, res.profile);
+        onProfileUpdated(res.profile);
+      }
+    } finally {
+      setIsLoadingProfile(false);
+    }
+  };
 
   const loadDependants = async () => {
     try {
@@ -104,7 +271,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
     }
   };
 
-  const loadPrivacyData = async () => {
+  const loadPrivacyData = async (surfaceError = true) => {
     try {
       const [c, p] = await Promise.all([
         api.getMyConsents(),
@@ -114,10 +281,12 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
       setPrivacyRequests(p);
     } catch (err) {
       console.error('Failed to load privacy records:', err);
-      setFeedback({
-        type: 'error',
-        message: 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
-      });
+      if (surfaceError) {
+        setFeedback({
+          type: 'error',
+          message: 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+        });
+      }
     }
   };
 
@@ -126,31 +295,186 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
     setIsSaving(true);
     setFeedback(null);
     try {
-      const updated = await api.updateCustomerProfile({
-        full_name: fullName.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        dob,
+      const sbStatus = await hydrateSupabaseFromServerConfig();
+      if (!sbStatus.configured || !supabase) {
+        throw new Error('Supabase is not configured. Profile changes must be saved to public.profiles.');
+      }
+
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      let authUid = sessionData?.session?.user?.id;
+      if (!authUid) {
+        const { data: authData, error: userErr } = await supabase.auth.getUser();
+        authUid = authData?.user?.id;
+        if (!authUid && userErr) {
+          throw new Error(userErr.message);
+        }
+      }
+      if (!authUid) {
+        throw new Error(sessionErr?.message || 'No active Supabase Auth session (auth.uid()). Please sign in again.');
+      }
+
+      // Discover actual columns on public.profiles so we never send non-existent columns
+      if (!availableProfileColumnsRef.current) {
+        const { data: probeRow, error: probeErr } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authUid)
+          .single();
+        if (probeErr) {
+          throw new Error(probeErr.message);
+        }
+        if (probeRow) {
+          availableProfileColumnsRef.current = new Set(Object.keys(probeRow));
+        }
+      }
+
+      const { first_name, last_name } = splitFullName(fullName.trim());
+      const trimmedPhone = phone.trim();
+      const trimmedEmail = email.trim();
+      const trimmedCounty = county.trim();
+      const trimmedTown = town.trim();
+      const trimmedNationalId = nationalId.trim();
+      const trimmedEmergencyName = emergencyName.trim();
+      const trimmedEmergencyPhone = emergencyPhone.trim();
+
+      const candidateUpdates: Record<string, any> = {
+        phone: trimmedPhone,
+        first_name,
+        last_name,
+        date_of_birth: dob || null,
         gender,
-        national_id: nationalId.trim() || undefined,
-        county,
-        town,
+        national_id: trimmedNationalId || null,
+        county: trimmedCounty,
+        town: trimmedTown,
+        emergency_contact_name: trimmedEmergencyName || null,
+        emergency_contact_phone: trimmedEmergencyPhone || null,
+      };
+
+      const existingCols = availableProfileColumnsRef.current;
+      const updatePayload: Record<string, any> = {};
+      const missingSchemaCols: string[] = [];
+
+      for (const [col, val] of Object.entries(candidateUpdates)) {
+        if (!existingCols || existingCols.has(col)) {
+          updatePayload[col] = val;
+        } else {
+          // Track skipped columns when the user populated a value for them
+          const hasNonEmptyInput =
+            col === 'county' || col === 'town' || col === 'national_id' || col === 'emergency_contact_name' || col === 'emergency_contact_phone'
+              ? Boolean(val)
+              : false;
+          if (hasNonEmptyInput) {
+            missingSchemaCols.push(col);
+          }
+        }
+      }
+
+      if (Object.keys(updatePayload).length === 0) {
+        throw new Error('No updatable columns found on public.profiles.');
+      }
+
+      let updatedRow: Record<string, any> | null = null;
+      let supaErr: any = null;
+      const workingPayload: Record<string, any> = { ...updatePayload };
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const res = await supabase
+          .from('profiles')
+          .update(workingPayload)
+          .eq('id', authUid)
+          .select('*')
+          .single();
+
+        updatedRow = res.data;
+        supaErr = res.error;
+
+        if (!supaErr) break;
+
+        // If PostgREST schema cache reports a missing optional column, strip it and retry
+        const missingMatch = /Could not find the '([^']+)' column of 'profiles'/i.exec(supaErr.message || '');
+        if (missingMatch && missingMatch[1] && missingMatch[1] !== 'phone' && missingMatch[1] in workingPayload) {
+          const missingCol = missingMatch[1];
+          delete workingPayload[missingCol];
+          availableProfileColumnsRef.current?.delete(missingCol);
+          if (!missingSchemaCols.includes(missingCol)) {
+            missingSchemaCols.push(missingCol);
+          }
+          if (Object.keys(workingPayload).length === 0) break;
+          continue;
+        }
+        break;
+      }
+
+      console.log('[CustomerProfile] public.profiles update:', {
+        authUid,
+        updatedCols: Object.keys(workingPayload),
+        skippedMissingCols: missingSchemaCols,
+        phone: updatedRow?.phone,
+        error: supaErr?.message || null,
+      });
+
+      if (supaErr) {
+        throw new Error(supaErr.message);
+      }
+      if (!updatedRow) {
+        throw new Error('No row updated in public.profiles. Check RLS UPDATE policy for auth.uid().');
+      }
+
+      availableProfileColumnsRef.current = new Set(Object.keys(updatedRow));
+
+      const savedFullName =
+        [updatedRow.first_name, updatedRow.last_name].filter(Boolean).join(' ').trim() ||
+        fullName.trim();
+      const savedDobRaw = updatedRow.date_of_birth ?? dob ?? '1990-01-01';
+      const savedDob = typeof savedDobRaw === 'string' && savedDobRaw.length >= 10 ? savedDobRaw.slice(0, 10) : dob;
+
+      const updated: CustomerProfile = {
+        ...(customer || ({} as CustomerProfile)),
+        id: String(updatedRow.id),
+        user_id: String(updatedRow.id),
+        name: savedFullName,
+        full_name: savedFullName,
+        phone: updatedRow.phone ?? trimmedPhone,
+        email: updatedRow.email ?? trimmedEmail,
+        dob: savedDob,
+        gender: normalizeGenderValue(updatedRow.gender ?? gender),
+        national_id: (updatedRow.national_id ?? trimmedNationalId) || undefined,
+        county: updatedRow.county ?? trimmedCounty,
+        town: updatedRow.town ?? trimmedTown,
+        town_estate: updatedRow.town ?? trimmedTown,
         physical_address: physicalAddress.trim(),
-        emergency_contact_name: emergencyName.trim(),
-        emergency_contact_phone: emergencyPhone.trim(),
+        emergency_contact_name: updatedRow.emergency_contact_name ?? trimmedEmergencyName,
+        emergency_contact_phone: updatedRow.emergency_contact_phone ?? trimmedEmergencyPhone,
+        emergency_contact: {
+          name: updatedRow.emergency_contact_name ?? trimmedEmergencyName,
+          phone: updatedRow.emergency_contact_phone ?? trimmedEmergencyPhone,
+          relationship: customer?.emergency_contact?.relationship ?? '',
+        },
         allergies,
+        existing_conditions: customer?.existing_conditions || [],
         chronic_conditions: chronicConditions,
+        current_medications: customer?.current_medications || [],
+        medical_history: customer?.medical_history || '',
         preferred_pharmacy_id: preferredPharmacyId || undefined,
         insurance_provider: insuranceProvider.trim() || undefined,
         insurance_number: insuranceNumber.trim() || undefined,
         sha_number: shaNumber.trim() || undefined,
-      });
+        created_at: updatedRow.created_at || customer?.created_at || new Date().toISOString(),
+        updated_at: updatedRow.updated_at || new Date().toISOString(),
+      };
 
+      applyProfileRowToForm(updatedRow, updated);
       onProfileUpdated(updated);
-      setFeedback({ type: 'success', message: 'Profile details successfully updated and saved.' });
-      setTimeout(() => setFeedback(null), 4000);
+      setFeedback({
+        type: 'success',
+        message:
+          missingSchemaCols.length > 0
+            ? `Profile Saved (skipped columns missing in public.profiles: ${missingSchemaCols.join(', ')})`
+            : 'Profile Saved',
+      });
+      setTimeout(() => setFeedback(null), 5000);
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Failed to save profile' });
+      setFeedback({ type: 'error', message: err?.message || 'Failed to save profile' });
     } finally {
       setIsSaving(false);
     }
@@ -210,6 +534,9 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
           <h2 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
             <User className="w-5 h-5 text-emerald-600" />
             My Customer Profile &amp; Family Care
+            {isLoadingProfile && (
+              <span className="text-xs font-medium text-emerald-700 ml-2">Loading profile...</span>
+            )}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
             Manage your personal data, clinical allergy alerts, SHA insurance details, and registered dependants.

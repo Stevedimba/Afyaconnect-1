@@ -16,7 +16,13 @@ import {
   Calendar,
   AlertTriangle,
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, setSession } from '../../services/api';
+import {
+  supabase,
+  isTestModeAllowed,
+  hydrateSupabaseFromServerConfig,
+  splitFullName,
+} from '../../services/supabaseClient';
 import { UserSession } from '../../types';
 import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
 import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
@@ -37,7 +43,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   onSwitchToFacility,
 }) => {
   const [mode, setMode] = useState<'login-password' | 'login-otp' | 'register' | 'forgot-password'>(initialMode);
-  const [method, setMethod] = useState<'phone' | 'email'>('phone');
+  const [method, setMethod] = useState<'phone' | 'email'>(initialMode === 'login-password' ? 'email' : 'phone');
 
   // Input states
   const [phone, setPhone] = useState('+254 7');
@@ -86,6 +92,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [detectedFacilityAccount, setDetectedFacilityAccount] = useState<{ identifier: string; message: string } | null>(null);
   const [detectedExistingPatient, setDetectedExistingPatient] = useState<string | null>(null);
+  const [testModeAllowed, setTestModeAllowed] = useState<boolean>(() => isTestModeAllowed());
 
   const botDefense = useBotDefense(false);
 
@@ -105,6 +112,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   React.useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
+      if (initialMode === 'login-password') {
+        setMethod('email');
+      }
       setErrorMessage(null);
       setSuccessNotice(null);
       setDetectedFacilityAccount(null);
@@ -125,6 +135,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setGuardianIdLast4('');
       setEscalateClinicalLegalReview(false);
       void botDefense.refreshChallenge();
+      void hydrateSupabaseFromServerConfig().then((status) => {
+        setTestModeAllowed(status.testModeAllowed);
+      });
     }
   }, [isOpen, initialMode]);
 
@@ -215,9 +228,12 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       );
       setOtpSent(true);
       setOtpCountdown(60);
-      showSuccess(`Verification code dispatched to ${identifier}. Valid for 10 minutes. (Test OTP: 123456)`);
       if (res.devOtp) {
         showSuccess(`Verification code: ${res.devOtp} (Sent to ${identifier})`);
+      } else {
+        showSuccess(
+          `Verification code dispatched to ${identifier}. Valid for 10 minutes.${testModeAllowed ? ' (Test OTP: 123456)' : ''}`
+        );
       }
     } catch (err: any) {
       botDefense.handleAuthError(err);
@@ -247,7 +263,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     e.preventDefault();
     const identifier = getIdentifier();
     if (!identifier || !password) {
-      showError('Please enter your phone number or email and password');
+      showError('Please enter your email or phone number and password');
       return;
     }
 
@@ -255,27 +271,77 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     showError(null);
     setDetectedFacilityAccount(null);
     try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const response = await api.customerPasswordLogin(identifier, password, bot_defense);
-      if (response.user.role !== 'patient') {
-        setDetectedFacilityAccount({
-          identifier,
-          message: 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
-        });
+      await hydrateSupabaseFromServerConfig();
+      if (!supabase) {
+        throw new Error('Supabase Auth is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      }
+
+      // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
+      const useEmail = method === 'email' || identifier.includes('@');
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
+        useEmail
+          ? { email: identifier.trim().toLowerCase(), password }
+          : { phone: identifier.trim(), password }
+      );
+
+      if (authError) {
+        showError(authError.message);
         return;
       }
-      onSuccess(response.user);
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
-        setDetectedFacilityAccount({
-          identifier,
-          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
-        });
-        showError(null);
-      } else {
-        showError(err.message || 'Invalid credentials. You can use OTP Login or create a free account.');
+
+      if (!authData?.session || !authData?.user) {
+        showError('Authentication failed: no active session returned.');
+        return;
       }
+
+      // 2. AFTER successful auth, fetch public.profiles WHERE id = auth.uid()
+      const { data: profileRow, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authData.user.id)
+        .single();
+
+      if (profileError) {
+        await supabase.auth.signOut().catch(() => {});
+        showError(profileError.message);
+        return;
+      }
+
+      const profileType = String(profileRow?.profile_type || '').trim().toLowerCase();
+      if (profileType !== 'patient') {
+        await supabase.auth.signOut().catch(() => {});
+        showError('This account is not a Patient account');
+        return;
+      }
+
+      const fullName =
+        [profileRow?.first_name, profileRow?.last_name].filter(Boolean).join(' ').trim() ||
+        String(profileRow?.full_name || '').trim() ||
+        String(authData.user.user_metadata?.full_name || '').trim() ||
+        [authData.user.user_metadata?.first_name, authData.user.user_metadata?.last_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim() ||
+        (authData.user.email ? authData.user.email.split('@')[0] : 'AfyaConnect Patient');
+
+      const userSession: UserSession = {
+        id: authData.user.id,
+        pharmacy_id: profileRow?.facility_id || 'all',
+        name: fullName,
+        email: profileRow?.email || authData.user.email || (useEmail ? identifier.trim().toLowerCase() : ''),
+        role: 'patient',
+        phone: profileRow?.phone || authData.user.phone || authData.user.user_metadata?.phone || '',
+        status: 'active',
+        mfa_enabled: false,
+        last_login: new Date().toISOString(),
+        associated_patient_id: authData.user.id,
+        created_at: profileRow?.created_at || authData.user.created_at || new Date().toISOString(),
+      };
+
+      setSession(userSession, true, authData.session.access_token, authData.session.access_token);
+      onSuccess(userSession);
+    } catch (err: any) {
+      showError(err?.message || 'Sign in failed.');
     } finally {
       setLoading(false);
     }
@@ -290,7 +356,11 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     }
 
     if (!otpCode || otpCode.length < 6) {
-      showError('Please enter the 6-digit verification code (e.g. 123456)');
+      showError(
+        testModeAllowed
+          ? 'Please enter the 6-digit verification code (e.g. 123456)'
+          : 'Please enter the 6-digit verification code sent to you'
+      );
       return;
     }
 
@@ -323,19 +393,35 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     const identifier = getIdentifier();
+    const sbStatus = await hydrateSupabaseFromServerConfig();
+    setTestModeAllowed(sbStatus.testModeAllowed);
+    const supabaseConnected = sbStatus.configured;
 
-    if (!otpSent) {
+    if (!otpSent || supabaseConnected) {
       if (method === 'email') {
         if (!identifier || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
           showError('Please enter a valid personal email address');
           return;
         }
-      } else if (!identifier || identifier.replace(/\D/g, '').length < 9) {
-        showError('Please enter a valid Kenyan mobile phone number (e.g. +254712345678)');
-        return;
+      } else {
+        if (!identifier || identifier.replace(/\D/g, '').length < 9) {
+          showError('Please enter a valid Kenyan mobile phone number (e.g. +254712345678)');
+          return;
+        }
+        if (supabaseConnected) {
+          const cleanEmail = email.trim().toLowerCase();
+          if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+            showError('A valid email address is required to create your Supabase patient account.');
+            return;
+          }
+        }
       }
 
-      const resolvedName = fullName.trim() || (identifier.includes('@') ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'AfyaConnect Customer');
+      const resolvedName =
+        fullName.trim() ||
+        (identifier.includes('@')
+          ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+          : 'AfyaConnect Customer');
       if (!fullName.trim()) {
         setFullName(resolvedName);
       }
@@ -348,18 +434,24 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         return;
       }
       if (!termsAccepted || !accountPrivacyAccepted || !healthProcessingAccepted) {
-        showError('Please accept the Terms of Service, Account & Platform Privacy Notice, and Healthcare Data Processing Notice to continue.');
+        showError(
+          'Please accept the Terms of Service, Account & Platform Privacy Notice, and Healthcare Data Processing Notice to continue.'
+        );
         return;
       }
       if (isMinorApplicant && !escalateClinicalLegalReview && (!guardianName.trim() || !guardianPhone.trim())) {
-        showError('For patients under 18, please enter Parent/Legal Guardian details or tick Escalate for Clinical & Legal Review.');
+        showError(
+          'For patients under 18, please enter Parent/Legal Guardian details or tick Escalate for Clinical & Legal Review.'
+        );
         return;
       }
-      await handleSendOtp('registration');
-      return;
+      if (!supabaseConnected) {
+        await handleSendOtp('registration');
+        return;
+      }
     }
 
-    if (!otpCode || otpCode.length < 6) {
+    if (!supabaseConnected && (!otpCode || otpCode.length < 6)) {
       showError('Please enter the 6-digit verification code (e.g. 123456)');
       return;
     }
@@ -369,20 +461,76 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     setDetectedFacilityAccount(null);
     setDetectedExistingPatient(null);
     try {
-      const resolvedName = fullName.trim() || (identifier.includes('@') ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'AfyaConnect Customer');
+      const resolvedName =
+        fullName.trim() ||
+        (identifier.includes('@')
+          ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+          : 'AfyaConnect Customer');
       const optPhone = getOptionalPhoneNormalized();
       const regPhone = method === 'phone' ? identifier : optPhone;
-      const regEmail = method === 'email'
-        ? identifier
-        : (email.trim().includes('@') ? email.trim().toLowerCase() : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`);
+      const regEmail =
+        method === 'email'
+          ? identifier
+          : email.trim().includes('@')
+            ? email.trim().toLowerCase()
+            : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`;
+
+      const { first_name, last_name } = splitFullName(resolvedName);
+      let supabaseUserId: string | undefined;
+      let supabaseAccessToken: string | undefined;
+
+      if (supabaseConnected && supabase) {
+        const { data: authData, error: authError } = await supabase.auth.signUp({
+          email: regEmail,
+          password,
+          options: {
+            data: {
+              profile_type: 'patient',
+              role: 'patient',
+              first_name,
+              last_name,
+              phone: regPhone || '',
+              full_name: resolvedName,
+            },
+          },
+        });
+        if (authError) {
+          throw new Error(authError.message);
+        }
+        if (
+          !authData?.user?.id ||
+          (Array.isArray(authData.user.identities) && authData.user.identities.length === 0)
+        ) {
+          throw new Error(
+            'Account could not be created in Supabase Authentication (this email may already be registered).'
+          );
+        }
+        supabaseUserId = authData.user.id;
+        supabaseAccessToken = authData.session?.access_token;
+
+        if (supabaseAccessToken) {
+          const { data: profileRow, error: profileErr } = await supabase
+            .from('profiles')
+            .select('id, profile_type, role')
+            .eq('id', supabaseUserId)
+            .maybeSingle();
+          if (profileErr && !/permission denied/i.test(profileErr.message || '')) {
+            console.warn('[CustomerAuth] Client profile verification check:', profileErr.message);
+          } else if (profileRow) {
+            console.info('[CustomerAuth] Verified public.profiles row created by handle_new_user:', profileRow.id);
+          }
+        }
+      }
 
       const anyMarketing = marketingChannels.sms || marketingChannels.email || marketingChannels.whatsapp;
       const bot_defense = await botDefense.consumeAndRefreshPayload();
       const response = await api.registerCustomer({
         name: resolvedName,
         fullName: resolvedName,
+        first_name,
+        last_name,
         identifier,
-        otpCode,
+        ...(supabaseConnected ? {} : { otpCode }),
         password: password || 'Afya#2026',
         ...(regPhone ? { phone: regPhone } : {}),
         email: regEmail,
@@ -411,6 +559,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
           : {}),
         consent_version: '1.1',
         consent_timestamp: new Date().toISOString(),
+        ...(supabaseUserId ? { supabase_user_id: supabaseUserId } : {}),
+        ...(supabaseAccessToken ? { supabase_access_token: supabaseAccessToken } : {}),
         bot_defense,
       });
       onSuccess(response.user);
@@ -422,7 +572,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         setSuccessNotice(null);
         setDetectedFacilityAccount({
           identifier,
-          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
+          message:
+            err.message ||
+            'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
         });
         showError(null);
       } else if (err.account_type === 'patient' || err.status === 409) {
@@ -434,7 +586,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
         );
         showError(null);
       } else {
-        showError(err.message || 'Registration failed. Please check your verification code.');
+        showError(err.message || 'Registration failed. Please verify your details and try again.');
       }
     } finally {
       setLoading(false);
@@ -540,6 +692,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               type="button"
               onClick={() => {
                 setMode('login-password');
+                setMethod('email');
                 showError(null);
                 showSuccess(null);
                 setDetectedFacilityAccount(null);
@@ -870,25 +1023,27 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
               {otpSent && (
                 <div className="space-y-3">
-                  {/* Test OTP Helper */}
-                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-                      <span>
-                        Test OTP: <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
-                      </span>
+                  {/* Test OTP Helper (shown ONLY when Supabase credentials are missing/placeholders) */}
+                  {testModeAllowed && (
+                    <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+                        <span>
+                          Test OTP: <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpCode('123456');
+                          showError(null);
+                        }}
+                        className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
+                      >
+                        Fill 123456
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpCode('123456');
-                        showError(null);
-                      }}
-                      className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
-                    >
-                      Fill 123456
-                    </button>
-                  </div>
+                  )}
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
@@ -913,7 +1068,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         setOtpCode(e.target.value.replace(/\D/g, ''));
                         showError(null);
                       }}
-                      placeholder="123456"
+                      placeholder={testModeAllowed ? '123456' : '••••••'}
                       className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       autoFocus
                       required
@@ -1014,13 +1169,14 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Email Address (Optional)
+                            Email Address {!testModeAllowed ? <span className="text-rose-500">*</span> : '(Optional)'}
                           </label>
                           <input
                             type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="wanjiku@domain.co.ke"
+                            required={!testModeAllowed}
                             className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
                           />
                         </div>
@@ -1383,11 +1539,15 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
                     >
                       <span>
-                        {loading
-                          ? 'Checking & Sending OTP...'
-                          : method === 'email'
-                            ? 'Verify Email & Continue'
-                            : 'Verify Mobile & Continue'}
+                        {!testModeAllowed
+                          ? loading
+                            ? 'Creating Account...'
+                            : 'Create Patient Account'
+                          : loading
+                            ? 'Checking & Sending OTP...'
+                            : method === 'email'
+                              ? 'Verify Email & Continue'
+                              : 'Verify Mobile & Continue'}
                       </span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
@@ -1404,25 +1564,27 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </p>
                   </div>
 
-                  {/* Test OTP Helper Banner */}
-                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-                      <span>
-                        Test Mode: Use Code <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
-                      </span>
+                  {/* Test OTP Helper Banner (Test Mode only) */}
+                  {testModeAllowed && (
+                    <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+                        <span>
+                          Test Mode: Use Code <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpCode('123456');
+                          showError(null);
+                        }}
+                        className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
+                      >
+                        Fill 123456
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpCode('123456');
-                        showError(null);
-                      }}
-                      className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
-                    >
-                      Fill 123456
-                    </button>
-                  </div>
+                  )}
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
@@ -1447,7 +1609,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         setOtpCode(e.target.value.replace(/\D/g, ''));
                         showError(null);
                       }}
-                      placeholder="123456"
+                      placeholder={testModeAllowed ? '123456' : '••••••'}
                       className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       autoFocus
                       required
@@ -1504,25 +1666,27 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
               {otpSent && (
                 <>
-                  {/* Test OTP Helper Banner */}
-                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-                      <span>
-                        Test OTP: <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
-                      </span>
+                  {/* Test OTP Helper Banner (Test Mode only) */}
+                  {testModeAllowed && (
+                    <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+                        <span>
+                          Test OTP: <strong className="font-mono bg-amber-200/80 px-1.5 py-0.5 rounded font-bold text-amber-950">123456</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpCode('123456');
+                          showError(null);
+                        }}
+                        className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
+                      >
+                        Fill 123456
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpCode('123456');
-                        showError(null);
-                      }}
-                      className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold rounded-lg text-[11px] cursor-pointer shadow-xs transition-colors"
-                    >
-                      Fill 123456
-                    </button>
-                  </div>
+                  )}
 
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
@@ -1547,7 +1711,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                         setOtpCode(e.target.value.replace(/\D/g, ''));
                         showError(null);
                       }}
-                      placeholder="123456"
+                      placeholder={testModeAllowed ? '123456' : '••••••'}
                       className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       required
                     />

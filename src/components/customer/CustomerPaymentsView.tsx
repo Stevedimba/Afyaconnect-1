@@ -63,12 +63,12 @@ export const CustomerPaymentsView: React.FC<CustomerPaymentsViewProps> = ({
 
       return {
         id: o.id,
-        ref: o.mpesa_receipt || o.payment_reference || o.order_number || o.id,
+        ref: o.mpesa_receipt || o.payment_reference || o.mpesa_code || o.order_number || o.id,
         title: `Medicine Order #${o.order_number || o.id.slice(0, 8)}`,
         subtitle: `Products: KES ${productFees.toLocaleString()} · Rider: KES ${deliveryFee.toLocaleString()} · Platform: KES ${serviceFee}${corpNote}`,
         type: o.corporate_client_name ? 'Pharmacy (Corporate)' : 'Pharmacy Order',
         amount: totalAmount,
-        status: o.payment_status === 'paid' || o.payment_status === 'partial_paid' ? 'Completed' : 'Pending',
+        status: o.payment_status === 'paid' || o.payment_status === 'verified' || o.payment_status === 'partial_paid' ? 'Completed' : 'Pending',
         date: o.created_at,
         receiptLookupId: null as string | null,
       };

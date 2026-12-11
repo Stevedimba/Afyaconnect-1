@@ -86,8 +86,37 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
     targetTicketId ? 'history' : initialMode || 'upload'
   );
   const [selectedTicketForReview, setSelectedTicketForReview] = useState<PrescriptionTicket | null>(null);
+  const [remotePharmacies, setRemotePharmacies] = useState<PharmacyTenant[]>([]);
+  const [pharmaciesLoading, setPharmaciesLoading] = useState(false);
+
+  const isActiveApprovedPharmacy = (p: PharmacyTenant) => {
+    const st = String(p.status || '').trim().toLowerCase();
+    const appSt = String(p.approval_status || '').trim().toLowerCase();
+    return (
+      Boolean(p.id) &&
+      (p.facility_type || 'pharmacy') !== 'professional_centre' &&
+      st === 'active' &&
+      (!appSt || appSt === 'approved')
+    );
+  };
+
+  const availablePharmacies = React.useMemo(() => {
+    const byId = new Map<string, PharmacyTenant>();
+    for (const p of remotePharmacies) {
+      if (isActiveApprovedPharmacy(p)) byId.set(p.id, p);
+    }
+    for (const p of allPharmacies) {
+      if (isActiveApprovedPharmacy(p) && !byId.has(p.id)) {
+        byId.set(p.id, p);
+      }
+    }
+    return Array.from(byId.values());
+  }, [remotePharmacies, allPharmacies]);
+
   const [shareRxTarget, setShareRxTarget] = useState<ConsultationPrescriptionPdfRecord | null>(null);
-  const [sharePharmacyId, setSharePharmacyId] = useState<string>(allPharmacies.find((p) => p.facility_type !== 'professional_centre')?.id || allPharmacies[0]?.id || '');
+  const [sharePharmacyId, setSharePharmacyId] = useState<string>(
+    allPharmacies.find((p) => isActiveApprovedPharmacy(p))?.id || ''
+  );
   const [sharePharmacySearch, setSharePharmacySearch] = useState('');
   const [shareMode, setShareMode] = useState<'delivery' | 'collection'>('delivery');
   const [shareAddress, setShareAddress] = useState(customer?.physical_address || `${customer?.town || 'Westlands'}, ${customer?.county || 'Nairobi'}`);
@@ -97,7 +126,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   // Upload Form State
   const [patientTarget, setPatientTarget] = useState<'self' | string>('self');
   const [targetPharmacyId, setTargetPharmacyId] = useState<string>(
-    selectedPharmacy?.id || customer?.preferred_pharmacy_id || allPharmacies[0]?.id || ''
+    selectedPharmacy?.id || customer?.preferred_pharmacy_id || availablePharmacies[0]?.id || ''
   );
   const [customerNotes, setCustomerNotes] = useState('');
   const [allowGeneric, setAllowGeneric] = useState(true);
@@ -157,6 +186,52 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   useEffect(() => {
     loadPrescriptionData();
   }, [currentUser.id]);
+
+  useEffect(() => {
+    let mounted = true;
+    setPharmaciesLoading(true);
+    api
+      .getCustomerPharmacies()
+      .then((list) => {
+        if (mounted && Array.isArray(list)) {
+          setRemotePharmacies(list);
+        }
+      })
+      .catch((err) => {
+        console.error('[CustomerPrescriptionUploadView] Failed to fetch active approved pharmacies:', err);
+      })
+      .finally(() => {
+        if (mounted) setPharmaciesLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (selectedPharmacy?.id) {
+      setTargetPharmacyId(selectedPharmacy.id);
+    }
+  }, [selectedPharmacy?.id]);
+
+  useEffect(() => {
+    if (availablePharmacies.length === 0) return;
+    setTargetPharmacyId((prev) => {
+      if (prev && availablePharmacies.some((p) => p.id === prev)) return prev;
+      return (
+        (selectedPharmacy?.id && availablePharmacies.some((p) => p.id === selectedPharmacy.id)
+          ? selectedPharmacy.id
+          : undefined) ||
+        (customer?.preferred_pharmacy_id && availablePharmacies.some((p) => p.id === customer.preferred_pharmacy_id)
+          ? customer.preferred_pharmacy_id
+          : undefined) ||
+        availablePharmacies[0].id
+      );
+    });
+    setSharePharmacyId((prev) =>
+      prev && availablePharmacies.some((p) => p.id === prev) ? prev : availablePharmacies[0].id
+    );
+  }, [availablePharmacies, selectedPharmacy?.id, customer?.preferred_pharmacy_id]);
 
   useEffect(() => {
     if (targetTicketId && tickets.length > 0) {
@@ -648,7 +723,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       ? 'READY FOR COLLECTION'
       : p.status === 'processing'
       ? 'PROCESSING'
-      : p.status === 'paid' || p.status === 'approved' || p.payment_status === 'paid'
+      : p.status === 'paid' || p.status === 'approved' || p.payment_status === 'paid' || p.payment_status === 'verified'
       ? 'PAID'
       : p.status === 'quoted'
       ? 'QUOTATION SENT'
@@ -741,7 +816,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       <ContextualPrivacyNoticeCard
         touchpoint="prescription_upload"
         facilityId={targetPharmacyId}
-        facilityName={allPharmacies.find((p) => p.id === targetPharmacyId)?.name}
+        facilityName={availablePharmacies.find((p) => p.id === targetPharmacyId)?.name || allPharmacies.find((p) => p.id === targetPharmacyId)?.name}
       />
 
       {uploadNotice && (
@@ -808,11 +883,17 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-emerald-600 focus:outline-none bg-white"
                 required
               >
-                {allPharmacies.map((pharm) => (
-                  <option key={pharm.id} value={pharm.id}>
-                    {pharm.name} – {pharm.county || 'Nairobi'} ({pharm.pharmacy_code || 'PPB Reg'})
+                {availablePharmacies.length === 0 ? (
+                  <option value="">
+                    {pharmaciesLoading ? 'Loading active approved pharmacies...' : 'No active approved pharmacies available'}
                   </option>
-                ))}
+                ) : (
+                  availablePharmacies.map((pharm) => (
+                    <option key={pharm.id} value={pharm.id}>
+                      {pharm.name} – {pharm.county || 'Nairobi'} ({pharm.pharmacy_code || 'PPB Reg'})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
@@ -1066,8 +1147,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                       required
                     >
-                      {allPharmacies
-                        .filter((p) => p.facility_type !== 'professional_centre')
+                      {availablePharmacies
                         .filter((p) =>
                           !sharePharmacySearch.trim() ||
                           p.name.toLowerCase().includes(sharePharmacySearch.toLowerCase()) ||

@@ -34,9 +34,8 @@ import {
   UserSession,
 } from '../types/index.ts';
 import { DatabaseState, storageManager } from './storage.ts';
-import { supabaseRepository } from './supabaseRepository.ts';
+import { supabaseRepository, splitFullName, isUuidString } from './supabaseRepository.ts';
 import { entitlementEngine } from './subscription/FeatureEntitlementEngine.ts';
-import { botAuthDefenseMiddleware } from './botDefenseFramework.ts';
 import { sendSasaSMS } from '../services/sasaSms.js';
 import {
   isNonPharmacyFacility,
@@ -664,28 +663,41 @@ facilityRouter.get('/api/public/facilities', async (req: Request, res: Response)
 
   const supaResult = supabaseRepository.isConfigured()
     ? await supabaseRepository.selectFacilities()
-    : { data: [], error: 'Supabase not configured' };
+    : { data: db.pharmacies, error: null, notConfigured: true };
 
   let list = (supaResult.data || []).filter((p) => {
-    if (p.status !== 'active') return false;
+    const st = String(p.status || '').trim().toLowerCase();
+    const appSt = String((p as any).approval_status || '').trim().toLowerCase();
+    if (st !== 'active' || appSt !== 'approved') return false;
     if (isNonPharmacyFacility(p)) {
       return professionalSubscriptionEngine.isMarketplaceVisible(p.id).visible;
     }
     return true;
   });
   if (facility_type && facility_type !== 'all') {
-    list = list.filter((p) => (p.facility_type || 'pharmacy') === facility_type);
+    const ftTarget = String(facility_type).trim().toLowerCase();
+    list = list.filter((p) => String(p.facility_type || 'pharmacy').trim().toLowerCase() === ftTarget);
   }
+  const normalizeCounty = (val?: string) =>
+    String(val || '')
+      .toLowerCase()
+      .replace(/\bcounty\b/g, '')
+      .trim();
   if (county && county !== 'all') {
-    list = list.filter((p) => p.county.toLowerCase() === String(county).toLowerCase());
+    const cTarget = normalizeCounty(String(county));
+    list = list.filter((p) => {
+      const pCounty = normalizeCounty(p.county);
+      return pCounty.includes(cTarget) || cTarget.includes(pCounty);
+    });
   }
   if (search && typeof search === 'string' && search.trim()) {
     const q = search.trim().toLowerCase();
     list = list.filter(
       (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.county.toLowerCase().includes(q) ||
-        p.address.toLowerCase().includes(q)
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.county || '').toLowerCase().includes(q) ||
+        (p.sub_county || '').toLowerCase().includes(q) ||
+        (p.address || '').toLowerCase().includes(q)
     );
   }
 
@@ -801,8 +813,20 @@ facilityRouter.get('/api/public/professionals/:profId/slots', (req: Request, res
  * Unified Multi-Facility Self-Registration Endpoint
  * Supports both PHARMACY FACILITY & PROFESSIONAL CENTRE (individual or multi_professional)
  */
-facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
+facilityRouter.post('/api/facilities/register', async (req: Request, res: Response) => {
   try {
+    const botDefenseInput = req.body?.bot_defense;
+    if (
+      botDefenseInput &&
+      ((typeof botDefenseInput.hp_website === 'string' && botDefenseInput.hp_website.trim().length > 0) ||
+        (typeof botDefenseInput.hp_fax === 'string' && botDefenseInput.hp_fax.trim().length > 0))
+    ) {
+      return res.status(403).json({
+        error: 'Automated honeypot trigger detected in facility registration request.',
+        code: 'HONEYPOT_TRIGGERED',
+      });
+    }
+
     const db = ensureFacilityCollections();
     const {
       facility_type = 'professional_centre',
@@ -843,6 +867,11 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
       clinical_director,
       additional_practitioners,
       partner_acceptance,
+      supabase_user_id,
+      supabase_access_token,
+      supabase_facility_id,
+      facility_code: clientFacilityCode,
+      supabase_browser_created,
     } = req.body || {};
 
     const facType: FacilityTypeCode = facility_type === 'pharmacy' ? 'pharmacy' : 'professional_centre';
@@ -873,32 +902,75 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
     const trimmedAdminEmail = String(admin_email).trim().toLowerCase();
     const facilityCounty = String(county || 'Nairobi County').trim();
 
-    const existingSupaFacilities = supabaseRepository.isConfigured()
-      ? (await supabaseRepository.selectFacilities()).data
-      : [];
-    const allKnownFacilities = [...existingSupaFacilities, ...db.pharmacies];
-
-    const dupFacility = allKnownFacilities.find(
-      (p) =>
-        Boolean(p) &&
-        typeof p.name === 'string' &&
-        typeof p.county === 'string' &&
-        p.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
-        p.county.toLowerCase() === facilityCounty.toLowerCase()
-    );
-    if (dupFacility) {
-      return res.status(409).json({
-        error: `A facility named "${trimmedName}" is already registered in ${facilityCounty}.`,
+    if (!supabaseRepository.isConfigured()) {
+      return res.status(500).json({
+        error: 'Supabase is not configured on the server. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
+        code: 'SUPABASE_NOT_CONFIGURED',
+      });
+    }
+    if (!supabaseRepository.hasServiceRole()) {
+      return res.status(503).json({
+        error:
+          'SUPABASE_SERVICE_ROLE_KEY is required on the server to provision facility accounts with app_metadata via Supabase Admin API.',
+        code: 'SUPABASE_SERVICE_ROLE_REQUIRED',
       });
     }
 
-    const dupUser = db.users.find(
-      (u) => Boolean(u) && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
-    );
-    if (dupUser) {
-      return res.status(409).json({
-        error: `Email "${trimmedAdminEmail}" is already registered. Facility emails must be unique.`,
+    let existingCodes = new Set<string>();
+    {
+
+      const facilityDupCheck = await supabaseRepository.findDuplicateFacility({
+        name: trimmedName,
+        county: facilityCounty,
+        registration_number,
       });
+      if (facilityDupCheck.error) {
+        return res.status(500).json({
+          error: `Failed to verify facility uniqueness in public.facilities: ${facilityDupCheck.error}`,
+          code: 'SUPABASE_QUERY_FAILED',
+        });
+      }
+      existingCodes = facilityDupCheck.existingCodes;
+
+      if (facilityDupCheck.duplicateName) {
+        console.log(
+          '[Facility Register Duplicate Rejected] Source table: public.facilities (name + county)',
+          facilityDupCheck.duplicateName
+        );
+        return res.status(409).json({
+          error: `A facility named "${trimmedName}" is already registered in ${facilityCounty}.`,
+        });
+      }
+
+      if (facilityDupCheck.duplicateReg) {
+        console.log(
+          '[Facility Register Duplicate Rejected] Source table: public.facilities (registration_number)',
+          facilityDupCheck.duplicateReg
+        );
+        return res.status(409).json({
+          error: `Registration number "${String(registration_number).trim()}" is already registered to ${facilityDupCheck.duplicateReg.name}.`,
+        });
+      }
+
+      const userDupCheck = await supabaseRepository.findDuplicateFacilityUser({
+        email: trimmedAdminEmail,
+      });
+      if (userDupCheck.error) {
+        return res.status(500).json({
+          error: `Failed to verify user uniqueness in public.facility_users: ${userDupCheck.error}`,
+          code: 'SUPABASE_QUERY_FAILED',
+        });
+      }
+
+      if (userDupCheck.duplicateEmail) {
+        console.log(
+          '[Facility Register Duplicate Rejected] Source table: public.facility_users (email)',
+          userDupCheck.duplicateEmail
+        );
+        return res.status(409).json({
+          error: `Email "${trimmedAdminEmail}" is already registered. Facility emails must be unique.`,
+        });
+      }
     }
 
     // Validate KYC documents (flexible keys for Pharmacy vs Professional Centre)
@@ -952,7 +1024,7 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
     const newFacilityId = crypto.randomUUID();
     const codePrefix = facType === 'pharmacy' ? 'AFYA' : 'AFPC';
     let facilityCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
-    while (allKnownFacilities.some((p) => p.pharmacy_code === facilityCode)) {
+    while (existingCodes.has(facilityCode)) {
       facilityCode = `${codePrefix}-${Math.floor(100 + Math.random() * 900)}`;
     }
     const formattedKyc: Record<string, PharmacyKycDocument> = {};
@@ -1126,7 +1198,8 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
       updated_at: now,
     };
 
-    const newAdminId = `user-${facType === 'pharmacy' ? 'admin' : 'centre'}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const resolvedFacilityAdminPhone = (admin_phone || phone).trim();
+    const facilityAdminNameParts = splitFullName(String(admin_name).trim());
     const adminRole: Role =
       facType === 'pharmacy'
         ? 'admin'
@@ -1136,12 +1209,46 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
             ? 'centre_owner'
             : 'centre_admin';
 
+    const createdAuthUserIds: string[] = [];
+    const supaFacilityAuth = await supabaseRepository.createAuthUserWithAdminApi({
+      email: trimmedAdminEmail,
+      password: String(admin_password),
+      app_metadata: {
+        role: 'facility',
+        pharmacy_id: newFacilityId,
+        facility_role: adminRole,
+      },
+      user_metadata: {
+        profile_type: 'facility',
+        role: 'facility',
+        first_name: facilityAdminNameParts.first_name || String(admin_name).trim(),
+        last_name: facilityAdminNameParts.last_name,
+        phone: resolvedFacilityAdminPhone,
+        full_name: String(admin_name).trim(),
+      },
+    });
+
+    if (!supaFacilityAuth.ok || !supaFacilityAuth.userId) {
+      return res
+        .status(supaFacilityAuth.missingServiceRole ? 503 : supaFacilityAuth.alreadyExists ? 409 : 500)
+        .json({
+          error:
+            supaFacilityAuth.error ||
+            'Supabase Admin API user provisioning failed for facility administrator.',
+          code: supaFacilityAuth.missingServiceRole
+            ? 'SUPABASE_SERVICE_ROLE_REQUIRED'
+            : 'SUPABASE_ADMIN_CREATE_FAILED',
+        });
+    }
+    const newAdminId = supaFacilityAuth.userId;
+    createdAuthUserIds.push(newAdminId);
+
     const newAdmin: UserSession = {
       id: newAdminId,
       pharmacy_id: newFacilityId,
       name: String(admin_name).trim(),
       email: trimmedAdminEmail,
-      phone: (admin_phone || phone).trim(),
+      phone: resolvedFacilityAdminPhone,
       role: adminRole,
       status: 'suspended', // Activated when SuperAdmin approves facility
       mfa_enabled: true,
@@ -1175,6 +1282,12 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
     });
     newFacility.partner_acceptance = executedAcceptance;
 
+    const staleAdminIdx = db.users.findIndex(
+      (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+    );
+    if (staleAdminIdx >= 0) {
+      db.users.splice(staleAdminIdx, 1);
+    }
     db.pharmacies.push(newFacility);
     db.users.push(newAdmin);
     centreRbacEngine.upsertAssignment({
@@ -1208,6 +1321,7 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
 
     // Optional dedicated Clinical Director user account under the SAME single facility organisation
     let clinicalDirectorUserId: string | undefined;
+    let pendingCdUserToSave: UserSession | undefined;
     if (
       facType === 'professional_centre' &&
       clinical_director?.email &&
@@ -1215,30 +1329,60 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
       String(clinical_director.email).includes('@')
     ) {
       const cdEmail = String(clinical_director.email).trim().toLowerCase();
-      if (!db.users.some((u) => u.email.trim().toLowerCase() === cdEmail)) {
-        clinicalDirectorUserId = `user-cd-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-        newFacility.clinical_director_user_id = clinicalDirectorUserId;
-        const cdUser: UserSession = {
-          id: clinicalDirectorUserId,
-          pharmacy_id: newFacilityId,
-          name: (clinical_director.name || superintendent_name || 'Clinical Director').trim(),
+      const cdDupCheck = await supabaseRepository.findDuplicateFacilityUser({ email: cdEmail });
+      if (!cdDupCheck.duplicateEmail) {
+        const cdFullName = (clinical_director.name || superintendent_name || 'Clinical Director').trim();
+        const cdPhone = (clinical_director.phone || admin_phone || phone).trim();
+        const cdNameParts = splitFullName(cdFullName);
+        const cdPassword = String(clinical_director.password || admin_password);
+        const cdSupa = await supabaseRepository.createAuthUserWithAdminApi({
           email: cdEmail,
-          phone: (clinical_director.phone || admin_phone || phone).trim(),
-          role: 'clinical_director',
-          status: 'suspended', // Activated when SuperAdmin approves the facility
-          mfa_enabled: true,
-          temp_password: clinical_director.password || admin_password,
-          must_change_password: !clinical_director.password,
-          created_at: now,
-        };
-        db.users.push(cdUser);
-        centreRbacEngine.upsertAssignment({
-          user_id: clinicalDirectorUserId,
-          facility_id: newFacilityId,
-          role_code: 'clinical_director',
-          status: 'suspended',
-          actor: newAdmin,
+          password: cdPassword,
+          app_metadata: {
+            role: 'facility',
+            pharmacy_id: newFacilityId,
+            facility_role: 'clinical_director',
+          },
+          user_metadata: {
+            profile_type: 'facility',
+            role: 'facility',
+            first_name: cdNameParts.first_name || cdFullName,
+            last_name: cdNameParts.last_name,
+            phone: cdPhone,
+            full_name: cdFullName,
+          },
         });
+        if (cdSupa.ok && cdSupa.userId) {
+          clinicalDirectorUserId = cdSupa.userId;
+          createdAuthUserIds.push(cdSupa.userId);
+          newFacility.clinical_director_user_id = clinicalDirectorUserId;
+          const cdUser: UserSession = {
+            id: clinicalDirectorUserId,
+            pharmacy_id: newFacilityId,
+            name: cdFullName,
+            email: cdEmail,
+            phone: cdPhone,
+            role: 'clinical_director',
+            status: 'suspended', // Activated when SuperAdmin approves the facility
+            mfa_enabled: true,
+            temp_password: cdPassword,
+            must_change_password: !clinical_director.password,
+            created_at: now,
+          };
+          const staleCdIdx = db.users.findIndex(
+            (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === cdEmail
+          );
+          if (staleCdIdx >= 0) db.users.splice(staleCdIdx, 1);
+          db.users.push(cdUser);
+          pendingCdUserToSave = cdUser;
+          centreRbacEngine.upsertAssignment({
+            user_id: clinicalDirectorUserId,
+            facility_id: newFacilityId,
+            role_code: 'clinical_director',
+            status: 'suspended',
+            actor: newAdmin,
+          });
+        }
       }
     }
 
@@ -1314,37 +1458,70 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
 
       // Support registering multiple independently licensed practitioners under this single facility organisation
       if (Array.isArray(additional_practitioners)) {
-        additional_practitioners.forEach((ap: any, idx: number) => {
-          if (!ap || !ap.full_name || !String(ap.full_name).trim()) return;
+        for (let idx = 0; idx < additional_practitioners.length; idx++) {
+          const ap: any = additional_practitioners[idx];
+          if (!ap || !ap.full_name || !String(ap.full_name).trim()) continue;
           const apCat =
             db.professionalCategories.find((c) => c.id === ap.category_id || c.slug === ap.category_id) ||
             cat;
           const apProfId = `prof-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`;
           let apUserId: string | undefined;
           const apEmail = ap.email ? String(ap.email).trim().toLowerCase() : undefined;
-          if (apEmail && apEmail.includes('@') && !db.users.some((u) => u.email.trim().toLowerCase() === apEmail)) {
-            apUserId = `user-prof-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`;
-            db.users.push({
-              id: apUserId,
-              pharmacy_id: newFacilityId,
-              name: String(ap.full_name).trim(),
+          const apDupCheck =
+            apEmail && apEmail.includes('@') && apEmail !== trimmedAdminEmail
+              ? await supabaseRepository.findDuplicateFacilityUser({ email: apEmail })
+              : null;
+          if (apEmail && apEmail.includes('@') && apEmail !== trimmedAdminEmail && apDupCheck && !apDupCheck.duplicateEmail) {
+            const apPhone = (ap.phone || phone).trim();
+            const apFullName = String(ap.full_name).trim();
+            const apNameParts = splitFullName(apFullName);
+            const apPassword = String(ap.password || admin_password);
+            const apSupa = await supabaseRepository.createAuthUserWithAdminApi({
               email: apEmail,
-              phone: (ap.phone || phone).trim(),
-              role: 'professional',
-              status: 'suspended',
-              mfa_enabled: false,
-              temp_password: ap.password || admin_password,
-              must_change_password: !ap.password,
-              created_at: now,
+              password: apPassword,
+              app_metadata: {
+                role: 'facility',
+                pharmacy_id: newFacilityId,
+                facility_role: 'professional',
+              },
+              user_metadata: {
+                profile_type: 'facility',
+                role: 'facility',
+                first_name: apNameParts.first_name || apFullName,
+                last_name: apNameParts.last_name,
+                phone: apPhone,
+                full_name: apFullName,
+              },
             });
-            centreRbacEngine.upsertAssignment({
-              user_id: apUserId,
-              facility_id: newFacilityId,
-              role_code: 'professional',
-              practitioner_subtype: apCat.name as any,
-              status: 'suspended',
-              actor: newAdmin,
-            });
+            if (apSupa.ok && apSupa.userId) {
+              apUserId = apSupa.userId;
+              createdAuthUserIds.push(apSupa.userId);
+              const staleApIdx = db.users.findIndex(
+                (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === apEmail
+              );
+              if (staleApIdx >= 0) db.users.splice(staleApIdx, 1);
+              db.users.push({
+                id: apUserId,
+                pharmacy_id: newFacilityId,
+                name: apFullName,
+                email: apEmail,
+                phone: apPhone,
+                role: 'professional',
+                status: 'suspended',
+                mfa_enabled: false,
+                temp_password: apPassword,
+                must_change_password: !ap.password,
+                created_at: now,
+              });
+              centreRbacEngine.upsertAssignment({
+                user_id: apUserId,
+                facility_id: newFacilityId,
+                role_code: 'professional',
+                practitioner_subtype: apCat.name as any,
+                status: 'suspended',
+                actor: newAdmin,
+              });
+            }
           }
           const apProfile: ProfessionalProfile = {
             id: apProfId,
@@ -1385,7 +1562,7 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
           };
           db.professionals.unshift(apProfile);
           createdAdditionalProfessionals.push(apProfile);
-        });
+        }
       }
     }
 
@@ -1506,12 +1683,106 @@ facilityRouter.post('/api/facilities/register', botAuthDefenseMiddleware, async 
       `Registered new ${facType}${pMode ? ` (${pMode})` : ''} "${trimmedName}" (${facilityCode}). Pending SuperAdmin verification.`
     );
 
-    if (supabaseRepository.isConfigured()) {
-      const supaSave = await supabaseRepository.upsertFacility(newFacility);
-      if (!supaSave.ok) {
-        return res.status(502).json({
-          error: `Supabase persistence failure: ${supaSave.error || 'Could not save new facility to public.facilities.'}`,
+    const rollbackLocalFacility = () => {
+      const phIdx = db.pharmacies.findIndex((p) => p.id === newFacilityId || p.id === newFacility.id);
+      if (phIdx >= 0) db.pharmacies.splice(phIdx, 1);
+      const uIdx = db.users.findIndex((u) => u.id === newAdminId);
+      if (uIdx >= 0) db.users.splice(uIdx, 1);
+      if (pendingCdUserToSave) {
+        const cdIdx = db.users.findIndex((u) => u.id === pendingCdUserToSave!.id);
+        if (cdIdx >= 0) db.users.splice(cdIdx, 1);
+      }
+      db.professionals = db.professionals.filter((p) => p.facility_id !== newFacilityId);
+      db.invoices = db.invoices.filter((inv) => inv.pharmacy_id !== newFacilityId);
+      db.paymentSubmissions = db.paymentSubmissions.filter((sub) => sub.pharmacy_id !== newFacilityId);
+    };
+
+    let persistedFacilityId: string = newFacilityId;
+    {
+      const supaSave = await supabaseRepository.insertFacility({
+        ...newFacility,
+        owner_id: newAdminId,
+        consultation_config: {
+          ...((newFacility as any).consultation_config || {}),
+          owner_id: newAdminId,
+          admin_email: trimmedAdminEmail,
+          admin_name: String(admin_name).trim(),
+          admin_phone: resolvedFacilityAdminPhone,
+        } as any,
+      });
+      if (!supaSave.ok || !supaSave.data) {
+        rollbackLocalFacility();
+        for (const authUid of createdAuthUserIds) {
+          await supabaseRepository.deleteAuthUserIfServiceRole(authUid);
+        }
+        return res.status(500).json({
+          error: `Supabase persistence failure (public.facilities): ${supaSave.error || 'Could not save new facility to public.facilities.'}`,
         });
+      }
+
+      persistedFacilityId = supaSave.data.id;
+      newFacility.id = persistedFacilityId;
+      newAdmin.pharmacy_id = persistedFacilityId;
+
+      if (persistedFacilityId !== newFacilityId) {
+        for (const authUid of createdAuthUserIds) {
+          await supabaseRepository.updateAuthUserAppMetadata(authUid, { pharmacy_id: persistedFacilityId });
+        }
+      }
+
+      const linkProfileRes = await supabaseRepository.linkProfileToFacility(
+        newAdminId,
+        persistedFacilityId
+      );
+      if (!linkProfileRes.ok) {
+        console.warn('[Facility Register] Non-fatal profiles.facility_id link warning:', linkProfileRes.error);
+      }
+
+      const supaAdminUserSave = await supabaseRepository.upsertFacilityUser({
+        facility_id: persistedFacilityId,
+        user_id: newAdminId,
+        full_name: newAdmin.name,
+        email: newAdmin.email,
+        phone: newAdmin.phone,
+        role: newAdmin.role,
+        status: 'suspended',
+      });
+      if (!supaAdminUserSave.ok) {
+        console.warn('[Supabase] Non-fatal facility_users insert notice:', supaAdminUserSave.error);
+      }
+    }
+
+    if (pendingCdUserToSave) {
+      const supaCdSave = await supabaseRepository.upsertFacilityUser({
+        facility_id: newFacilityId,
+        user_id: pendingCdUserToSave.id,
+        full_name: pendingCdUserToSave.name,
+        email: pendingCdUserToSave.email,
+        phone: pendingCdUserToSave.phone,
+        role: pendingCdUserToSave.role,
+        status: 'suspended',
+      });
+      if (!supaCdSave.ok) {
+        console.error('[Supabase] Failed to insert clinical director into public.facility_users:', supaCdSave.error);
+      }
+    }
+
+    if (typeof createdAdditionalProfessionals !== 'undefined' && Array.isArray(additional_practitioners)) {
+      for (const apProf of createdAdditionalProfessionals) {
+        if (apProf.user_id && apProf.email) {
+          const supaApSave = await supabaseRepository.upsertFacilityUser({
+            facility_id: newFacilityId,
+            user_id: apProf.user_id,
+            full_name: apProf.full_name,
+            email: apProf.email,
+            phone: apProf.phone,
+            role: 'professional',
+            status: 'suspended',
+          });
+          if (!supaApSave.ok) {
+            console.error('[Supabase] Failed to insert practitioner into public.facility_users:', supaApSave.error);
+          }
+        }
       }
     }
 
@@ -1774,7 +2045,7 @@ facilityRouter.get('/api/facilities/:facilityId/dashboard', (req: AuthedReq, res
   });
 });
 
-facilityRouter.put('/api/facilities/:facilityId/governance', (req: AuthedReq, res: Response) => {
+facilityRouter.put('/api/facilities/:facilityId/governance', async (req: AuthedReq, res: Response) => {
   const { facilityId } = req.params;
   const auth = authorizeCentreRoute(req, res, facilityId, 'facility_management', 'UPDATE');
   if (!auth) return;
@@ -1853,11 +2124,30 @@ facilityRouter.put('/api/facilities/:facilityId/governance', (req: AuthedReq, re
   let createdCdAccount: UserSession | undefined;
   if (create_clinical_director_login && facility.clinical_director_email) {
     const cleanCdEmail = facility.clinical_director_email.trim().toLowerCase();
-    const existing = db.users.find((u) => u.email.trim().toLowerCase() === cleanCdEmail);
+    if (!supabaseRepository.isConfigured()) {
+      return res.status(500).json({
+        error: 'Supabase is not configured on the server.',
+        code: 'SUPABASE_NOT_CONFIGURED',
+      });
+    }
+    const cdDupCheck = await supabaseRepository.findDuplicateFacilityUser({ email: cleanCdEmail });
+    if (cdDupCheck.error) {
+      return res.status(500).json({
+        error: `Failed to verify Clinical Director email in public.facility_users: ${cdDupCheck.error}`,
+        code: 'SUPABASE_QUERY_FAILED',
+      });
+    }
+    if (cdDupCheck.duplicateEmail && cdDupCheck.duplicateEmail.facility_id !== facilityId) {
+      console.log(
+        '[Governance Duplicate Rejected] Source table: public.facility_users (email)',
+        cdDupCheck.duplicateEmail
+      );
+      return res.status(409).json({ error: `Email "${cleanCdEmail}" is already registered under another facility.` });
+    }
+    const existing = cdDupCheck.duplicateEmail
+      ? db.users.find((u) => u.email.trim().toLowerCase() === cleanCdEmail && u.pharmacy_id === facilityId)
+      : undefined;
     if (existing) {
-      if (existing.pharmacy_id !== facilityId) {
-        return res.status(409).json({ error: `Email "${cleanCdEmail}" is already registered under another facility.` });
-      }
       existing.role = 'clinical_director';
       facility.clinical_director_user_id = existing.id;
     } else {
@@ -1874,8 +2164,21 @@ facilityRouter.put('/api/facilities/:facilityId/governance', (req: AuthedReq, re
         must_change_password: !clinical_director_password,
         created_at: now,
       };
+      const staleCdIdx = db.users.findIndex(
+        (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanCdEmail
+      );
+      if (staleCdIdx >= 0) db.users.splice(staleCdIdx, 1);
       db.users.push(createdCdAccount);
       facility.clinical_director_user_id = createdCdAccount.id;
+      await supabaseRepository.upsertFacilityUser({
+        facility_id: facilityId,
+        user_id: createdCdAccount.id,
+        full_name: createdCdAccount.name,
+        email: createdCdAccount.email,
+        phone: createdCdAccount.phone,
+        role: createdCdAccount.role,
+        status: createdCdAccount.status === 'active' ? 'active' : 'suspended',
+      });
     }
   }
 
@@ -4204,7 +4507,7 @@ facilityRouter.get('/api/consultations/prescriptions/:rxId/pdf', (req: AuthedReq
 });
 
 // Explicit Patient Consent Pharmacy Sharing (Module 3.5 — Minimum Necessary Rx Data ONLY)
-facilityRouter.post('/api/customer/prescriptions/:rxId/share-with-pharmacy', (req: AuthedReq, res: Response) => {
+facilityRouter.post('/api/customer/prescriptions/:rxId/share-with-pharmacy', async (req: AuthedReq, res: Response) => {
   const user = resolveRequestUser(req);
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
 
@@ -4229,11 +4532,26 @@ facilityRouter.post('/api/customer/prescriptions/:rxId/share-with-pharmacy', (re
     return res.status(400).json({ error: 'Target pharmacy_id is required.' });
   }
 
-  const pharmacy = db.pharmacies.find(
-    (p) => p.id === pharmacy_id && (p.facility_type || 'pharmacy') === 'pharmacy' && p.status === 'active'
+  const searchedId = String(pharmacy_id || '').trim();
+  let pharmacy = db.pharmacies.find(
+    (p) => p.id === searchedId && (p.facility_type || 'pharmacy') === 'pharmacy' && p.status === 'active'
   );
+  if (supabaseRepository.isConfigured()) {
+    const authHeader = req.headers['authorization'] as string | undefined;
+    const userJwt =
+      (req.headers['x-supabase-token'] as string | undefined) ||
+      (authHeader && authHeader.startsWith('Bearer ') && authHeader.length > 40 ? authHeader.slice(7).trim() : undefined);
+    const supaRes = await supabaseRepository.selectApprovedActiveFacilityById(searchedId, userJwt);
+    if (supaRes.error) {
+      return res.status(500).json({ error: `Facility lookup failed for id "${searchedId}": ${supaRes.error}` });
+    }
+    pharmacy = supaRes.data && (supaRes.data.facility_type || 'pharmacy') === 'pharmacy' ? supaRes.data : undefined;
+  }
   if (!pharmacy) {
-    return res.status(404).json({ error: 'Selected active pharmacy premise not found.' });
+    return res.status(404).json({
+      error: `Selected active pharmacy premise not found (searched id: "${searchedId}", required status='active' AND approval_status='approved').`,
+      searched_pharmacy_id: searchedId,
+    });
   }
 
   const now = new Date().toISOString();

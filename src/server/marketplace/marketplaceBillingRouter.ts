@@ -3,6 +3,7 @@ import { UserSession } from '../../types/index.ts';
 import { centreRbacEngine, isProfessionalCentreFacility } from '../rbac/CentreRbacEngine.ts';
 import { isCentreStaffRole } from '../../data/defaultCentreRbac.ts';
 import { storageManager } from '../storage.ts';
+import { getCurrentFacility } from '../getCurrentFacility.ts';
 import { BookingReceiptService } from './BookingReceiptService.ts';
 import {
   ETIMSIntegrationService,
@@ -293,47 +294,63 @@ marketplaceBillingRouter.delete('/api/marketplace/tax-invoices/:invoiceId', (req
 // =============================================================================
 // 3. HEALTHCARE PROVIDER FINANCE, TAX PROFILE & OWN INVOICES (TENANT ISOLATED)
 // =============================================================================
-marketplaceBillingRouter.get('/api/marketplace/provider/:facilityId/overview', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!canAccessFacilityFinance(user, facilityId, 'READ')) {
-    return res.status(403).json({ error: 'Forbidden: Cross-facility tax & finance access denied.' });
+marketplaceBillingRouter.get('/api/marketplace/provider/:facilityId/overview', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'READ',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden: Cross-facility tax & finance access denied.' });
+    }
+    const facilityId = resolved.facility.id;
+
+    const db = ensureMarketplaceCollections();
+    const profile = getProviderTaxProfile(facilityId);
+    const walletMetrics = ProviderSettlementService.getProviderWalletMetrics(facilityId);
+    const providerInvoices = db.sellerTaxInvoices!.filter(
+      (i) => i.issuer_type === 'provider' && i.seller_id === facilityId
+    );
+    const allocations = db.sellerAllocations!.filter((a) => a.facility_id === facilityId);
+    const refunds = db.splitRefunds!.filter((r) => r.facility_id === facilityId);
+    const creditNotes = db.taxCreditNotes!.filter(
+      (c) => c.seller_type === 'provider' && c.seller_id === facilityId
+    );
+    const transmissions = db.etimsTransmissions!.filter(
+      (t) => t.issuer_type === 'provider' && t.seller_id === facilityId
+    );
+
+    res.json({
+      facility_id: facilityId,
+      tax_profile: profile ? redactProviderTaxProfile(profile) : null,
+      wallet_metrics: walletMetrics,
+      invoices: providerInvoices,
+      allocations,
+      refunds,
+      credit_notes: creditNotes,
+      transmissions,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load provider overview.' });
   }
-
-  const db = ensureMarketplaceCollections();
-  const profile = getProviderTaxProfile(facilityId);
-  const walletMetrics = ProviderSettlementService.getProviderWalletMetrics(facilityId);
-  const providerInvoices = db.sellerTaxInvoices!.filter(
-    (i) => i.issuer_type === 'provider' && i.seller_id === facilityId
-  );
-  const allocations = db.sellerAllocations!.filter((a) => a.facility_id === facilityId);
-  const refunds = db.splitRefunds!.filter((r) => r.facility_id === facilityId);
-  const creditNotes = db.taxCreditNotes!.filter(
-    (c) => c.seller_type === 'provider' && c.seller_id === facilityId
-  );
-  const transmissions = db.etimsTransmissions!.filter(
-    (t) => t.issuer_type === 'provider' && t.seller_id === facilityId
-  );
-
-  res.json({
-    facility_id: facilityId,
-    tax_profile: profile ? redactProviderTaxProfile(profile) : null,
-    wallet_metrics: walletMetrics,
-    invoices: providerInvoices,
-    allocations,
-    refunds,
-    credit_notes: creditNotes,
-    transmissions,
-  });
 });
 
-marketplaceBillingRouter.put('/api/marketplace/provider/:facilityId/tax-profile', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!canAccessFacilityFinance(user, facilityId, 'UPDATE')) {
-    return res.status(403).json({ error: 'Forbidden: Cannot update tax profile for another provider.' });
-  }
+marketplaceBillingRouter.put('/api/marketplace/provider/:facilityId/tax-profile', async (req: AuthedReq, res: Response) => {
   try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'UPDATE',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden: Cannot update tax profile for another provider.' });
+    }
+    const facilityId = resolved.facility.id;
     const saved = upsertProviderTaxProfile(
       facilityId,
       req.body || {},
@@ -348,14 +365,21 @@ marketplaceBillingRouter.put('/api/marketplace/provider/:facilityId/tax-profile'
 
 marketplaceBillingRouter.post(
   '/api/marketplace/provider/:facilityId/tax-invoices/:invoiceId/manual-upload',
-  (req: AuthedReq, res: Response) => {
-    const user = resolveActor(req);
-    const { facilityId, invoiceId } = req.params;
-    if (!canAccessFacilityFinance(user, facilityId, 'CREATE')) {
-      return res.status(403).json({ error: 'Forbidden.' });
-    }
-    const { external_invoice_number, control_unit_number, qr_payload, file_url, file_name } = req.body || {};
+  async (req: AuthedReq, res: Response) => {
     try {
+      const user = resolveActor(req);
+      const resolved = await getCurrentFacility({
+        req,
+        user,
+        facilityId: req.params.facilityId,
+        action: 'CREATE',
+      });
+      if (!resolved.authorized || !resolved.facility) {
+        return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden.' });
+      }
+      const facilityId = resolved.facility.id;
+      const { invoiceId } = req.params;
+      const { external_invoice_number, control_unit_number, qr_payload, file_url, file_name } = req.body || {};
       const inv = ETIMSIntegrationService.submitManualProviderInvoiceUpload({
         invoice_id: invoiceId,
         facility_id: facilityId,
@@ -376,17 +400,24 @@ marketplaceBillingRouter.post(
 marketplaceBillingRouter.post(
   '/api/marketplace/provider/:facilityId/tax-invoices/:invoiceId/retry-etims',
   async (req: AuthedReq, res: Response) => {
-    const user = resolveActor(req);
-    const { facilityId, invoiceId } = req.params;
-    if (!canAccessFacilityFinance(user, facilityId, 'UPDATE')) {
-      return res.status(403).json({ error: 'Forbidden.' });
-    }
-    const db = ensureMarketplaceCollections();
-    const inv = db.sellerTaxInvoices!.find((i) => i.id === invoiceId);
-    if (!inv || inv.issuer_type !== 'provider' || inv.seller_id !== facilityId) {
-      return res.status(404).json({ error: 'Provider tax invoice not found for this facility.' });
-    }
     try {
+      const user = resolveActor(req);
+      const resolved = await getCurrentFacility({
+        req,
+        user,
+        facilityId: req.params.facilityId,
+        action: 'UPDATE',
+      });
+      if (!resolved.authorized || !resolved.facility) {
+        return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden.' });
+      }
+      const facilityId = resolved.facility.id;
+      const { invoiceId } = req.params;
+      const db = ensureMarketplaceCollections();
+      const inv = db.sellerTaxInvoices!.find((i) => i.id === invoiceId);
+      if (!inv || inv.issuer_type !== 'provider' || inv.seller_id !== facilityId) {
+        return res.status(404).json({ error: 'Provider tax invoice not found for this facility.' });
+      }
       const result = await ETIMSIntegrationService.submitInvoiceToEtims(invoiceId, {
         id: user!.id,
         name: user!.name,
@@ -399,22 +430,32 @@ marketplaceBillingRouter.post(
   }
 );
 
-marketplaceBillingRouter.get('/api/marketplace/provider/:facilityId/reports/export', (req: AuthedReq, res: Response) => {
-  const user = resolveActor(req);
-  const { facilityId } = req.params;
-  if (!canAccessFacilityFinance(user, facilityId, 'READ')) {
-    return res.status(403).json({ error: 'Forbidden.' });
+marketplaceBillingRouter.get('/api/marketplace/provider/:facilityId/reports/export', async (req: AuthedReq, res: Response) => {
+  try {
+    const user = resolveActor(req);
+    const resolved = await getCurrentFacility({
+      req,
+      user,
+      facilityId: req.params.facilityId,
+      action: 'READ',
+    });
+    if (!resolved.authorized || !resolved.facility) {
+      return res.status(resolved.statusCode).json({ error: resolved.error || 'Forbidden.' });
+    }
+    const facilityId = resolved.facility.id;
+    const reportType = (req.query.report_type as any) || 'provider_payables';
+    if (!['transaction_split', 'provider_payables', 'provider_etims_status', 'refund_credit_notes'].includes(reportType)) {
+      return res.status(403).json({ error: 'Providers may not export platform-wide Klinik tax reports.' });
+    }
+    const format = (req.query.format as any) === 'excel' ? 'excel' : (req.query.format as any) === 'pdf' ? 'pdf' : 'csv';
+    const filters = { ...parseFiltersFromQuery(req.query), provider_id: facilityId };
+    const out = FinancialReconciliationService.exportReport({ report_type: reportType, format, filters });
+    res.setHeader('Content-Type', out.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
+    res.send(out.content);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Export failed.' });
   }
-  const reportType = (req.query.report_type as any) || 'provider_payables';
-  if (!['transaction_split', 'provider_payables', 'provider_etims_status', 'refund_credit_notes'].includes(reportType)) {
-    return res.status(403).json({ error: 'Providers may not export platform-wide Klinik tax reports.' });
-  }
-  const format = (req.query.format as any) === 'excel' ? 'excel' : (req.query.format as any) === 'pdf' ? 'pdf' : 'csv';
-  const filters = { ...parseFiltersFromQuery(req.query), provider_id: facilityId };
-  const out = FinancialReconciliationService.exportReport({ report_type: reportType, format, filters });
-  res.setHeader('Content-Type', out.contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
-  res.send(out.content);
 });
 
 // =============================================================================

@@ -57,7 +57,7 @@ export const TodayPharmacyCommandCentre: React.FC<TodayPharmacyCommandCentreProp
 
   useEffect(() => {
     if (!patients || patients.length === 0) {
-      setActions([]);
+      setActions((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 

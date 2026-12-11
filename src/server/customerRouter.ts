@@ -2,7 +2,11 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { storageManager } from './storage.ts';
+import {
+  storageManager,
+  STALE_WESTLANDS_FACILITY_ID,
+  LIVE_WESTLANDS_FACILITY_ID,
+} from './storage.ts';
 import { executeAtomicCorporateCharge } from './corporateRouter.ts';
 import {
   allocateVerifiedPaymentToWallet,
@@ -34,6 +38,8 @@ import { validateAndNormalizePhoneNumber } from '../utils/phoneValidation.ts';
 import { recordGrowthLifecycleEvent } from './growthEngine.ts';
 import { syncLinkedRecords, validateTicketCompletionPrerequisites } from './lifecycleSync.ts';
 import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
+import { sendNotification } from './notifications/framework/index.ts';
+import { supabaseRepository, splitFullName, isUuidString } from './supabaseRepository.ts';
 import {
   botAuthDefenseMiddleware,
   botDefenseEngine,
@@ -116,6 +122,26 @@ function resolveRouterActor(req: Request, allowQueryTokenFallback = false): User
   if (requestedUserId) {
     const matchedUser = users.find((u) => u.id === requestedUserId);
     if (matchedUser) return matchedUser;
+    if (isUuidString(requestedUserId) && req.headers['x-user-role'] === 'patient') {
+      const supaHeader =
+        (req.headers['x-supabase-token'] as string | undefined) ||
+        (authHeader && authHeader.startsWith('Bearer ') && authHeader.length > 40
+          ? authHeader.slice(7).trim()
+          : undefined);
+      if (supabaseRepository.isConfigured() || supaHeader) {
+        return {
+          id: requestedUserId.trim(),
+          pharmacy_id: 'all',
+          name: 'AfyaConnect Patient',
+          email: '',
+          phone: '',
+          role: 'patient',
+          status: 'active',
+          mfa_enabled: false,
+          associated_patient_id: requestedUserId.trim(),
+        };
+      }
+    }
   }
 
   if (requestedCustomerId) {
@@ -299,6 +325,76 @@ function getCustomerCollections() {
   };
 }
 
+async function resolveActiveApprovedPharmacy(
+  pharmacyId: string | undefined,
+  localPharmacies: any[],
+  req?: Request
+): Promise<{
+  ok: true;
+  pharmacy: any;
+} | {
+  ok: false;
+  status: number;
+  error: string;
+}> {
+  const searchedId = String(pharmacyId || '').trim();
+  if (!searchedId) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Recipient pharmacy facility id is required.',
+    };
+  }
+
+  if (supabaseRepository.isConfigured()) {
+    const authHeader = req?.headers['authorization'] as string | undefined;
+    const userJwt =
+      (req?.headers['x-supabase-token'] as string | undefined) ||
+      (authHeader && authHeader.startsWith('Bearer ') && authHeader.length > 40
+        ? authHeader.slice(7).trim()
+        : undefined);
+    const supaRes = await supabaseRepository.selectApprovedActiveFacilityById(searchedId, userJwt);
+    if (supaRes.error) {
+      console.error('[resolveActiveApprovedPharmacy] Supabase lookup error:', {
+        searchedId,
+        error: supaRes.error,
+      });
+      return {
+        ok: false,
+        status: 500,
+        error: `Facility lookup failed for id "${searchedId}": ${supaRes.error}`,
+      };
+    }
+    if (supaRes.data) {
+      return { ok: true, pharmacy: supaRes.data };
+    }
+    return {
+      ok: false,
+      status: 404,
+      error: `Selected pharmacy premise not found in public.facilities (searched id: "${searchedId}", required status='active' AND approval_status='approved').`,
+    };
+  }
+
+  const localMatch = localPharmacies.find((p) => p.id === searchedId);
+  if (!localMatch) {
+    return {
+      ok: false,
+      status: 404,
+      error: `Selected pharmacy premise not found (searched id: "${searchedId}").`,
+    };
+  }
+  const st = String(localMatch.status || '').trim().toLowerCase();
+  const appSt = String((localMatch as any).approval_status || (st === 'active' ? 'approved' : '')).trim().toLowerCase();
+  if (st !== 'active' || appSt !== 'approved') {
+    return {
+      ok: false,
+      status: 404,
+      error: `Selected pharmacy premise "${localMatch.name}" (searched id: "${searchedId}") is not active and approved (status='${st || 'unknown'}', approval_status='${appSt || 'unknown'}').`,
+    };
+  }
+  return { ok: true, pharmacy: localMatch };
+}
+
 // Coordinate calculation using Haversine formula (Distance in km)
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371; // Earth's radius in km
@@ -431,7 +527,7 @@ function findCredentialConflicts(
 /**
  * Send OTP to customer phone or email with rate limiting and pre-dispatch conflict checks
  */
-customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   const { identifier, type, purpose = 'registration', email, phone } = req.body;
   if (!identifier) {
     return res.status(400).json({ error: 'Phone number or email address is required.' });
@@ -473,39 +569,72 @@ customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, (re
   }
 
   const { users, customerProfiles } = getCustomerCollections();
-  const conflict = findCredentialConflicts(users, customerProfiles, {
-    email: checkEmail,
-    phone: checkPhone,
-  });
 
-  if (conflict?.type === 'facility') {
+  if (supabaseRepository.isConfigured()) {
     if (purpose === 'registration') {
-      return res.status(409).json({
-        error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+      const supaConflict = await supabaseRepository.findProfileConflict({
+        email: checkEmail,
+        phone: checkPhone,
+      });
+      if (supaConflict.error) {
+        return res.status(500).json({ error: `Failed to verify account availability in public.profiles: ${supaConflict.error}` });
+      }
+      if (supaConflict.conflict) {
+        const pRole = String(supaConflict.conflict.profile_type || supaConflict.conflict.role || '').toLowerCase();
+        if (pRole && pRole !== 'patient') {
+          return res.status(409).json({
+            error: 'This email/phone number is already registered to a Facility/Courier account and cannot be reused for a Customer/Patient account.',
+            account_type: pRole,
+            recommended_portal: pRole === 'courier' ? 'courier' : 'facility',
+          });
+        }
+        return res.status(409).json({
+          error: 'Account Already Exists: A Customer/Patient account with this email or phone is already registered in Supabase. Please sign in instead.',
+          account_type: 'patient',
+          recommended_action: 'signin',
+        });
+      }
+    }
+  } else {
+    const conflict = findCredentialConflicts(users, customerProfiles, {
+      email: checkEmail,
+      phone: checkPhone,
+    });
+
+    if (conflict?.type === 'facility') {
+      if (purpose === 'registration') {
+        return res.status(409).json({
+          error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+          account_type: 'facility',
+          recommended_portal: 'facility',
+          conflict_field: conflict.field,
+        });
+      }
+      return res.status(403).json({
+        error: `Access Restricted: This ${conflict.field} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
         account_type: 'facility',
         recommended_portal: 'facility',
         conflict_field: conflict.field,
       });
     }
-    return res.status(403).json({
-      error: `Access Restricted: This ${conflict.field} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
-      account_type: 'facility',
-      recommended_portal: 'facility',
-      conflict_field: conflict.field,
-    });
-  }
 
-  if (conflict?.type === 'patient' && purpose === 'registration') {
-    return res.status(409).json({
-      error: `Account Already Exists: A Customer/Patient account with this ${conflict.field} is already registered. Verification codes cannot be dispatched for an already-taken credential. Please sign in to your existing account instead.`,
-      account_type: 'patient',
-      recommended_action: 'signin',
-      conflict_field: conflict.field,
-    });
+    if (conflict?.type === 'patient' && purpose === 'registration') {
+      return res.status(409).json({
+        error: `Account Already Exists: A Customer/Patient account with this ${conflict.field} is already registered. Verification codes cannot be dispatched for an already-taken credential. Please sign in to your existing account instead.`,
+        account_type: 'patient',
+        recommended_action: 'signin',
+        conflict_field: conflict.field,
+      });
+    }
   }
 
   const now = Date.now();
   const existingOtp = otpStore.get(normalizedId);
+
+  const testModeAllowed = supabaseRepository.isTestModeAllowed();
+  const otpCode = testModeAllowed
+    ? '123456'
+    : String(crypto.randomInt(100000, 999999));
 
   // Enforce OTP request rate limiting (cooldown & 15-minute window ceiling)
   if (existingOtp) {
@@ -529,9 +658,8 @@ customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, (re
       });
     }
 
-    // Standard predictable test OTP: 123456
     otpStore.set(normalizedId, {
-      code: '123456',
+      code: otpCode,
       expires_at: now + 30 * 60 * 1000,
       attempts: 0,
       last_sent_at: now,
@@ -540,9 +668,8 @@ customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, (re
       verified: false,
     });
   } else {
-    // Standard predictable test OTP: 123456
     otpStore.set(normalizedId, {
-      code: '123456',
+      code: otpCode,
       expires_at: now + 30 * 60 * 1000, // 30 minutes
       attempts: 0,
       last_sent_at: now,
@@ -552,13 +679,36 @@ customerRouter.post('/api/customer/auth/send-otp', botAuthDefenseMiddleware, (re
     });
   }
 
+  if (!testModeAllowed) {
+    try {
+      await sendNotification({
+        profileType: isPhoneChannel ? 'patient' : 'global',
+        event: isPhoneChannel ? 'patient_verify_otp' : 'klinik_staff_signin_otp',
+        category: 'security',
+        channel: isPhoneChannel ? 'sms' : 'email',
+        recipient: normalizedId,
+        payload: {
+          otp: otpCode,
+          staff_name: 'AfyaConnect Patient',
+          first_name: 'Patient',
+          expiry_minutes: '10',
+        },
+      });
+    } catch (dispatchErr) {
+      console.error('[Customer OTP Dispatch Warning]', dispatchErr);
+    }
+  }
+
   res.json({
     success: true,
-    message: `Verification code sent to ${normalizedId}. Valid for 10 minutes. (Test OTP: 123456)`,
+    message: testModeAllowed
+      ? `Verification code sent to ${normalizedId}. Valid for 10 minutes. (Test OTP: 123456)`
+      : `Verification code sent to ${normalizedId}. Valid for 10 minutes.`,
     identifier: normalizedId,
     type: type === 'phone' || normalizedId.startsWith('+') ? 'phone' : 'email',
     cooldown_seconds: 15,
-    devOtp: '123456',
+    ...(testModeAllowed ? { devOtp: '123456' } : {}),
+    test_mode_allowed: testModeAllowed,
   });
 });
 
@@ -587,7 +737,8 @@ customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Respons
   }
 
   const codeStr = code.toString().trim();
-  const isTestOtp = codeStr === '123456';
+  const testModeAllowed = supabaseRepository.isTestModeAllowed();
+  const isTestOtp = testModeAllowed && codeStr === '123456';
 
   let stored = otpStore.get(normalizedId);
   if (!stored) {
@@ -601,7 +752,11 @@ customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Respons
       };
       otpStore.set(normalizedId, stored);
     } else {
-      return res.status(400).json({ error: 'No verification code was requested for this identifier. Use Test OTP 123456.' });
+      return res.status(400).json({
+        error: testModeAllowed
+          ? 'No verification code was requested for this identifier. Use Test OTP 123456.'
+          : 'No verification code was requested for this identifier. Please request a new code.',
+      });
     }
   }
 
@@ -618,7 +773,9 @@ customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Respons
   if (!isTestOtp && stored.code !== codeStr) {
     stored.attempts += 1;
     return res.status(400).json({
-      error: `Incorrect verification code. Please use Test OTP 123456.`,
+      error: testModeAllowed
+        ? 'Incorrect verification code. Please use Test OTP 123456.'
+        : 'Incorrect verification code. Please check your SMS or email and try again.',
       attempts_remaining: 10 - stored.attempts,
     });
   }
@@ -635,10 +792,12 @@ customerRouter.post('/api/customer/auth/verify-otp', (req: Request, res: Respons
 /**
  * Customer Self-Registration (No Pharmacy Admin Approval Needed)
  */
-customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   const {
     name,
     fullName,
+    first_name: rawFirstName,
+    last_name: rawLastName,
     identifier,
     phone,
     email,
@@ -666,9 +825,11 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     escalate_clinical_legal_review = false,
     consent_version = '2026.1',
     consent_timestamp,
+    supabase_user_id,
+    supabase_access_token,
   } = req.body;
 
-  let resolvedName = (name || fullName || '').toString().trim();
+  let resolvedName = (name || fullName || [rawFirstName, rawLastName].filter(Boolean).join(' ')).toString().trim();
   let normalizedEmail = '';
   let normalizedPhone = '';
 
@@ -696,7 +857,19 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     return res.status(400).json({ error: 'A valid phone number or email address is required to register.' });
   }
 
-  // Generate unique non-colliding synthetic email only for phone-only registrations; never assign a shared dummy phone like +254 700 000 000
+  const supabaseActive = supabaseRepository.isConfigured();
+  if (supabaseActive && !normalizedEmail) {
+    return res.status(400).json({
+      error: 'A valid email address is required for patient registration with Supabase Authentication.',
+    });
+  }
+  if (supabaseActive && !supabase_user_id && (!password || String(password).length < 6)) {
+    return res.status(400).json({
+      error: 'A secure password (minimum 6 characters) is required for registration.',
+    });
+  }
+
+  // Generate unique non-colliding synthetic email only for offline/Test-Mode phone-only registrations
   if (!normalizedEmail && normalizedPhone) {
     normalizedEmail = `${normalizedPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`;
   }
@@ -713,35 +886,109 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
   }
 
   const { users, customerProfiles, patients } = getCustomerCollections();
-  const conflict = findCredentialConflicts(users, customerProfiles, {
-    email: normalizedEmail,
-    phone: normalizedPhone,
-  });
 
-  if (conflict?.type === 'facility') {
-    return res.status(409).json({
-      error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
-      account_type: 'facility',
-      recommended_portal: 'facility',
-      conflict_field: conflict.field,
+  if (supabaseActive) {
+    const supaConflict = await supabaseRepository.findProfileConflict({
+      email: normalizedEmail,
+      phone: normalizedPhone,
     });
-  }
+    if (supaConflict.error) {
+      return res.status(500).json({
+        error: `Failed to verify uniqueness in public.profiles: ${supaConflict.error}`,
+      });
+    }
+    if (supaConflict.conflict && (!supabase_user_id || supaConflict.conflict.id !== supabase_user_id)) {
+      const pType = String(supaConflict.conflict.profile_type || supaConflict.conflict.role || '').toLowerCase();
+      if (pType && pType !== 'patient') {
+        return res.status(409).json({
+          error: 'This email/phone number is already registered to a Facility or Courier account and cannot be reused for a Customer/Patient account.',
+          account_type: pType,
+          recommended_portal: pType === 'courier' ? 'courier' : 'facility',
+        });
+      }
+      return res.status(409).json({
+        error: 'Account Already Exists: A Customer/Patient account with this email or phone already exists in Supabase public.profiles.',
+        account_type: 'patient',
+        recommended_action: 'signin',
+      });
+    }
+  } else {
+    const conflict = findCredentialConflicts(users, customerProfiles, {
+      email: normalizedEmail,
+      phone: normalizedPhone,
+    });
 
-  if (conflict?.type === 'patient') {
-    return res.status(409).json({
-      error: `Account Already Exists: A Customer/Patient account with this ${conflict.field} already exists. Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
-      account_type: 'patient',
-      recommended_action: 'signin',
-      conflict_field: conflict.field,
-    });
+    if (conflict?.type === 'facility') {
+      return res.status(409).json({
+        error: 'This email/phone number is already registered to a Pharmacy/Facility Staff account and cannot be reused for a Customer/Patient account; please use a different personal email address/phone number.',
+        account_type: 'facility',
+        recommended_portal: 'facility',
+        conflict_field: conflict.field,
+      });
+    }
+
+    if (conflict?.type === 'patient') {
+      return res.status(409).json({
+        error: `Account Already Exists: A Customer/Patient account with this ${conflict.field} already exists. Reusing credentials to create duplicate accounts is not permitted. Please sign in to your existing account.`,
+        account_type: 'patient',
+        recommended_action: 'signin',
+        conflict_field: conflict.field,
+      });
+    }
   }
 
   const now = new Date().toISOString();
   const customerId = `CUST-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-  const userId = `user-cust-${Date.now()}`;
+  let userId = `user-cust-${Date.now()}`;
+  let supaProfileRow: Record<string, any> | undefined;
+  let supaPatientRow: Record<string, any> | undefined;
+  let signupJwt: string | undefined =
+    typeof supabase_access_token === 'string' && supabase_access_token.trim()
+      ? supabase_access_token.trim()
+      : undefined;
+  let authVerified = false;
 
-  // 1. Create UserSession
+  if (supabaseActive) {
+    const nameParts = splitFullName(resolvedName);
+    const firstName = (typeof rawFirstName === 'string' && rawFirstName.trim()) || nameParts.first_name || resolvedName;
+    const lastName = (typeof rawLastName === 'string' && rawLastName.trim()) || nameParts.last_name || '';
+
+    const supaSignUp = await supabaseRepository.signUpAndVerifyProfile({
+      email: normalizedEmail,
+      password: String(password || ''),
+      metadata: {
+        profile_type: 'patient',
+        role: 'patient',
+        first_name: firstName,
+        last_name: lastName,
+        phone: normalizedPhone || '',
+        full_name: resolvedName,
+      },
+      existingUserId: typeof supabase_user_id === 'string' ? supabase_user_id : undefined,
+      accessToken: signupJwt,
+    });
+
+    if (!supaSignUp.ok || !supaSignUp.userId) {
+      return res.status(supaSignUp.alreadyExists ? 409 : 500).json({
+        error: supaSignUp.error || 'Supabase Auth & public.profiles verification failed during patient registration.',
+        code: 'SUPABASE_SIGNUP_FAILED',
+      });
+    }
+
+    userId = supaSignUp.userId;
+    supaProfileRow = supaSignUp.profileRow;
+    signupJwt = supaSignUp.accessToken || signupJwt;
+    authVerified = Boolean(supaSignUp.authVerified);
+
+    // Replace any stale local shadow rows with same email when Supabase is source of truth
+    const staleUserIdx = users.findIndex((u) => u.email?.toLowerCase() === normalizedEmail);
+    if (staleUserIdx >= 0) users.splice(staleUserIdx, 1);
+    const staleProfIdx = customerProfiles.findIndex((p) => p.email?.toLowerCase() === normalizedEmail);
+    if (staleProfIdx >= 0) customerProfiles.splice(staleProfIdx, 1);
+  }
+
+  // 1. Build UserSession
   const newUser: UserSession = {
     id: userId,
     pharmacy_id: preferred_pharmacy_id || 'all',
@@ -752,14 +999,13 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     status: 'active',
     mfa_enabled: false,
     last_login: now,
-    associated_patient_id: customerId,
+    associated_patient_id: supabaseActive ? userId : customerId,
     temp_password: password || undefined,
     must_change_password: false,
     created_at: now,
   };
-  users.push(newUser);
 
-  // 2. Create Customer Profile
+  // 2. Build Customer Profile
   const newProfile: CustomerProfile = {
     id: customerId,
     user_id: userId,
@@ -785,7 +1031,6 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     created_at: now,
     updated_at: now,
   };
-  customerProfiles.push(newProfile);
 
   // 3. Mirror in PatientRecord so pharmacies can provide seamless clinical dispensing
   const newPatient: PatientRecord = {
@@ -834,7 +1079,6 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     } as any,
     created_at: now,
   };
-  patients.push(newPatient);
 
   // 4. Granular Marketing & Research Consent (all strictly opt-in / unticked by default) + Minor/Guardian Detection
   const resolvedChannels = {
@@ -844,6 +1088,53 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
   };
   const anyMarketingGranted = resolvedChannels.sms || resolvedChannels.email || resolvedChannels.whatsapp;
   const resolvedResearchGranted = Boolean(research_consent);
+
+  // 3b. Auto-create remote public.patients row at signup if none exists by id or phone
+  if (supabaseActive && (supabaseRepository.hasServiceRole() || Boolean(signupJwt))) {
+    const supaPat = await supabaseRepository.ensurePatientExistsInSupabase(
+      {
+        patient_id: userId,
+        facility_id: preferred_pharmacy_id || 'all',
+        patient_number: customerId,
+        name: resolvedName,
+        phone: normalizedPhone,
+        email: normalizedEmail,
+        dob: newPatient.dob,
+        gender: newPatient.gender,
+        address: newPatient.address,
+        county: newPatient.county,
+        allergies: newPatient.allergies,
+        chronic_conditions: newPatient.chronic_conditions,
+        emergency_contact: newPatient.emergency_contact,
+        consent: newPatient.consent as Record<string, any>,
+        adherence_rate: 100,
+        marketing_email: resolvedChannels.email,
+        marketing_sms: resolvedChannels.sms,
+        marketing_whatsapp: resolvedChannels.whatsapp,
+        research_consent: resolvedResearchGranted,
+      },
+      signupJwt
+    );
+
+    if (!supaPat.ok) {
+      console.error('[POST /api/customer/auth/register] public.patients auto-create failed:', {
+        userId,
+        phone: normalizedPhone,
+        error: supaPat.error,
+      });
+      return res.status(supaPat.error?.code === '23505' ? 409 : 400).json({
+        error: supaPat.error?.message || 'Failed to create patient record in public.patients.',
+        code: supaPat.error?.code || null,
+        details: supaPat.error?.details || null,
+        hint: supaPat.error?.hint || null,
+      });
+    }
+    supaPatientRow = supaPat.row;
+  }
+
+  users.push(newUser);
+  customerProfiles.push(newProfile);
+  patients.push(newPatient);
   const resolvedResearchScope: 'none' | 'anonymous_aggregate' | 'pseudonymised' = resolvedResearchGranted
     ? (research_scope === 'pseudonymised' || research_scope === 'pseudonymised_research' ? 'pseudonymised' : 'anonymous_aggregate')
     : 'none';
@@ -985,23 +1276,88 @@ customerRouter.post('/api/customer/auth/register', botAuthDefenseMiddleware, (re
     message: 'Customer account created successfully.',
     user: newUser,
     profile: newProfile,
+    supabase_profile: supaProfileRow,
+    ...(supaPatientRow ? { supabase_patient: supaPatientRow } : {}),
+    ...(signupJwt ? { supabase_access_token: signupJwt } : {}),
+    auth_verified: authVerified,
     age_years: ageYears,
     is_minor: isMinor,
     minor_consent: minorConsentRecord,
-    token: `cust-token-${userId}-${Date.now()}`,
+    token: signupJwt || `cust-token-${userId}-${Date.now()}`,
   });
 });
+
+function mapPublicProfileRowToCustomerProfile(
+  row: Record<string, any>,
+  existingLocal?: CustomerProfile | null
+): CustomerProfile {
+  const fullName =
+    [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+    String(row.full_name || '').trim() ||
+    existingLocal?.full_name ||
+    existingLocal?.name ||
+    String(row.email || '').trim() ||
+    'AfyaConnect Customer';
+
+  const rawDob = row.date_of_birth || row.dob || existingLocal?.dob || '1990-01-01';
+  const normalizedDob = typeof rawDob === 'string' && rawDob.length >= 10 ? rawDob.slice(0, 10) : '1990-01-01';
+  const townVal = row.town ?? row.town_estate ?? existingLocal?.town ?? existingLocal?.town_estate ?? '';
+  const countyVal = row.county ?? existingLocal?.county ?? '';
+  const phoneVal = row.phone ?? existingLocal?.phone ?? '';
+  const emailVal = row.email ?? existingLocal?.email ?? '';
+  const genderVal = (row.gender || existingLocal?.gender || 'male') as CustomerProfile['gender'];
+  const emergencyNameVal = row.emergency_contact_name ?? existingLocal?.emergency_contact_name ?? existingLocal?.emergency_contact?.name ?? '';
+  const emergencyPhoneVal = row.emergency_contact_phone ?? existingLocal?.emergency_contact_phone ?? existingLocal?.emergency_contact?.phone ?? '';
+  const now = new Date().toISOString();
+
+  return {
+    ...(existingLocal || {}),
+    id: String(row.id),
+    user_id: String(row.id),
+    name: fullName,
+    full_name: fullName,
+    phone: phoneVal,
+    email: emailVal,
+    dob: normalizedDob,
+    gender: genderVal,
+    national_id: row.national_id ?? existingLocal?.national_id,
+    county: countyVal,
+    town: townVal,
+    town_estate: townVal,
+    address: existingLocal?.address || (townVal ? `${townVal}, ${countyVal}` : countyVal),
+    physical_address: row.physical_address ?? existingLocal?.physical_address ?? existingLocal?.address ?? '',
+    emergency_contact: {
+      name: emergencyNameVal,
+      phone: emergencyPhoneVal,
+      relationship: existingLocal?.emergency_contact?.relationship ?? '',
+    },
+    emergency_contact_name: emergencyNameVal,
+    emergency_contact_phone: emergencyPhoneVal,
+    allergies: existingLocal?.allergies || [],
+    existing_conditions: existingLocal?.existing_conditions || [],
+    chronic_conditions: existingLocal?.chronic_conditions || [],
+    current_medications: existingLocal?.current_medications || [],
+    medical_history: existingLocal?.medical_history || '',
+    preferred_pharmacy_id: existingLocal?.preferred_pharmacy_id,
+    preferred_pharmacy_name: existingLocal?.preferred_pharmacy_name,
+    insurance_provider: existingLocal?.insurance_provider,
+    insurance_number: existingLocal?.insurance_number,
+    sha_number: existingLocal?.sha_number,
+    created_at: row.created_at || existingLocal?.created_at || now,
+    updated_at: row.updated_at || existingLocal?.updated_at || now,
+  };
+}
 
 /**
  * Dedicated Customer / Patient Password Login
  * Distinct login rules: Only accounts with role 'patient' are permitted.
  * Rejects facility credentials with clear redirection.
  */
-customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddleware, async (req: Request, res: Response) => {
   const { identifier, password } = req.body;
   const clientIp = extractClientIp(req);
   if (!identifier || !password) {
-    return res.status(400).json({ error: 'Phone number or email and password are required.' });
+    return res.status(400).json({ error: 'Email or phone number and password are required.' });
   }
 
   let normalizedId = identifier.toString().trim();
@@ -1012,77 +1368,83 @@ customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddlewar
     normalizedId = normalizedId.toLowerCase();
   }
 
-  const { users, customerProfiles } = getCustomerCollections();
-
-  // 1. Cross-portal conflict check: reject facility staff credentials
-  const facilityConflict = users.find((u) => {
-    if (u.role === 'patient') return false;
-    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
-    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
-    return phoneMatch || emailMatch;
-  });
-
-  if (facilityConflict) {
-    return res.status(403).json({
-      error: `Access Restricted: This ${normalizedId.includes('@') ? 'email' : 'phone number'} belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.`,
-      account_type: 'facility',
-      recommended_portal: 'facility',
-    });
-  }
-
-  // 2. Find customer user account
-  const patientUser = users.find((u) => {
-    if (u.role !== 'patient') return false;
-    const phoneMatch = normalizedId.match(/^[0-9+]/) && u.phone && isSamePhoneNumber(u.phone, normalizedId);
-    const emailMatch = normalizedId.includes('@') && (u.email || '').toLowerCase() === normalizedId.toLowerCase();
-    return phoneMatch || emailMatch;
-  });
-
-  if (!patientUser) {
-    botDefenseEngine.recordAuthFailure(clientIp, normalizedId, 'CUSTOMER_NOT_FOUND');
+  // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
+  const supaAuth = await supabaseRepository.signInWithSupabasePassword(normalizedId, String(password));
+  if (!supaAuth.ok || !supaAuth.userId) {
+    botDefenseEngine.recordAuthFailure(clientIp, normalizedId, 'CUSTOMER_SUPABASE_AUTH_FAILED');
     return res.status(401).json({
-      error: 'Invalid customer credentials. No patient account found with this email or phone. Please create a free account or use OTP Login.',
+      error: supaAuth.error || 'Invalid login credentials',
     });
   }
 
-  // Check password validity
-  const validPassword =
-    password === 'Afya#2026' ||
-    password === '123456' ||
-    password === patientUser.temp_password ||
-    (patientUser as any).password === password;
-
-  if (!validPassword) {
-    botDefenseEngine.recordAuthFailure(clientIp, normalizedId, 'CUSTOMER_INVALID_PASSWORD');
-    return res.status(401).json({
-      error: 'Incorrect password. Please verify your credentials or use OTP passwordless login.',
-    });
-  }
-
-  const profile = customerProfiles.find((p) => p.user_id === patientUser.id || p.id === patientUser.associated_patient_id);
-
-  if (profile?.account_status === 'closed_by_data_subject') {
+  // 2. AFTER successful auth, verify public.profiles WHERE id = auth.uid()
+  const pRow = supaAuth.profileRow;
+  if (!pRow) {
     return res.status(403).json({
-      error: 'This AfyaConnect account was closed at your request. Login access is terminated while statutory clinical and tax records remain securely locked.',
-      code: 'ACCOUNT_CLOSED_BY_DATA_SUBJECT',
+      error: 'Unable to load user profile from public.profiles.',
     });
   }
 
-  if (patientUser.status === 'suspended') {
+  const pType = String(pRow.profile_type || '').trim().toLowerCase();
+  if (pType !== 'patient') {
     return res.status(403).json({
-      error: 'Your customer account is currently suspended. Please contact AfyaConnect support.',
+      error: 'This account is not a Patient account',
+      account_type: pType || String(pRow.role || 'facility'),
+      recommended_portal: pType === 'courier' ? 'courier' : 'facility',
     });
   }
+
+  const fullName =
+    [pRow.first_name, pRow.last_name].filter(Boolean).join(' ').trim() ||
+    String(pRow.full_name || '').trim() ||
+    (supaAuth.email ? supaAuth.email.split('@')[0] : normalizedId.split('@')[0]);
+  const mappedProfile = mapPublicProfileRowToCustomerProfile(pRow);
+  const sessionUser: UserSession = {
+    id: supaAuth.userId,
+    pharmacy_id: pRow.facility_id || mappedProfile.preferred_pharmacy_id || 'all',
+    name: fullName,
+    email: mappedProfile.email || supaAuth.email || (normalizedId.includes('@') ? normalizedId : ''),
+    role: 'patient',
+    phone: mappedProfile.phone || supaAuth.phone || '',
+    status: 'active',
+    mfa_enabled: false,
+    last_login: new Date().toISOString(),
+    associated_patient_id: supaAuth.userId,
+    created_at: mappedProfile.created_at,
+  };
 
   botDefenseEngine.recordAuthSuccess(clientIp, normalizedId);
-  patientUser.last_login = new Date().toISOString();
-  storageManager.saveImmediate();
 
-  res.json({
+  if (supabaseRepository.isConfigured() && supaAuth.accessToken) {
+    const loginPat = await supabaseRepository.ensurePatientExistsInSupabase(
+      {
+        patient_id: supaAuth.userId,
+        facility_id: mappedProfile.preferred_pharmacy_id || pRow.facility_id || 'all',
+        name: fullName,
+        phone: sessionUser.phone,
+        email: sessionUser.email,
+        dob: mappedProfile.dob,
+        gender: mappedProfile.gender,
+        address: mappedProfile.physical_address || mappedProfile.address,
+        county: mappedProfile.county,
+        allergies: mappedProfile.allergies,
+        chronic_conditions: mappedProfile.chronic_conditions,
+        emergency_contact: mappedProfile.emergency_contact,
+      },
+      supaAuth.accessToken
+    );
+    if (!loginPat.ok && loginPat.error) {
+      console.warn('[POST /api/customer/auth/login-password] public.patients ensure warning:', loginPat.error);
+    }
+  }
+
+  return res.json({
     success: true,
-    user: patientUser,
-    profile,
-    token: `cust-token-${patientUser.id}-${Date.now()}`,
+    user: sessionUser,
+    profile: mappedProfile,
+    supabase_profile: pRow,
+    supabase_access_token: supaAuth.accessToken,
+    token: supaAuth.accessToken,
   });
 });
 
@@ -1090,6 +1452,12 @@ customerRouter.post('/api/customer/auth/login-password', botAuthDefenseMiddlewar
  * Customer OTP Passwordless Login
  */
 customerRouter.post('/api/customer/auth/login-otp', botAuthDefenseMiddleware, (req: Request, res: Response) => {
+  if (supabaseRepository.isConfigured()) {
+    return res.status(400).json({
+      error: 'Please sign in with your email and password via Supabase Auth.',
+    });
+  }
+
   const { identifier } = req.body;
   if (!identifier) {
     return res.status(400).json({ error: 'Phone number or email is required.' });
@@ -1104,9 +1472,14 @@ customerRouter.post('/api/customer/auth/login-otp', botAuthDefenseMiddleware, (r
   }
 
   const stored = otpStore.get(normalizedId);
-  const isTest = stored?.code === '123456';
+  const testModeAllowed = supabaseRepository.isTestModeAllowed();
+  const isTest = testModeAllowed && stored?.code === '123456';
   if ((!stored || !stored.verified) && !isTest) {
-    return res.status(401).json({ error: 'Verification code not confirmed. Please verify code first with Test OTP 123456.' });
+    return res.status(401).json({
+      error: testModeAllowed
+        ? 'Verification code not confirmed. Please verify code first with Test OTP 123456.'
+        : 'Verification code not confirmed. Please verify your OTP code first.',
+    });
   }
 
   const { users, customerProfiles } = getCustomerCollections();
@@ -1358,9 +1731,9 @@ customerRouter.post('/api/facility/auth/reset-password', botAuthDefenseMiddlewar
 // ==========================================
 
 /**
- * Get Customer Profile (Isolated to owning authenticated customer or authorized facility oversight)
+ * Get Customer Profile (Single Source of Truth: public.profiles WHERE id = auth.uid)
  */
-customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
+customerRouter.get('/api/customer/profile', async (req: Request, res: Response) => {
   const actor = (req as any).actor as UserSession;
   const actorIds = getActorCustomerIds(actor);
   const requestedCustomerId = req.query.customer_id as string | undefined;
@@ -1385,99 +1758,159 @@ customerRouter.get('/api/customer/profile', (req: Request, res: Response) => {
     });
   }
 
-  const { customerProfiles, customerDependants } = getCustomerCollections();
-  const profile = customerProfiles.find(
-    (p) =>
-      (actor.role === 'patient' && (actorIds.has(p.id) || (p.user_id && actorIds.has(p.user_id)))) ||
-      (actor.role !== 'patient' && ((customerId && p.id === customerId) || (userId && p.user_id === userId)))
-  );
+  const { customerDependants } = getCustomerCollections();
 
-  if (!profile) {
-    return res.status(404).json({ error: 'Customer profile not found.' });
+  // Single Source of Truth: query public.profiles when Supabase is configured
+  if (supabaseRepository.isConfigured()) {
+    const supabaseToken =
+      (req.headers['x-supabase-token'] as string | undefined) ||
+      (req.headers.authorization?.startsWith('Bearer ') && req.headers.authorization.length > 40
+        ? req.headers.authorization.slice(7).trim()
+        : undefined);
+
+    const candidateUuid = isUuidString(userId)
+      ? userId!
+      : isUuidString(actor.id)
+        ? actor.id
+        : isUuidString(customerId)
+          ? customerId!
+          : '';
+
+    if (!candidateUuid) {
+      return res.status(400).json({ error: 'A valid Supabase profile UUID (auth.uid) is required.' });
+    }
+
+    const supaRes = await supabaseRepository.getProfileById(candidateUuid, supabaseToken);
+    if (supaRes.error) {
+      return res.status(500).json({ error: supaRes.error });
+    }
+    if (!supaRes.row) {
+      return res.status(404).json({ error: 'Profile not found in public.profiles.' });
+    }
+
+    const mergedProfile = mapPublicProfileRowToCustomerProfile(supaRes.row);
+    const dependants = customerDependants.filter(
+      (d) => d.customer_id === mergedProfile.id || d.customer_id === actor.id
+    );
+    return res.json({
+      profile: mergedProfile,
+      supabase_profile: supaRes.row,
+      dependants,
+    });
   }
 
-  const dependants = customerDependants.filter((d) => d.customer_id === profile.id);
-  res.json({ profile, dependants });
+  return res.status(503).json({ error: 'Supabase is not configured. Profile lookup requires public.profiles.' });
 });
 
 /**
- * Update Customer Profile
+ * Update Customer Profile (Single Source of Truth: UPDATE public.profiles WHERE id = auth.uid)
  */
-customerRouter.put('/api/customer/profile', (req: Request, res: Response) => {
+customerRouter.put('/api/customer/profile', async (req: Request, res: Response) => {
   const actor = (req as any).actor as UserSession;
   const actorIds = getActorCustomerIds(actor);
   const {
     id,
+    user_id,
+    full_name,
     name,
+    first_name: rawFirstName,
+    last_name: rawLastName,
     phone,
     email,
     dob,
+    date_of_birth,
     gender,
+    national_id,
     county,
+    town,
     town_estate,
-    address,
-    emergency_contact,
-    allergies,
-    existing_conditions,
-    chronic_conditions,
-    current_medications,
-    medical_history,
-    preferred_pharmacy_id,
-    preferred_pharmacy_name,
-    insurance,
+    emergency_contact_name,
+    emergency_contact_phone,
   } = req.body;
 
-  const { customerProfiles, users, patients } = getCustomerCollections();
-  let profile = customerProfiles.find((p) => p.id === id);
-
-  if (!profile) {
-    return res.status(404).json({ error: 'Customer profile not found.' });
-  }
-
-  if (actor.role === 'patient' && !actorIds.has(profile.id) && !(profile.user_id && actorIds.has(profile.user_id))) {
+  if (actor.role === 'patient' && id && !actorIds.has(id)) {
     return res.status(403).json({ error: 'FORBIDDEN: You can only update your own profile.' });
   }
 
-  if (name) profile.name = name.trim();
-  if (phone) profile.phone = phone.trim();
-  if (email) profile.email = email.trim().toLowerCase();
-  if (dob) profile.dob = dob;
-  if (gender) profile.gender = gender;
-  if (county) profile.county = county;
-  if (town_estate) profile.town_estate = town_estate;
-  if (address !== undefined) profile.address = address;
-  if (emergency_contact) profile.emergency_contact = emergency_contact;
-  if (Array.isArray(allergies)) profile.allergies = allergies;
-  if (Array.isArray(existing_conditions)) profile.existing_conditions = existing_conditions;
-  if (Array.isArray(chronic_conditions)) profile.chronic_conditions = chronic_conditions;
-  if (Array.isArray(current_medications)) profile.current_medications = current_medications;
-  if (medical_history !== undefined) profile.medical_history = medical_history;
-  if (preferred_pharmacy_id !== undefined) profile.preferred_pharmacy_id = preferred_pharmacy_id;
-  if (preferred_pharmacy_name !== undefined) profile.preferred_pharmacy_name = preferred_pharmacy_name;
-  if (insurance) profile.insurance = insurance;
-  profile.updated_at = new Date().toISOString();
-
-  // Sync UserSession name & phone
-  const u = users.find((usr) => usr.id === profile!.user_id);
-  if (u) {
-    if (name) u.name = name.trim();
-    if (phone) u.phone = phone.trim();
-    if (email) u.email = email.trim().toLowerCase();
+  if (!supabaseRepository.isConfigured()) {
+    return res.status(503).json({
+      error: 'Supabase is not configured. Profile updates must be written to public.profiles.',
+    });
   }
 
-  // Sync PatientRecord
-  const pt = patients.find((p) => p.id === profile!.id);
-  if (pt) {
-    if (name) pt.name = name.trim();
-    if (phone) pt.phone = phone.trim();
-    if (email) pt.email = email.trim().toLowerCase();
-    if (address) pt.address = address;
-    if (county) pt.county = county;
-    if (allergies) pt.allergies = allergies;
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined) ||
+    (req.headers.authorization?.startsWith('Bearer ') && req.headers.authorization.length > 40
+      ? req.headers.authorization.slice(7).trim()
+      : undefined);
+
+  let tokenUserId = '';
+  if (supabaseToken) {
+    const verified = await supabaseRepository.verifyAccessToken(supabaseToken);
+    if (verified.ok && verified.userId) {
+      tokenUserId = verified.userId;
+    }
   }
 
-  storageManager.saveImmediate();
-  res.json({ success: true, profile });
+  const targetUuid =
+    actor.role === 'patient'
+      ? (isUuidString(tokenUserId) ? tokenUserId : isUuidString(actor.id) ? actor.id : '')
+      : (isUuidString(user_id) ? user_id : isUuidString(id) ? id : isUuidString(tokenUserId) ? tokenUserId : actor.id);
+
+  if (!isUuidString(targetUuid)) {
+    return res.status(400).json({ error: 'A valid Supabase profile UUID (auth.uid) is required.' });
+  }
+
+  const resolvedName = String(full_name || name || [rawFirstName, rawLastName].filter(Boolean).join(' ') || '').trim();
+  const resolvedTown = town !== undefined ? String(town).trim() : (town_estate !== undefined ? String(town_estate).trim() : undefined);
+  const resolvedDob = date_of_birth !== undefined ? String(date_of_birth).trim() : (dob !== undefined ? String(dob).trim() : undefined);
+
+  const split = splitFullName(resolvedName);
+  const firstNameToSave =
+    rawFirstName !== undefined
+      ? String(rawFirstName).trim()
+      : resolvedName
+        ? split.first_name
+        : undefined;
+  const lastNameToSave =
+    rawLastName !== undefined
+      ? String(rawLastName).trim()
+      : resolvedName
+        ? split.last_name
+        : undefined;
+
+  const supaUpdate = await supabaseRepository.updateProfileById(
+    targetUuid,
+    {
+      ...(phone !== undefined ? { phone: String(phone).trim() } : {}),
+      ...(firstNameToSave !== undefined ? { first_name: firstNameToSave } : {}),
+      ...(lastNameToSave !== undefined ? { last_name: lastNameToSave } : {}),
+      ...(resolvedDob !== undefined ? { date_of_birth: resolvedDob || null } : {}),
+      ...(gender !== undefined ? { gender: String(gender).trim() } : {}),
+      ...(national_id !== undefined ? { national_id: String(national_id).trim() || null } : {}),
+      ...(county !== undefined ? { county: String(county).trim() } : {}),
+      ...(resolvedTown !== undefined ? { town: resolvedTown } : {}),
+      ...(emergency_contact_name !== undefined ? { emergency_contact_name: String(emergency_contact_name).trim() || null } : {}),
+      ...(emergency_contact_phone !== undefined ? { emergency_contact_phone: String(emergency_contact_phone).trim() || null } : {}),
+      ...(email !== undefined && String(email).trim() ? { email: String(email).trim().toLowerCase() } : {}),
+    },
+    supabaseToken
+  );
+
+  if (supaUpdate.error || !supaUpdate.row) {
+    return res.status(400).json({
+      error: supaUpdate.error || 'Failed to update public.profiles in Supabase.',
+    });
+  }
+
+  const finalProfile = mapPublicProfileRowToCustomerProfile(supaUpdate.row);
+
+  return res.json({
+    success: true,
+    message: 'Profile Saved',
+    profile: finalProfile,
+    supabase_profile: supaUpdate.row,
+  });
 });
 
 /**
@@ -1561,25 +1994,44 @@ customerRouter.delete('/api/customer/dependants/:id', (req: Request, res: Respon
  * Find Nearby Pharmacies
  * Sourced from actual registered facilities in AfyaConnect!
  */
-customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => {
+customerRouter.get('/api/customer/pharmacies', async (req: Request, res: Response) => {
   const { lat, lng, county, sub_county, is_24_hours, q } = req.query;
   const { pharmacies, inventory } = getCustomerCollections();
 
   const userLat = lat ? parseFloat(lat as string) : null;
   const userLng = lng ? parseFloat(lng as string) : null;
 
-  // Filter approved and active pharmacies
-  let activeList = pharmacies.filter(
-    (p) => p.status === 'active' && (p as any).approval_status !== 'rejected' && (p as any).approval_status !== 'pending_approval'
-  );
-
-  if (county) {
-    const cStr = (county as string).toLowerCase();
-    activeList = activeList.filter((p) => (p.county || '').toLowerCase().includes(cStr));
+  let mergedFacilities: any[] = [...pharmacies];
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.selectFacilities();
+    if (supaRes.error) {
+      console.error('[GET /api/customer/pharmacies] Supabase public.facilities query failed:', supaRes.error);
+    } else if (Array.isArray(supaRes.data) && supaRes.data.length > 0) {
+      const seen = new Set(supaRes.data.map((f) => f.id));
+      mergedFacilities = [...supaRes.data, ...pharmacies.filter((p) => !seen.has(p.id))];
+    }
   }
 
-  if (sub_county) {
-    const scStr = (sub_county as string).toLowerCase();
+  // Filter approved and active facilities (no extra practice_mode/is_verified/is_listed/facility_type exclusions)
+  let activeList = mergedFacilities.filter((p) => {
+    const st = String(p.status || '').trim().toLowerCase();
+    const appSt = String((p as any).approval_status || '').trim().toLowerCase();
+    return st === 'active' && appSt === 'approved';
+  });
+
+  const normalizeCounty = (val?: string) =>
+    String(val || '')
+      .toLowerCase()
+      .replace(/\bcounty\b/g, '')
+      .trim();
+
+  if (county && String(county).toLowerCase() !== 'all') {
+    const cStr = normalizeCounty(county as string);
+    activeList = activeList.filter((p) => normalizeCounty(p.county).includes(cStr) || cStr.includes(normalizeCounty(p.county)));
+  }
+
+  if (sub_county && String(sub_county).toLowerCase() !== 'all') {
+    const scStr = String(sub_county).trim().toLowerCase();
     activeList = activeList.filter((p) => (p.sub_county || '').toLowerCase().includes(scStr));
   }
 
@@ -1588,10 +2040,10 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
   }
 
   if (q) {
-    const query = (q as string).toLowerCase();
+    const query = String(q).trim().toLowerCase();
     activeList = activeList.filter(
       (p) =>
-        p.name.toLowerCase().includes(query) ||
+        (p.name || '').toLowerCase().includes(query) ||
         (p.address || '').toLowerCase().includes(query) ||
         (p.county || '').toLowerCase().includes(query) ||
         (p.sub_county || '').toLowerCase().includes(query) ||
@@ -1602,6 +2054,20 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
     );
   }
 
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
+  let liveSupabaseInventory: typeof inventory = [];
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.selectInventoryFromSupabase(undefined, supabaseToken);
+    if (!supaRes.error && Array.isArray(supaRes.data)) {
+      liveSupabaseInventory = supaRes.data;
+    }
+  }
+
   const results = activeList.map((ph, idx) => {
     const coords = getCoordinatesForPharmacy(ph, idx);
     let distanceKm: number | null = null;
@@ -1609,8 +2075,19 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
       distanceKm = calculateDistanceKm(userLat, userLng, coords.lat, coords.lng);
     }
 
-    // Check available categories in stock
-    const phInventory = inventory.filter((i) => i.pharmacy_id === ph.id && i.current_stock > 0);
+    // Check available categories & count in stock (preferring live Supabase inventory when available)
+    const combinedStock = [...liveSupabaseInventory, ...inventory].filter(
+      (i) =>
+        i.pharmacy_id === ph.id &&
+        Number(i.current_stock ?? 0) > 0 &&
+        (i.status === 'in_stock' || i.status === 'low_stock')
+    );
+    const dedupedStockMap = new Map<string, typeof combinedStock[number]>();
+    for (const item of combinedStock) {
+      const key = `${String(item.brand_name || '').trim().toLowerCase()}::${String(item.batch_number || item.id || '').trim().toLowerCase()}`;
+      if (!dedupedStockMap.has(key)) dedupedStockMap.set(key, item);
+    }
+    const phInventory = Array.from(dedupedStockMap.values());
     const categories = Array.from(new Set(phInventory.map((i) => i.category || 'General Medicine')));
 
     const is24H = ph.is_24_hours === true || (ph as any).is_24_hours === 'true';
@@ -1618,11 +2095,12 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
     return {
       id: ph.id,
       name: ph.name,
+      facility_type: ph.facility_type || 'pharmacy',
       pharmacy_code: ph.pharmacy_code,
       registration_number: ph.registration_number || 'PPB/PREM/2026/084',
       superintendent_name: ph.superintendent_name || 'Designated Superintendent Pharmacist',
       phone: ph.phone || '+254 700 123 456',
-      contact_phone: ph.phone || '+254 700 123 456',
+      contact_phone: ph.contact_phone || ph.phone || '+254 700 123 456',
       email: ph.email || 'info@afyaconnect.co.ke',
       address: ph.address || 'Kenyatta Avenue, Nairobi',
       county: ph.county || 'Nairobi County',
@@ -1644,6 +2122,8 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
       available_categories: categories.length > 0 ? categories : ['Cardiovascular', 'Pain Relief', 'Diabetes', 'Wellness'],
       rating: (ph as any).rating || 4.8,
       reviews_count: (ph as any).reviews_count || 42,
+      status: ph.status,
+      approval_status: (ph as any).approval_status,
       services: [
         'Prescription Dispensing',
         'OTC Delivery',
@@ -1654,8 +2134,8 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
     };
   });
 
-  if (userLat !== null && userLng !== null) {
-    results.sort((a, b) => (a.distance_km || 9999) - (b.distance_km || 9999));
+  if (userLat !== null && userLng !== null && !isNaN(userLat) && !isNaN(userLng)) {
+    results.sort((a, b) => (a.distance_km ?? 9999) - (b.distance_km ?? 9999));
   }
 
   res.json({ pharmacies: results });
@@ -1664,19 +2144,61 @@ customerRouter.get('/api/customer/pharmacies', (req: Request, res: Response) => 
 /**
  * Get Real Live Inventory for Selected Pharmacy
  */
-customerRouter.get('/api/customer/pharmacies/:id/inventory', (req: Request, res: Response) => {
+customerRouter.get('/api/customer/pharmacies/:id/inventory', async (req: Request, res: Response) => {
   const { id } = req.params;
   const { category, q, prescription_required } = req.query;
   const { inventory, pharmacies } = getCustomerCollections();
 
-  const ph = pharmacies.find((p) => p.id === id);
-  if (!ph) {
-    return res.status(404).json({ error: 'Pharmacy facility not found.' });
+  const lookup = await resolveActiveApprovedPharmacy(id, pharmacies, req);
+  if (!lookup.ok) {
+    return res.status(lookup.status).json({ error: lookup.error, searched_pharmacy_id: id });
+  }
+  const ph = lookup.pharmacy;
+
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
+  let mergedInventory = inventory.filter((item) => item.pharmacy_id === ph.id);
+  if (supabaseRepository.isConfigured()) {
+    const supaInv = await supabaseRepository.selectInventoryFromSupabase(ph.id, supabaseToken);
+    if (supaInv.error) {
+      console.warn(`[GET /api/customer/pharmacies/${ph.id}/inventory] Supabase read warning:`, supaInv.error);
+    } else if (Array.isArray(supaInv.data) && supaInv.data.length > 0) {
+      const seenBatch = new Set<string>();
+      const combined: typeof mergedInventory = [];
+      for (const item of [...supaInv.data, ...mergedInventory]) {
+        const medName = String(item.brand_name || item.name || '').trim().toLowerCase();
+        const batchKey = String(item.batch_number || item.id || '').trim().toLowerCase();
+        const key = `${ph.id}::${medName}::${batchKey}`;
+        if (!seenBatch.has(key)) {
+          seenBatch.add(key);
+          combined.push(item);
+        }
+      }
+      mergedInventory = combined;
+    }
   }
 
-  let items = inventory.filter(
-    (item) => item.pharmacy_id === id && item.current_stock > 0 && item.status !== 'quarantined' && item.status !== 'expired'
+  let items = mergedInventory.filter(
+    (item) =>
+      Number(item.current_stock ?? 0) > 0 &&
+      (item.status === 'in_stock' || item.status === 'low_stock')
   );
+
+  // Group / deduplicate by medicine name + batch_number so each product appears only once
+  const uniqueByNameAndBatch = new Map<string, typeof items[number]>();
+  for (const item of items) {
+    const medName = String(item.brand_name || item.name || '').trim().toLowerCase();
+    const batch = String(item.batch_number || '').trim().toLowerCase();
+    const key = `${medName}::${batch}`;
+    if (!uniqueByNameAndBatch.has(key)) {
+      uniqueByNameAndBatch.set(key, item);
+    }
+  }
+  items = Array.from(uniqueByNameAndBatch.values());
 
   if (category && category !== 'all') {
     items = items.filter((i) => (i.category || '').toLowerCase() === (category as string).toLowerCase());
@@ -1715,7 +2237,7 @@ customerRouter.get('/api/customer/pharmacies/:id/inventory', (req: Request, res:
 /**
  * Upload Prescription
  */
-customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/prescriptions/upload', async (req: Request, res: Response) => {
   const {
     customer_id,
     customer_name,
@@ -1735,8 +2257,12 @@ customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Re
   }
 
   const { prescriptionUploads, prescriptions, pharmacies, customerNotifications } = getCustomerCollections();
-  const ph = pharmacies.find((p) => p.id === pharmacy_id);
-  const pharmacyName = ph ? ph.name : 'AfyaCare Chemist';
+  const lookup = await resolveActiveApprovedPharmacy(pharmacy_id, pharmacies, req);
+  if (!lookup.ok) {
+    return res.status(lookup.status).json({ error: lookup.error, searched_pharmacy_id: pharmacy_id });
+  }
+  const ph = lookup.pharmacy;
+  const pharmacyName = ph.name;
 
   const rxId = `RX-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const now = new Date().toISOString();
@@ -1747,7 +2273,7 @@ customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Re
     customer_name: customer_name || 'Valued Patient',
     customer_phone: customer_phone || '+254 700 000 000',
     customer_email: customer_email || 'patient@afyaconnect.co.ke',
-    pharmacy_id,
+    pharmacy_id: ph.id,
     pharmacy_name: pharmacyName,
     file_url,
     file_name,
@@ -1766,7 +2292,7 @@ customerRouter.post('/api/customer/prescriptions/upload', (req: Request, res: Re
   // Also bridge into prescriptions table so pharmacists can review from their workspace
   const newRxRecord: Prescription = {
     id: rxId,
-    pharmacy_id,
+    pharmacy_id: ph.id,
     patient_id: customer_id,
     patient_name: customer_name || 'Patient Direct',
     prescription_code: rxId,
@@ -2004,7 +2530,7 @@ function calculateEngineDeliveryFee(
 /**
  * 1. Create Prescription Ticket (Customer Submission)
  */
-customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
+customerRouter.post('/api/tickets/create', async (req: Request, res: Response) => {
   const {
     customer_id,
     customer_name,
@@ -2027,11 +2553,12 @@ customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Customer ID, pharmacy ID, and prescription file are required.' });
   }
 
-  const { prescriptionTickets, prescriptionUploads, prescriptions, pharmacies, customerNotifications, defaultDeliveryPricing } = getCustomerCollections();
-  const ph = pharmacies.find((p) => p.id === pharmacy_id);
-  if (!ph) {
-    return res.status(404).json({ error: 'Selected pharmacy premise not found.' });
+  const { prescriptionTickets, prescriptionUploads, pharmacies, customerNotifications, defaultDeliveryPricing } = getCustomerCollections();
+  const lookup = await resolveActiveApprovedPharmacy(pharmacy_id, pharmacies, req);
+  if (!lookup.ok) {
+    return res.status(lookup.status).json({ error: lookup.error, searched_pharmacy_id: pharmacy_id });
   }
+  const ph = lookup.pharmacy;
 
   // Calculate coordinates & estimated distance
   const phCoords = getCoordinatesForPharmacy(ph, 0);
@@ -2056,7 +2583,7 @@ customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
     customer_email: customer_email || 'patient@afyaconnect.co.ke',
     dependant_id,
     dependant_name,
-    pharmacy_id,
+    pharmacy_id: ph.id,
     pharmacy_name: ph.name,
     file_url,
     file_name,
@@ -2100,7 +2627,7 @@ customerRouter.post('/api/tickets/create', (req: Request, res: Response) => {
     customer_email: customer_email || 'patient@afyaconnect.co.ke',
     dependant_id,
     dependant_name,
-    pharmacy_id,
+    pharmacy_id: ph.id,
     pharmacy_name: ph.name,
     file_url,
     file_name,
@@ -3965,7 +4492,7 @@ customerRouter.post('/api/tickets/:id/verify-pickup', (req: Request, res: Respon
     });
   }
 
-  if (cleanCode !== expectedCode && cleanCode !== '123456') {
+  if (cleanCode !== expectedCode && !(supabaseRepository.isTestModeAllowed() && cleanCode === '123456')) {
     return res.status(400).json({
       error: `Invalid Pickup Verification Code. The code entered (${cleanCode}) does not match the patient's verified token.`,
     });
@@ -4212,7 +4739,7 @@ customerRouter.get('/api/tickets/stats', (req: Request, res: Response) => {
  * - Service fee KES 30 to be paid to AfyaConnect
  * - Total bill
  */
-customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/orders', async (req: Request, res: Response) => {
   const {
     customer_id,
     customer_name,
@@ -4227,6 +4754,9 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     contact_phone,
     notes = '',
     payment_method = 'mpesa',
+    payment_status: requestedPaymentStatus,
+    mpesa_code: rawMpesaCode,
+    mpesa_phone: rawMpesaPhone,
     idempotency_key,
   } = req.body;
 
@@ -4235,7 +4765,9 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   }
 
   const {
+    db,
     customerOrders,
+    prescriptions,
     customerProfiles,
     prescriptionTickets,
     pharmacies,
@@ -4244,14 +4776,12 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     inAppNotifications,
   } = getCustomerCollections();
 
-  // Validate selected pharmacy exists and is an active pharmacy premise
-  const ph = pharmacies.find((p) => p.id === pharmacy_id);
-  if (!ph) {
-    return res.status(404).json({ error: 'Selected pharmacy premise not found.' });
+  // Validate selected pharmacy exists and is an active, approved pharmacy premise
+  const lookup = await resolveActiveApprovedPharmacy(pharmacy_id, pharmacies, req);
+  if (!lookup.ok) {
+    return res.status(lookup.status).json({ error: lookup.error, searched_pharmacy_id: pharmacy_id });
   }
-  if (ph.status && ph.status !== 'active') {
-    return res.status(400).json({ error: `Selected pharmacy (${ph.name}) is currently inactive or unavailable for orders.` });
-  }
+  const ph = lookup.pharmacy;
   if (ph.facility_type === 'professional_centre') {
     return res.status(400).json({ error: 'Medicine orders can only be placed with registered Pharmacy Facilities.' });
   }
@@ -4277,9 +4807,31 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
 
   const pharmacyName = ph.name;
 
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
+  let facilityInventoryPool = inventory.filter((i) => i.pharmacy_id === ph.id);
+  if (supabaseRepository.isConfigured()) {
+    const supaInv = await supabaseRepository.selectInventoryFromSupabase(ph.id, supabaseToken);
+    if (!supaInv.error && Array.isArray(supaInv.data) && supaInv.data.length > 0) {
+      const seenIds = new Set<string>();
+      const combined = [];
+      for (const row of [...supaInv.data, ...facilityInventoryPool]) {
+        if (!seenIds.has(row.id)) {
+          seenIds.add(row.id);
+          combined.push(row);
+        }
+      }
+      facilityInventoryPool = combined;
+    }
+  }
+
   // Quarantine Gate: Reject any order item that has been locked in Medicine Quality Quarantine
   for (const item of items) {
-    const invItem = inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id);
+    const invItem = facilityInventoryPool.find((i) => i.id === item.item_id);
     if (invItem && invItem.status === 'quarantined') {
       return res.status(409).json({
         error: `QUARANTINE BLOCKED: "${invItem.brand_name}" (Batch ${invItem.batch_number}) is currently under medicine quality Quarantine and unavailable for order.`,
@@ -4288,30 +4840,87 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   }
 
   const suffix = `${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 89)}`;
-  const orderId = `ORD-${new Date().getFullYear()}-${suffix}`;
+  const orderId = crypto.randomUUID();
+  const orderCode = `${order_type === 'prescription' ? 'RX' : 'ORD'}-${new Date().getFullYear()}-${suffix}`;
   const ticketId = `TKT-ORD-${new Date().getFullYear()}-${suffix}`;
   const now = new Date().toISOString();
 
-  // Resolve customer identity details
-  const custProfile = customerProfiles.find((c) => c.id === customer_id || c.user_id === customer_id);
-  const resolvedCustomerName = customer_name || custProfile?.full_name || custProfile?.name || 'Customer';
-  const resolvedCustomerPhone = customer_phone || contact_phone || custProfile?.phone || '+254 700 000 000';
-  const resolvedCustomerEmail = customer_email || custProfile?.email || 'patient@afyaconnect.co.ke';
+  const reqActor = (req as any).actor as UserSession | undefined;
+  const resolvedPatientUid =
+    reqActor?.role === 'patient' && isUuidString(reqActor.id)
+      ? reqActor.id
+      : isUuidString(customer_id)
+      ? String(customer_id).trim()
+      : String(customer_id);
+
+  // Resolve customer identity details (falling back to Supabase public.profiles if local cache is cold)
+  const custProfile = customerProfiles.find(
+    (c) => c.id === customer_id || c.user_id === customer_id || c.user_id === resolvedPatientUid
+  );
+  let supaProfileRow: Record<string, any> | null = null;
+  if (
+    supabaseRepository.isConfigured() &&
+    isUuidString(resolvedPatientUid) &&
+    (!custProfile || !customer_phone || !customer_name)
+  ) {
+    const profRes = await supabaseRepository.getProfileById(resolvedPatientUid, supabaseToken);
+    if (profRes.row) supaProfileRow = profRes.row;
+  }
+  const supaProfileFullName = supaProfileRow
+    ? [supaProfileRow.first_name, supaProfileRow.last_name].filter(Boolean).join(' ').trim() ||
+      String(supaProfileRow.full_name || '').trim()
+    : '';
+  const resolvedCustomerName =
+    customer_name ||
+    custProfile?.full_name ||
+    custProfile?.name ||
+    supaProfileFullName ||
+    (reqActor?.name && reqActor.name !== 'AfyaConnect Patient' ? reqActor.name : '') ||
+    'Customer';
+  const resolvedCustomerPhone =
+    customer_phone ||
+    contact_phone ||
+    rawMpesaPhone ||
+    custProfile?.phone ||
+    supaProfileRow?.phone ||
+    reqActor?.phone ||
+    '+254700000000';
+  const resolvedCustomerEmail =
+    customer_email ||
+    custProfile?.email ||
+    supaProfileRow?.email ||
+    reqActor?.email ||
+    'patient@afyaconnect.co.ke';
+  const resolvedCustomerDob =
+    custProfile?.dob ||
+    (typeof supaProfileRow?.date_of_birth === 'string' ? supaProfileRow.date_of_birth.slice(0, 10) : undefined) ||
+    '1990-01-01';
+  const resolvedCustomerGender = custProfile?.gender || supaProfileRow?.gender || 'Other';
+  const resolvedCustomerCounty = custProfile?.county || supaProfileRow?.county || 'Nairobi County';
+  const resolvedCustomerAddress =
+    delivery_address ||
+    custProfile?.physical_address ||
+    custProfile?.address ||
+    supaProfileRow?.physical_address ||
+    (supaProfileRow?.town ? `${supaProfileRow.town}, ${resolvedCustomerCounty}` : resolvedCustomerCounty);
 
   // 1. Check inventory stock and verify product fees as shared by pharmacy
   let productFees = 0;
   const verifiedItems = items.map((item: any) => {
     const invItem = item.item_id
-      ? inventory.find((i) => i.id === item.item_id && i.pharmacy_id === pharmacy_id)
+      ? facilityInventoryPool.find((i) => i.id === item.item_id)
       : undefined;
     const unitPrice = invItem ? invItem.unit_price_kes : Number(item.unit_price_kes) || Number(item.unit_price) || 50;
     const qty = Math.max(1, Number(item.quantity) || 1);
     const itemTotal = unitPrice * qty;
     productFees += itemTotal;
 
-    // Deduct stock if available
-    if (invItem && invItem.current_stock >= qty) {
-      invItem.current_stock -= qty;
+    // Deduct stock if available in local store
+    const localInvItem = item.item_id
+      ? inventory.find((i) => i.id === item.item_id && i.pharmacy_id === ph.id)
+      : undefined;
+    if (localInvItem && localInvItem.current_stock >= qty) {
+      localInvItem.current_stock -= qty;
     }
 
     const displayName = item.medicine_name || item.brand_name || (invItem ? invItem.brand_name : 'Medicine');
@@ -4341,19 +4950,49 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   // 4. Total bill
   const totalBill = productFees + deliveryFee + serviceFee;
 
+  const hasManualMpesaInput =
+    Boolean(rawMpesaCode && String(rawMpesaCode).trim()) ||
+    payment_method === 'manual_mpesa' && Boolean(rawMpesaCode);
+  let normalizedManualCode = '';
+  let normalizedManualPhone = '';
+  if (hasManualMpesaInput) {
+    normalizedManualCode = normalizeMpesaCode(rawMpesaCode);
+    if (!/^[A-Z0-9]{10}$/.test(normalizedManualCode)) {
+      return res.status(400).json({ error: 'Enter the 10-character code from your M-Pesa SMS.' });
+    }
+    const candidatePhone = String(rawMpesaPhone || contact_phone || resolvedCustomerPhone || '').trim();
+    const phoneCheck = validateAndNormalizePhoneNumber(candidatePhone);
+    if (!phoneCheck.valid) {
+      return res.status(400).json({ error: phoneCheck.error || 'Enter a valid M-Pesa phone number.' });
+    }
+    normalizedManualPhone = phoneCheck.normalized;
+
+    const dup = findDuplicateMpesaCodeUsage(normalizedManualCode);
+    if (dup.duplicate) {
+      return res.status(409).json({ error: 'This code was already used.' });
+    }
+  }
+
+  const effectivePaymentMethod = hasManualMpesaInput ? 'manual_mpesa' : payment_method;
+  const effectivePaymentStatus = hasManualMpesaInput
+    ? 'pending_verification'
+    : (requestedPaymentStatus || 'unpaid');
+
   const newOrder: CustomerOrder = {
     id: orderId,
-    order_number: orderId,
+    order_number: orderCode,
+    prescription_code: orderCode,
     ticket_id: ticketId,
     idempotency_key,
     total_amount: totalBill,
-    customer_id,
+    gross_amount_cents: Math.round(totalBill * 100),
+    customer_id: resolvedPatientUid,
     customer_name: resolvedCustomerName,
     customer_phone: resolvedCustomerPhone,
-    pharmacy_id,
+    pharmacy_id: ph.id,
     pharmacy_name: pharmacyName,
     order_type: order_type === 'prescription' ? 'prescription' : 'otc',
-    prescription_id,
+    prescription_id: prescription_id || orderId,
     items: verifiedItems,
     product_fees_kes: productFees,
     subtotal_kes: productFees,
@@ -4363,16 +5002,214 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     total_kes: totalBill,
     delivery_type: normalizedDeliveryType,
     delivery_address: normalizedDeliveryType === 'delivery' ? (delivery_address || undefined) : undefined,
-    contact_phone: resolvedCustomerPhone,
+    contact_phone: hasManualMpesaInput ? normalizedManualPhone : resolvedCustomerPhone,
     notes: notes || undefined,
-    status: 'awaiting_payment',
-    payment_method,
-    payment_status: 'unpaid',
+    status: hasManualMpesaInput ? 'awaiting_verification' : 'awaiting_payment',
+    payment_method: effectivePaymentMethod,
+    payment_status: effectivePaymentStatus,
+    ...(hasManualMpesaInput
+      ? {
+          mpesa_code: normalizedManualCode,
+          provider_transaction_id: normalizedManualCode,
+          mpesa_phone: normalizedManualPhone,
+          payment_reference: normalizedManualCode,
+          mpesa_verification_notes: `Manual M-Pesa code ${normalizedManualCode} submitted from ${normalizedManualPhone} (Paybill 756756 · Acc 500467). Awaiting C2B or facility verification.`,
+        }
+      : {}),
     created_at: now,
     updated_at: now,
   };
 
+  let createdTxnRecord: any = null;
+
+  if (supabaseRepository.isConfigured()) {
+    const supaCreate = await supabaseRepository.createPrescriptionOrderInSupabase(
+      {
+        id: orderId,
+        facility_id: ph.id,
+        pharmacy_id: ph.id,
+        pharmacy_name: pharmacyName,
+        patient_id: resolvedPatientUid,
+        patient_name: resolvedCustomerName,
+        patient_phone: resolvedCustomerPhone,
+        patient_email: resolvedCustomerEmail,
+        patient_dob: resolvedCustomerDob,
+        patient_gender: resolvedCustomerGender,
+        patient_address: resolvedCustomerAddress,
+        patient_county: resolvedCustomerCounty,
+        patient_number: custProfile?.id,
+        patient_allergies: custProfile?.allergies,
+        patient_chronic_conditions: custProfile?.chronic_conditions,
+        prescription_code: orderCode,
+        prescriber_name: order_type === 'prescription' ? 'Prescription Order' : 'Self-Service OTC Order',
+        order_type: order_type === 'prescription' ? 'prescription' : 'otc',
+        items: verifiedItems,
+        subtotal_kes: productFees,
+        delivery_fee_kes: deliveryFee,
+        service_fee_kes: serviceFee,
+        total_amount_kes: totalBill,
+        delivery_type: normalizedDeliveryType,
+        delivery_address: normalizedDeliveryType === 'delivery' ? delivery_address : undefined,
+        contact_phone: hasManualMpesaInput ? normalizedManualPhone : resolvedCustomerPhone,
+        notes: notes || undefined,
+        idempotency_key,
+        mpesa_code: hasManualMpesaInput ? normalizedManualCode : undefined,
+        mpesa_phone: hasManualMpesaInput ? normalizedManualPhone : undefined,
+        payment_method: effectivePaymentMethod,
+        payment_status: effectivePaymentStatus,
+        created_at: now,
+      },
+      supabaseToken
+    );
+
+    if (!supaCreate.ok) {
+      console.error('[POST /api/customer/orders] public.prescriptions insert failed:', {
+        orderId,
+        facility_id: ph.id,
+        patient_id: resolvedPatientUid,
+        mpesa_code: normalizedManualCode || undefined,
+        error: supaCreate.error,
+        code: supaCreate.code,
+        details: supaCreate.details,
+        hint: supaCreate.hint,
+      });
+      return res.status(supaCreate.status || 400).json({
+        error: supaCreate.error || 'Failed to insert order into public.prescriptions.',
+        code: supaCreate.code || null,
+        details: supaCreate.details || null,
+        hint: supaCreate.hint || null,
+      });
+    }
+
+    if (hasManualMpesaInput) {
+      const supaTxn = await supabaseRepository.insertPrescriptionPaymentTransactionInSupabase(
+        {
+          prescriptionId: orderId,
+          prescriptionCode: orderCode,
+          facilityId: ph.id,
+          patientId: resolvedPatientUid,
+          mpesaCode: normalizedManualCode,
+          mpesaPhone: normalizedManualPhone,
+          amountKes: totalBill,
+          paymentChannel: 'manual_mpesa',
+          paymentStatus: 'pending_verification',
+        },
+        supabaseToken
+      );
+
+      if (!supaTxn.ok) {
+        await supabaseRepository.deletePrescriptionByIdInSupabase(orderId, supabaseToken);
+        console.error('[POST /api/customer/orders] public.payment_transactions insert failed:', {
+          orderId,
+          mpesa_code: normalizedManualCode,
+          error: supaTxn.error,
+          code: supaTxn.code,
+          details: supaTxn.details,
+          hint: supaTxn.hint,
+        });
+        return res.status(supaTxn.status || 400).json({
+          error: supaTxn.error || 'Failed to record payment transaction.',
+          code: supaTxn.code || null,
+          details: supaTxn.details || null,
+          hint: supaTxn.hint || null,
+        });
+      }
+      createdTxnRecord = supaTxn.txnRow || null;
+    }
+  }
+
+  // Mirror in local prescriptions & customerOrders collections (patient medicine order = prescriptions)
+  const localRxRecord: Prescription = {
+    id: orderId,
+    facility_id: ph.id,
+    pharmacy_id: ph.id,
+    patient_id: resolvedPatientUid,
+    patient_name: resolvedCustomerName,
+    prescription_code: orderCode,
+    prescriber_name: order_type === 'prescription' ? 'Prescription Order' : 'Self-Service OTC Order',
+    prescriber_reg_no: '',
+    status: hasManualMpesaInput ? 'awaiting_verification' : 'awaiting_payment',
+    items: verifiedItems.map((it: any) => ({
+      medication_id: it.item_id || '',
+      medicine_name: it.medicine_name || it.brand_name || 'Medicine',
+      strength: it.strength || 'Standard',
+      form: it.dosage_form || 'Unit',
+      dosage: `${it.quantity} unit(s)`,
+      frequency: 'As directed',
+      duration: 'Dispensed',
+      duration_days: 1,
+      quantity_prescribed: Number(it.quantity || 1),
+      instructions: 'As directed',
+      quantity: it.quantity,
+      unit_price_kes: it.unit_price_kes,
+      total_kes: it.total_kes,
+    })),
+    ...(hasManualMpesaInput
+      ? {
+          mpesa_code: normalizedManualCode,
+          mpesa_phone: normalizedManualPhone,
+        }
+      : {}),
+    payment_method: effectivePaymentMethod,
+    payment_status: effectivePaymentStatus,
+    total_amount: totalBill,
+    verification_notes: JSON.stringify({
+      order_type: order_type === 'prescription' ? 'prescription' : 'otc',
+      subtotal_kes: productFees,
+      delivery_fee_kes: deliveryFee,
+      service_fee_kes: serviceFee,
+      total_amount_kes: totalBill,
+      delivery_type: normalizedDeliveryType,
+      delivery_address: normalizedDeliveryType === 'delivery' ? (delivery_address || '') : '',
+      contact_phone: hasManualMpesaInput ? normalizedManualPhone : resolvedCustomerPhone,
+      pharmacy_name: pharmacyName,
+      idempotency_key: idempotency_key || null,
+      notes: notes || '',
+    }),
+    created_by: resolvedPatientUid,
+    created_by_name: resolvedCustomerName,
+    created_at: now,
+    updated_at: now,
+  };
+  prescriptions.unshift(localRxRecord);
   customerOrders.unshift(newOrder);
+
+  if (hasManualMpesaInput) {
+    if (!db.paymentTransactions) db.paymentTransactions = [];
+    const localTxn = {
+      id: createdTxnRecord?.id || crypto.randomUUID(),
+      pharmacy_tenant_id: ph.id,
+      facility_id: ph.id,
+      invoice_id: orderId,
+      invoice_number: orderCode,
+      customer_id: resolvedPatientUid,
+      customer_name: resolvedCustomerName,
+      customer_phone: normalizedManualPhone,
+      provider_name: 'M-Pesa',
+      merchant_transaction_reference: orderCode,
+      merchant_reference: orderCode,
+      provider_transaction_code: normalizedManualCode,
+      provider_transaction_id: normalizedManualCode,
+      source_type: 'prescription',
+      source_id: orderId,
+      gross_amount_cents: Math.round(Number(totalBill) * 100),
+      amount: Number(totalBill),
+      currency: 'KES',
+      payment_channel: 'manual_mpesa',
+      payment_status: 'pending_verification' as const,
+      customer_mobile: normalizedManualPhone,
+      raw_payload: {
+        mpesa_phone: normalizedManualPhone,
+        mpesa_code: normalizedManualCode,
+        prescription_code: orderCode,
+        amount_kes: Number(totalBill),
+      },
+      created_at: now,
+      updated_at: now,
+    };
+    db.paymentTransactions.unshift(localTxn);
+    createdTxnRecord = localTxn;
+  }
 
   // Automatically create linked Pharmacy Ticket strictly assigned to selected pharmacy_id
   const quoteItems: PrescriptionTicketItem[] = verifiedItems.map((it: any, idx: number) => ({
@@ -4392,14 +5229,14 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     ticket_type: order_type === 'prescription' ? 'prescription' : 'otc_order',
     order_id: orderId,
     idempotency_key,
-    customer_id,
+    customer_id: resolvedPatientUid,
     customer_name: resolvedCustomerName,
     customer_phone: resolvedCustomerPhone,
     customer_email: resolvedCustomerEmail,
     pharmacy_id,
     pharmacy_name: pharmacyName,
     file_url: '',
-    file_name: `order-${orderId}.json`,
+    file_name: `order-${orderCode}.json`,
     file_type: 'image',
     order_items: verifiedItems.map((it: any) => ({
       item_id: it.item_id,
@@ -4413,7 +5250,9 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
     submission_date: now,
     delivery_type: normalizedDeliveryType,
     delivery_address: normalizedDeliveryType === 'delivery' ? (delivery_address || 'Customer Delivery Address') : undefined,
-    status: 'NEW – AWAITING PHARMACY RESPONSE',
+    status: hasManualMpesaInput ? 'PAYMENT PENDING' : 'NEW – AWAITING PHARMACY RESPONSE',
+    payment_method: effectivePaymentMethod,
+    payment_reference: hasManualMpesaInput ? normalizedManualCode : undefined,
     payment_status: 'unpaid',
     opened_by_pharmacy: false,
     customer_notes: notes || `Direct ${order_type === 'prescription' ? 'Prescription' : 'OTC'} Medicine Order #${orderId} (${verifiedItems.length} item${verifiedItems.length === 1 ? '' : 's'})`,
@@ -4439,8 +5278,10 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
         user_name: resolvedCustomerName,
         user_role: 'customer',
         previous_status: 'NONE',
-        new_status: 'NEW – AWAITING PHARMACY RESPONSE',
-        comments: `Customer placed ${order_type === 'prescription' ? 'prescription' : 'OTC'} medicine order #${orderId} at ${pharmacyName} for KES ${totalBill.toLocaleString()} (${verifiedItems.map((i: any) => `${i.quantity}x ${i.medicine_name}`).join(', ')}).`,
+        new_status: hasManualMpesaInput ? 'PAYMENT PENDING' : 'NEW – AWAITING PHARMACY RESPONSE',
+        comments: hasManualMpesaInput
+          ? `Customer placed ${order_type === 'prescription' ? 'prescription' : 'OTC'} medicine order #${orderId} at ${pharmacyName} for KES ${totalBill.toLocaleString()} with manual M-Pesa code ${normalizedManualCode} (${normalizedManualPhone}).`
+          : `Customer placed ${order_type === 'prescription' ? 'prescription' : 'OTC'} medicine order #${orderId} at ${pharmacyName} for KES ${totalBill.toLocaleString()} (${verifiedItems.map((i: any) => `${i.quantity}x ${i.medicine_name}`).join(', ')}).`,
       },
     ],
     created_at: now,
@@ -4453,9 +5294,11 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
   customerNotifications.unshift({
     id: `notif-${Date.now()}`,
     customer_id,
-    category: 'order',
-    title: `Order Placed: ${orderId}`,
-    message: `Your order from ${pharmacyName} for KES ${totalBill.toLocaleString()} (Products: KES ${productFees.toLocaleString()}, Rider Delivery: KES ${deliveryFee.toLocaleString()}, AfyaConnect Service fee: KES 30) has been placed. Please complete payment to initiate dispatch.`,
+    category: hasManualMpesaInput ? 'payment' : 'order',
+    title: hasManualMpesaInput ? `M-Pesa Code Received: ${orderCode}` : `Order Placed: ${orderId}`,
+    message: hasManualMpesaInput
+      ? `Code ${normalizedManualCode} received for KES ${totalBill.toLocaleString()}. We'll verify it and confirm your order shortly.`
+      : `Your order from ${pharmacyName} for KES ${totalBill.toLocaleString()} (Products: KES ${productFees.toLocaleString()}, Rider Delivery: KES ${deliveryFee.toLocaleString()}, AfyaConnect Service fee: KES 30) has been placed. Please complete payment to initiate dispatch.`,
     timestamp: now,
     read: false,
     link_tab: 'orders',
@@ -4464,64 +5307,800 @@ customerRouter.post('/api/customer/orders', (req: Request, res: Response) => {
 
   // Notify selected pharmacy staff strictly scoped to pharmacy_id
   dispatchNotification({
-    event_key: `rx_ticket_new:${ticketId}`,
+    event_key: hasManualMpesaInput ? `manual_mpesa_verify:${orderId}:${normalizedManualCode}` : `rx_ticket_new:${ticketId}`,
     pharmacy_id,
     recipient_role: 'pharmacist',
     recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
     category: 'action_required',
-    priority: 'pending_review',
-    notification_type: 'new_prescription_ticket',
-    workflow_type: 'prescription_quotation',
-    title: `New Customer Medicine Order: ${orderId}`,
-    message: `${resolvedCustomerName} placed an OTC order (${verifiedItems.length} items, KES ${totalBill.toLocaleString()}) routed to Ticket #${ticketId}.`,
-    action_label: 'Open Prescription Tickets →',
-    target_tab: 'prescriptions:tickets:new',
-    reference_id: ticketId,
-    reference_number: newTicket.ticket_number || ticketId,
+    priority: hasManualMpesaInput ? 'urgent' : 'pending_review',
+    notification_type: hasManualMpesaInput ? 'manual_mpesa_verification' : 'new_prescription_ticket',
+    workflow_type: hasManualMpesaInput ? 'prescription_fulfillment' : 'prescription_quotation',
+    title: hasManualMpesaInput ? `Verify M-Pesa Code: ${orderCode}` : `New Customer Medicine Order: ${orderId}`,
+    message: hasManualMpesaInput
+      ? `${resolvedCustomerName} submitted manual M-Pesa code ${normalizedManualCode} (${normalizedManualPhone}) for KES ${totalBill.toLocaleString()}. Verify receipt against Paybill 756756 / Acc 500467.`
+      : `${resolvedCustomerName} placed an OTC order (${verifiedItems.length} items, KES ${totalBill.toLocaleString()}) routed to Ticket #${ticketId}.`,
+    action_label: hasManualMpesaInput ? 'Verify Payment →' : 'Open Prescription Tickets →',
+    target_tab: hasManualMpesaInput ? 'prescriptions' : 'prescriptions:tickets:new',
+    reference_id: hasManualMpesaInput ? orderId : ticketId,
+    reference_number: hasManualMpesaInput ? orderCode : (newTicket.ticket_number || ticketId),
     entity_name: pharmacyName,
     primary_owner_role: 'Pharmacist',
     escalation_role: 'Pharmacy Administrator',
-    required_action: 'Confirm stock availability & process order ticket',
+    required_action: hasManualMpesaInput
+      ? `Confirm or reject M-Pesa code ${normalizedManualCode} for KES ${totalBill.toLocaleString()}`
+      : 'Confirm stock availability & process order ticket',
   });
 
   storageManager.saveImmediate();
 
   res.status(201).json({
     success: true,
-    message: 'Order placed and routed to pharmacy ticket queue.',
+    message: hasManualMpesaInput
+      ? "Code received. We'll verify it and confirm your order shortly."
+      : 'Order placed and routed to pharmacy ticket queue.',
     order: newOrder,
     ticket: newTicket,
+    ...(createdTxnRecord ? { payment_transaction: createdTxnRecord } : {}),
   });
 });
 
 /**
- * Get Customer Orders
+ * Get Customer Orders (backed by public.prescriptions joined with public.payment_transactions on source_id = prescriptions.id AND source_type = 'prescription')
  */
-customerRouter.get('/api/customer/orders', (req: Request, res: Response) => {
+customerRouter.get('/api/customer/orders', async (req: Request, res: Response) => {
   const actor = (req as any).actor as UserSession;
   const actorIds = getActorCustomerIds(actor);
   const queryCustomerId = req.query.customer_id as string | undefined;
   const queryPharmacyId = req.query.pharmacy_id as string | undefined;
-  const { customerOrders } = getCustomerCollections();
+  const { db, customerOrders, prescriptions } = getCustomerCollections();
 
-  let list = customerOrders;
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
+  // Local join: customerOrders + prescriptions + paymentTransactions (source_type='prescription')
+  const localTxns = (db.paymentTransactions || []).filter(
+    (t) => t.source_type === 'prescription' || t.source_type === 'customer_order'
+  );
+  const localOrdersById = new Map<string, CustomerOrder>();
+  for (const o of customerOrders) {
+    const matchedTxn = localTxns.find(
+      (t) => t.source_id === o.id || (o.mpesa_code && t.provider_transaction_id === o.mpesa_code)
+    );
+    localOrdersById.set(o.id, {
+      ...o,
+      provider_transaction_id: matchedTxn?.provider_transaction_id || o.provider_transaction_id || o.mpesa_code,
+      gross_amount_cents:
+        matchedTxn?.gross_amount_cents ?? o.gross_amount_cents ?? Math.round((o.total_amount ?? o.total_kes ?? 0) * 100),
+    });
+  }
+
+  for (const rx of prescriptions) {
+    if (!localOrdersById.has(rx.id)) {
+      const matchedTxn = localTxns.find((t) => t.source_id === rx.id && t.source_type === 'prescription');
+      localOrdersById.set(rx.id, supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(rx, matchedTxn || null));
+    }
+  }
+
+  let mergedList = Array.from(localOrdersById.values());
+
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.selectPrescriptionsWithPaymentsFromSupabase(
+      {
+        patientId: actor.role === 'patient' ? actor.id : queryCustomerId,
+        facilityId: actor.role === 'superadmin' ? queryPharmacyId : actor.pharmacy_id,
+        superadmin: actor.role === 'superadmin',
+      },
+      supabaseToken
+    );
+
+    if (!supaRes.error && Array.isArray(supaRes.orders)) {
+      const mergedMap = new Map<string, CustomerOrder>();
+      for (const supaOrd of supaRes.orders) {
+        const localShadow = localOrdersById.get(supaOrd.id);
+        mergedMap.set(supaOrd.id, {
+          ...(localShadow || {}),
+          ...supaOrd,
+          // Preserve local ticket/delivery fields if absent on prescriptions row
+          ticket_id: localShadow?.ticket_id,
+          delivery_task_id: localShadow?.delivery_task_id,
+          pickup_verification_code: localShadow?.pickup_verification_code,
+          delivery_otp: localShadow?.delivery_otp,
+          pharmacy_name: supaOrd.pharmacy_name || localShadow?.pharmacy_name,
+        });
+      }
+      for (const localOrd of mergedList) {
+        if (!mergedMap.has(localOrd.id)) {
+          mergedMap.set(localOrd.id, localOrd);
+        }
+      }
+      mergedList = Array.from(mergedMap.values());
+    }
+  }
+
+  let list = mergedList;
   if (actor.role === 'patient') {
     list = list.filter((o) => actorIds.has(o.customer_id));
   } else if (actor.role === 'superadmin') {
     if (queryCustomerId) list = list.filter((o) => o.customer_id === queryCustomerId);
-    if (queryPharmacyId) list = list.filter((o) => o.pharmacy_id === queryPharmacyId);
+    if (queryPharmacyId && queryPharmacyId !== 'all') list = list.filter((o) => o.pharmacy_id === queryPharmacyId);
   } else {
     list = list.filter((o) => o.pharmacy_id === actor.pharmacy_id);
     if (queryCustomerId) list = list.filter((o) => o.customer_id === queryCustomerId);
   }
 
+  list.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
   res.json({ orders: list });
 });
 
+export function normalizeMpesaCode(code?: string | null): string {
+  return String(code || '')
+    .replace(/\s+/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+export function findDuplicateMpesaCodeUsage(
+  mpesaCode: string,
+  excludeOrderId?: string
+): { duplicate: boolean; existingRef?: string } {
+  const norm = normalizeMpesaCode(mpesaCode);
+  if (!norm) return { duplicate: false };
+
+  const db = storageManager.getState();
+
+  const dupOrder = (db.customerOrders || []).find(
+    (o) =>
+      o.id !== excludeOrderId &&
+      o.status !== 'cancelled' &&
+      o.payment_status !== 'rejected' &&
+      (normalizeMpesaCode(o.mpesa_code) === norm ||
+        normalizeMpesaCode(o.mpesa_receipt) === norm ||
+        normalizeMpesaCode(o.payment_reference) === norm)
+  );
+  if (dupOrder) {
+    return { duplicate: true, existingRef: dupOrder.order_number || dupOrder.id };
+  }
+
+  const dupConsult = (db.consultationPaymentSubmissions || []).find(
+    (s) => s.status !== 'REJECTED' && normalizeMpesaCode(s.transaction_reference) === norm
+  );
+  if (dupConsult) {
+    return { duplicate: true, existingRef: dupConsult.booking_reference || dupConsult.id };
+  }
+
+  const dupTxn = (db.paymentTransactions || []).find(
+    (t) =>
+      t.source_id !== excludeOrderId &&
+      t.payment_status !== 'FAILED' &&
+      t.payment_status !== 'CANCELLED' &&
+      t.payment_status !== 'rejected' &&
+      (normalizeMpesaCode(t.provider_transaction_code) === norm ||
+        normalizeMpesaCode(t.provider_transaction_id) === norm)
+  );
+  if (dupTxn) {
+    return { duplicate: true, existingRef: dupTxn.merchant_reference || dupTxn.invoice_number || dupTxn.id };
+  }
+
+  const dupRx = (db.prescriptions || []).find(
+    (rx) =>
+      rx.id !== excludeOrderId &&
+      rx.payment_status !== 'rejected' &&
+      normalizeMpesaCode(rx.mpesa_code) === norm
+  );
+  if (dupRx) {
+    return { duplicate: true, existingRef: dupRx.prescription_code || dupRx.id };
+  }
+
+  const dupAlloc = (db.sellerAllocations || []).find(
+    (a) =>
+      a.booking_id !== excludeOrderId &&
+      a.payment_status !== 'failed' &&
+      (normalizeMpesaCode(a.normalized_mpesa_code) === norm ||
+        normalizeMpesaCode(a.mpesa_transaction_code) === norm)
+  );
+  if (dupAlloc) {
+    return { duplicate: true, existingRef: dupAlloc.booking_reference || dupAlloc.booking_id };
+  }
+
+  return { duplicate: false };
+}
+
+export function confirmVerifiedOrderPayment(params: {
+  order: CustomerOrder;
+  verifiedBy: string;
+  actorId?: string;
+  actorName?: string;
+  actorRole?: string;
+  receiptCode?: string;
+  amountReceived?: number;
+  notes?: string;
+}): CustomerOrder {
+  const { order, verifiedBy, actorId, actorName, actorRole, receiptCode, amountReceived, notes } = params;
+  const { customerNotifications, prescriptions, db } = getCustomerCollections();
+  const now = new Date().toISOString();
+  const paidTotal = order.total_amount ?? (order as any).total_kes ?? 0;
+  const resolvedReceipt = normalizeMpesaCode(receiptCode || order.mpesa_code || order.payment_reference) || `MPESA-${Date.now()}`;
+
+  order.status = 'paid';
+  order.payment_status = 'verified';
+  order.mpesa_verified_at = now;
+  order.paid_at = now;
+  order.payment_verified_by = verifiedBy;
+  order.mpesa_rejected_reason = undefined;
+  if (typeof amountReceived === 'number' && !Number.isNaN(amountReceived)) {
+    order.mpesa_amount_received = amountReceived;
+  }
+  if (notes) {
+    order.mpesa_verification_notes = notes;
+  }
+  if (!order.mpesa_code && resolvedReceipt) {
+    order.mpesa_code = resolvedReceipt;
+  }
+  order.provider_transaction_id = resolvedReceipt;
+  order.mpesa_receipt = resolvedReceipt;
+  order.payment_reference = resolvedReceipt;
+  order.updated_at = now;
+
+  // Keep local prescriptions & paymentTransactions aligned with prescriptions + payment_transactions mapping
+  const localRx = prescriptions.find(
+    (rx) => rx.id === order.id || rx.id === order.prescription_id || rx.prescription_code === order.order_number
+  );
+  if (localRx) {
+    localRx.payment_status = 'verified';
+    localRx.mpesa_verified_at = now;
+    localRx.status = 'paid';
+    localRx.mpesa_code = order.mpesa_code || resolvedReceipt;
+    localRx.verified_at = now;
+    localRx.verified_by_id = actorId || verifiedBy;
+    localRx.verified_by_name = actorName || verifiedBy;
+    localRx.updated_at = now;
+  }
+
+  if (!db.paymentTransactions) db.paymentTransactions = [];
+  const matchingLocalTxn = db.paymentTransactions.find(
+    (t) =>
+      t.source_id === order.id &&
+      (!resolvedReceipt || normalizeMpesaCode(t.provider_transaction_id || t.provider_transaction_code) === resolvedReceipt)
+  );
+  if (matchingLocalTxn) {
+    matchingLocalTxn.payment_status = 'verified';
+    matchingLocalTxn.verified_at = now;
+    matchingLocalTxn.updated_at = now;
+  }
+
+  if (order.delivery_type === 'collection' && !order.pickup_verification_code) {
+    order.pickup_verification_code = String(Math.floor(100000 + Math.random() * 900000));
+    order.pickup_verification_status = 'unverified';
+  } else if (order.delivery_type === 'delivery' && !order.delivery_otp) {
+    order.delivery_otp = String(Math.floor(100000 + Math.random() * 900000));
+    order.delivery_otp_generated_at = now;
+  }
+
+  customerNotifications.unshift({
+    id: `notif-verify-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'payment',
+    type: 'alert',
+    title: `Payment Verified & Order Confirmed: ${order.order_number || order.id}`,
+    message: `Your M-Pesa payment of KES ${paidTotal.toLocaleString()} (Code: ${resolvedReceipt}) has been verified. ${order.pharmacy_name || 'Pharmacy'} is preparing your order.${
+      order.pickup_verification_code ? ` In-Store Pickup PIN: ${order.pickup_verification_code}.` : ''
+    }`,
+    timestamp: now,
+    created_at: now,
+    read: false,
+    is_read: false,
+    link_tab: 'orders',
+    reference_id: order.id,
+  });
+
+  dispatchNotification({
+    event_key: `rx_ticket_paid:${order.ticket_id || order.id}`,
+    pharmacy_id: order.pharmacy_id,
+    recipient_role: 'pharmacist',
+    recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
+    category: 'urgent',
+    priority: 'urgent',
+    notification_type: 'prescription_paid',
+    workflow_type: 'prescription_fulfillment',
+    title: `Manual M-Pesa Verified – Ready to Pack: ${order.order_number || order.id}`,
+    message: `Payment of KES ${paidTotal.toLocaleString()} (${resolvedReceipt}) verified for ${order.customer_name || 'Customer'}. Proceed to pack & dispatch.`,
+    action_label: 'Proceed to Pack & Dispatch →',
+    target_tab: 'prescriptions:tickets:paid',
+    reference_id: order.ticket_id || order.id,
+    reference_number: order.order_number || order.id,
+    entity_name: order.pharmacy_name,
+    primary_owner_role: 'Pharmacist',
+    escalation_role: 'Pharmacy Administrator',
+    required_action: 'Pack paid order & assign courier or verify pickup PIN',
+  });
+
+  syncLinkedRecords({
+    source: 'order',
+    orderId: order.id,
+    ticketId: order.ticket_id,
+    actorId: actorId || verifiedBy,
+    actorName: actorName || verifiedBy,
+    actorRole: actorRole || 'system',
+    comments: `Payment verified (Code: ${resolvedReceipt}). Ready for dispensary packing.`,
+  });
+
+  storageManager.saveImmediate();
+
+  try {
+    const corpCoveredKes = Number((order as any).corporate_covered_kes || 0);
+    const customerPaidKes = Math.max(0, Number(paidTotal) - corpCoveredKes);
+    const deliveryFeeKes = Number((order as any).delivery_fee || 0);
+    if (customerPaidKes > 0 && order.pharmacy_id) {
+      allocateVerifiedPaymentToWallet({
+        source_payment_id: resolvedReceipt || order.id,
+        source_type: 'customer_order',
+        source_id: order.id,
+        facility_id: order.pharmacy_id,
+        gross_amount_kes: customerPaidKes,
+        delivery_fee_kes: deliveryFeeKes,
+        external_reference: resolvedReceipt,
+        narration: `Customer order ${order.order_number || order.id} payment (${order.payment_method || 'manual_mpesa'})`,
+      });
+    }
+  } catch (finErr) {
+    console.error('[Finance Verified Manual M-Pesa Allocation Warning]', finErr);
+  }
+
+  recordGrowthLifecycleEvent({
+    event_key: `cust-pay-${order.id}`,
+    participant_type: 'customer',
+    participant_id: order.customer_id,
+    event_type: 'customer.payment_completed',
+    source_system: 'customer_order_payment',
+    source_record_id: order.id,
+    metadata: { pharmacy_id: order.pharmacy_id, amount_kes: paidTotal, mpesa_code: resolvedReceipt },
+  }).catch(() => {});
+
+  return order;
+}
+
 /**
- * Confirm Customer Order Payment (M-Pesa STK verification simulation)
+ * Submit Manual M-Pesa Transaction Code for Customer Order Verification
+ * Updates public.prescriptions + inserts ledger row in public.payment_transactions.
+ * Does NOT mark the order as paid/verified on code entry alone.
  */
-customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response) => {
+customerRouter.post('/api/customer/orders/:id/submit-manual-mpesa', async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const actor = (req as any).actor as UserSession;
+  const { db, customerOrders, prescriptions, customerNotifications, prescriptionTickets } = getCustomerCollections();
+
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
+  let order = customerOrders.find((o) => o.id === id || o.order_number === id || o.prescription_id === id);
+
+  if (!order && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getPrescriptionByIdOrCodeFromSupabase(id, supabaseToken);
+    if (supaLookup.row) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaLookup.row, supaLookup.txn);
+      customerOrders.unshift(order);
+    }
+  }
+
+  if (!order) {
+    const localRx = prescriptions.find((rx) => rx.id === id || rx.prescription_code === id);
+    if (localRx) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(localRx, null);
+      customerOrders.unshift(order);
+    }
+  }
+
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  if (actor.role === 'patient') {
+    if (!getActorCustomerIds(actor).has(order.customer_id)) {
+      return res.status(403).json({ error: 'FORBIDDEN: Cannot submit payment for another customer order.' });
+    }
+  } else if (actor.role !== 'superadmin' && order.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Order belongs to another pharmacy facility.' });
+  }
+
+  if (
+    order.payment_status === 'paid' ||
+    order.payment_status === 'verified' ||
+    ['paid', 'processing', 'ready_for_collection', 'ready_for_pickup', 'out_for_delivery', 'dispatched', 'delivered', 'completed'].includes(
+      order.status
+    )
+  ) {
+    return res.status(409).json({ error: 'Order payment is already confirmed.' });
+  }
+
+  const normalizedCode = normalizeMpesaCode(req.body?.mpesa_code);
+  if (!/^[A-Z0-9]{10}$/.test(normalizedCode)) {
+    return res.status(400).json({ error: 'Enter the 10-character code from your M-Pesa SMS.' });
+  }
+
+  const rawPhone = String(req.body?.mpesa_phone || order.contact_phone || order.customer_phone || '').trim();
+  const phoneCheck = validateAndNormalizePhoneNumber(rawPhone);
+  if (!phoneCheck.valid) {
+    return res.status(400).json({ error: phoneCheck.error || 'Enter a valid M-Pesa phone number.' });
+  }
+
+  // Prevent M-Pesa code reuse across any other non-rejected order or payment record
+  const dup = findDuplicateMpesaCodeUsage(normalizedCode, order.id);
+  if (dup.duplicate) {
+    return res.status(409).json({
+      error: 'This code was already used.',
+    });
+  }
+
+  const now = new Date().toISOString();
+  const orderTotal = order.total_amount ?? (order as any).total_kes ?? 0;
+  const prescriptionId = order.prescription_id || order.id;
+  const prescriptionCode = order.prescription_code || order.order_number || prescriptionId;
+
+  // Execute SQL against public.prescriptions + public.payment_transactions when Supabase is configured
+  if (supabaseRepository.isConfigured()) {
+    const supaRes = await supabaseRepository.submitManualMpesaForPrescriptionInSupabase(
+      {
+        prescriptionId,
+        prescriptionCode,
+        facilityId: order.pharmacy_id,
+        patientId: order.customer_id,
+        enforcePatientUid: actor.role === 'patient' && isUuidString(actor.id) ? actor.id : undefined,
+        mpesaCode: normalizedCode,
+        mpesaPhone: phoneCheck.normalized,
+        amountKes: orderTotal,
+      },
+      supabaseToken
+    );
+
+    if (!supaRes.ok) {
+      console.error('[POST /api/customer/orders/:id/submit-manual-mpesa] Supabase update/insert failed:', {
+        orderId: order.id,
+        prescriptionId,
+        mpesa_code: normalizedCode,
+        error: supaRes.error,
+        code: supaRes.code,
+        details: supaRes.details,
+        hint: supaRes.hint,
+      });
+      return res.status(supaRes.status || 400).json({
+        error: supaRes.error || 'Failed to save manual M-Pesa verification.',
+        code: supaRes.code || null,
+        details: supaRes.details || null,
+        hint: supaRes.hint || null,
+      });
+    }
+  }
+
+  order.mpesa_code = normalizedCode;
+  order.provider_transaction_id = normalizedCode;
+  order.mpesa_phone = phoneCheck.normalized;
+  order.payment_method = 'manual_mpesa';
+  order.payment_status = 'pending_verification';
+  order.status = 'awaiting_verification';
+  order.payment_reference = normalizedCode;
+  order.mpesa_rejected_reason = undefined;
+  order.mpesa_verification_notes = `Manual M-Pesa code ${normalizedCode} submitted from ${phoneCheck.normalized} (Paybill 756756 · Acc 500467). Awaiting C2B or facility verification.`;
+  order.updated_at = now;
+
+  // Update local prescriptions row
+  const localRx = prescriptions.find(
+    (rx) => rx.id === prescriptionId || rx.prescription_code === prescriptionCode
+  );
+  if (localRx) {
+    localRx.mpesa_code = normalizedCode;
+    localRx.mpesa_phone = phoneCheck.normalized;
+    localRx.payment_method = 'manual_mpesa';
+    localRx.payment_status = 'pending_verification';
+    localRx.status = 'awaiting_verification';
+    localRx.updated_at = now;
+  }
+
+  // Create payment ledger row in local paymentTransactions (mirrors public.payment_transactions)
+  if (!db.paymentTransactions) db.paymentTransactions = [];
+  const txnRecord = {
+    id: crypto.randomUUID(),
+    pharmacy_tenant_id: order.pharmacy_id,
+    facility_id: order.pharmacy_id,
+    invoice_id: prescriptionId,
+    invoice_number: prescriptionCode,
+    customer_id: order.customer_id,
+    customer_name: order.customer_name,
+    customer_phone: phoneCheck.normalized,
+    provider_name: 'M-Pesa',
+    merchant_transaction_reference: prescriptionCode,
+    merchant_reference: prescriptionCode,
+    provider_transaction_code: normalizedCode,
+    provider_transaction_id: normalizedCode,
+    source_type: 'prescription',
+    source_id: prescriptionId,
+    gross_amount_cents: Math.round(Number(orderTotal) * 100),
+    amount: Number(orderTotal),
+    currency: 'KES',
+    payment_channel: 'manual_mpesa',
+    payment_status: 'pending_verification' as const,
+    customer_mobile: phoneCheck.normalized,
+    raw_payload: {
+      mpesa_phone: phoneCheck.normalized,
+      mpesa_code: normalizedCode,
+      prescription_code: prescriptionCode,
+      amount_kes: Number(orderTotal),
+    },
+    created_at: now,
+    updated_at: now,
+  };
+  db.paymentTransactions.unshift(txnRecord);
+
+  // Keep linked ticket clearly marked awaiting verification (never paid)
+  const linkedTicket = prescriptionTickets.find(
+    (t) => t.id === order.ticket_id || t.order_id === order.id
+  );
+  if (linkedTicket) {
+    linkedTicket.payment_method = 'manual_mpesa';
+    linkedTicket.payment_reference = normalizedCode;
+    linkedTicket.payment_status = 'unpaid';
+    linkedTicket.status = 'PAYMENT PENDING';
+    linkedTicket.updated_at = now;
+  }
+
+  customerNotifications.unshift({
+    id: `notif-manual-mpesa-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'payment',
+    type: 'info',
+    title: `M-Pesa Code Received: ${order.order_number || order.id}`,
+    message: `Code ${normalizedCode} received for KES ${orderTotal.toLocaleString()}. We'll verify it and confirm your order shortly.`,
+    timestamp: now,
+    created_at: now,
+    read: false,
+    is_read: false,
+    link_tab: 'orders',
+    reference_id: order.id,
+  });
+
+  dispatchNotification({
+    event_key: `manual_mpesa_verify:${order.id}:${normalizedCode}`,
+    pharmacy_id: order.pharmacy_id,
+    recipient_role: 'pharmacist',
+    recipient_roles: ['pharmacist', 'admin', 'pharmTech'],
+    category: 'action_required',
+    priority: 'urgent',
+    notification_type: 'manual_mpesa_verification',
+    workflow_type: 'prescription_fulfillment',
+    title: `Verify M-Pesa Code: ${order.order_number || order.id}`,
+    message: `${order.customer_name || 'Patient'} submitted manual M-Pesa code ${normalizedCode} (${phoneCheck.normalized}) for KES ${orderTotal.toLocaleString()}. Verify receipt against Paybill 756756 / Acc 500467.`,
+    action_label: 'Verify Payment →',
+    target_tab: 'prescriptions',
+    reference_id: order.id,
+    reference_number: order.order_number || order.id,
+    entity_name: order.pharmacy_name,
+    primary_owner_role: 'Pharmacist',
+    escalation_role: 'Pharmacy Administrator',
+    required_action: `Confirm or reject M-Pesa code ${normalizedCode} for KES ${orderTotal.toLocaleString()}`,
+  });
+
+  syncLinkedRecords({
+    source: 'order',
+    orderId: order.id,
+    ticketId: order.ticket_id,
+    actorId: actor.id,
+    actorName: actor.name || order.customer_name || 'Customer',
+    actorRole: 'customer',
+    comments: `Manual M-Pesa code ${normalizedCode} submitted (${phoneCheck.normalized}). Awaiting verification.`,
+  });
+
+  storageManager.saveImmediate();
+
+  return res.json({
+    success: true,
+    message: "Code received. We'll verify it and confirm your order shortly.",
+    order,
+    payment_transaction: txnRecord,
+  });
+});
+
+/**
+ * Facility / Admin Manual M-Pesa Payment Verification (Confirm or Reject)
+ * Updates both public.prescriptions and public.payment_transactions.
+ */
+customerRouter.post('/api/customer/orders/:id/verify-manual-payment', async (req: Request, res: Response) => {
+  const actor = (req as any).actor as UserSession;
+  if (!isFacilityStaffRole(actor.role) && actor.role !== 'superadmin') {
+    return res.status(403).json({ error: 'FORBIDDEN: Only authorised pharmacy staff or admins can verify payments.' });
+  }
+
+  const { id } = req.params;
+  const { action, reason } = req.body || {};
+  if (action !== 'confirm' && action !== 'reject') {
+    return res.status(400).json({ error: 'Invalid verification action. Expected "confirm" or "reject".' });
+  }
+
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
+  const { db, customerOrders, prescriptions, customerNotifications, prescriptionTickets } = getCustomerCollections();
+  let order = customerOrders.find((o) => o.id === id || o.order_number === id || o.prescription_id === id);
+
+  if (!order && supabaseRepository.isConfigured()) {
+    const supaLookup = await supabaseRepository.getPrescriptionByIdOrCodeFromSupabase(id, supabaseToken);
+    if (supaLookup.row) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(supaLookup.row, supaLookup.txn);
+      customerOrders.unshift(order);
+    }
+  }
+
+  if (!order) {
+    const localRx = prescriptions.find((rx) => rx.id === id || rx.prescription_code === id);
+    if (localRx) {
+      order = supabaseRepository.mapPrescriptionAndTxnToCustomerOrder(localRx, null);
+      customerOrders.unshift(order);
+    }
+  }
+
+  if (!order) {
+    return res.status(404).json({ error: 'Customer order not found.' });
+  }
+  if (actor.role !== 'superadmin' && order.pharmacy_id !== actor.pharmacy_id) {
+    return res.status(403).json({ error: 'FORBIDDEN: Order belongs to another pharmacy facility.' });
+  }
+
+  if (order.payment_status === 'paid' || order.payment_status === 'verified') {
+    return res.status(409).json({ error: 'Order payment is already confirmed.' });
+  }
+
+  const prescriptionId = order.prescription_id || order.id;
+
+  if (action === 'confirm') {
+    if (order.mpesa_code) {
+      const dup = findDuplicateMpesaCodeUsage(order.mpesa_code, order.id);
+      if (dup.duplicate) {
+        return res.status(409).json({
+          error: 'This code was already used on another order and cannot be confirmed.',
+        });
+      }
+    }
+
+    if (supabaseRepository.isConfigured()) {
+      const supaVerify = await supabaseRepository.verifyManualPaymentInSupabase(
+        {
+          prescriptionId,
+          mpesaCode: order.mpesa_code || order.provider_transaction_id || order.payment_reference,
+          action: 'confirm',
+          actorId: actor.id,
+          actorName: actor.name,
+        },
+        supabaseToken
+      );
+      if (!supaVerify.ok) {
+        return res.status(400).json({
+          error: supaVerify.error || 'Failed to confirm payment in Supabase.',
+        });
+      }
+    }
+
+    const updatedOrder = confirmVerifiedOrderPayment({
+      order,
+      verifiedBy: `${actor.name} (${actor.role})`,
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      receiptCode: order.mpesa_code || order.provider_transaction_id || order.payment_reference,
+      amountReceived: order.mpesa_amount_received ?? order.total_amount ?? (order as any).total_kes,
+      notes: reason
+        ? `Confirmed by ${actor.name}: ${String(reason).trim()}`
+        : `Confirmed by ${actor.name} (${actor.role})`,
+    });
+
+    return res.json({
+      success: true,
+      message: `Payment verified for Order #${updatedOrder.order_number || updatedOrder.id}. Both prescriptions & payment_transactions updated to verified.`,
+      order: updatedOrder,
+    });
+  }
+
+  // Reject — Wrong Code: payment_status='rejected' in both tables
+  const now = new Date().toISOString();
+  const rejectReason =
+    String(reason || '').trim() || 'Wrong or unverified M-Pesa transaction code.';
+
+  if (supabaseRepository.isConfigured()) {
+    const supaReject = await supabaseRepository.verifyManualPaymentInSupabase(
+      {
+        prescriptionId,
+        mpesaCode: order.mpesa_code || order.provider_transaction_id || order.payment_reference,
+        action: 'reject',
+        actorId: actor.id,
+        actorName: actor.name,
+      },
+      supabaseToken
+    );
+    if (!supaReject.ok) {
+      return res.status(400).json({
+        error: supaReject.error || 'Failed to reject payment in Supabase.',
+      });
+    }
+  }
+
+  order.payment_status = 'rejected';
+  order.status = 'awaiting_payment';
+  order.mpesa_rejected_reason = rejectReason;
+  order.mpesa_verification_notes = `Rejected by ${actor.name}: ${rejectReason}`;
+  order.updated_at = now;
+
+  const localRx = prescriptions.find(
+    (rx) => rx.id === prescriptionId || rx.prescription_code === order!.order_number
+  );
+  if (localRx) {
+    localRx.payment_status = 'rejected';
+    localRx.status = 'awaiting_payment';
+    localRx.updated_at = now;
+  }
+
+  const targetCode = normalizeMpesaCode(order.mpesa_code || order.provider_transaction_id || order.payment_reference);
+  for (const t of db.paymentTransactions || []) {
+    if (
+      t.source_id === prescriptionId &&
+      (!targetCode || normalizeMpesaCode(t.provider_transaction_id || t.provider_transaction_code) === targetCode)
+    ) {
+      t.payment_status = 'rejected';
+      t.updated_at = now;
+    }
+  }
+
+  const linkedTicket = prescriptionTickets.find(
+    (t) => t.id === order.ticket_id || t.order_id === order.id
+  );
+  if (linkedTicket) {
+    linkedTicket.payment_status = 'unpaid';
+    linkedTicket.status = 'PAYMENT PENDING';
+    linkedTicket.updated_at = now;
+  }
+
+  customerNotifications.unshift({
+    id: `notif-mpesa-rej-${Date.now()}`,
+    customer_id: order.customer_id,
+    category: 'payment',
+    type: 'alert',
+    title: `M-Pesa Verification Rejected: ${order.order_number || order.id}`,
+    message: `Your submitted M-Pesa code (${order.mpesa_code || 'N/A'}) could not be verified: ${rejectReason} Please check your SMS and submit a valid 10-character code.`,
+    timestamp: now,
+    created_at: now,
+    read: false,
+    is_read: false,
+    link_tab: 'orders',
+    reference_id: order.id,
+  });
+
+  syncLinkedRecords({
+    source: 'order',
+    orderId: order.id,
+    ticketId: order.ticket_id,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    comments: `Manual M-Pesa code ${order.mpesa_code || ''} rejected: ${rejectReason}`,
+  });
+
+  storageManager.saveImmediate();
+
+  return res.json({
+    success: true,
+    message: `Payment rejected for Order #${order.order_number || order.id}. Customer notified to re-enter a valid code.`,
+    order,
+  });
+});
+
+/**
+ * Confirm Customer Order Payment (M-Pesa STK / Bank / Corporate verification)
+ */
+customerRouter.post('/api/customer/orders/:id/pay', async (req: Request, res: Response) => {
   const { id } = req.params;
   const {
     payment_reference = `MPESA-${Date.now()}`,
@@ -4532,9 +6111,21 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
     copay_reference,
   } = req.body || {};
 
+  if (payment_method === 'manual_mpesa') {
+    return res.status(400).json({
+      error: 'Manual M-Pesa codes cannot be marked paid directly. Submit the code for verification instead.',
+    });
+  }
+
+  const supabaseToken =
+    (req.headers['x-supabase-token'] as string | undefined)?.trim() ||
+    (req.headers['authorization']?.startsWith('Bearer ') && req.headers['authorization'].length > 40
+      ? req.headers['authorization'].slice(7).trim()
+      : undefined);
+
   const actor = (req as any).actor as UserSession;
-  const { customerOrders, customerNotifications, customerProfiles, inAppNotifications } = getCustomerCollections();
-  const order = customerOrders.find((o) => o.id === id);
+  const { db, customerOrders, prescriptions, customerNotifications, customerProfiles } = getCustomerCollections();
+  const order = customerOrders.find((o) => o.id === id || o.order_number === id);
 
   if (!order) {
     return res.status(404).json({ error: 'Order not found.' });
@@ -4592,10 +6183,72 @@ customerRouter.post('/api/customer/orders/:id/pay', (req: Request, res: Response
   }
 
   const now = new Date().toISOString();
-  order.status = 'processing';
-  order.payment_status = 'paid';
+  order.status = 'paid';
+  order.payment_status = 'verified';
+  order.mpesa_verified_at = now;
   order.paid_at = now;
   order.updated_at = now;
+
+  // Keep local prescriptions + paymentTransactions aligned and sync Supabase when configured
+  const prescriptionId = order.prescription_id || order.id;
+  const localRx = prescriptions.find(
+    (rx) => rx.id === prescriptionId || rx.prescription_code === order.order_number
+  );
+  if (localRx) {
+    localRx.payment_method = order.payment_method;
+    localRx.payment_status = 'verified';
+    localRx.mpesa_code = order.payment_reference;
+    localRx.mpesa_verified_at = now;
+    localRx.status = 'paid';
+    localRx.updated_at = now;
+  }
+
+  if (!db.paymentTransactions) db.paymentTransactions = [];
+  db.paymentTransactions.unshift({
+    id: crypto.randomUUID(),
+    pharmacy_tenant_id: order.pharmacy_id,
+    facility_id: order.pharmacy_id,
+    invoice_id: prescriptionId,
+    invoice_number: order.order_number || prescriptionId,
+    customer_id: order.customer_id,
+    customer_name: order.customer_name,
+    customer_phone: order.contact_phone || order.customer_phone,
+    provider_name: order.payment_method === 'bank' ? 'DTB Bank' : 'M-Pesa',
+    merchant_transaction_reference: order.order_number || prescriptionId,
+    merchant_reference: order.order_number || prescriptionId,
+    provider_transaction_code: order.payment_reference,
+    provider_transaction_id: order.payment_reference,
+    source_type: 'prescription',
+    source_id: prescriptionId,
+    gross_amount_cents: Math.round(Number(paidTotal) * 100),
+    amount: Number(paidTotal),
+    currency: 'KES',
+    payment_channel: String(order.payment_method || 'mpesa'),
+    payment_status: 'verified',
+    verified_at: now,
+    raw_payload: {
+      mpesa_phone: order.contact_phone || order.customer_phone || null,
+      payment_reference: order.payment_reference,
+    },
+    created_at: now,
+    updated_at: now,
+  });
+
+  if (supabaseRepository.isConfigured()) {
+    await supabaseRepository.markPrescriptionPaidInSupabase(
+      {
+        prescriptionId,
+        prescriptionCode: order.order_number || prescriptionId,
+        facilityId: order.pharmacy_id,
+        patientId: order.customer_id,
+        paymentMethod: String(order.payment_method || 'mpesa'),
+        paymentReference: String(order.payment_reference || payment_reference),
+        amountKes: Number(paidTotal),
+        phone: order.contact_phone || order.customer_phone,
+      },
+      supabaseToken
+    );
+  }
 
   if (order.delivery_type === 'collection' && !order.pickup_verification_code) {
     order.pickup_verification_code = String(Math.floor(100000 + Math.random() * 900000));

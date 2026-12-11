@@ -27,8 +27,13 @@ import {
   Package,
   X,
 } from 'lucide-react';
-import { UserSession, PharmacyTenant } from '../../types';
-import { api, clearSession } from '../../services/api';
+import { Role, UserSession, PharmacyTenant } from '../../types';
+import { api, clearSession, setSession } from '../../services/api';
+import {
+  supabase,
+  hydrateSupabaseFromServerConfig,
+  splitFullName,
+} from '../../services/supabaseClient';
 import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
 
 const PharmacySelfSignUpModal = lazy(() =>
@@ -63,6 +68,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
     void botDefense.refreshChallenge();
+    void hydrateSupabaseFromServerConfig();
   }, [activePortalDoor]);
 
   // Facility / SuperAdmin Login state
@@ -107,6 +113,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [isCourierSubmitting, setIsCourierSubmitting] = useState(false);
   const [courierError, setCourierError] = useState<string | null>(null);
   const [detectedStaffAccount, setDetectedStaffAccount] = useState<{ identifier: string; message: string; recommended_portal?: string } | null>(null);
+
+  // Courier Invite-Only Registration Modal State (checks courier_invites FIRST before signUp)
+  const [showCourierInviteModal, setShowCourierInviteModal] = useState(false);
+  const [courierInviteEmail, setCourierInviteEmail] = useState('');
+  const [courierInviteToken, setCourierInviteToken] = useState('');
+  const [courierInviteVerified, setCourierInviteVerified] = useState<{
+    id?: string;
+    email?: string;
+    fleet_name?: string;
+    rider_code?: string;
+  } | null>(null);
+  const [courierInviteFullName, setCourierInviteFullName] = useState('');
+  const [courierInvitePhone, setCourierInvitePhone] = useState('+254 7');
+  const [courierInviteVehicleType, setCourierInviteVehicleType] = useState('Motorcycle');
+  const [courierInviteVehicleReg, setCourierInviteVehicleReg] = useState('');
+  const [courierInviteOperatingArea, setCourierInviteOperatingArea] = useState('Nairobi County');
+  const [courierInvitePassword, setCourierInvitePassword] = useState('');
+  const [courierInviteConfirmPassword, setCourierInviteConfirmPassword] = useState('');
+  const [courierInviteLoading, setCourierInviteLoading] = useState(false);
+  const [courierInviteError, setCourierInviteError] = useState<string | null>(null);
 
   // Legal & Privacy Modals
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
@@ -224,71 +250,95 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setDetectedStaffAccount(null);
 
     try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const response = await api.login({
-        email: courierInput,
-        password: courierPassword,
-        portal_type: 'courier',
-        rememberMe: rememberCourier,
-        bot_defense,
-      });
+      await hydrateSupabaseFromServerConfig();
+      if (!supabase) {
+        throw new Error('Supabase Auth is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      }
 
-      if (!response.user) {
-        clearSession();
-        setCourierError('Authentication challenge required or user session unavailable.');
+      const rawId = courierInput.trim();
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
+        rawId.includes('@')
+          ? { email: rawId.toLowerCase(), password: courierPassword }
+          : { phone: rawId, password: courierPassword }
+      );
+
+      if (authError) {
+        setCourierError(authError.message);
         return;
       }
 
-      // Strict role check: Non-courier accounts cannot enter Courier Portal
-      if (response.user.role !== 'courier') {
+      if (!authData?.session || !authData?.user) {
         clearSession();
-        setDetectedStaffAccount({
-          identifier: courierInput,
-          message: 'Access Restricted: Only authorised Fleet Courier accounts may sign in through the Courier Portal.',
-          recommended_portal: response.user.role === 'patient' ? 'patient' : 'facility',
-        });
+        setCourierError('Authentication failed: no active session returned.');
         return;
       }
+
+      const { data: profileRow, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authData.user.id)
+        .single();
+
+      if (profileError || !profileRow) {
+        await supabase.auth.signOut().catch(() => {});
+        clearSession();
+        setCourierError(profileError?.message || 'Unable to load account profile from public.profiles.');
+        return;
+      }
+
+      const profileType = String(profileRow.profile_type || '').trim().toLowerCase();
+      const rawRole = String(profileRow.role || '').trim().toLowerCase();
+      if (profileType !== 'courier' && rawRole !== 'courier') {
+        await supabase.auth.signOut().catch(() => {});
+        clearSession();
+        if (profileType === 'patient' || rawRole === 'patient') {
+          setDetectedStaffAccount({
+            identifier: rawId,
+            message: 'This account is a Patient account, not a Courier account.',
+            recommended_portal: 'patient',
+          });
+        } else {
+          setDetectedStaffAccount({
+            identifier: rawId,
+            message: 'This account is not a Courier account.',
+            recommended_portal: 'facility',
+          });
+        }
+        return;
+      }
+
+      const fullName =
+        [profileRow.first_name, profileRow.last_name].filter(Boolean).join(' ').trim() ||
+        String(profileRow.full_name || '').trim() ||
+        String(authData.user.user_metadata?.full_name || '').trim() ||
+        (authData.user.email ? authData.user.email.split('@')[0] : 'AfyaConnect Courier');
+
+      const userSession: UserSession = {
+        id: authData.user.id,
+        pharmacy_id: 'all',
+        name: fullName,
+        email: profileRow.email || authData.user.email || rawId.toLowerCase(),
+        role: 'courier',
+        phone: profileRow.phone || authData.user.phone || '',
+        status: 'active',
+        mfa_enabled: false,
+        last_login: new Date().toISOString(),
+        created_at: profileRow.created_at || authData.user.created_at || new Date().toISOString(),
+      };
+
+      setSession(userSession, rememberCourier, undefined, authData.session.access_token);
 
       if (typeof window !== 'undefined') {
         if (rememberCourier) {
-          localStorage.setItem('afyaconnect_remember_courier_id', courierInput.trim());
+          localStorage.setItem('afyaconnect_remember_courier_id', rawId);
         } else {
           localStorage.removeItem('afyaconnect_remember_courier_id');
         }
       }
 
-      onLogin(response.user);
+      onLogin(userSession);
     } catch (err: any) {
-      botDefense.handleAuthError(err);
-      if (err.recommended_portal === 'facility' || ['superadmin', 'admin', 'pharmacist', 'assistant', 'cashier'].includes(err.account_type)) {
-        setDetectedStaffAccount({
-          identifier: courierInput,
-          message: err.message || 'Access Restricted: Pharmacy and Facility staff accounts cannot sign in to the Courier Portal. Please sign in via Option A: Pharmacy & Facility Portal.',
-          recommended_portal: 'facility',
-        });
-        setCourierError(null);
-      } else if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
-        setDetectedStaffAccount({
-          identifier: courierInput,
-          message: err.message || 'Access Restricted: Patient accounts cannot sign in to the Courier Portal. Please sign in via Option B: Customer & Patient Portal.',
-          recommended_portal: 'patient',
-        });
-        setCourierError(null);
-      } else {
-        setDetectedStaffAccount(null);
-        const rawMsg = String(err?.message || '').trim();
-        const isGenericOrFacilityMsg =
-          !rawMsg ||
-          rawMsg.toLowerCase().includes('user not registered in active database') ||
-          rawMsg.toLowerCase().includes('contact your facility admin') ||
-          rawMsg.toLowerCase().includes('register for free');
-        setCourierError(
-          isGenericOrFacilityMsg
-            ? 'No courier account found matching those credentials. Please check your Rider ID (e.g. CR-1048), registered mobile number (+254 or 07...), or courier email — or contact your Fleet Logistics Partner / AfyaConnect Fleet Operations for rider onboarding.'
-            : rawMsg
-        );
-      }
+      setCourierError(err?.message || 'Courier sign-in failed.');
     } finally {
       setIsCourierSubmitting(false);
     }
@@ -310,82 +360,228 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setDetectedFacilityRedirect(null);
 
     try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const response = await api.login({
-        email: emailInput,
-        password: passwordInput,
-        portal_type: activePortalDoor === 'superadmin' ? 'superadmin' : 'facility',
-        rememberMe: rememberFacility,
-        bot_defense,
-      });
+      await hydrateSupabaseFromServerConfig();
+      if (!supabase) {
+        throw new Error('Supabase Auth is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      }
 
-      if (response.mfa_required && response.mfa_challenge_id) {
-        setMfaChallenge({
-          mfa_challenge_id: response.mfa_challenge_id,
-          mfa_delivery_channel: response.mfa_delivery_channel,
-          dev_otp: response.dev_otp,
-          staff_summary: response.staff_summary,
-        });
-        setMfaOtpInput('');
-        setMfaError(null);
+      const rawId = emailInput.trim();
+      // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
+      const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
+        rawId.includes('@')
+          ? { email: rawId.toLowerCase(), password: passwordInput }
+          : { phone: rawId, password: passwordInput }
+      );
+
+      if (authError) {
+        setLoginError(authError.message);
         return;
       }
 
+      if (!authData?.session || !authData?.user) {
+        setLoginError('Authentication failed: no active session returned.');
+        return;
+      }
+
+      // 2. AFTER successful auth, fetch public.profiles WHERE id = auth.uid()
+      const { data: profileRow, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authData.user.id)
+        .single();
+
+      if (profileError || !profileRow) {
+        await supabase.auth.signOut().catch(() => {});
+        clearSession();
+        setLoginError(profileError?.message || 'Unable to load account profile from public.profiles.');
+        return;
+      }
+
+      const profileType = String(profileRow.profile_type || '').trim().toLowerCase();
+      const rawRole = String(profileRow.role || '').trim();
+      const lowerRole = rawRole.toLowerCase();
+
+      if (profileType === 'patient' || lowerRole === 'patient') {
+        await supabase.auth.signOut().catch(() => {});
+        clearSession();
+        setDetectedPatientAccount({
+          email: rawId,
+          message: 'This account is a Patient account, not a Facility account.',
+        });
+        return;
+      }
+
+      if (profileType === 'courier' || lowerRole === 'courier') {
+        await supabase.auth.signOut().catch(() => {});
+        clearSession();
+        setDetectedCourierAccount({
+          email: rawId,
+          message: 'This account is a Courier account, not a Facility account.',
+        });
+        return;
+      }
+
+      const superadminPortalRoles = new Set([
+        'superadmin',
+        'klinik_internal_staff',
+        'klinik_group_ceo',
+        'finance_officer',
+      ]);
+
+      if (activePortalDoor === 'superadmin') {
+        if (profileType !== 'superadmin' && !superadminPortalRoles.has(lowerRole)) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          if (profileType === 'facility') {
+            setDetectedFacilityRedirect({
+              email: rawId,
+              message: 'This account is a Facility account. Please sign in through Option A: Pharmacy & Facility Portal.',
+            });
+          } else {
+            setLoginError('This account is not a Klinik Staff / SuperAdmin account');
+          }
+          return;
+        }
+      } else {
+        const allowedFacilityRoles = new Set([
+          'facility',
+          'pharmacy_admin',
+          'admin',
+          'pharmacist',
+          'pharmtech',
+          'assistant',
+          'cashier',
+          'centre_owner',
+          'centre_admin',
+          'clinical_director',
+          'practitioner',
+          'nurse',
+          'lab_tech',
+          'radiographer',
+          'counsellor',
+          'nutritionist',
+          'doctor',
+          'specialist',
+          'records_officer',
+          'billing_officer',
+          'corporate_admin',
+          'superadmin',
+        ]);
+        if (profileType !== 'facility' && !allowedFacilityRoles.has(lowerRole)) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          setLoginError('This account is not a Facility account');
+          return;
+        }
+      }
+
+      const mappedRole: Role =
+        lowerRole === 'pharmacy_admin' || lowerRole === 'facility'
+          ? 'admin'
+          : lowerRole === 'centre_owner'
+            ? 'centre_admin'
+            : ((rawRole || (profileType === 'superadmin' ? 'superadmin' : 'admin')) as Role);
+
+      let resolvedFacilityId = String(profileRow.facility_id || '').trim();
+      if (resolvedFacilityId && profileType === 'facility') {
+        const { data: existingFac } = await supabase
+          .from('facilities')
+          .select('id')
+          .eq('id', resolvedFacilityId)
+          .maybeSingle();
+        if (!existingFac?.id) {
+          console.warn('[AfyaConnect Auth] Clearing stale profiles.facility_id not found in public.facilities:', {
+            staleFacilityId: resolvedFacilityId,
+            userId: authData.user.id,
+          });
+          resolvedFacilityId = '';
+        }
+      }
+      if (!resolvedFacilityId && (profileType === 'facility' || (activePortalDoor !== 'superadmin' && lowerRole !== 'superadmin' && lowerRole !== 'patient' && lowerRole !== 'courier'))) {
+        const ownedRes = await supabase
+          .from('facilities')
+          .select('id, status, approval_status')
+          .eq('owner_id', authData.user.id)
+          .limit(5);
+        let ownedRows = !ownedRes.error && Array.isArray(ownedRes.data) ? ownedRes.data : [];
+        if (ownedRows.length === 0) {
+          const cfgOwnedRes = await supabase
+            .from('facilities')
+            .select('id, status, approval_status')
+            .eq('consultation_config->>owner_id', authData.user.id)
+            .limit(5);
+          if (!cfgOwnedRes.error && Array.isArray(cfgOwnedRes.data)) {
+            ownedRows = cfgOwnedRes.data;
+          }
+        }
+        const preferredOwned =
+          ownedRows.find((r) => r.status === 'active' && r.approval_status === 'approved') ||
+          ownedRows.find((r) => r.status === 'active') ||
+          ownedRows[0];
+        if (preferredOwned?.id) {
+          resolvedFacilityId = String(preferredOwned.id);
+        } else {
+          const userEmail = String(profileRow.email || authData.user.email || '').trim().toLowerCase();
+          if (userEmail) {
+            const emailRes = await supabase
+              .from('facilities')
+              .select('id, status, approval_status')
+              .ilike('email', userEmail)
+              .limit(5);
+            let emailRows = !emailRes.error && Array.isArray(emailRes.data) ? emailRes.data : [];
+            if (emailRows.length === 0) {
+              const cfgEmailRes = await supabase
+                .from('facilities')
+                .select('id, status, approval_status')
+                .ilike('consultation_config->>admin_email', userEmail)
+                .limit(5);
+              if (!cfgEmailRes.error && Array.isArray(cfgEmailRes.data)) {
+                emailRows = cfgEmailRes.data;
+              }
+            }
+            const preferredEmail =
+              emailRows.find((r) => r.status === 'active' && r.approval_status === 'approved') ||
+              emailRows.find((r) => r.status === 'active') ||
+              emailRows[0];
+            if (preferredEmail?.id) {
+              resolvedFacilityId = String(preferredEmail.id);
+            }
+          }
+        }
+      }
+
+      const fullName =
+        [profileRow.first_name, profileRow.last_name].filter(Boolean).join(' ').trim() ||
+        String(profileRow.full_name || '').trim() ||
+        String(authData.user.user_metadata?.full_name || '').trim() ||
+        (authData.user.email ? authData.user.email.split('@')[0] : 'Facility User');
+
+      const userSession: UserSession = {
+        id: authData.user.id,
+        pharmacy_id: resolvedFacilityId || (mappedRole === 'superadmin' ? 'klinik_platform' : 'all'),
+        name: fullName,
+        email: profileRow.email || authData.user.email || rawId.toLowerCase(),
+        role: mappedRole,
+        phone: profileRow.phone || authData.user.phone || '',
+        status: 'active',
+        mfa_enabled: false,
+        last_login: new Date().toISOString(),
+        created_at: profileRow.created_at || authData.user.created_at || new Date().toISOString(),
+      };
+
+      setSession(userSession, rememberFacility, undefined, authData.session.access_token);
+
       if (typeof window !== 'undefined') {
         if (rememberFacility) {
-          localStorage.setItem('afyaconnect_remember_facility_email', emailInput.trim());
+          localStorage.setItem('afyaconnect_remember_facility_email', rawId);
         } else {
           localStorage.removeItem('afyaconnect_remember_facility_email');
         }
       }
 
-      if (response.user) {
-        onLogin(response.user);
-      }
+      onLogin(userSession);
     } catch (err: any) {
-      botDefense.handleAuthError(err);
-      if (err.recommended_portal === 'patient' || err.account_type === 'patient') {
-        setDetectedPatientAccount({
-          email: emailInput,
-          message: err.message || 'This credential belongs to a Customer / Patient account. Patient credentials cannot access the Pharmacy & Facility Portal.',
-        });
-        setDetectedCourierAccount(null);
-        setDetectedFacilityRedirect(null);
-        setLoginError(null);
-        setRejectedPharmacy(null);
-      } else if (err.recommended_portal === 'courier' || err.account_type === 'courier') {
-        setDetectedCourierAccount({
-          email: emailInput,
-          message: err.message || 'Access Restricted: Fleet Courier accounts cannot access the Pharmacy & Facility Portal. Please sign in through Option C: Fleet Courier & Rider Portal.',
-        });
-        setDetectedPatientAccount(null);
-        setDetectedFacilityRedirect(null);
-        setLoginError(null);
-        setRejectedPharmacy(null);
-      } else if (activePortalDoor === 'superadmin' && err.recommended_portal === 'facility') {
-        setDetectedFacilityRedirect({
-          email: emailInput,
-          message: err.message || 'Access Restricted: Pharmacy and Facility Staff accounts must sign in through Option A: Pharmacy & Facility Portal.',
-        });
-        setDetectedPatientAccount(null);
-        setDetectedCourierAccount(null);
-        setLoginError(null);
-        setRejectedPharmacy(null);
-      } else if (err.approval_status === 'rejected' || err.can_resubmit) {
-        setRejectedPharmacy(err.pharmacy || null);
-        setRejectionFeedback(err.rejection_reason || err.message);
-        setLoginError(null);
-        setDetectedPatientAccount(null);
-        setDetectedCourierAccount(null);
-        setDetectedFacilityRedirect(null);
-      } else {
-        setRejectedPharmacy(null);
-        setRejectionFeedback(null);
-        setDetectedPatientAccount(null);
-        setDetectedCourierAccount(null);
-        setDetectedFacilityRedirect(null);
-        setLoginError(err.message || 'Authentication failed. Please verify your credentials.');
-      }
+      setLoginError(err?.message || 'Authentication failed.');
     } finally {
       setIsSubmitting(false);
     }
@@ -651,14 +847,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div>
                   <label htmlFor="facility-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     {activePortalDoor === 'superadmin'
-                      ? 'Official Klinik Email or Employee ID'
-                      : 'Registered Email Address or Staff Username'}
+                      ? 'Official Klinik Email Address'
+                      : 'Registered Facility Email Address'}
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     <input
                       id="facility-email"
-                      type="text"
+                      type="email"
                       value={emailInput}
                       onChange={(e) => {
                         setEmailInput(e.target.value);
@@ -667,8 +863,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       }}
                       placeholder={
                         activePortalDoor === 'superadmin'
-                          ? 'staff@klinik.co.ke or AFYA-HQ-001'
-                          : 'pharmacist@pharmacy.co.ke'
+                          ? 'staff@klinik.co.ke'
+                          : 'admin@pharmacy.co.ke'
                       }
                       className={`w-full min-h-[44px] pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none ${
                         activePortalDoor === 'superadmin'
@@ -924,23 +1120,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <form onSubmit={handleCourierSubmit} className="space-y-4 pt-4">
                 <div>
                   <label htmlFor="courier-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Registered Mobile Number (+254) or Rider ID *
+                    Registered Courier Email Address *
                   </label>
                   <div className="relative">
                     <Truck className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
                     <input
                       id="courier-identifier"
-                      type="text"
+                      type="email"
                       required
                       value={courierInput}
                       onChange={(e) => setCourierInput(e.target.value)}
-                      placeholder="e.g. CR-1048 or +254 712 345 678"
+                      placeholder="rider@fleet.co.ke"
                       className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-medium text-slate-900"
-                      autoComplete="username"
+                      autoComplete="email"
                     />
                   </div>
                   <span className="text-[11px] text-slate-500 mt-1 block">
-                    Enter your approved Rider ID, registered mobile number, or courier email.
+                    Sign in with your Supabase courier email and password.
                   </span>
                 </div>
 
@@ -1006,9 +1202,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </form>
 
               {/* Bottom Actions */}
-              <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-                <div className="text-[11px] text-slate-600">
-                  Invitation-only portal: Courier accounts are provisioned &amp; approved by your Fleet Administrator or SuperAdmin.
+              <div className="mt-6 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500">
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-slate-600">
+                    Invitation-only portal: Courier accounts require an active record in Fleet Invites (<span className="font-mono">courier_invites</span>).
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCourierInviteModal(true);
+                      setCourierInviteVerified(null);
+                      setCourierInviteError(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Have a Fleet Invite? Activate Courier Account →</span>
+                  </button>
                 </div>
                 <button
                   type="button"
@@ -1773,6 +1983,260 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {mfaSubmitting ? 'Verifying...' : 'Verify & Sign In'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Courier Invite-Only Registration Modal (checks public.courier_invites BEFORE calling signUp) */}
+      {showCourierInviteModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white text-slate-900 rounded-t-2xl sm:rounded-xl border border-slate-200 max-w-md w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Courier Fleet Invite Activation</h3>
+                <p className="text-xs text-slate-500">
+                  Fleet clearance in <span className="font-mono">courier_invites</span> is verified before registration.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCourierInviteModal(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {courierInviteError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{courierInviteError}</span>
+              </div>
+            )}
+
+            {!courierInviteVerified ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCourierInviteError(null);
+                  const cleanEmail = courierInviteEmail.trim().toLowerCase();
+                  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                    setCourierInviteError('Please enter your invited courier email address.');
+                    return;
+                  }
+                  setCourierInviteLoading(true);
+                  try {
+                    const check = await api.verifyCourierInvite({
+                      email: cleanEmail,
+                      invite_token: courierInviteToken.trim() || undefined,
+                    });
+                    if (!check.valid) {
+                      setCourierInviteError('Invitation & Fleet Clearance Required');
+                      return;
+                    }
+                    setCourierInviteVerified(check.invite || { email: cleanEmail });
+                  } catch (err: any) {
+                    setCourierInviteError(err.message || 'Invitation & Fleet Clearance Required');
+                  } finally {
+                    setCourierInviteLoading(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Invited Courier Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={courierInviteEmail}
+                    onChange={(e) => setCourierInviteEmail(e.target.value)}
+                    placeholder="rider@fleet.co.ke"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Invite Token / Clearance Code (if provided)</label>
+                  <input
+                    type="text"
+                    value={courierInviteToken}
+                    onChange={(e) => setCourierInviteToken(e.target.value)}
+                    placeholder="e.g. FLEET-INV-XXXX"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={courierInviteLoading}
+                  className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {courierInviteLoading ? 'Checking courier_invites...' : 'Verify Fleet Clearance'}
+                </button>
+              </form>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCourierInviteError(null);
+                  const cleanEmail = courierInviteEmail.trim().toLowerCase();
+                  if (!courierInviteFullName.trim()) {
+                    setCourierInviteError('Full legal name is required.');
+                    return;
+                  }
+                  if (!courierInvitePhone.trim() || courierInvitePhone.replace(/\D/g, '').length < 9) {
+                    setCourierInviteError('A valid Kenyan mobile phone number (+254) is required.');
+                    return;
+                  }
+                  if (courierInvitePassword.length < 6) {
+                    setCourierInviteError('Password must be at least 6 characters.');
+                    return;
+                  }
+                  if (courierInvitePassword !== courierInviteConfirmPassword) {
+                    setCourierInviteError('Passwords do not match.');
+                    return;
+                  }
+
+                  setCourierInviteLoading(true);
+                  try {
+                    const inviteCheck = await api.verifyCourierInvite({
+                      email: cleanEmail,
+                      phone: courierInvitePhone.trim(),
+                      invite_token: courierInviteToken.trim() || undefined,
+                    });
+                    if (!inviteCheck.valid) {
+                      setCourierInviteError('Invitation & Fleet Clearance Required');
+                      setCourierInviteVerified(null);
+                      return;
+                    }
+
+                    const { first_name, last_name } = splitFullName(courierInviteFullName.trim());
+
+                    // Server creates Auth user via Supabase Admin API with app_metadata (`role: 'courier'`, `courier_id`, etc.)
+                    const result = await api.registerCourierWithInvite({
+                      full_name: courierInviteFullName.trim(),
+                      first_name,
+                      last_name,
+                      email: cleanEmail,
+                      phone: courierInvitePhone.trim(),
+                      password: courierInvitePassword,
+                      invite_token: courierInviteToken.trim() || undefined,
+                      vehicle_type: courierInviteVehicleType,
+                      vehicle_registration: courierInviteVehicleReg.trim() || undefined,
+                      operating_area: courierInviteOperatingArea.trim() || undefined,
+                    });
+
+                    let supabaseAccessToken = (result as any).supabase_access_token as string | undefined;
+                    const sbStatus = await hydrateSupabaseFromServerConfig();
+                    if (sbStatus.configured && supabase) {
+                      const { data: signInData } = await supabase.auth.signInWithPassword({
+                        email: cleanEmail,
+                        password: courierInvitePassword,
+                      });
+                      if (signInData?.session?.access_token) {
+                        supabaseAccessToken = signInData.session.access_token;
+                      }
+                    }
+
+                    setSession(result.user, true, result.token, supabaseAccessToken);
+                    setShowCourierInviteModal(false);
+                    onLogin(result.user);
+                  } catch (err: any) {
+                    setCourierInviteError(err.message || 'Courier activation failed');
+                  } finally {
+                    setCourierInviteLoading(false);
+                  }
+                }}
+                className="space-y-3 text-xs"
+              >
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900">
+                  Invite verified for <strong>{courierInviteVerified.email || courierInviteEmail}</strong>
+                  {courierInviteVerified.fleet_name ? ` (${courierInviteVerified.fleet_name})` : ''}.
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Full Legal Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={courierInviteFullName}
+                    onChange={(e) => setCourierInviteFullName(e.target.value)}
+                    placeholder="e.g. Brian Otieno"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Mobile Phone (+254) *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={courierInvitePhone}
+                    onChange={(e) => setCourierInvitePhone(e.target.value)}
+                    placeholder="+254 712 345 678"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Vehicle Type</label>
+                    <select
+                      value={courierInviteVehicleType}
+                      onChange={(e) => setCourierInviteVehicleType(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="Motorcycle">Motorcycle</option>
+                      <option value="Bicycle">Bicycle</option>
+                      <option value="Van">Van</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Plate Number</label>
+                    <input
+                      type="text"
+                      value={courierInviteVehicleReg}
+                      onChange={(e) => setCourierInviteVehicleReg(e.target.value)}
+                      placeholder="KMFX 123A"
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Operating Zone / County</label>
+                  <input
+                    type="text"
+                    value={courierInviteOperatingArea}
+                    onChange={(e) => setCourierInviteOperatingArea(e.target.value)}
+                    placeholder="Nairobi County"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Set Password *</label>
+                  <input
+                    type="password"
+                    required
+                    value={courierInvitePassword}
+                    onChange={(e) => setCourierInvitePassword(e.target.value)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Confirm Password *</label>
+                  <input
+                    type="password"
+                    required
+                    value={courierInviteConfirmPassword}
+                    onChange={(e) => setCourierInviteConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={courierInviteLoading}
+                  className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {courierInviteLoading ? 'Activating Courier Account...' : 'Complete Courier Registration'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

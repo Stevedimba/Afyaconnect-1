@@ -30,6 +30,7 @@ import {
 import { UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { api } from '../../services/api';
 import { ArrowRight, Zap, Loader2 } from 'lucide-react';
+import { CommunicationPreferencesPanel } from '../common/CommunicationPreferencesPanel';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -771,91 +772,95 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
 
           {activeTab === 'preferences' && (
-            <div className="space-y-4 text-xs">
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-                <span className="font-bold text-slate-900 text-xs sm:text-sm">Personal Alert &amp; Communication Preferences</span>
-                <p className="text-[11px] text-slate-500">
-                  Control how you receive patient care notifications, refill alerts, and platform operational updates.
-                </p>
-              </div>
+            <div className="space-y-6 text-xs">
+              <CommunicationPreferencesPanel />
 
-              {prefsSaved && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Your alert preferences have been saved to your session.</span>
+              <div className="pt-4 border-t border-slate-200 space-y-4">
+                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+                  <span className="font-bold text-slate-900 text-xs sm:text-sm">Workspace Operational Alerts</span>
+                  <p className="text-[11px] text-slate-500">
+                    Control urgent operational alerts and session security prompts.
+                  </p>
                 </div>
-              )}
 
-              <div className="space-y-2.5">
-                <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
-                  <div className="pr-3">
-                    <div className="font-bold text-slate-900">SMS Urgent Clinical Dispatch Alerts</div>
-                    <div className="text-[11px] text-slate-500">
-                      Receive immediate SMS notifications when high-priority dose reminders or refill escalations are triggered.
-                    </div>
+                {prefsSaved && (
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Your alert preferences have been saved to your session.</span>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={smsAlerts}
-                    onChange={(e) => setSmsAlerts(e.target.checked)}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
-                  />
-                </label>
+                )}
 
-                <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
-                  <div className="pr-3">
-                    <div className="font-bold text-slate-900">WhatsApp Business Care Updates</div>
-                    <div className="text-[11px] text-slate-500">
-                      Receive structured pharmacy consultations and automated refill tracking via RP Digital / WhatsApp gateway.
+                <div className="space-y-2.5">
+                  <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
+                    <div className="pr-3">
+                      <div className="font-bold text-slate-900">SMS Urgent Clinical Dispatch Alerts</div>
+                      <div className="text-[11px] text-slate-500">
+                        Receive immediate SMS notifications when high-priority dose reminders or refill escalations are triggered.
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={waAlerts}
-                    onChange={(e) => setWaAlerts(e.target.checked)}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
-                  />
-                </label>
+                    <input
+                      type="checkbox"
+                      checked={smsAlerts}
+                      onChange={(e) => setSmsAlerts(e.target.checked)}
+                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                    />
+                  </label>
 
-                <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
-                  <div className="pr-3">
-                    <div className="font-bold text-slate-900">Daily Pharmacy Operations Digest</div>
-                    <div className="text-[11px] text-slate-500">
-                      Receive morning summary of pending refills, stock reorders, and clinical safety alerts.
+                  <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
+                    <div className="pr-3">
+                      <div className="font-bold text-slate-900">WhatsApp Business Care Updates</div>
+                      <div className="text-[11px] text-slate-500">
+                        Receive structured pharmacy consultations and automated refill tracking updates.
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={emailDigest}
-                    onChange={(e) => setEmailDigest(e.target.checked)}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
-                  />
-                </label>
+                    <input
+                      type="checkbox"
+                      checked={waAlerts}
+                      onChange={(e) => setWaAlerts(e.target.checked)}
+                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                    />
+                  </label>
 
-                <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
-                  <div className="pr-3">
-                    <div className="font-bold text-slate-900">Two-Factor Authentication Prompts</div>
-                    <div className="text-[11px] text-slate-500">
-                      Enforce step-up OTP prompts for sensitive clinical operations and inventory price modifications.
+                  <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
+                    <div className="pr-3">
+                      <div className="font-bold text-slate-900">Daily Pharmacy Operations Digest</div>
+                      <div className="text-[11px] text-slate-500">
+                        Receive morning summary of pending refills, stock reorders, and clinical safety alerts.
+                      </div>
                     </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={securityMfa}
-                    onChange={(e) => setSecurityMfa(e.target.checked)}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
-                  />
-                </label>
-              </div>
+                    <input
+                      type="checkbox"
+                      checked={emailDigest}
+                      onChange={(e) => setEmailDigest(e.target.checked)}
+                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                    />
+                  </label>
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={handleSavePreferences}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors cursor-pointer min-h-[42px] shadow-xs"
-                >
-                  Save Notification Preferences
-                </button>
+                  <label className="flex items-center justify-between p-3.5 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 transition-colors">
+                    <div className="pr-3">
+                      <div className="font-bold text-slate-900">Two-Factor Authentication Prompts</div>
+                      <div className="text-[11px] text-slate-500">
+                        Enforce step-up OTP prompts for sensitive clinical operations and inventory price modifications.
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={securityMfa}
+                      onChange={(e) => setSecurityMfa(e.target.checked)}
+                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 shrink-0"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={handleSavePreferences}
+                    className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors cursor-pointer min-h-[42px] shadow-xs"
+                  >
+                    Save Notification Preferences
+                  </button>
+                </div>
               </div>
             </div>
           )}

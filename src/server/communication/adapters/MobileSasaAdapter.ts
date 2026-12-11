@@ -25,22 +25,35 @@ export class MobileSasaAdapter extends BaseAdapter {
 
   supportedChannels: CommunicationChannel[] = ['sms', 'whatsapp', 'otp', 'two_way'];
 
-  private apiKey: string;
+  private getApiKey(): string {
+    return (
+      process.env.MOBILE_SASA_API_KEY ||
+      process.env.MOBILESASA_API_KEY ||
+      process.env.MOBILESASA_TOKEN ||
+      ''
+    ).trim();
+  }
+
   private senderIdDefault: string;
   private endpoint: string;
 
   constructor() {
     super();
-    this.apiKey = process.env.MOBILE_SASA_API_KEY || 'ms_live_token_718293aa';
-    this.senderIdDefault = process.env.MOBILE_SASA_SENDER_ID || 'AFYACARE';
-    this.endpoint = process.env.MOBILE_SASA_ENDPOINT || 'https://api.mobilesasa.com/v1';
+    this.senderIdDefault = (
+      process.env.MOBILE_SASA_SENDER_ID ||
+      process.env.MOBILESASA_SENDER_ID ||
+      'AFYACONNECT'
+    ).trim();
+    this.endpoint = (
+      process.env.MOBILE_SASA_ENDPOINT || 'https://api.mobilesasa.com/v1'
+    ).trim();
   }
 
   async sendSMS(
     recipient: string,
     message: string,
     senderId?: string,
-    options?: Record<string, any>
+    _options?: Record<string, any>
   ): Promise<ProviderExecutionResult> {
     const safeRecipient = this.normalizePhone(recipient);
     if (this.isPermanentInvalidNumber(safeRecipient)) {
@@ -62,58 +75,146 @@ export class MobileSasaAdapter extends BaseAdapter {
       };
     }
 
-    const safeMessage = this.sanitizeMessageContent(message);
-    const providerMsgId = `MS-SMS-${Date.now()}-${Math.floor(Math.random() * 8999 + 1000)}`;
-    const trackingId = `TRK-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
-    const cost = 0.80; // KES 0.80 per SMS unit
+    const token = this.getApiKey();
+    if (!token) {
+      return {
+        success: false,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: '',
+        tracking_id: `TRK-MS-${Date.now()}`,
+        status: 'FAILED',
+        channel: 'sms',
+        recipient: safeRecipient,
+        sender: senderId || this.senderIdDefault,
+        timestamp: new Date().toISOString(),
+        cost: 0,
+        currency: 'KES',
+        error_code: 'NOT_CONFIGURED',
+        error_message: 'MobileSasa credentials (MOBILESASA_TOKEN / MOBILESASA_API_KEY) are not configured.',
+      };
+    }
 
-    return {
-      success: true,
-      provider_id: this.id,
-      provider_name: this.name,
-      provider_message_id: providerMsgId,
-      tracking_id: trackingId,
-      status: 'SENT',
-      channel: 'sms',
-      recipient: safeRecipient,
-      sender: senderId || this.senderIdDefault,
-      timestamp: new Date().toISOString(),
-      cost,
-      currency: 'KES',
-      details: `Mobile Sasa SMS dispatched via sender ${senderId || this.senderIdDefault}. Route: Alphanumeric Direct.`,
-    };
+    const safeMessage = this.sanitizeMessageContent(message);
+    const trackingId = `TRK-${Date.now()}`;
+    const phone254 = safeRecipient.replace(/^\+/, '');
+
+    try {
+      const res = await fetch(`${this.endpoint}/send/message`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          senderID: senderId || this.senderIdDefault,
+          message: safeMessage,
+          phone: phone254,
+        }),
+      });
+      const data: any = await res.json().catch(() => ({}));
+      const failed = !res.ok || data?.status === false;
+      if (failed) {
+        return {
+          success: false,
+          provider_id: this.id,
+          provider_name: this.name,
+          provider_message_id: '',
+          tracking_id: trackingId,
+          status: 'FAILED',
+          channel: 'sms',
+          recipient: safeRecipient,
+          sender: senderId || this.senderIdDefault,
+          timestamp: new Date().toISOString(),
+          cost: 0,
+          currency: 'KES',
+          error_code: data?.responseCode || `HTTP_${res.status}`,
+          error_message: data?.message || `MobileSasa returned HTTP ${res.status}`,
+        };
+      }
+      return {
+        success: true,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: data?.messageId || data?.id || trackingId,
+        tracking_id: trackingId,
+        status: 'SENT',
+        channel: 'sms',
+        recipient: safeRecipient,
+        sender: senderId || this.senderIdDefault,
+        timestamp: new Date().toISOString(),
+        cost: 0.8,
+        currency: 'KES',
+        details: `MobileSasa SMS dispatched via ${senderId || this.senderIdDefault}.`,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: '',
+        tracking_id: trackingId,
+        status: 'FAILED',
+        channel: 'sms',
+        recipient: safeRecipient,
+        sender: senderId || this.senderIdDefault,
+        timestamp: new Date().toISOString(),
+        cost: 0,
+        currency: 'KES',
+        error_code: 'MOBILESASA_REQUEST_FAILED',
+        error_message: err?.message || 'MobileSasa API request failed',
+      };
+    }
   }
 
   async sendWhatsApp(
     recipient: string,
     templateName: string,
-    parameters: Record<string, string>,
-    options?: Record<string, any>
+    _parameters: Record<string, string>,
+    _options?: Record<string, any>
   ): Promise<ProviderExecutionResult> {
     const safeRecipient = this.normalizePhone(recipient);
-    const providerMsgId = `MS-WA-${Date.now()}-${Math.floor(Math.random() * 8999 + 1000)}`;
-    const trackingId = `TRK-WA-${Date.now()}`;
-    const cost = 2.40; // KES 2.40 per WhatsApp conversation session
-
+    const token = (process.env.WHATSAPP_TOKEN || '').trim();
+    const phoneId = (process.env.WHATSAPP_PHONE_ID || '').trim();
+    if (!token || !phoneId) {
+      return {
+        success: false,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: '',
+        tracking_id: `TRK-WA-${Date.now()}`,
+        status: 'FAILED',
+        channel: 'whatsapp',
+        recipient: safeRecipient,
+        sender: '',
+        timestamp: new Date().toISOString(),
+        cost: 0,
+        currency: 'KES',
+        error_code: 'NOT_CONFIGURED',
+        error_message: `WhatsApp Cloud credentials not configured for template ${templateName}.`,
+      };
+    }
     return {
-      success: true,
+      success: false,
       provider_id: this.id,
       provider_name: this.name,
-      provider_message_id: providerMsgId,
-      tracking_id: trackingId,
-      status: 'SENT',
+      provider_message_id: '',
+      tracking_id: `TRK-WA-${Date.now()}`,
+      status: 'FAILED',
       channel: 'whatsapp',
       recipient: safeRecipient,
-      sender: '+254700888999',
+      sender: phoneId,
       timestamp: new Date().toISOString(),
-      cost,
+      cost: 0,
       currency: 'KES',
-      details: `Mobile Sasa WhatsApp template [${templateName}] dispatched via Meta Business Cloud. Status: SENT (Delivery receipt pending webhook).`,
+      error_code: 'USE_NOTIFICATION_ROUTER',
+      error_message: 'Dispatch WhatsApp templates through the central NotificationRouter.',
     };
   }
 
   async sendVoice(): Promise<ProviderExecutionResult> {
-    throw new Error('Mobile Sasa does not support Voice/IVR calling. Please route Voice through Cellcom or RP Digital.');
+    throw new Error('Mobile Sasa does not support Voice/IVR calling.');
   }
 
   async sendOTP(
@@ -121,33 +222,32 @@ export class MobileSasaAdapter extends BaseAdapter {
     code: string,
     senderId?: string
   ): Promise<ProviderExecutionResult> {
-    const safeRecipient = this.normalizePhone(recipient);
-    const providerMsgId = `MS-OTP-${Date.now()}-${Math.floor(Math.random() * 899 + 100)}`;
-    const trackingId = `TRK-OTP-${Date.now()}`;
-
-    return {
-      success: true,
-      provider_id: this.id,
-      provider_name: this.name,
-      provider_message_id: providerMsgId,
-      tracking_id: trackingId,
-      status: 'DELIVERED',
-      channel: 'otp',
-      recipient: safeRecipient,
-      sender: senderId || 'AFYA-OTP',
-      timestamp: new Date().toISOString(),
-      cost: 0.80,
-      currency: 'KES',
-      details: `Mobile Sasa Priority Flash OTP delivered to ${safeRecipient}. Verified via direct telecom link.`,
-    };
+    return this.sendSMS(
+      recipient,
+      `AfyaConnect: Your verification code is ${code}. Valid for 15 mins. Do not share this code.`,
+      senderId
+    );
   }
 
   async getBalance(): Promise<{ amount: number; currency: string; last_checked: string }> {
-    return {
-      amount: 14850.50,
-      currency: 'KES',
-      last_checked: new Date().toISOString(),
-    };
+    const token = this.getApiKey();
+    if (!token) {
+      return { amount: 0, currency: 'KES', last_checked: new Date().toISOString() };
+    }
+    try {
+      const res = await fetch(`${this.endpoint}/get-balance`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      const data: any = await res.json().catch(() => ({}));
+      const amt = Number(data?.balance ?? data?.units ?? 0);
+      return {
+        amount: Number.isFinite(amt) ? amt : 0,
+        currency: 'KES',
+        last_checked: new Date().toISOString(),
+      };
+    } catch {
+      return { amount: 0, currency: 'KES', last_checked: new Date().toISOString() };
+    }
   }
 
   async testConnection(
@@ -156,15 +256,15 @@ export class MobileSasaAdapter extends BaseAdapter {
     senderId?: string
   ): Promise<ProviderExecutionResult> {
     const safeRecipient = this.normalizePhone(testRecipient);
-    const providerMsgId = `MS-TEST-${channel.toUpperCase()}-${Date.now()}`;
+    const trackingId = `TRK-TEST-${Date.now()}`;
 
     if (channel === 'voice') {
       return {
         success: false,
         provider_id: this.id,
         provider_name: this.name,
-        provider_message_id: providerMsgId,
-        tracking_id: `TRK-TEST-${Date.now()}`,
+        provider_message_id: '',
+        tracking_id: trackingId,
         status: 'FAILED',
         channel: 'voice',
         recipient: safeRecipient,
@@ -177,20 +277,81 @@ export class MobileSasaAdapter extends BaseAdapter {
       };
     }
 
-    return {
-      success: true,
-      provider_id: this.id,
-      provider_name: this.name,
-      provider_message_id: providerMsgId,
-      tracking_id: `TRK-TEST-${Date.now()}`,
-      status: 'DELIVERED',
-      channel,
-      recipient: safeRecipient,
-      sender: senderId || this.senderIdDefault,
-      timestamp: new Date().toISOString(),
-      cost: channel === 'whatsapp' ? 2.40 : 0.80,
-      currency: 'KES',
-      details: `✓ Mobile Sasa ${channel.toUpperCase()} connection active. Handshake verified. Latency: 48ms.`,
-    };
+    const token = this.getApiKey();
+    if (!token) {
+      return {
+        success: false,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: '',
+        tracking_id: trackingId,
+        status: 'FAILED',
+        channel,
+        recipient: safeRecipient,
+        sender: senderId || this.senderIdDefault,
+        timestamp: new Date().toISOString(),
+        cost: 0,
+        currency: 'KES',
+        error_code: 'NOT_CONFIGURED',
+        error_message: 'MobileSasa credentials not configured.',
+      };
+    }
+
+    try {
+      const res = await fetch(`${this.endpoint}/get-balance`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      const data: any = await res.json().catch(() => ({}));
+      if (!res.ok || data?.status === false) {
+        return {
+          success: false,
+          provider_id: this.id,
+          provider_name: this.name,
+          provider_message_id: '',
+          tracking_id: trackingId,
+          status: 'FAILED',
+          channel,
+          recipient: safeRecipient,
+          sender: senderId || this.senderIdDefault,
+          timestamp: new Date().toISOString(),
+          cost: 0,
+          currency: 'KES',
+          error_code: `HTTP_${res.status}`,
+          error_message: data?.message || 'MobileSasa credential check failed.',
+        };
+      }
+      return {
+        success: true,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: trackingId,
+        tracking_id: trackingId,
+        status: 'SENT',
+        channel,
+        recipient: safeRecipient,
+        sender: senderId || this.senderIdDefault,
+        timestamp: new Date().toISOString(),
+        cost: 0,
+        currency: 'KES',
+        details: `MobileSasa API verified for ${senderId || this.senderIdDefault}.`,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        provider_id: this.id,
+        provider_name: this.name,
+        provider_message_id: '',
+        tracking_id: trackingId,
+        status: 'FAILED',
+        channel,
+        recipient: safeRecipient,
+        sender: senderId || this.senderIdDefault,
+        timestamp: new Date().toISOString(),
+        cost: 0,
+        currency: 'KES',
+        error_code: 'CONNECTION_ERROR',
+        error_message: err?.message || 'Unable to connect to MobileSasa API',
+      };
+    }
   }
 }

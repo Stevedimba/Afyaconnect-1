@@ -100,15 +100,23 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
   const handleSaveChannelPreferences = async () => {
     setSavingPrefs(true);
     try {
-      await api.updatePatientPrivacyPreferences({
-        marketing_channels: {
-          sms: smsMarketing,
-          email: emailMarketing,
-          whatsapp: whatsappMarketing,
-        },
-        research_consent: researchOptIn,
-        research_scope: researchOptIn ? (researchScope === 'none' ? 'anonymous_aggregate' : researchScope) : 'none',
-      });
+      await Promise.all([
+        api.updatePatientPrivacyPreferences({
+          marketing_channels: {
+            sms: smsMarketing,
+            email: emailMarketing,
+            whatsapp: whatsappMarketing,
+          },
+          research_consent: researchOptIn,
+          research_scope: researchOptIn ? (researchScope === 'none' ? 'anonymous_aggregate' : researchScope) : 'none',
+        }),
+        api.updateMyCommunicationPreferences({
+          marketing_email: emailMarketing,
+          marketing_sms: smsMarketing,
+          marketing_whatsapp: whatsappMarketing,
+          research_consent: researchOptIn,
+        }).catch(() => null),
+      ]);
       onFeedback({ type: 'success', message: 'Marketing and research preferences saved and applied immediately.' });
       await Promise.all([loadPreferences(), onRefresh()]);
     } catch (err: any) {
@@ -121,10 +129,17 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
   const handleWithdrawAllMarketing = async () => {
     setSavingPrefs(true);
     try {
-      await api.updatePatientPrivacyPreferences({
-        withdraw_all_marketing: true,
-        withdrawal_reason: 'Customer opted out of all promotional channels in Privacy Rights Centre',
-      });
+      await Promise.all([
+        api.updatePatientPrivacyPreferences({
+          withdraw_all_marketing: true,
+          withdrawal_reason: 'Customer opted out of all promotional channels in Privacy Rights Centre',
+        }),
+        api.updateMyCommunicationPreferences({
+          marketing_email: false,
+          marketing_sms: false,
+          marketing_whatsapp: false,
+        }).catch(() => null),
+      ]);
       setSmsMarketing(false);
       setEmailMarketing(false);
       setWhatsappMarketing(false);

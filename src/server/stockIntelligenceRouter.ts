@@ -21,6 +21,7 @@ import {
   UserSession,
 } from '../types/index.ts';
 import { storageManager } from './storage.ts';
+import { supabaseRepository, computeInventoryStockStatus } from './supabaseRepository.ts';
 import { dispatchNotification, syncNotificationLifecycle } from './notifications/notificationEngine.ts';
 import { isCentreStaffRole } from '../data/defaultCentreRbac.ts';
 
@@ -296,6 +297,40 @@ function assertPharmacyTenantAccess(
   }
 
   return { user, pharmacyId: user.pharmacy_id };
+}
+
+async function assertFacilityExistsForStockWrite(
+  req: AuthedRequest,
+  res: Response,
+  facilityId: string
+): Promise<boolean> {
+  if (supabaseRepository.isConfigured()) {
+    const authHeader = req.headers['authorization'] as string | undefined;
+    const userJwt =
+      (req.headers['x-supabase-token'] as string | undefined) ||
+      (authHeader && authHeader.startsWith('Bearer ') && authHeader.length > 40
+        ? authHeader.slice(7).trim()
+        : undefined);
+    const check = await supabaseRepository.verifyFacilityExists(facilityId, userJwt);
+    if (!check.exists) {
+      res.status(400).json({
+        error:
+          check.error ||
+          `Cannot save record: facility_id "${facilityId}" does not exist in public.facilities.`,
+      });
+      return false;
+    }
+    return true;
+  }
+
+  const db = storageManager.getState();
+  if (!db.pharmacies.some((p) => p.id === facilityId)) {
+    res.status(400).json({
+      error: `Cannot save record: facility_id "${facilityId}" does not exist in facilities registry.`,
+    });
+    return false;
+  }
+  return true;
 }
 
 function round2(n: number): number {
@@ -1422,9 +1457,10 @@ stockIntelligenceRouter.get('/api/stock-intelligence/stocktakes', (req: AuthedRe
   res.json({ stocktakes: list });
 });
 
-stockIntelligenceRouter.post('/api/stock-intelligence/stocktakes', (req: AuthedRequest, res: Response) => {
+stockIntelligenceRouter.post('/api/stock-intelligence/stocktakes', async (req: AuthedRequest, res: Response) => {
   const ctx = assertPharmacyTenantAccess(req, res, ['admin', 'pharmacist', 'pharmTech', 'assistant']);
   if (!ctx) return;
+  if (!(await assertFacilityExistsForStockWrite(req, res, ctx.pharmacyId))) return;
 
   const db = ensureStockIntelligenceCollections();
   const pharmacy = db.pharmacies.find((p) => p.id === ctx.pharmacyId);
@@ -1709,9 +1745,7 @@ stockIntelligenceRouter.post('/api/stock-intelligence/stocktakes/:id/approve', (
     const delta = line.physical_quantity - inv.current_stock;
     inv.current_stock = line.physical_quantity;
     inv.last_counted_at = now;
-    if (inv.status !== 'quarantined' && !isBatchExpiredNairobi(inv)) {
-      inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
-    }
+    inv.status = computeInventoryStockStatus(inv.current_stock, inv.reorder_level, inv.status, isBatchExpiredNairobi(inv));
 
     if (delta !== 0) {
       appendStockMovementLedger({
@@ -1827,9 +1861,10 @@ stockIntelligenceRouter.get('/api/stock-intelligence/purchase-orders', (req: Aut
   res.json({ purchase_orders: orders });
 });
 
-stockIntelligenceRouter.post('/api/stock-intelligence/purchase-orders', (req: AuthedRequest, res: Response) => {
+stockIntelligenceRouter.post('/api/stock-intelligence/purchase-orders', async (req: AuthedRequest, res: Response) => {
   const ctx = assertPharmacyTenantAccess(req, res, ['admin', 'pharmacist', 'pharmTech']);
   if (!ctx) return;
+  if (!(await assertFacilityExistsForStockWrite(req, res, ctx.pharmacyId))) return;
 
   const db = ensureStockIntelligenceCollections();
   const { supplier_name, supplier_lead_time_days = 7, branch_id = 'main', branch_name = 'Main Dispensary', urgency = 'routine', items = [], notes, recommendation_source } = req.body || {};
@@ -1891,9 +1926,12 @@ stockIntelligenceRouter.post('/api/stock-intelligence/purchase-orders', (req: Au
   res.status(201).json({ purchase_order: po });
 });
 
-stockIntelligenceRouter.patch('/api/stock-intelligence/purchase-orders/:id', (req: AuthedRequest, res: Response) => {
+stockIntelligenceRouter.patch('/api/stock-intelligence/purchase-orders/:id', async (req: AuthedRequest, res: Response) => {
   const ctx = assertPharmacyTenantAccess(req, res, ['admin', 'pharmacist', 'pharmTech']);
   if (!ctx) return;
+  if (req.body?.action === 'receive' && !(await assertFacilityExistsForStockWrite(req, res, ctx.pharmacyId))) {
+    return;
+  }
 
   const db = ensureStockIntelligenceCollections();
   const po = db.stockPurchaseOrders!.find((p) => p.id === req.params.id && p.pharmacy_id === ctx.pharmacyId);
@@ -1945,9 +1983,7 @@ stockIntelligenceRouter.patch('/api/stock-intelligence/purchase-orders/:id', (re
           inv.is_opening_balance = false;
           inv.supplier_name = po.supplier_name;
           inv.supplier_lead_time_days = po.supplier_lead_time_days;
-          if (inv.status !== 'quarantined' && !isBatchExpiredNairobi(inv)) {
-            inv.status = inv.current_stock <= inv.reorder_level ? 'low_stock' : 'in_stock';
-          }
+          inv.status = computeInventoryStockStatus(inv.current_stock, inv.reorder_level, inv.status, isBatchExpiredNairobi(inv));
           appendStockMovementLedger({
             pharmacy_id: ctx.pharmacyId,
             branch_id: inv.branch_id || 'main',

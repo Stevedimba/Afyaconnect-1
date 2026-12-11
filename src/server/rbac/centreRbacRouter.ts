@@ -270,7 +270,7 @@ centreRbacRouter.get('/api/centre/:facilityId/staff', (req: AuthedReq, res: Resp
   });
 });
 
-centreRbacRouter.post('/api/centre/:facilityId/staff', (req: AuthedReq, res: Response) => {
+centreRbacRouter.post('/api/centre/:facilityId/staff', async (req: AuthedReq, res: Response) => {
   const actor = resolveReqUser(req);
   const { facilityId } = req.params;
   const auth = centreRbacEngine.authorize({
@@ -381,17 +381,35 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', (req: AuthedReq, res: Res
   }
 
   const cleanEmail = String(email).trim().toLowerCase();
-  if (db.users.some((u) => (u.email || '').toLowerCase() === cleanEmail)) {
-    return res.status(409).json({ error: `Email "${cleanEmail}" is already registered.` });
+  if (!supabaseRepository.isConfigured()) {
+    return res.status(500).json({
+      error: 'Supabase is not configured on the server. Duplicate verification requires public.facility_users.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
   }
 
-  const cleanPhoneDigits = phoneVal.normalized!.replace(/[^0-9]/g, '');
-  if (
-    db.users.some((u) => {
-      const p = (u.phone || '').replace(/[^0-9]/g, '');
-      return p && cleanPhoneDigits && (p === cleanPhoneDigits || p.slice(-9) === cleanPhoneDigits.slice(-9));
-    })
-  ) {
+  const staffDupCheck = await supabaseRepository.findDuplicateFacilityUser({
+    email: cleanEmail,
+    phone: phoneVal.normalized,
+  });
+  if (staffDupCheck.error) {
+    return res.status(500).json({
+      error: `Failed to verify staff uniqueness in public.facility_users: ${staffDupCheck.error}`,
+      code: 'SUPABASE_QUERY_FAILED',
+    });
+  }
+  if (staffDupCheck.duplicateEmail) {
+    console.log(
+      '[Centre Staff Duplicate Rejected] Source table: public.facility_users (email)',
+      staffDupCheck.duplicateEmail
+    );
+    return res.status(409).json({ error: `Email "${cleanEmail}" is already registered.` });
+  }
+  if (staffDupCheck.duplicatePhone) {
+    console.log(
+      '[Centre Staff Duplicate Rejected] Source table: public.facility_users (phone)',
+      staffDupCheck.duplicatePhone
+    );
     return res.status(409).json({ error: `Phone number ${phoneVal.normalized} is already assigned to another account.` });
   }
 
@@ -420,7 +438,20 @@ centreRbacRouter.post('/api/centre/:facilityId/staff', (req: AuthedReq, res: Res
     assigned_corporate_client_ids: Array.isArray(assigned_corporate_client_ids) ? assigned_corporate_client_ids : [],
   };
 
+  const staleStaffIdx = db.users.findIndex(
+    (u) => Boolean(u) && u.role !== 'superadmin' && typeof u.email === 'string' && u.email.trim().toLowerCase() === cleanEmail
+  );
+  if (staleStaffIdx >= 0) db.users.splice(staleStaffIdx, 1);
   db.users.push(newUser);
+  await supabaseRepository.upsertFacilityUser({
+    facility_id: facilityId,
+    user_id: newUserId,
+    full_name: newUser.name,
+    email: newUser.email,
+    phone: newUser.phone,
+    role: newUser.role,
+    status: 'active',
+  });
   const assignment = centreRbacEngine.upsertAssignment({
     user_id: newUser.id,
     facility_id: facilityId,

@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { Role, PharmacyTenant, PatientRecord, UserSession, LegalDocumentSlug } from './types';
-import { api, getSession, setSession } from './services/api';
+import { api, getSession, setSession, getCurrentFacility } from './services/api';
+import { supabase } from './services/supabaseClient';
 import { isCentreStaffRole } from './data/defaultCentreRbac';
 import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
@@ -85,6 +86,9 @@ const CorporateClientPortalView = lazy(() =>
 const PublicLegalPage = lazy(() =>
   import('./components/legal/PublicLegalPage').then((m) => ({ default: m.PublicLegalPage }))
 );
+const UnsubscribePage = lazy(() =>
+  import('./components/legal/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage }))
+);
 const KlinikInternalPortal = lazy(() =>
   import('./components/klinik/KlinikInternalPortal').then((m) => ({ default: m.KlinikInternalPortal }))
 );
@@ -149,6 +153,14 @@ export default function App() {
     const p = typeof window !== 'undefined' ? window.location.pathname : '';
     return resolvePublicLegalSlugFromPath(p);
   });
+  const resolveUnsubscribeTokenFromPath = (p: string): string | null => {
+    const m = /^\/unsubscribe\/([^/]+)$/.exec(p.trim());
+    return m ? decodeURIComponent(m[1]) : null;
+  };
+  const [unsubscribeToken, setUnsubscribeToken] = useState<string | null>(() => {
+    const p = typeof window !== 'undefined' ? window.location.pathname : '';
+    return resolveUnsubscribeTokenFromPath(p);
+  });
   const [pendingReconsentPolicies, setPendingReconsentPolicies] = useState<
     Array<{ slug: LegalDocumentSlug; policy_type: string; title: string; required_version: string; change_summary: string }>
   >([]);
@@ -157,6 +169,7 @@ export default function App() {
   useEffect(() => {
     const syncPath = () => {
       setPublicLegalSlug(resolvePublicLegalSlugFromPath(window.location.pathname));
+      setUnsubscribeToken(resolveUnsubscribeTokenFromPath(window.location.pathname));
     };
     window.addEventListener('popstate', syncPath);
     return () => window.removeEventListener('popstate', syncPath);
@@ -218,6 +231,7 @@ export default function App() {
   }, [isLoggedOut]);
 
   const handleAutoLogout = () => {
+    void supabase?.auth.signOut().catch(() => {});
     api.clearSession();
     setIsLoggedOut(true);
     setActivePharmacy(null);
@@ -236,6 +250,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    void supabase?.auth.signOut().catch(() => {});
     api.clearSession();
     setIsLoggedOut(true);
     setActivePharmacy(null);
@@ -308,25 +323,35 @@ export default function App() {
 
     // Non-blocking parallel background hydration
     void Promise.all([
-      api.getPharmacies().then((phList) => {
+      api.getPharmacies().then(async (phList) => {
         setPharmacies(phList);
-        if (user.role !== 'superadmin') {
-          const match = phList.find((p) => p.id === user.pharmacy_id) || phList[0] || null;
+        if (user.role !== 'superadmin' && user.role !== 'patient' && user.role !== 'courier') {
+          try {
+            const currentFac = await getCurrentFacility(user.pharmacy_id);
+            setActivePharmacy(currentFac);
+            if (currentFac.id && currentFac.id !== user.pharmacy_id) {
+              setCurrentUser((prev) => ({ ...prev, pharmacy_id: currentFac.id }));
+            }
+            return;
+          } catch {
+            // Fallback to explicit id match only
+          }
+          const match = phList.find((p) => p.id === user.pharmacy_id) || null;
           setActivePharmacy(match);
         } else {
           setActivePharmacy(phList[0] || null);
         }
       }).catch((err) => {
-        console.error('[AfyaConnect] Error fetching pharmacies on login:', err);
-        setActivePharmacy(null);
-        setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+        console.error('[AfyaConnect Diagnostic] Error fetching facilities (public.facilities / /api/pharmacies) on login:', err);
+        setPharmacies([]);
+        setActivePharmacy((prev) => prev);
       }),
       shouldFetchPatients
         ? api.getPatients().then((ptList) => {
             setPatients(ptList);
           }).catch((err) => {
-            console.error('[AfyaConnect] Error fetching patients on login:', err);
-            setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+            console.error('[AfyaConnect Diagnostic] Error fetching patients (/api/patients) on login; defaulting to empty state:', err);
+            setPatients([]);
           })
         : Promise.resolve(),
     ]).finally(() => {
@@ -382,28 +407,45 @@ export default function App() {
       }
 
       if (!isLoggedOut) {
-        const phList = await api.getPharmacies();
+        const phList = await api.getPharmacies().catch((err) => {
+          console.error('[AfyaConnect Diagnostic] Error fetching facilities (public.facilities / /api/pharmacies) on loadInitialData:', err);
+          return [] as PharmacyTenant[];
+        });
         setPharmacies(phList);
-        if (phList.length > 0) {
-          setActivePharmacy(phList[0]);
+        const s = getSession();
+        if (s.id && s.role !== 'superadmin' && s.role !== 'patient' && s.role !== 'courier' && (s.role as string) !== 'guest') {
+          try {
+            const currentFac = await getCurrentFacility(s.pharmacy_id);
+            setActivePharmacy(currentFac);
+            if (currentFac.id && currentFac.id !== s.pharmacy_id) {
+              setCurrentUser((prev) => ({ ...prev, pharmacy_id: currentFac.id }));
+            }
+          } catch {
+            const match = phList.find((p) => p.id === s.pharmacy_id) || null;
+            setActivePharmacy(match);
+          }
+        } else if (phList.length > 0) {
+          const match = phList.find((p) => p.id === s.pharmacy_id) || phList[0];
+          setActivePharmacy(match);
         } else {
           setActivePharmacy(null);
         }
 
-        const s = getSession();
         if (
           s.role !== 'superadmin' &&
           s.role !== 'patient' &&
           s.role !== 'klinik_internal_staff' &&
           s.role !== 'klinik_group_ceo'
         ) {
-          const ptList = await api.getPatients();
+          const ptList = await api.getPatients().catch((err) => {
+            console.error('[AfyaConnect Diagnostic] Error fetching patients (/api/patients) on loadInitialData; defaulting to empty state:', err);
+            return [] as PatientRecord[];
+          });
           setPatients(ptList);
         }
       }
     } catch (e: any) {
-      console.error('[AfyaConnect] Error loading initial pharmacy records:', e);
-      setDbError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      console.error('[AfyaConnect Diagnostic] Unexpected error in loadInitialData:', e);
     } finally {
       setLoading(false);
     }
@@ -509,6 +551,20 @@ export default function App() {
       console.error('Refresh error:', e);
     }
   };
+
+  if (unsubscribeToken) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 p-6"><SkeletonPage /></div>}>
+        <UnsubscribePage
+          token={unsubscribeToken}
+          onReturnHome={() => {
+            window.history.pushState({}, '', '/');
+            setUnsubscribeToken(null);
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   if (publicLegalSlug) {
     return (

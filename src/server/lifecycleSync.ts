@@ -97,10 +97,10 @@ function mapOrderStatusToTicketStatus(order: CustomerOrder): PrescriptionTicketS
   if (s === 'ready_for_collection' || s === 'ready_for_pickup') return 'READY FOR COLLECTION';
   if (s === 'processing') {
     // Keep newly paid OTC orders in PAID unless packing explicitly happened
-    return order.payment_status === 'paid' ? 'PAID' : 'PROCESSING';
+    return order.payment_status === 'paid' || order.payment_status === 'verified' ? 'PAID' : 'PROCESSING';
   }
-  if (s === 'paid' || order.payment_status === 'paid') return 'PAID';
-  if (s === 'awaiting_payment') return 'PAYMENT PENDING';
+  if (s === 'paid' || order.payment_status === 'paid' || order.payment_status === 'verified') return 'PAID';
+  if (s === 'awaiting_payment' || s === 'awaiting_verification') return 'PAYMENT PENDING';
   return 'NEW – AWAITING PHARMACY RESPONSE';
 }
 
@@ -246,7 +246,10 @@ export function syncLinkedRecords(params: SyncLinkedRecordsParams): {
       order.updated_at = now;
     }
   } else if (source === 'order' && order) {
-    const isPaidOrder = order.payment_status === 'paid' || ['paid', 'processing', 'ready_for_collection', 'ready_for_pickup', 'out_for_delivery', 'dispatched', 'delivered', 'completed'].includes(order.status);
+    const isPaidOrder =
+      order.payment_status === 'paid' ||
+      order.payment_status === 'verified' ||
+      ['paid', 'processing', 'ready_for_collection', 'ready_for_pickup', 'out_for_delivery', 'dispatched', 'delivered', 'completed'].includes(order.status);
     if (isPaidOrder && !order.paid_at) {
       order.paid_at = now;
     }
@@ -341,7 +344,9 @@ export function validateTicketCompletionPrerequisites(params: {
 
   const isPaid =
     ticket.payment_status === 'paid' ||
+    (ticket as any).payment_status === 'verified' ||
     order?.payment_status === 'paid' ||
+    order?.payment_status === 'verified' ||
     ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'].includes(ticket.status) ||
     (ticket.audit_trail || []).some((a) => a.new_status === 'PAID');
 

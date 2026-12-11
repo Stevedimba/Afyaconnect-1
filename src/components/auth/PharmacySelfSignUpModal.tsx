@@ -1216,19 +1216,33 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           : { facility_type: 'pharmacy' as FacilityTypeCode }),
       };
 
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const payloadWithDefense = { ...payload, bot_defense };
+      // Server-side registration provisions Supabase Auth via Admin API with app_metadata (`role`, `pharmacy_id`)
+      // at creation time, persists public.facilities, links public.profiles, and records KYC/payment.
+      const bot_defense = await botDefense.consumeAndRefreshPayload().catch(() => ({
+        hp_website: botDefense.hpWebsite,
+        hp_fax: botDefense.hpFax,
+      }));
+      const payloadWithContext = {
+        ...payload,
+        bot_defense,
+      };
 
       const result =
         facilityType === 'professional_centre'
-          ? await api.registerFacility(payloadWithDefense)
-          : await api.selfSignupPharmacy(payloadWithDefense);
+          ? await api.registerFacility(payloadWithContext)
+          : await api.selfSignupPharmacy(payloadWithContext);
       setActivatedResult(result);
       setStep(7); // Move to celebration success screen
     } catch (err: any) {
       botDefense.handleAuthError(err);
-      console.error('[Self Sign-Up Error]', err);
-      setErrorMsg(err.message || 'Registration failed. Please check inputs and try again.');
+      console.error('[Self Sign-Up Error]', {
+        message: err?.message,
+        url: err?.url,
+        status: err?.status,
+        payload: err?.payload,
+        responseBody: err?.responseBody,
+      });
+      setErrorMsg(err?.message || 'Registration failed. Please check inputs and try again.');
     } finally {
       setIsSubmitting(false);
     }

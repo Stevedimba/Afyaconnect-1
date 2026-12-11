@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Pill,
   X,
@@ -65,8 +65,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
   const [strength, setStrength] = useState('');
   const [category, setCategory] = useState<InventoryCategory>('Cardiovascular');
 
-  const [currentStock, setCurrentStock] = useState<number>(50);
-  const [reorderLevel, setReorderLevel] = useState<number>(15);
+  const [currentStock, setCurrentStock] = useState<string>('50');
+  const [reorderLevel, setReorderLevel] = useState<string>('10');
   const [unitPriceKes, setUnitPriceKes] = useState<number>(45);
   const [purchaseCostKes, setPurchaseCostKes] = useState<string>('');
   const [supplierName, setSupplierName] = useState<string>('');
@@ -84,11 +84,50 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitLockRef = useRef(false);
+
+  const generateFreshBatchNumber = () =>
+    `BATCH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+
+  const getDefaultExpiryDate = () => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 2);
+    return d.toISOString().split('T')[0];
+  };
+
+  const resetForm = () => {
+    setActiveStep(1);
+    setItemType('medication');
+    setBrandName('');
+    setGenericName('');
+    setDosageForm('Tablet');
+    setStrength('');
+    setCategory('Cardiovascular');
+    setCurrentStock('50');
+    setReorderLevel('10');
+    setUnitPriceKes(45);
+    setPurchaseCostKes('');
+    setSupplierName('');
+    setIsOpeningBalance(false);
+    setIsEssentialMedicine(false);
+    setBatchNumber(generateFreshBatchNumber());
+    setExpiryDate(getDefaultExpiryDate());
+    setStorageCondition('Store below 25°C in dry place');
+    setIsPrescriptionRequired(true);
+    setError(null);
+  };
 
   if (!isOpen) return null;
 
+  const handleCloseModal = () => {
+    if (submitLockRef.current || isSubmitting) return;
+    resetForm();
+    onClose();
+  };
+
   const handleNextOrSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || isSubmitting) return;
     setError(null);
 
     if (activeStep === 1) {
@@ -105,7 +144,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
     }
 
     if (activeStep === 2) {
-      if (currentStock < 0) {
+      const parsedStockNum = Number(currentStock === '' ? 0 : currentStock);
+      if (Number.isNaN(parsedStockNum) || parsedStockNum < 0) {
         setError('Stock quantity cannot be negative.');
         return;
       }
@@ -127,6 +167,11 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
       return;
     }
 
+    const finalStock = Math.max(0, Math.floor(Number(currentStock === '' ? 0 : currentStock) || 0));
+    const parsedThreshold = Math.floor(Number(reorderLevel));
+    const finalThreshold = Number.isFinite(parsedThreshold) && parsedThreshold > 0 ? parsedThreshold : 10;
+
+    submitLockRef.current = true;
     setIsSubmitting(true);
     try {
       const payload: Partial<InventoryItem> = {
@@ -136,8 +181,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         dosage_form: dosageForm,
         strength: strength.trim() || 'Standard Dose',
         category,
-        current_stock: Number(currentStock),
-        reorder_level: Number(reorderLevel),
+        current_stock: finalStock,
+        reorder_level: finalThreshold,
         unit_price_kes: Number(unitPriceKes),
         purchase_cost_kes: purchaseCostKes.trim() !== '' ? Number(purchaseCostKes) : undefined,
         supplier_name: supplierName.trim() || undefined,
@@ -152,11 +197,13 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
       };
 
       const newItem = await api.addInventoryItem(payload);
-      onSuccess(newItem);
+      await Promise.resolve(onSuccess(newItem));
+      resetForm();
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to add medicine to inventory');
     } finally {
+      submitLockRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -176,8 +223,10 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 cursor-pointer"
+            type="button"
+            disabled={isSubmitting}
+            onClick={handleCloseModal}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
@@ -358,11 +407,28 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     type="number"
                     min="0"
                     value={currentStock}
-                    onChange={(e) => setCurrentStock(Math.max(0, parseInt(e.target.value) || 0))}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setCurrentStock('');
+                      } else {
+                        const parsed = parseInt(raw, 10);
+                        setCurrentStock(Number.isNaN(parsed) ? '' : String(Math.max(0, parsed)));
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
                     required
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Number of units currently in stock.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Status preview:{' '}
+                    {(() => {
+                      const s = Number(currentStock === '' ? 0 : currentStock) || 0;
+                      const t = Number(reorderLevel) > 0 ? Number(reorderLevel) : 10;
+                      if (s <= 0) return <strong className="text-rose-700">out_of_stock</strong>;
+                      if (s <= t) return <strong className="text-amber-700">low_stock</strong>;
+                      return <strong className="text-emerald-700">in_stock</strong>;
+                    })()}
+                  </p>
                 </div>
 
                 <div>
@@ -373,11 +439,19 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     type="number"
                     min="1"
                     value={reorderLevel}
-                    onChange={(e) => setReorderLevel(Math.max(1, parseInt(e.target.value) || 1))}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setReorderLevel('');
+                      } else {
+                        const parsed = parseInt(raw, 10);
+                        setReorderLevel(Number.isNaN(parsed) ? '' : String(Math.max(1, parsed)));
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
                     required
                   />
-                  <p className="text-[10px] text-slate-400 mt-1">Notify dashboard when stock drops to this level.</p>
+                  <p className="text-[10px] text-slate-400 mt-1">Defaults to 10 units if left blank.</p>
                 </div>
               </div>
 
@@ -533,8 +607,9 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
             {activeStep > 1 ? (
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setActiveStep((prev) => (prev - 1) as any)}
-                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer"
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer disabled:opacity-50"
               >
                 Back
               </button>
@@ -545,8 +620,9 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onClose}
-                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer"
+                disabled={isSubmitting}
+                onClick={handleCloseModal}
+                className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>

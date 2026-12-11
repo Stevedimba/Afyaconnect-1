@@ -16,10 +16,12 @@ import {
   Package,
   X,
   Briefcase,
+  Clock,
 } from 'lucide-react';
 import {
   PharmacyTenant,
   InventoryItem,
+  CustomerOrder,
   CustomerProfile,
   UserSession,
   CorporateEligibilityCheckResult,
@@ -50,10 +52,25 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   onSelectPharmacy,
   onNavigate,
 }) => {
+  const [remotePharmacies, setRemotePharmacies] = useState<PharmacyTenant[]>([]);
+
   const pharmacyFacilities = React.useMemo(() => {
-    const onlyPharms = allPharmacies.filter((p) => (p.facility_type || 'pharmacy') === 'pharmacy');
-    return onlyPharms.length > 0 ? onlyPharms : allPharmacies;
-  }, [allPharmacies]);
+    const byId = new Map<string, PharmacyTenant>();
+    for (const p of [...remotePharmacies, ...allPharmacies]) {
+      const st = String(p.status || '').trim().toLowerCase();
+      const appSt = String(p.approval_status || '').trim().toLowerCase();
+      if (
+        p.id &&
+        (p.facility_type || 'pharmacy') !== 'professional_centre' &&
+        st === 'active' &&
+        (!appSt || appSt === 'approved') &&
+        !byId.has(p.id)
+      ) {
+        byId.set(p.id, p);
+      }
+    }
+    return Array.from(byId.values());
+  }, [remotePharmacies, allPharmacies]);
 
   const [activePharmacy, setActivePharmacy] = useState<PharmacyTenant | null>(
     selectedPharmacy && (selectedPharmacy.facility_type || 'pharmacy') === 'pharmacy'
@@ -68,10 +85,22 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   const [deliveryAddress, setDeliveryAddress] = useState(
     customer?.physical_address || `${customer?.town || 'Westlands'}, ${customer?.county || 'Nairobi'}`
   );
-  const [mpesaPhone, setMpesaPhone] = useState(customer?.phone || '+254 7');
+  const [mpesaPhone, setMpesaPhone] = useState(customer?.phone || currentUser.phone || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isVerifyingManualCode, setIsVerifyingManualCode] = useState(false);
+  const [manualCodeError, setManualCodeError] = useState<string | null>(null);
+  const [pendingManualOrderId, setPendingManualOrderId] = useState<string | null>(null);
+  const [orderAwaitingVerification, setOrderAwaitingVerification] = useState<any>(null);
+  const [stkSucceeded, setStkSucceeded] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState<any>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const resolved = customer?.phone || currentUser.phone || '';
+    if (resolved) {
+      setMpesaPhone((prev) => prev || resolved);
+    }
+  }, [customer?.phone, currentUser.phone]);
 
   // Corporate billing state
   const [billingMode, setBillingMode] = useState<'personal' | 'corporate'>('personal');
@@ -82,27 +111,63 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   const [copayRef, setCopayRef] = useState('');
 
   useEffect(() => {
-    if (selectedPharmacy) {
-      setActivePharmacy(selectedPharmacy);
-    }
-  }, [selectedPharmacy]);
+    let mounted = true;
+    api
+      .getCustomerPharmacies()
+      .then((list) => {
+        if (mounted && Array.isArray(list)) setRemotePharmacies(list);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const selectedPharmacyId =
+    selectedPharmacy && (selectedPharmacy.facility_type || 'pharmacy') !== 'professional_centre'
+      ? selectedPharmacy.id
+      : '';
 
   useEffect(() => {
-    if (activePharmacy) {
-      loadInventory(activePharmacy.id);
+    if (selectedPharmacy && (selectedPharmacy.facility_type || 'pharmacy') !== 'professional_centre') {
+      setActivePharmacy((prev) => (prev?.id === selectedPharmacy.id ? prev : selectedPharmacy));
+    } else if (pharmacyFacilities.length > 0) {
+      setActivePharmacy((prev) =>
+        prev && pharmacyFacilities.some((p) => p.id === prev.id) ? prev : pharmacyFacilities[0]
+      );
     }
-  }, [activePharmacy]);
+  }, [selectedPharmacyId, selectedPharmacy, pharmacyFacilities]);
+
+  const activePharmacyId = activePharmacy?.id || '';
+
+  useEffect(() => {
+    if (activePharmacyId) {
+      loadInventory(activePharmacyId);
+    }
+  }, [activePharmacyId]);
+
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
 
   const loadInventory = async (pharmacyId: string) => {
+    setInventoryLoading(true);
+    setInventoryError(null);
     try {
       const items = await api.getCustomerPharmacyInventory(pharmacyId);
       setInventory(items);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load pharmacy inventory:', err);
+      setInventoryError(err?.message || 'Failed to load pharmacy inventory.');
+      setInventory([]);
+    } finally {
+      setInventoryLoading(false);
     }
   };
 
   const addToCart = (item: InventoryItem) => {
+    setPendingManualOrderId(null);
+    setManualCodeError(null);
+    setStkSucceeded(false);
     setCart((prev) => {
       const existing = prev.find((c) => c.inventory.id === item.id);
       if (existing) {
@@ -115,6 +180,8 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   };
 
   const updateQuantity = (itemId: string, delta: number) => {
+    setPendingManualOrderId(null);
+    setManualCodeError(null);
     setCart((prev) =>
       prev
         .map((c) => {
@@ -129,6 +196,8 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
   };
 
   const removeFromCart = (itemId: string) => {
+    setPendingManualOrderId(null);
+    setManualCodeError(null);
     setCart((prev) => prev.filter((c) => c.inventory.id !== itemId));
   };
 
@@ -259,6 +328,10 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
             }
           : { payment_method: paymentMethod === 'bank' ? 'bank' : 'mpesa' }
       );
+      setStkSucceeded(true);
+      setOrderAwaitingVerification(null);
+      setPendingManualOrderId(null);
+      setManualCodeError(null);
       setOrderSuccess({
         ...paymentRes.order,
         mpesa_receipt:
@@ -273,6 +346,111 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
       setErrorMessage(err.message || 'Failed to complete order checkout');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleManualMpesaSubmit = async (code: string, phone: string) => {
+    if (!activePharmacy) return;
+    if (isVerifyingManualCode || isSubmitting) return;
+    if (cart.length === 0) {
+      setManualCodeError('Your cart is empty');
+      return;
+    }
+    if (deliveryType === 'delivery' && !deliveryAddress.trim()) {
+      setManualCodeError('Please provide a delivery address in Kenya');
+      return;
+    }
+
+    const normalizedCode = String(code || '').replace(/\s+/g, '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(normalizedCode)) {
+      setManualCodeError('Enter the 10-character code from your M-Pesa SMS.');
+      return;
+    }
+    const resolvedPhone = String(phone || currentUser.phone || mpesaPhone || '').trim();
+
+    setIsVerifyingManualCode(true);
+    setManualCodeError(null);
+    setErrorMessage(null);
+    try {
+      let targetOrderId = pendingManualOrderId;
+      let verifiedOrder: (CustomerOrder & { verificationMessage?: string }) | null = null;
+
+      if (!targetOrderId) {
+        const createdOrder = await api.createCustomerOrder({
+          customer_id: currentUser.id,
+          customer_name: currentUser.name,
+          customer_phone: resolvedPhone || currentUser.phone,
+          customer_email: currentUser.email,
+          pharmacy_id: activePharmacy.id,
+          order_type: 'otc',
+          idempotency_key: `otc-manual-${currentUser.id}-${activePharmacy.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          items: cart.map((c) => {
+            const price = c.inventory.price ?? c.inventory.unit_price_kes ?? 0;
+            return {
+              item_id: c.inventory.id,
+              medicine_name: c.inventory.name || c.inventory.brand_name || 'Medicine',
+              quantity: c.quantity,
+              unit_price: price,
+              total_price: price * c.quantity,
+              requires_prescription: c.inventory.requires_prescription ?? c.inventory.is_prescription_required ?? false,
+            };
+          }),
+          delivery_type: deliveryType,
+          delivery_address: deliveryType === 'delivery' ? deliveryAddress : undefined,
+          contact_phone: resolvedPhone,
+          mpesa_code: normalizedCode,
+          mpesa_phone: resolvedPhone,
+          payment_method: 'manual_mpesa',
+          payment_status: 'pending_verification',
+          product_fees_kes: productFees,
+          subtotal_kes: productFees,
+          delivery_fee: deliveryFee,
+          delivery_fee_kes: deliveryFee,
+          service_fee_kes: serviceFee,
+          total_amount: totalAmount,
+          total_kes: totalAmount,
+          notes: `Manual Lipa na M-Pesa (Paybill 756756 / Acc 500467) from ${resolvedPhone}`,
+        });
+        targetOrderId = createdOrder.id;
+
+        if (
+          createdOrder.payment_status === 'pending_verification' &&
+          createdOrder.mpesa_code === normalizedCode
+        ) {
+          verifiedOrder = {
+            ...createdOrder,
+            verificationMessage:
+              (createdOrder as any).__verificationMessage ||
+              "Code received. We'll verify it and confirm your order shortly.",
+          };
+        } else {
+          setPendingManualOrderId(createdOrder.id);
+        }
+      }
+
+      if (!verifiedOrder && targetOrderId) {
+        const verifyRes = await api.submitManualMpesaPayment(targetOrderId, {
+          mpesa_code: normalizedCode,
+          mpesa_phone: resolvedPhone,
+        });
+        verifiedOrder = {
+          ...verifyRes.order,
+          verificationMessage: verifyRes.message || "Code received. We'll verify it and confirm your order shortly.",
+        };
+      }
+
+      if (verifiedOrder) {
+        setOrderSuccess(null);
+        setOrderAwaitingVerification(verifiedOrder);
+        setPendingManualOrderId(null);
+        setCart([]);
+        setCorpEligibility(null);
+        setCopayRef('');
+      }
+    } catch (err: any) {
+      setManualCodeError(err.message || 'Failed to submit M-Pesa transaction code.');
+    } finally {
+      setIsVerifyingManualCode(false);
     }
   };
 
@@ -291,12 +469,38 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
     'First Aid',
   ];
 
-  const filteredItems = inventory.filter((item) => {
+  // Group by medicine name + batch_number so each product appears only once,
+  // keeping only items with current_stock > 0 and status IN ('in_stock', 'low_stock')
+  const groupedInventory = React.useMemo(() => {
+    const byNameAndBatch = new Map<string, InventoryItem>();
+    for (const item of inventory) {
+      const stock = Number(item.current_stock ?? 0);
+      const st = String(item.status || 'in_stock').trim().toLowerCase();
+      if (stock <= 0 || (st !== 'in_stock' && st !== 'low_stock')) continue;
+      const medName = String(item.name || item.brand_name || '').trim().toLowerCase();
+      const batch = String(item.batch_number || '').trim().toLowerCase();
+      const key = `${medName}::${batch}`;
+      if (!byNameAndBatch.has(key)) {
+        byNameAndBatch.set(key, item);
+      }
+    }
+    return Array.from(byNameAndBatch.values());
+  }, [inventory]);
+
+  const filteredItems = groupedInventory.filter((item) => {
     const itemName = item.name || item.brand_name || '';
+    const itemGeneric = item.generic_name || '';
+    const itemBatch = item.batch_number || '';
+    const itemStrength = item.strength || '';
     const itemCat = item.category || '';
+    const qLower = searchQuery.trim().toLowerCase();
     const matchesSearch =
-      itemName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      itemCat.toLowerCase().includes(searchQuery.toLowerCase());
+      !qLower ||
+      itemName.toLowerCase().includes(qLower) ||
+      itemGeneric.toLowerCase().includes(qLower) ||
+      itemBatch.toLowerCase().includes(qLower) ||
+      itemStrength.toLowerCase().includes(qLower) ||
+      itemCat.toLowerCase().includes(qLower);
     const matchesCategory =
       selectedCategory === 'All' ||
       itemCat.toLowerCase().includes(selectedCategory.toLowerCase());
@@ -347,6 +551,54 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
         facilityId={activePharmacy?.id}
         facilityName={activePharmacy?.name}
       />
+
+      {orderAwaitingVerification && (
+        <div className="p-6 bg-amber-50 border border-amber-200 rounded-2xl space-y-4 animate-in fade-in">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-amber-950 font-bold text-sm">
+              <Clock className="w-5 h-5 text-amber-600" />
+              <span>Order #{orderAwaitingVerification.order_number || orderAwaitingVerification.id} — Awaiting Verification</span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+              Awaiting Verification
+            </span>
+          </div>
+          <p className="text-xs text-amber-900">
+            {orderAwaitingVerification.verificationMessage || "Code received. We'll verify it and confirm your order shortly."}
+          </p>
+          <div className="p-3 bg-white rounded-xl border border-amber-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div>
+              <span className="text-[10px] text-slate-500 block">M-Pesa Code</span>
+              <span className="font-mono font-bold text-slate-900">{orderAwaitingVerification.mpesa_code}</span>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-500 block">Phone Used</span>
+              <span className="font-mono font-semibold text-slate-800">{orderAwaitingVerification.mpesa_phone}</span>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-500 block">Order Total</span>
+              <span className="font-bold text-slate-900">
+                KES {(orderAwaitingVerification.total_amount ?? orderAwaitingVerification.total_kes ?? 0).toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex gap-3 pt-1">
+            <button
+              onClick={() => onNavigate('orders', { orderId: orderAwaitingVerification.id })}
+              className="py-2 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Track Order Status
+            </button>
+            <button
+              onClick={() => setOrderAwaitingVerification(null)}
+              className="py-2 px-4 bg-white border border-amber-300 text-amber-900 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              Continue Shopping
+            </button>
+          </div>
+        </div>
+      )}
 
       {orderSuccess && (
         <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-4 animate-in fade-in">
@@ -420,68 +672,107 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
           </div>
 
           {/* Product Items Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-            {filteredItems.map((item) => {
-              const inCart = cart.find((c) => c.inventory.id === item.id);
+          {inventoryError ? (
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-6 text-center text-xs text-rose-800">
+              {inventoryError}
+            </div>
+          ) : inventoryLoading ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+              Loading live stock for {activePharmacy?.name || 'selected pharmacy'}...
+            </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+              No in-stock medicines found{searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''} for{' '}
+              <strong>{activePharmacy?.name || 'this pharmacy'}</strong>.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+              {filteredItems.map((item) => {
+                const inCart = cart.find((c) => c.inventory.id === item.id);
+                const availableUnits = Number(item.current_stock ?? 0);
+                const isLowStock = item.status === 'low_stock';
 
-              return (
-                <div
-                  key={item.id}
-                  className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between hover:border-slate-300 transition-all"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-1 mb-2">
-                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {item.category}
-                      </span>
-                      {item.requires_prescription && (
-                        <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                          Rx Required
+                return (
+                  <div
+                    key={item.id}
+                    className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between hover:border-slate-300 transition-all"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-1 mb-2 flex-wrap">
+                        <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                          {item.category}
                         </span>
+                        <div className="flex items-center gap-1">
+                          {isLowStock && (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                              Low Stock
+                            </span>
+                          )}
+                          {item.requires_prescription && (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                              Rx Required
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <h4 className="font-bold text-slate-900 text-xs line-clamp-1">
+                        {item.name || item.brand_name}
+                      </h4>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {[item.generic_name, item.strength || item.form || item.dosage_form]
+                          .filter(Boolean)
+                          .join(' • ') || 'Standard'}
+                      </p>
+                      {item.batch_number && (
+                        <p className="text-[10px] text-slate-400 mt-0.5 font-mono">
+                          Batch: {item.batch_number}
+                        </p>
+                      )}
+
+                      <div className="mt-2 text-xs font-extrabold text-slate-900">
+                        KES {(item.price ?? item.unit_price_kes ?? 0).toLocaleString()}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between">
+                      <span
+                        className={`text-[11px] font-medium ${
+                          isLowStock ? 'text-amber-700' : 'text-emerald-600'
+                        }`}
+                      >
+                        {availableUnits > 0 ? `${availableUnits} in stock` : 'In Stock'}
+                      </span>
+                      {inCart ? (
+                        <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1">
+                          <button
+                            onClick={() => updateQuantity(item.id, -1)}
+                            className="w-5 h-5 rounded bg-white text-slate-700 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="text-xs font-bold px-1.5">{inCart.quantity}</span>
+                          <button
+                            onClick={() => updateQuantity(item.id, 1)}
+                            className="w-5 h-5 rounded bg-white text-slate-700 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => addToCart(item)}
+                          className="py-1 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs"
+                        >
+                          Add to Cart
+                        </button>
                       )}
                     </div>
-
-                    <h4 className="font-bold text-slate-900 text-xs line-clamp-1">
-                      {item.name || item.brand_name}
-                    </h4>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{item.strength || item.form || item.dosage_form || 'Standard'}</p>
-
-                    <div className="mt-2 text-xs font-extrabold text-slate-900">
-                      KES {(item.price ?? item.unit_price_kes ?? 0).toLocaleString()}
-                    </div>
                   </div>
-
-                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-[11px] text-emerald-600 font-medium">In Stock</span>
-                    {inCart ? (
-                      <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1">
-                        <button
-                          onClick={() => updateQuantity(item.id, -1)}
-                          className="w-5 h-5 rounded bg-white text-slate-700 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="text-xs font-bold px-1.5">{inCart.quantity}</span>
-                        <button
-                          onClick={() => updateQuantity(item.id, 1)}
-                          className="w-5 h-5 rounded bg-white text-slate-700 flex items-center justify-center hover:bg-slate-200 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => addToCart(item)}
-                        className="py-1 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs"
-                      >
-                        Add to Cart
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Shopping Cart & Checkout Drawer (4 cols) */}
@@ -684,7 +975,11 @@ export const CustomerOtcOrderingView: React.FC<CustomerOtcOrderingViewProps> = (
                         handleCheckoutWithPayment(phone, 'mpesa');
                       }}
                       onConfirmBankReference={(refCode) => handleCheckoutWithPayment(refCode, 'bank')}
+                      onSubmitManualMpesaCode={handleManualMpesaSubmit}
                       isLoading={isSubmitting}
+                      isVerifyingManualCode={isVerifyingManualCode}
+                      manualCodeError={manualCodeError}
+                      stkSucceeded={stkSucceeded || Boolean(orderSuccess)}
                       compact={true}
                       title="Klinik Payment Details"
                       subtitle="Lipa na M-Pesa (756756) or DTB Bank Transfer"

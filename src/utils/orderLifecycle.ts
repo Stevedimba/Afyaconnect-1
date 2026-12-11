@@ -11,6 +11,9 @@ export type CustomerLifecycleLabel =
   | 'Action Required'
   | 'Quotation Received'
   | 'Awaiting Payment'
+  | 'Awaiting Verification'
+  | 'Amount Mismatch'
+  | 'Payment Rejected'
   | 'Paid'
   | 'Processing'
   | 'Ready for Collection'
@@ -119,8 +122,17 @@ export function mapOrderStatusToCustomerLabel(
   if (s === 'processing') {
     return { label: 'Processing', tone: 'blue' };
   }
-  if (s === 'paid' || ps === 'paid') {
+  if (s === 'paid' || ps === 'paid' || ps === 'verified') {
     return { label: 'Paid', tone: 'emerald' };
+  }
+  if (ps === 'amount_mismatch') {
+    return { label: 'Amount Mismatch', tone: 'rose' };
+  }
+  if (ps === 'rejected') {
+    return { label: 'Payment Rejected', tone: 'rose' };
+  }
+  if (s === 'awaiting_verification' || ps === 'pending_verification') {
+    return { label: 'Awaiting Verification', tone: 'amber' };
   }
   if (s === 'awaiting_payment' || s === 'pending') {
     return { label: 'Awaiting Payment', tone: 'amber' };
@@ -213,8 +225,11 @@ export function deriveAuthoritativeLifecycleState(params: {
   const isPaid =
     isCompleted ||
     ticket?.payment_status === 'paid' ||
+    (ticket as any)?.payment_status === 'verified' ||
     order?.payment_status === 'paid' ||
+    order?.payment_status === 'verified' ||
     prescriptionUpload?.payment_status === 'paid' ||
+    (prescriptionUpload as any)?.payment_status === 'verified' ||
     ['PAID', 'PROCESSING', 'READY FOR COLLECTION', 'OUT FOR DELIVERY', 'COMPLETED'].includes(tStatus) ||
     ['paid', 'processing', 'ready_for_pickup', 'ready_for_collection', 'out_for_delivery', 'dispatched', 'delivered', 'completed'].includes(oStatus) ||
     ['paid', 'approved', 'processing', 'ready_for_collection', 'out_for_delivery', 'dispensed', 'delivered', 'completed'].includes(rxStatus);
@@ -348,7 +363,13 @@ export function deriveAuthoritativeLifecycleState(params: {
       isCompleted: false,
       isTerminal: false,
       paymentStatus: 'unpaid',
-      fulfilmentStatus: mapped.label === 'Awaiting Payment' ? 'awaiting_payment' : 'pending',
+      fulfilmentStatus:
+        mapped.label === 'Awaiting Payment' ||
+        mapped.label === 'Awaiting Verification' ||
+        mapped.label === 'Amount Mismatch' ||
+        mapped.label === 'Payment Rejected'
+          ? 'awaiting_payment'
+          : 'pending',
     };
   }
 

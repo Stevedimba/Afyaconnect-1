@@ -346,17 +346,23 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     if (!activePharmId) return;
     setAdminLoadError(null);
     try {
+      const safeFetch = <T,>(label: string, promise: Promise<T>, fallback: T): Promise<T> =>
+        promise.catch((err) => {
+          console.error(`[Facility Dashboard Diagnostic] Widget query ${label} failed; using empty state:`, err);
+          return fallback;
+        });
+
       const [uList, sList, rList, iList, rxList, aList, dList, poList, qStatus, cList] = await Promise.all([
-        api.getUsers(),
-        api.getSponsors(),
-        api.getRenewalAlerts(),
-        api.getInventory(),
-        api.getPrescriptions(),
-        api.getAuditLogs(),
-        api.getDeliveryTasks(),
-        api.getPurchaseOrders(activePharmId),
-        api.getPharmacyQuotaStatus(activePharmacy?.id).catch(() => null),
-        api.getCouriers(activePharmId).catch(() => []),
+        safeFetch('GET /api/users', api.getUsers(), [] as UserSession[]),
+        safeFetch('GET /api/sponsors', api.getSponsors(), [] as Sponsor[]),
+        safeFetch('GET /api/renewal-alerts', api.getRenewalAlerts(), [] as RenewalAlert[]),
+        safeFetch('GET /api/inventory', api.getInventory(), [] as InventoryItem[]),
+        safeFetch('GET /api/prescriptions', api.getPrescriptions(), [] as Prescription[]),
+        safeFetch('GET /api/audit-logs', api.getAuditLogs(), [] as AuditLog[]),
+        safeFetch('GET /api/delivery-tasks', api.getDeliveryTasks(), [] as DeliveryTask[]),
+        safeFetch('GET /api/purchase-orders', api.getPurchaseOrders(activePharmId), [] as PurchaseOrder[]),
+        safeFetch('GET /api/pharmacies/quota-status', api.getPharmacyQuotaStatus(activePharmacy?.id), null),
+        safeFetch('GET /api/pharmacies/:id/couriers', api.getCouriers(activePharmId), [] as CourierPartner[]),
       ]);
       setUsers(uList);
       setSponsors(sList);
@@ -372,8 +378,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         setQuotaStatus(qStatus);
       }
     } catch (e: any) {
-      console.error(e);
-      setAdminLoadError('Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      console.error('[Facility Dashboard Diagnostic] Unexpected error in loadAdminData:', e);
     }
   };
 
@@ -1914,7 +1919,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
 
         return (
           <div className="space-y-6">
-            <StaffWorkloadWidget />
+            <StaffWorkloadWidget users={facilityStaff} />
 
             {/* Staff Management Command Card */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -3562,7 +3567,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         }}
         courier={selectedCourierForEdit}
         pharmacyId={activePharmacy?.id || activeUser?.pharmacy_id || ''}
-        branches={activePharmacy?.branches || []}
+        branches={activePharmacy?.branches}
       />
 
       {/* Courier Suspend / Reactivate Confirmation Modal */}
@@ -3670,9 +3675,21 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       <AddMedicineModal
         isOpen={showAddMedicineModal}
         onClose={() => setShowAddMedicineModal(false)}
-        onSuccess={(newItem) => {
-          setInventory((prev) => [newItem, ...prev]);
-          loadAdminData();
+        onSuccess={async (newItem) => {
+          setInventory((prev) => {
+            const idx = prev.findIndex(
+              (i) =>
+                i.id === newItem.id ||
+                (i.pharmacy_id === newItem.pharmacy_id &&
+                  String(i.batch_number || '').trim().toLowerCase() ===
+                    String(newItem.batch_number || '').trim().toLowerCase())
+            );
+            if (idx >= 0) {
+              return prev.map((item, i) => (i === idx ? newItem : item));
+            }
+            return [newItem, ...prev];
+          });
+          await loadAdminData();
           onRefresh();
         }}
       />

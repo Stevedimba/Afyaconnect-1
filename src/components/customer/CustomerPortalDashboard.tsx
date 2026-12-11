@@ -32,6 +32,7 @@ import {
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import { supabase, hydrateSupabaseFromServerConfig } from '../../services/supabaseClient';
 import { CustomerHomeView } from './CustomerHomeView';
 import { CustomerPharmacyDiscoveryView } from './CustomerPharmacyDiscoveryView';
 import { CustomerOtcOrderingView } from './CustomerOtcOrderingView';
@@ -191,17 +192,98 @@ export const CustomerPortalDashboard: React.FC<CustomerPortalDashboardProps> = (
     api.getPublicFacilities().then((res) => setPublicFacilities(res.facilities || [])).catch(() => {});
   }, [currentUser.id]);
 
+  useEffect(() => {
+    if (allPharmacies.length === 0) return;
+    setSelectedPharmacy((prev) => {
+      if (prev) return prev;
+      return (
+        (customer?.preferred_pharmacy_id && allPharmacies.find((p) => p.id === customer.preferred_pharmacy_id)) ||
+        allPharmacies.find(
+          (p) =>
+            (p.facility_type || 'pharmacy') !== 'professional_centre' &&
+            String(p.status || '').toLowerCase() === 'active'
+        ) ||
+        allPharmacies[0] ||
+        null
+      );
+    });
+  }, [allPharmacies, customer?.preferred_pharmacy_id]);
+
   const loadCustomerProfile = async () => {
     try {
+      const sbStatus = await hydrateSupabaseFromServerConfig();
+      let directProfileRow: Record<string, any> | null = null;
+      if (sbStatus.configured && supabase) {
+        const { data: sessionData } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        let targetId = sessionData?.session?.user?.id;
+        if (!targetId) {
+          const { data: authData } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+          targetId = authData?.user?.id || currentUser.id;
+        }
+        if (targetId && /^[0-9a-f-]{36}$/i.test(targetId)) {
+          const { data: row } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', targetId)
+            .maybeSingle();
+          if (row) directProfileRow = row;
+        }
+      }
+
       const [res, notifs] = await Promise.all([
-        api.getCustomerProfile(currentUser.id).catch(() => null),
+        directProfileRow || sbStatus.configured
+          ? Promise.resolve(null)
+          : api.getCustomerProfile(currentUser.id).catch(() => null),
         api.getCustomerNotifications(currentUser.id).catch(() => []),
       ]);
 
-      if (res && res.profile) {
-        setCustomer(res.profile);
-        if (res.profile.preferred_pharmacy_id) {
-          const matched = allPharmacies.find((p) => p.id === res.profile.preferred_pharmacy_id);
+      const effectiveRow = directProfileRow || (res as any)?.supabase_profile;
+      const baseProfile = res?.profile || null;
+      if (effectiveRow) {
+        const fullName =
+          [effectiveRow.first_name, effectiveRow.last_name].filter(Boolean).join(' ').trim() ||
+          effectiveRow.full_name ||
+          baseProfile?.full_name ||
+          currentUser.name;
+        const rawDob = effectiveRow.date_of_birth || effectiveRow.dob || baseProfile?.dob || '1990-01-01';
+        const mapped: CustomerProfile = {
+          ...(baseProfile || ({} as CustomerProfile)),
+          id: String(effectiveRow.id),
+          user_id: String(effectiveRow.id),
+          name: fullName,
+          full_name: fullName,
+          phone: effectiveRow.phone ?? baseProfile?.phone ?? currentUser.phone ?? '',
+          email: effectiveRow.email ?? baseProfile?.email ?? currentUser.email ?? '',
+          dob: typeof rawDob === 'string' && rawDob.length >= 10 ? rawDob.slice(0, 10) : '1990-01-01',
+          gender: (effectiveRow.gender || baseProfile?.gender || 'male') as CustomerProfile['gender'],
+          national_id: effectiveRow.national_id ?? baseProfile?.national_id,
+          county: effectiveRow.county ?? baseProfile?.county ?? '',
+          town: effectiveRow.town ?? baseProfile?.town ?? baseProfile?.town_estate ?? '',
+          town_estate: effectiveRow.town ?? baseProfile?.town_estate ?? '',
+          emergency_contact_name: effectiveRow.emergency_contact_name ?? baseProfile?.emergency_contact_name ?? '',
+          emergency_contact_phone: effectiveRow.emergency_contact_phone ?? baseProfile?.emergency_contact_phone ?? '',
+          emergency_contact: {
+            name: effectiveRow.emergency_contact_name ?? baseProfile?.emergency_contact?.name ?? '',
+            phone: effectiveRow.emergency_contact_phone ?? baseProfile?.emergency_contact?.phone ?? '',
+            relationship: baseProfile?.emergency_contact?.relationship ?? '',
+          },
+          allergies: baseProfile?.allergies || [],
+          existing_conditions: baseProfile?.existing_conditions || [],
+          chronic_conditions: baseProfile?.chronic_conditions || [],
+          current_medications: baseProfile?.current_medications || [],
+          medical_history: baseProfile?.medical_history || '',
+          created_at: effectiveRow.created_at || baseProfile?.created_at || new Date().toISOString(),
+          updated_at: effectiveRow.updated_at || baseProfile?.updated_at || new Date().toISOString(),
+        };
+        setCustomer(mapped);
+        if (mapped.preferred_pharmacy_id) {
+          const matched = allPharmacies.find((p) => p.id === mapped.preferred_pharmacy_id);
+          if (matched) setSelectedPharmacy(matched);
+        }
+      } else if (baseProfile) {
+        setCustomer(baseProfile);
+        if (baseProfile.preferred_pharmacy_id) {
+          const matched = allPharmacies.find((p) => p.id === baseProfile.preferred_pharmacy_id);
           if (matched) setSelectedPharmacy(matched);
         }
       }

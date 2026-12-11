@@ -77,17 +77,42 @@ export class EnvironmentConfigManager {
   public getIntegrationStatus(): IntegrationConnectionHealth[] {
     const now = new Date().toISOString();
     const isProd = this.getEnvironmentMode() === 'production';
-const _metaEnv = (import.meta as any).env || {};
-const _procEnv = typeof process !== 'undefined' ? (process.env as any) : {};
-const supabaseUrl = _metaEnv.VITE_SUPABASE_URL || _metaEnv.SUPABASE_URL || _procEnv.SUPABASE_URL || '';
-const supabaseKey =
-  _metaEnv.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-  _metaEnv.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  _metaEnv.VITE_SUPABASE_ANON_KEY ||
-  _procEnv.SUPABASE_SERVICE_ROLE_KEY ||
-  _procEnv.SUPABASE_PUBLISHABLE_KEY ||
-  _procEnv.SUPABASE_ANON_KEY ||
-  '';      '';
+
+    const urlCandidates = [
+      process.env.SUPABASE_URL,
+      process.env.VITE_SUPABASE_URL,
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    ]
+      .map((v) => String(v || '').trim())
+      .filter((v) => {
+        try {
+          const parsed = new URL(v);
+          return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        } catch {
+          return false;
+        }
+      });
+    const supabaseUrl =
+      urlCandidates.find((v) => {
+        try {
+          return new URL(v).hostname.toLowerCase().includes('supabase');
+        } catch {
+          return false;
+        }
+      }) ||
+      urlCandidates[0] ||
+      '';
+    const keyCandidates = [
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+      process.env.SUPABASE_PUBLISHABLE_KEY,
+      process.env.SUPABASE_ANON_KEY,
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      process.env.VITE_SUPABASE_ANON_KEY,
+    ];
+    const supabaseKey =
+      keyCandidates
+        .map((v) => String(v || '').trim())
+        .find((v) => v.length >= 20 && !v.includes('...')) || '';
     let supabaseHost = 'Not configured — set SUPABASE_URL';
     if (supabaseUrl) {
       try {
@@ -95,8 +120,10 @@ const supabaseKey =
       } catch {
         supabaseHost = 'Invalid SUPABASE_URL';
       }
+    } else if (process.env.SUPABASE_URL) {
+      supabaseHost = 'Invalid SUPABASE_URL';
     }
-    const supabaseConfigured = Boolean(supabaseUrl && supabaseKey && !supabaseKey.includes('...'));
+    const supabaseConfigured = Boolean(supabaseUrl && supabaseKey);
 
     return [
       {

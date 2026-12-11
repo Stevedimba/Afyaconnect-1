@@ -1,6 +1,6 @@
 import express, { Request, Response } from 'express';
 import { storageManager } from './storage.ts';
-import { supabaseRepository } from './supabaseRepository.ts';
+import { supabaseRepository, computeInventoryStockStatus } from './supabaseRepository.ts';
 import {
   AuditLog,
   ComplianceNotification,
@@ -1494,7 +1494,7 @@ complianceRouter.post('/api/inventory/:id/unquarantine', (req: AuthedReq, res: R
   if (user.role !== 'superadmin' && item.pharmacy_id !== user.pharmacy_id) {
     return res.status(403).json({ error: 'Cross-tenant action forbidden.' });
   }
-  item.status = item.current_stock <= item.reorder_level ? 'low_stock' : 'in_stock';
+  item.status = computeInventoryStockStatus(item.current_stock, item.reorder_level);
   item.quarantine_reason = undefined;
   item.quarantined_at = undefined;
   item.quarantined_by = undefined;

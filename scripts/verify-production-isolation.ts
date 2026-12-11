@@ -109,11 +109,15 @@ async function runTestSuite() {
   // Test 5: Search and filter integrity on real data
   console.log('Running Test 5: Query and filter accuracy...');
   const activePharmacies = state.pharmacies.filter((p) => p.status === 'active');
+  const nonActivePharmacies = state.pharmacies.filter((p) => p.status !== 'active');
   const filteredMatches = activePharmacies.every((p) => p.status === 'active');
+  const partitionConsistent = activePharmacies.length + nonActivePharmacies.length === state.pharmacies.length;
+  const activeUsers = state.users.filter((u) => u.status === 'active');
+  const usersMatch = activeUsers.length > 0 && activeUsers.every((u) => u.status === 'active');
   assert(
-    filteredMatches && activePharmacies.length > 0,
+    filteredMatches && partitionConsistent && usersMatch,
     'Control 5: Verified Querying',
-    `Filtered ${activePharmacies.length} active facilities accurately out of ${state.pharmacies.length} total.`,
+    `Filtered ${activePharmacies.length} active facilities (out of ${state.pharmacies.length}) and ${activeUsers.length} active users accurately.`,
     'Filter operation produced inconsistent counts.'
   );
 

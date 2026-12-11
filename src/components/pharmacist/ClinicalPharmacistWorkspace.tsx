@@ -190,6 +190,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [orderOtpError, setOrderOtpError] = useState<string | null>(null);
   const [orderOtpLoading, setOrderOtpLoading] = useState(false);
   const [orderFeedback, setOrderFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [verifyingOrderPaymentId, setVerifyingOrderPaymentId] = useState<string | null>(null);
 
   // New Delivery Schedule Form
   const [newDeliveryForm, setNewDeliveryForm] = useState({
@@ -380,6 +381,25 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     } catch (err: any) {
       setOrderFeedback({ type: 'error', message: err.message || 'Failed to generate OTP.' });
       setTimeout(() => setOrderFeedback(null), 4000);
+    }
+  };
+
+  const handleVerifyManualOrderPayment = async (orderId: string, action: 'confirm' | 'reject') => {
+    if (verifyingOrderPaymentId) return;
+    setVerifyingOrderPaymentId(orderId);
+    try {
+      const res = await api.verifyManualOrderPayment(orderId, {
+        action,
+        reason: action === 'reject' ? 'Wrong or unverified M-Pesa transaction code.' : undefined,
+      });
+      setCustomerOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      setOrderFeedback({ type: 'success', message: res.message });
+      setTimeout(() => setOrderFeedback(null), 5000);
+    } catch (err: any) {
+      setOrderFeedback({ type: 'error', message: err.message || 'Failed to verify manual payment.' });
+      setTimeout(() => setOrderFeedback(null), 5000);
+    } finally {
+      setVerifyingOrderPaymentId(null);
     }
   };
 
@@ -918,7 +938,17 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               }`}
             >
               <Pill className="w-3.5 h-3.5" />
-              <span>Clinical Dispensary Verification Queue</span>
+              <span>Facility Orders &amp; Clinical Queue</span>
+              {customerOrders.some(
+                (o: any) =>
+                  o.payment_status === 'pending_verification' ||
+                  o.payment_status === 'amount_mismatch' ||
+                  o.status === 'awaiting_verification'
+              ) && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-extrabold">
+                  Verify Payment
+                </span>
+              )}
             </button>
           </div>
 
@@ -1106,11 +1136,137 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-700 border border-slate-200">
                               {isDeliveryOrder ? 'Delivery' : 'In-Store Pickup'}
                             </span>
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              {ord.status}
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                                ord.payment_status === 'amount_mismatch' || ord.payment_status === 'rejected'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : ord.status === 'awaiting_verification' || ord.payment_status === 'pending_verification'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              }`}
+                            >
+                              {ord.payment_status === 'amount_mismatch'
+                                ? 'Amount Mismatch'
+                                : ord.status === 'awaiting_verification' || ord.payment_status === 'pending_verification'
+                                ? 'Awaiting Verification'
+                                : ord.status}
                             </span>
                           </div>
                         </div>
+
+                        {/* Manual M-Pesa Verify Payment Panel (joined prescriptions + payment_transactions) */}
+                        {(ord.payment_method === 'manual_mpesa' ||
+                          ord.payment_status === 'pending_verification' ||
+                          ord.payment_status === 'verified' ||
+                          ord.payment_status === 'amount_mismatch' ||
+                          ord.status === 'awaiting_verification' ||
+                          Boolean(ord.mpesa_code || ord.provider_transaction_id)) && (
+                          <div
+                            className={`p-3.5 rounded-xl border space-y-2.5 ${
+                              ord.payment_status === 'paid' || ord.payment_status === 'verified'
+                                ? 'bg-emerald-50 border-emerald-200'
+                                : ord.payment_status === 'amount_mismatch'
+                                ? 'bg-rose-50 border-rose-300'
+                                : 'bg-amber-50 border-amber-300'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 font-bold text-xs text-slate-900">
+                                <ShieldCheck className="w-4 h-4 text-amber-700" />
+                                <span>Verify Payment — Manual Lipa na M-Pesa (Paybill 756756)</span>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase border ${
+                                  ord.payment_status === 'paid' || ord.payment_status === 'verified'
+                                    ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                                    : ord.payment_status === 'amount_mismatch'
+                                    ? 'bg-rose-100 text-rose-900 border-rose-300'
+                                    : ord.payment_status === 'rejected'
+                                    ? 'bg-rose-100 text-rose-900 border-rose-300'
+                                    : 'bg-amber-100 text-amber-900 border-amber-400'
+                                }`}
+                              >
+                                {ord.payment_status === 'paid' || ord.payment_status === 'verified'
+                                  ? 'Verified & Paid'
+                                  : ord.payment_status === 'amount_mismatch'
+                                  ? 'Amount Mismatch — Review'
+                                  : ord.payment_status === 'rejected'
+                                  ? 'Rejected'
+                                  : 'Pending Verification'}
+                              </span>
+                            </div>
+
+                            {(() => {
+                              const ledgerAmount =
+                                typeof ord.gross_amount_cents === 'number' && ord.gross_amount_cents > 0
+                                  ? ord.gross_amount_cents / 100
+                                  : totalBill;
+                              const codeVal = ord.mpesa_code || ord.provider_transaction_id || ord.payment_reference || 'N/A';
+                              const phoneVal = ord.mpesa_phone || ord.customer_phone || ord.contact_phone || 'N/A';
+                              return (
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white/90 p-2.5 rounded-lg border border-slate-200/80 text-[11px]">
+                                  <div>
+                                    <span className="text-[10px] text-slate-500 block">M-Pesa Code / Txn ID</span>
+                                    <strong className="font-mono text-slate-900">{codeVal}</strong>
+                                  </div>
+                                  <div>
+                                    <span className="text-[10px] text-slate-500 block">Phone Used</span>
+                                    <strong className="font-mono text-slate-800">{phoneVal}</strong>
+                                  </div>
+                                  <div>
+                                    <span className="text-[10px] text-slate-500 block">Amount</span>
+                                    <strong className="text-slate-900">KES {ledgerAmount.toLocaleString()}</strong>
+                                  </div>
+                                  <div>
+                                    <span className="text-[10px] text-slate-500 block">Verification Status</span>
+                                    <strong
+                                      className={
+                                        ord.payment_status === 'amount_mismatch'
+                                          ? 'text-rose-700'
+                                          : ord.payment_status === 'verified' || ord.payment_status === 'paid'
+                                          ? 'text-emerald-700'
+                                          : 'text-slate-800'
+                                      }
+                                    >
+                                      {typeof ord.mpesa_amount_received === 'number'
+                                        ? `KES ${ord.mpesa_amount_received.toLocaleString()}`
+                                        : ord.payment_status === 'verified' || ord.payment_status === 'paid'
+                                        ? `Verified · KES ${ledgerAmount.toLocaleString()}`
+                                        : 'Check M-Pesa SMS / C2B'}
+                                    </strong>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {ord.mpesa_verification_notes && (
+                              <p className="text-[11px] text-slate-700">{ord.mpesa_verification_notes}</p>
+                            )}
+
+                            {ord.payment_status !== 'paid' && ord.payment_status !== 'verified' && (
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  disabled={verifyingOrderPaymentId === ord.id}
+                                  onClick={() => handleVerifyManualOrderPayment(ord.id, 'confirm')}
+                                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{verifyingOrderPaymentId === ord.id ? 'Processing...' : 'Confirm Payment'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={verifyingOrderPaymentId === ord.id}
+                                  onClick={() => handleVerifyManualOrderPayment(ord.id, 'reject')}
+                                  className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Reject — Wrong Code</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {/* Items ordered */}
                         <div className="divide-y divide-slate-200/60 bg-white rounded-lg border border-slate-200 px-3 py-2">

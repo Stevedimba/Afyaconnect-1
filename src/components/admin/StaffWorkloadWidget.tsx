@@ -40,12 +40,18 @@ interface StaffWorkloadWidgetProps {
   onAssignTask?: (staffId: string) => void;
 }
 
-export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users = [], onAssignTask }) => {
+const EMPTY_USERS: UserSession[] = [];
+
+export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users = EMPTY_USERS, onAssignTask }) => {
   const [staffList, setStaffList] = useState<StaffWorkloadItem[]>([]);
+
+  const usersSignature = (users || [])
+    .map((u) => `${u.id}:${u.role}:${u.name || (u as any).username || ''}`)
+    .join('|');
 
   useEffect(() => {
     if (!users || users.length === 0) {
-      setStaffList([]);
+      setStaffList((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
@@ -88,7 +94,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
     });
 
     setStaffList(derived);
-  }, [users]);
+  }, [usersSignature]);
 
   // Modal for reassigning workload
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
@@ -101,12 +107,12 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
   // Sync selected staff whenever staffList changes
   useEffect(() => {
     if (staffList.length > 0) {
-      if (!selectedSourceStaff || !staffList.find((s) => s.id === selectedSourceStaff)) {
-        setSelectedSourceStaff(staffList[0].id);
-      }
-      if (!selectedTargetStaff || !staffList.find((s) => s.id === selectedTargetStaff)) {
-        setSelectedTargetStaff(staffList[1]?.id || staffList[0].id);
-      }
+      setSelectedSourceStaff((prev) =>
+        prev && staffList.some((s) => s.id === prev) ? prev : staffList[0].id
+      );
+      setSelectedTargetStaff((prev) =>
+        prev && staffList.some((s) => s.id === prev) ? prev : (staffList[1]?.id || staffList[0].id)
+      );
     }
   }, [staffList]);
 

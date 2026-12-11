@@ -52,8 +52,10 @@ import {
   PrescriptionTicketStatus,
   PharmacyTenant,
   UserSession,
+  CustomerOrder,
 } from '../../types';
 import { api } from '../../services/api';
+import { isTestModeAllowed } from '../../services/supabaseClient';
 import { useDebounce } from '../../hooks/useDebounce';
 import { SkeletonTable } from '../common/SkeletonLoader';
 import { PartnerDocumentQrVerifierCard } from '../clinical/ClinicalDocumentQrBadge';
@@ -78,6 +80,8 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
   initialStatusFilter,
 }) => {
   const [tickets, setTickets] = useState<PrescriptionTicket[]>([]);
+  const [customerOrders, setCustomerOrders] = useState<CustomerOrder[]>([]);
+  const [verifyingManualPaymentId, setVerifyingManualPaymentId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedTicket, setSelectedTicket] = useState<PrescriptionTicket | null>(null);
   const [activeTab, setActiveTab] = useState<'active' | 'all' | 'new' | 'quoted' | 'clarification' | 'paid' | 'dispatch' | 'pickup' | 'completed' | 'rejected'>(() => {
@@ -235,8 +239,12 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
         ? (selectedPharmacyFilter === 'all' ? undefined : selectedPharmacyFilter)
         : (activePharmacy?.id || currentUser.pharmacy_id);
 
-      const res = await api.getPrescriptionTickets(targetPharmacyId);
+      const [res, ordersList] = await Promise.all([
+        api.getPrescriptionTickets(targetPharmacyId),
+        api.getCustomerOrders(undefined, targetPharmacyId).catch(() => [] as CustomerOrder[]),
+      ]);
       setTickets(res.tickets);
+      setCustomerOrders(ordersList || []);
 
       // Keep selected ticket in sync or restore from session on initial page refresh
       const storedTicketId = sessionStorage.getItem('afya_selected_ticket_id');
@@ -1440,6 +1448,122 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
                         </span>
                       )}
                     </div>
+                    {(() => {
+                      const linkedOrd = selectedTicket.order_id
+                        ? customerOrders.find((o) => o.id === selectedTicket.order_id || o.order_number === selectedTicket.order_id)
+                        : undefined;
+                      if (
+                        !linkedOrd ||
+                        (linkedOrd.payment_method !== 'manual_mpesa' &&
+                          linkedOrd.payment_status !== 'pending_verification' &&
+                          linkedOrd.payment_status !== 'verified' &&
+                          linkedOrd.payment_status !== 'amount_mismatch' &&
+                          linkedOrd.status !== 'awaiting_verification' &&
+                          !linkedOrd.mpesa_code &&
+                          !linkedOrd.provider_transaction_id)
+                      ) {
+                        return null;
+                      }
+                      const ordTotal =
+                        typeof linkedOrd.gross_amount_cents === 'number' && linkedOrd.gross_amount_cents > 0
+                          ? linkedOrd.gross_amount_cents / 100
+                          : linkedOrd.total_amount ?? (linkedOrd as any).total_kes ?? 0;
+                      const isVerifiedOrPaid =
+                        linkedOrd.payment_status === 'paid' || linkedOrd.payment_status === 'verified';
+                      return (
+                        <div className="mt-2 p-3 rounded-lg bg-slate-800/90 border border-amber-500/40 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+                              Verify Payment (Manual M-Pesa)
+                            </span>
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/40">
+                              {isVerifiedOrPaid
+                                ? 'Verified & Paid'
+                                : linkedOrd.payment_status === 'amount_mismatch'
+                                ? 'Amount Mismatch'
+                                : linkedOrd.payment_status === 'rejected'
+                                ? 'Rejected'
+                                : 'Awaiting Verification'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-200">
+                            <div>
+                              Code:{' '}
+                              <strong className="font-mono text-white">
+                                {linkedOrd.mpesa_code || linkedOrd.provider_transaction_id || linkedOrd.payment_reference}
+                              </strong>
+                            </div>
+                            <div>
+                              Phone:{' '}
+                              <strong className="font-mono text-white">
+                                {linkedOrd.mpesa_phone || linkedOrd.contact_phone}
+                              </strong>
+                            </div>
+                            <div>
+                              Amount: <strong className="text-emerald-300">KES {ordTotal.toLocaleString()}</strong>
+                            </div>
+                            <div>
+                              Received:{' '}
+                              <strong className={linkedOrd.payment_status === 'amount_mismatch' ? 'text-rose-300' : 'text-slate-100'}>
+                                {typeof linkedOrd.mpesa_amount_received === 'number'
+                                  ? `KES ${linkedOrd.mpesa_amount_received.toLocaleString()}`
+                                  : isVerifiedOrPaid
+                                  ? `Verified (KES ${ordTotal.toLocaleString()})`
+                                  : 'Check Paybill 756756'}
+                              </strong>
+                            </div>
+                          </div>
+                          {!isVerifiedOrPaid && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={verifyingManualPaymentId === linkedOrd.id}
+                                onClick={async () => {
+                                  setVerifyingManualPaymentId(linkedOrd.id);
+                                  setErrorMessage(null);
+                                  try {
+                                    const res = await api.verifyManualOrderPayment(linkedOrd.id, { action: 'confirm' });
+                                    setStatusMessage(res.message);
+                                    await loadTickets(true);
+                                  } catch (err: any) {
+                                    setErrorMessage(err?.message || 'Failed to confirm payment.');
+                                  } finally {
+                                    setVerifyingManualPaymentId(null);
+                                  }
+                                }}
+                                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded text-[11px] cursor-pointer"
+                              >
+                                {verifyingManualPaymentId === linkedOrd.id ? 'Processing...' : 'Confirm Payment'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={verifyingManualPaymentId === linkedOrd.id}
+                                onClick={async () => {
+                                  setVerifyingManualPaymentId(linkedOrd.id);
+                                  setErrorMessage(null);
+                                  try {
+                                    const res = await api.verifyManualOrderPayment(linkedOrd.id, {
+                                      action: 'reject',
+                                      reason: 'Wrong or unverified M-Pesa transaction code.',
+                                    });
+                                    setStatusMessage(res.message);
+                                    await loadTickets(true);
+                                  } catch (err: any) {
+                                    setErrorMessage(err?.message || 'Failed to reject payment.');
+                                  } finally {
+                                    setVerifyingManualPaymentId(null);
+                                  }
+                                }}
+                                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold rounded text-[11px] cursor-pointer"
+                              >
+                                Reject — Wrong Code
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ) : (
                 <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">
@@ -2727,11 +2851,11 @@ export const PrescriptionTicketManagement: React.FC<PrescriptionTicketManagement
               />
               {enteredPickupPin.trim().length === 6 && (
                 <div className={`text-[11px] font-semibold flex items-center gap-1 ${
-                  enteredPickupPin.trim() === (selectedTicket.pickup_verification_code || '').trim() || enteredPickupPin.trim() === '123456'
+                  enteredPickupPin.trim() === (selectedTicket.pickup_verification_code || '').trim() || (isTestModeAllowed() && enteredPickupPin.trim() === '123456')
                     ? 'text-emerald-700'
                     : 'text-rose-600'
                 }`}>
-                  {enteredPickupPin.trim() === (selectedTicket.pickup_verification_code || '').trim() || enteredPickupPin.trim() === '123456' ? (
+                  {enteredPickupPin.trim() === (selectedTicket.pickup_verification_code || '').trim() || (isTestModeAllowed() && enteredPickupPin.trim() === '123456') ? (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                       <span>✓ PIN Verified: Matches patient’s authenticated pickup token.</span>

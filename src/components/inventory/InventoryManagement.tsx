@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Pill,
   AlertTriangle,
@@ -110,7 +110,7 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'medication' | 'supplement'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'critical' | 'quarantined'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'critical' | 'quarantined'>('all');
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showRestockModal, setShowRestockModal] = useState(false);
@@ -154,7 +154,7 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
     strength: '10mg',
     category: 'Cardiovascular' as InventoryCategory,
     current_stock: 100,
-    reorder_level: 30,
+    reorder_level: 10,
     unit_price_kes: 45,
     purchase_cost_kes: 30,
     supplier_name: '',
@@ -168,6 +168,8 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
   });
 
   const [customTagInput, setCustomTagInput] = useState('');
+  const [isAddingItem, setIsAddingItem] = useState(false);
+  const addItemLockRef = useRef(false);
 
   useEffect(() => {
     loadInventory();
@@ -343,10 +345,13 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
   };
 
   const handleAddNewItem = async () => {
+    if (addItemLockRef.current || isAddingItem) return;
     if (!newItem.brand_name.trim()) {
       setQuarantineFeedback({ type: 'error', message: 'Please enter a brand name.' });
       return;
     }
+    addItemLockRef.current = true;
+    setIsAddingItem(true);
     try {
       await api.addInventoryItem({
         ...newItem,
@@ -354,7 +359,27 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
         is_prescription_required: addMode === 'medication',
       });
       setShowAddModal(false);
-      loadInventory();
+      setNewItem({
+        item_type: 'medication',
+        brand_name: '',
+        generic_name: '',
+        dosage_form: 'Tablet',
+        strength: '10mg',
+        category: 'Cardiovascular',
+        current_stock: 100,
+        reorder_level: 30,
+        unit_price_kes: 45,
+        purchase_cost_kes: 30,
+        supplier_name: '',
+        is_essential_or_emergency: false,
+        batch_number: `MED-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        expiry_date: '2028-01-30',
+        storage_condition: 'Store below 25°C in dry place',
+        serving_size: '1 tablet daily',
+        dietary_flags: [],
+        is_prescription_required: true,
+      });
+      await loadInventory();
       onRefresh();
       setQuarantineFeedback({
         type: 'success',
@@ -365,6 +390,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
       });
     } catch (e: any) {
       setQuarantineFeedback({ type: 'error', message: `Add error: ${e.message}` });
+    } finally {
+      addItemLockRef.current = false;
+      setIsAddingItem(false);
     }
   };
 
@@ -397,7 +425,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
   const totalCount = inventory.length;
   const medicationCount = inventory.filter((i) => (i.item_type || 'medication') === 'medication').length;
   const supplementCount = inventory.filter((i) => i.item_type === 'supplement').length;
-  const lowStockCount = inventory.filter((i) => i.current_stock <= i.reorder_level).length;
+  const lowStockCount = inventory.filter(
+    (i) => i.status === 'low_stock' || (i.current_stock > 0 && i.status !== 'in_stock' && i.status !== 'quarantined' && i.status !== 'expired' && i.current_stock <= (Number(i.reorder_level) > 0 ? Number(i.reorder_level) : 10))
+  ).length;
 
   // Filtered Items
   const filteredItems = inventory.filter((item) => {
@@ -638,6 +668,15 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
               <span>Low Stock</span>
             </button>
             <button
+              onClick={() => setStatusFilter(statusFilter === 'out_of_stock' ? 'all' : 'out_of_stock')}
+              className={`flex items-center gap-1 px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                statusFilter === 'out_of_stock' ? 'bg-rose-100 text-rose-900 font-medium' : 'hover:bg-slate-100'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-rose-600" />
+              <span>Out of Stock</span>
+            </button>
+            <button
               onClick={() => setStatusFilter(statusFilter === 'critical' ? 'all' : 'critical')}
               className={`flex items-center gap-1 px-2 py-0.5 rounded cursor-pointer transition-colors ${
                 statusFilter === 'critical' ? 'bg-rose-100 text-rose-900 font-medium' : 'hover:bg-slate-100'
@@ -850,8 +889,9 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
               <tbody className="divide-y divide-slate-100">
                 {filteredItems.map((item) => {
                   const isSupplement = item.item_type === 'supplement';
-                  const isLow = item.current_stock <= item.reorder_level;
-                  const isCritical = item.status === 'critical' || item.current_stock <= item.reorder_level / 2;
+                  const isOutOfStock = item.status === 'out_of_stock' || item.current_stock <= 0;
+                  const isLow = !isOutOfStock && item.status === 'low_stock';
+                  const isCritical = isOutOfStock || item.status === 'critical';
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
@@ -1017,6 +1057,8 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                           className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
                             item.status === 'quarantined'
                               ? 'bg-rose-700 text-white'
+                              : item.status === 'out_of_stock' || item.current_stock <= 0
+                              ? 'bg-rose-100 text-rose-800'
                               : item.status === 'in_stock'
                               ? 'bg-emerald-100 text-emerald-800'
                               : item.status === 'low_stock'
@@ -1024,7 +1066,10 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                               : 'bg-rose-100 text-rose-800'
                           }`}
                         >
-                          {item.status.replace(/_/g, ' ')}
+                          {(item.current_stock <= 0 && item.status !== 'quarantined' && item.status !== 'expired'
+                            ? 'out_of_stock'
+                            : item.status
+                          ).replace(/_/g, ' ')}
                         </span>
                         {item.is_essential_or_emergency && (
                           <div className="text-[10px] font-medium text-teal-800 mt-0.5">
@@ -1649,21 +1694,27 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
             <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
               <button
                 type="button"
+                disabled={isAddingItem}
                 onClick={() => setShowAddModal(false)}
-                className="px-3.5 py-1.5 text-xs text-slate-600 hover:text-slate-800"
+                className="px-3.5 py-1.5 text-xs text-slate-600 hover:text-slate-800 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={isAddingItem}
                 onClick={handleAddNewItem}
-                className={`px-4 py-1.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${
+                className={`px-4 py-1.5 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
                   addMode === 'supplement'
                     ? 'bg-emerald-700 hover:bg-emerald-800'
                     : 'bg-slate-900 hover:bg-slate-800'
                 }`}
               >
-                {addMode === 'supplement' ? 'Save Supplement SKU' : 'Save Medication SKU'}
+                {isAddingItem
+                  ? 'Saving...'
+                  : addMode === 'supplement'
+                  ? 'Save Supplement SKU'
+                  : 'Save Medication SKU'}
               </button>
             </div>
           </div>
@@ -1747,9 +1798,10 @@ export const InventoryManagement: React.FC<InventoryManagementProps> = ({ onRefr
                     type="number"
                     min="1"
                     value={editFormData.reorder_level}
-                    onChange={(e) =>
-                      setEditFormData({ ...editFormData, reorder_level: parseInt(e.target.value, 10) || 1 })
-                    }
+                    onChange={(e) => {
+                      const parsed = parseInt(e.target.value, 10);
+                      setEditFormData({ ...editFormData, reorder_level: Number.isNaN(parsed) ? 0 : Math.max(0, parsed) });
+                    }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs focus:ring-1 focus:ring-slate-900"
                   />
                 </div>

@@ -259,6 +259,8 @@ export type NotificationType =
   | 'suicide_crisis_alert'
   | 'crisis_follow_up_due'
   | 'stock_intelligence_alert'
+  | 'manual_mpesa_verification'
+  | 'manual_mpesa_amount_mismatch'
   | 'system_info';
 
 export type NotificationWorkflowType =
@@ -1161,7 +1163,7 @@ export interface InventoryItem {
   batch_number: string;
   expiry_date: string;
   storage_condition: string;
-  status: 'in_stock' | 'low_stock' | 'critical' | 'expired' | 'quarantined';
+  status: 'in_stock' | 'low_stock' | 'out_of_stock' | 'critical' | 'expired' | 'quarantined';
   quarantine_reason?: string;
   quarantined_at?: string;
   quarantined_by?: string;
@@ -1269,14 +1271,30 @@ export interface PrescriptionItem {
 
 export interface Prescription {
   id: string;
+  facility_id?: string;
   pharmacy_id: string;
   patient_id: string;
   patient_name: string;
   prescription_code: string;
   prescriber_name: string;
   prescriber_reg_no: string;
-  status: 'created' | 'pending_verification' | 'verified' | 'dispensed' | 'completed';
+  status:
+    | 'created'
+    | 'pending_verification'
+    | 'awaiting_payment'
+    | 'awaiting_verification'
+    | 'verified'
+    | 'paid'
+    | 'dispensed'
+    | 'completed'
+    | 'cancelled';
   items: PrescriptionItem[];
+  mpesa_code?: string;
+  mpesa_phone?: string;
+  payment_method?: string;
+  payment_status?: 'unpaid' | 'pending_verification' | 'verified' | 'amount_mismatch' | 'rejected' | 'paid';
+  mpesa_verified_at?: string;
+  total_amount?: number;
   verified_by_id?: string;
   verified_by_name?: string;
   verified_at?: string;
@@ -2228,19 +2246,31 @@ export interface SasaPayConfig {
 export interface PaymentTransaction {
   id: string;
   pharmacy_tenant_id: string;
+  facility_id?: string;
   invoice_id: string;
   invoice_number?: string;
   customer_id?: string;
   customer_name?: string;
   customer_phone?: string;
-  provider_name: 'SASAPAY';
+  provider_name: 'SASAPAY' | 'M-Pesa' | string;
   merchant_transaction_reference: string;
+  merchant_reference?: string;
   provider_checkout_request_id?: string;
   provider_transaction_code?: string;
+  provider_transaction_id?: string;
+  source_type?: string;
+  source_id?: string;
+  gross_amount_cents?: number;
   amount: number;
   currency: string;
-  payment_channel: SasaPayChannelCode;
-  payment_status: PaymentTransactionStatus;
+  payment_channel: SasaPayChannelCode | 'manual_mpesa' | string;
+  payment_status:
+    | PaymentTransactionStatus
+    | 'pending_verification'
+    | 'verified'
+    | 'rejected'
+    | 'amount_mismatch'
+    | 'paid';
   payment_provider?: string;
   paybill_number?: string;
   paybill_account?: string;
@@ -2251,6 +2281,7 @@ export interface PaymentTransaction {
   updated_at: string;
   verified_at?: string;
   raw_response?: any;
+  raw_payload?: any;
 }
 
 export interface CallbackProcessingRecord {
@@ -2653,7 +2684,7 @@ export interface PrescriptionUploadSubmission {
   delivery_type: 'delivery' | 'collection';
   delivery_address?: string;
   payment_reference?: string;
-  payment_status: 'unpaid' | 'paid' | 'refunded';
+  payment_status: 'unpaid' | 'paid' | 'verified' | 'refunded';
   created_at: string;
   updated_at: string;
 }
@@ -2703,6 +2734,7 @@ export interface CustomerOrder {
     | 'submitted'
     | 'pending'
     | 'awaiting_payment'
+    | 'awaiting_verification'
     | 'paid'
     | 'processing'
     | 'ready_for_pickup'
@@ -2712,9 +2744,27 @@ export interface CustomerOrder {
     | 'delivered'
     | 'completed'
     | 'cancelled';
-  payment_method?: 'mpesa' | 'card' | 'cash_on_delivery' | 'bank' | 'corporate' | 'corporate_split';
+  payment_method?: 'mpesa' | 'manual_mpesa' | 'card' | 'cash_on_delivery' | 'bank' | 'corporate' | 'corporate_split';
   payment_reference?: string;
-  payment_status: 'unpaid' | 'paid' | 'pending' | 'refunded';
+  payment_status:
+    | 'unpaid'
+    | 'pending_verification'
+    | 'verified'
+    | 'amount_mismatch'
+    | 'rejected'
+    | 'paid'
+    | 'pending'
+    | 'refunded';
+  mpesa_code?: string;
+  provider_transaction_id?: string;
+  mpesa_phone?: string;
+  mpesa_verified_at?: string;
+  mpesa_amount_received?: number;
+  mpesa_verification_notes?: string;
+  mpesa_rejected_reason?: string;
+  payment_verified_by?: string;
+  gross_amount_cents?: number;
+  prescription_code?: string;
   created_at: string;
   updated_at?: string;
   delivery_task_id?: string;

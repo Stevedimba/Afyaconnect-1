@@ -15,7 +15,7 @@ import {
   ShieldAlert,
   Wallet,
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, getCurrentFacility } from '../../services/api';
 import { ThreeLayerDocumentViewerModal } from './ThreeLayerDocumentViewerModal';
 import {
   CorporateServiceFeeRecord,
@@ -28,6 +28,7 @@ import {
   FinanceDispute,
   FinancePaymentDestination,
   FinanceWallet,
+  PharmacyTenant,
   PlatformPaymentConfig,
   SettlementTransaction,
   WalletLedgerEntry,
@@ -35,7 +36,7 @@ import {
 } from '../../types';
 
 interface FacilityFinanceDashboardProps {
-  facilityId: string;
+  facilityId?: string;
   facilityName?: string;
   activeSubTab?: string;
   onSubTabChange?: (tab: string) => void;
@@ -51,6 +52,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
   onSubTabChange,
 }) => {
   const [subTab, setSubTab] = useState<string>(activeSubTab);
+  const [resolvedFacility, setResolvedFacility] = useState<PharmacyTenant | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -148,13 +150,16 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
   }, [activeSubTab]);
 
   const loadSummary = async () => {
-    if (!facilityId) return;
     setLoading(true);
     setErrorMsg(null);
     try {
+      const currentFac = await getCurrentFacility(facilityId);
+      setResolvedFacility(currentFac);
+      const targetFacilityId = currentFac.id;
+
       const [res, mp] = await Promise.all([
-        api.getFacilityFinanceSummary(facilityId),
-        api.getProviderMarketplaceOverview(facilityId).catch(() => null),
+        api.getFacilityFinanceSummary(targetFacilityId),
+        api.getProviderMarketplaceOverview(targetFacilityId).catch(() => null),
       ]);
       setData(res);
       setMarketplaceOverview(mp);
@@ -179,6 +184,11 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
         setWithdrawForm((prev) => ({ ...prev, destination_id: verifiedDest.id }));
       }
     } catch (err: any) {
+      console.error('[FacilityFinanceDashboard] Failed to load facility finance data:', {
+        facilityId,
+        activeSubTab,
+        error: err?.message || err,
+      });
       setErrorMsg(err.message || 'Failed to load facility finance data.');
     } finally {
       setLoading(false);
@@ -186,8 +196,8 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
   };
 
   useEffect(() => {
-    loadSummary();
-  }, [facilityId]);
+    void loadSummary();
+  }, [facilityId, activeSubTab]);
 
   const notify = (msg: string) => {
     setSuccessMsg(msg);
@@ -199,7 +209,8 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     if (!payInvoiceTarget) return;
     setErrorMsg(null);
     try {
-      const res = await api.submitFacilityInvoicePayment(facilityId, payInvoiceTarget.id, {
+      const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
+      const res = await api.submitFacilityInvoicePayment(currentFac.id, payInvoiceTarget.id, {
         submitted_amount_kes: Number(payForm.submitted_amount_kes),
         payment_channel: payForm.payment_channel,
         external_payment_ref: payForm.external_payment_ref,
@@ -225,7 +236,8 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     e.preventDefault();
     setErrorMsg(null);
     try {
-      await api.createFacilityPaymentDestination(facilityId, destForm);
+      const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
+      await api.createFacilityPaymentDestination(currentFac.id, destForm);
       setShowDestModal(false);
       setDestForm({
         channel_type: 'mpesa_till',
@@ -246,7 +258,8 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     e.preventDefault();
     setErrorMsg(null);
     try {
-      const res = await api.submitFacilityWithdrawal(facilityId, {
+      const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
+      const res = await api.submitFacilityWithdrawal(currentFac.id, {
         destination_id: withdrawForm.destination_id,
         requested_amount_kes: Number(withdrawForm.requested_amount_kes),
       });
@@ -295,6 +308,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     setSavingTaxProfile(true);
     setErrorMsg(null);
     try {
+      const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
       const payload: any = {
         legal_business_name: taxDraft.legal_business_name.trim(),
         kra_pin: taxDraft.kra_pin.trim().toUpperCase(),
@@ -313,7 +327,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
           ...(taxDraft.api_key.trim() ? { api_key: taxDraft.api_key.trim() } : {}),
         };
       }
-      await api.updateProviderTaxProfile(facilityId, payload);
+      await api.updateProviderTaxProfile(currentFac.id, payload);
       setTaxDraft((prev) => ({ ...prev, client_id: '', client_secret: '', api_key: '' }));
       notify('Provider tax & eTIMS profile updated cleanly.');
       await loadSummary();
@@ -329,10 +343,11 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     format: 'csv' | 'excel' | 'pdf'
   ) => {
     try {
+      const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
       const ext = format === 'excel' ? 'xls' : format;
       await api.downloadMarketplaceBinary(
-        `/api/marketplace/provider/${encodeURIComponent(facilityId)}/reports/export?report_type=${reportType}&format=${format}`,
-        `${reportType}-${facilityId.slice(0, 8)}.${ext}`
+        `/api/marketplace/provider/${encodeURIComponent(currentFac.id)}/reports/export?report_type=${reportType}&format=${format}`,
+        `${reportType}-${currentFac.id.slice(0, 8)}.${ext}`
       );
     } catch (err: any) {
       setErrorMsg(err.message || 'Export failed.');
@@ -349,8 +364,16 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
 
   if (!data) {
     return (
-      <div className="bg-white border border-rose-200 rounded-xl p-6 text-xs text-rose-700">
-        {errorMsg || 'Unable to load financial workspace.'}
+      <div className="bg-white border border-rose-200 rounded-xl p-6 text-xs text-rose-700 flex items-center justify-between gap-4">
+        <span>{errorMsg || 'Unable to load financial workspace.'}</span>
+        <button
+          type="button"
+          onClick={() => void loadSummary()}
+          className="px-3 py-1.5 bg-rose-700 text-white rounded-lg font-semibold hover:bg-rose-800 shrink-0 cursor-pointer flex items-center gap-1.5"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Retry</span>
+        </button>
       </div>
     );
   }
@@ -437,7 +460,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs text-slate-500">
-            Facility Wallet &amp; Treasury · {facilityName || data.facility.name} · <span className="font-mono">{wallet.wallet_code}</span>
+            Facility Wallet &amp; Treasury · {resolvedFacility?.name || facilityName || data.facility.name} · <span className="font-mono">{wallet.wallet_code}</span>
           </p>
           <h1 className="text-lg font-bold text-slate-900 mt-0.5">
             Financial Wallet, Credit Exposure &amp; Payouts
@@ -1514,7 +1537,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
         <ThreeLayerDocumentViewerModal
           bookingOrReceiptId={viewerBookingId}
           viewerRole="provider"
-          facilityId={facilityId}
+          facilityId={resolvedFacility?.id || data.facility.id}
           onClose={() => {
             setViewerBookingId(null);
             loadSummary();

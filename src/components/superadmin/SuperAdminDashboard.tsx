@@ -52,7 +52,8 @@ import {
   CentreRoleDefinition,
   Role,
 } from '../../types';
-import { api } from '../../services/api';
+import { api, mapFacilityRowToTenant } from '../../services/api';
+import { supabase, isSupabaseConfigured } from '../../services/supabaseClient';
 import { ALL_PERMISSION_ACTIONS, CENTRE_PERMISSION_CATEGORIES } from '../../data/defaultCentreRbac';
 import { PharmacyLogoUploadModal } from '../pharmacy/PharmacyLogoUploadModal';
 import { CreateUserModal } from '../users/CreateUserModal';
@@ -74,6 +75,7 @@ import { DataFlowMapView } from './DataFlowMapView';
 import { PlatformHealthKPIs } from './PlatformHealthKPIs';
 import { ExpandedSecuritySuite } from './ExpandedSecuritySuite';
 import { AddPharmacyWizardModal } from './AddPharmacyWizardModal';
+import { CreateFacilityModal } from './CreateFacilityModal';
 import { CommunicationProviderSettingsModal } from './CommunicationProviderSettingsModal';
 import { SubscriptionPackageManagement } from './SubscriptionPackageManagement';
 import { NonPharmacySubscriptionManagement } from './NonPharmacySubscriptionManagement';
@@ -88,6 +90,7 @@ import { LegalComplianceDashboard } from './LegalComplianceDashboard';
 import { SuperAdminFinanceHub } from '../finance/SuperAdminFinanceHub';
 import { KlinikStaffDepartmentsAdminView } from '../klinik/KlinikStaffDepartmentsAdminView';
 import { StockIntelligenceGovernanceView } from './StockIntelligenceGovernanceView';
+import { NotificationCentreView } from './NotificationCentreView';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -114,6 +117,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 }) => {
   const [selectedPharmacy, setSelectedPharmacy] = useState<PharmacyTenant | null>(pharmacies[0] || null);
   const [showOnboardingWizard, setShowOnboardingWizard] = useState(false);
+  const [showCreateFacilityModal, setShowCreateFacilityModal] = useState(false);
   const [showCommProvidersModal, setShowCommProvidersModal] = useState(false);
   const [logoModalPharmacy, setLogoModalPharmacy] = useState<PharmacyTenant | null>(null);
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
@@ -212,12 +216,45 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [roleTemplateNotice, setRoleTemplateNotice] = useState<string | null>(null);
   const [governanceLoading, setGovernanceLoading] = useState(false);
 
+  const [directoryFacilities, setDirectoryFacilities] = useState<PharmacyTenant[] | null>(null);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [activationNotice, setActivationNotice] = useState<string | null>(null);
+
+  const displayedFacilities = directoryFacilities !== null ? directoryFacilities : pharmacies;
+
+  const loadDirectoryFromSupabase = React.useCallback(async () => {
+    if (!isSupabaseConfigured() || !supabase) {
+      setDirectoryFacilities(null);
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from('facilities')
+        .select('*')
+        .order('created_at', { ascending: false });
+      console.log('[SuperAdmin Facilities List] supabase.from("facilities").select result:', {
+        count: data?.length ?? 0,
+        error,
+      });
+      if (error) {
+        setDirectoryError(
+          `Supabase facilities load error (${error.code || 'ERROR'}): ${error.message}`
+        );
+        return;
+      }
+      setDirectoryError(null);
+      setDirectoryFacilities((data || []).map((row) => mapFacilityRowToTenant(row)));
+    } catch (err: any) {
+      setDirectoryError(err?.message || 'Failed to load facilities from Supabase.');
+    }
+  }, []);
+
   const pendingApprovals = React.useMemo(
     () =>
-      pharmacies
+      displayedFacilities
         .filter((p) => p.status === 'pending_approval' || (p as any).approval_status === 'pending_approval')
         .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()),
-    [pharmacies]
+    [displayedFacilities]
   );
 
   // Synchronously compute effectiveTab so switching tabs from AppShell or subnav is immediate
@@ -254,6 +291,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       }
     }
   }, [activeTab]);
+
+  const onTabChangeRef = React.useRef(onTabChange);
+  const onRefreshRef = React.useRef(onRefresh);
+  onTabChangeRef.current = onTabChange;
+  onRefreshRef.current = onRefresh;
 
   // Open underlying review modal / task content whenever SuperAdmin clicks "Open Task" from banner or Notification Drawer
   const processPendingNotificationAction = React.useCallback(
@@ -296,7 +338,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       if (isFacilityTask) {
         setInternalTab('tenants');
-        if (onTabChange) onTabChange('tenants');
+        if (onTabChangeRef.current) onTabChangeRef.current('tenants');
         setFacilityTypeFilter('all');
 
         // Extract facility code like AFPC-130 or AFYA-101 from message if reference_number omitted
@@ -335,7 +377,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         // If newly created facility isn't in current pharmacies prop yet, refresh once
         if (payload.id && notificationRefreshRequestedRef.current !== String(payload.id)) {
           notificationRefreshRequestedRef.current = String(payload.id);
-          onRefresh();
+          onRefreshRef.current();
         }
         return;
       }
@@ -343,7 +385,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       // 2. Practitioner Credential Verification Queue
       if (normalizedTarget === 'professionals_review' || notifType === 'practitioner_verification') {
         setInternalTab('professionals_review');
-        if (onTabChange) onTabChange('professionals_review');
+        if (onTabChangeRef.current) onTabChangeRef.current('professionals_review');
         setProfStatusFilter('all');
         if (refId) {
           setHighlightedProfId(refId);
@@ -363,7 +405,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       // 3. Subscriptions Queue
       if (normalizedTarget === 'subscriptions') {
         setInternalTab('subscriptions');
-        if (onTabChange) onTabChange('subscriptions');
+        if (onTabChangeRef.current) onTabChangeRef.current('subscriptions');
         if (/pharmacy/i.test(msgText) && !/professional|centre|clinic/i.test(msgText)) {
           setSubscriptionDomainTab('pharmacy');
         } else if (/professional|centre|clinic|practitioner/i.test(msgText)) {
@@ -394,7 +436,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           }
         }
         setInternalTab(normalizedTarget);
-        if (onTabChange) onTabChange(normalizedTarget);
+        if (onTabChangeRef.current) onTabChangeRef.current(normalizedTarget);
         try {
           sessionStorage.removeItem('afya_pending_notification_action');
         } catch {
@@ -402,7 +444,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         }
       }
     },
-    [pharmacies, onTabChange, onRefresh]
+    [pharmacies]
   );
 
   useEffect(() => {
@@ -425,7 +467,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       const now = Date.now();
       if (now - lastAutoRefreshRef.current < 10_000) return;
       lastAutoRefreshRef.current = now;
-      onRefresh();
+      onRefreshRef.current();
     };
     window.addEventListener('afya-notifications-updated', triggerThrottledRefresh);
     window.addEventListener('focus', triggerThrottledRefresh);
@@ -433,9 +475,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       window.removeEventListener('afya-notifications-updated', triggerThrottledRefresh);
       window.removeEventListener('focus', triggerThrottledRefresh);
     };
-  }, [onRefresh]);
+  }, []);
 
   useEffect(() => {
+    if (effectiveTab === 'tenants') {
+      void loadDirectoryFromSupabase();
+    }
     if (effectiveTab === 'professionals_review' || effectiveTab === 'calendars_overview') {
       setGovernanceLoading(true);
       Promise.all([
@@ -473,13 +518,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   // Keep selectedPharmacy synchronized with real facilities list (reset to null when empty)
   useEffect(() => {
     if (pharmacies.length === 0) {
-      if (selectedPharmacy) setSelectedPharmacy(null);
+      setSelectedPharmacy((prev) => (prev === null ? prev : null));
       return;
     }
-    if (!selectedPharmacy || !pharmacies.some((p) => p.id === selectedPharmacy.id)) {
-      setSelectedPharmacy(pharmacies[0]);
-    }
-  }, [pharmacies, selectedPharmacy]);
+    setSelectedPharmacy((prev) =>
+      prev && pharmacies.some((p) => p.id === prev.id) ? prev : pharmacies[0]
+    );
+  }, [pharmacies]);
 
   const handleTabClick = (tabId: string) => {
     setInternalTab(tabId);
@@ -617,6 +662,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
           </button>
 
           <button
+            onClick={() => setShowCreateFacilityModal(true)}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+            title="Create a new Pharmacy Facility or Professional Centre directly"
+          >
+            <Plus className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>Create Facility</span>
+          </button>
+
+          <button
             onClick={() => setShowOnboardingWizard(true)}
             className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
             title="Launch 8-Stage Onboarding with Communication Bouquet Allocation"
@@ -646,6 +700,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             { id: 'subscriptions', label: 'Packages & Billing', icon: Layers },
             { id: 'metrics', label: 'Performance Metrics', icon: BarChart3 },
             { id: 'reports', label: 'Platform Reports & Audits', icon: FileText },
+            { id: 'notifications_centre', label: 'Notification Centre', icon: Send },
             { id: 'communications', label: 'Carrier Bouquets', icon: Radio },
             { id: 'integrations', label: 'Integrations', icon: Activity },
             { id: 'data_flow', label: 'Data Flow Map', icon: Share2 },
@@ -678,7 +733,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       </div>
 
       {/* Main View Router based on effectiveTab */}
-      {effectiveTab === 'klinik_staff' ? (
+      {effectiveTab === 'notifications_centre' ? (
+        <NotificationCentreView />
+      ) : effectiveTab === 'klinik_staff' ? (
         <KlinikStaffDepartmentsAdminView />
       ) : effectiveTab === 'consultation_payments' ? (
         <SuperAdminFinanceHub
@@ -1866,7 +1923,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 <Building2 className="w-4 h-4 text-slate-600" />
                 <h2 className="text-sm font-semibold text-slate-900">Registered Facilities Directory</h2>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg text-[11px]">
                   {(['all', 'pharmacy', 'professional_centre'] as const).map((ft) => (
                     <button
@@ -1882,10 +1939,50 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   ))}
                 </div>
                 <span className="text-xs text-slate-500 font-mono tabular-nums">
-                  {pharmacies.length} Facilities
+                  {displayedFacilities.length} Facilities
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateFacilityModal(true)}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center gap-1 shadow-2xs whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Facility</span>
+                </button>
               </div>
             </div>
+
+            {activationNotice && (
+              <div className="px-5 py-3 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between text-xs text-emerald-900">
+                <div className="flex items-center gap-2 font-medium">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{activationNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivationNotice(null)}
+                  className="text-emerald-700 hover:text-emerald-950 font-semibold cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {directoryError && (
+              <div className="px-5 py-3 bg-rose-50 border-b border-rose-200 flex items-center justify-between text-xs text-rose-900">
+                <div className="flex items-center gap-2 font-medium">
+                  <AlertOctagon className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{directoryError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadDirectoryFromSupabase()}
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {/* Pending Self Sign-Up Approvals Alert Banner */}
             {pendingApprovals.length > 0 && (
@@ -1932,7 +2029,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-sans">
-                  {pharmacies.length === 0 ? (
+                  {displayedFacilities.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
                         <Building2 className="w-10 h-10 mx-auto text-slate-300 mb-2" />
@@ -1950,7 +2047,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    pharmacies
+                    displayedFacilities
                       .filter((p) => {
                         const ft = p.facility_type || 'pharmacy';
                         return facilityTypeFilter === 'all' || ft === facilityTypeFilter;
@@ -2324,8 +2421,26 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         onSuccess={(newPharm) => {
           if (onPharmacyUpdated) onPharmacyUpdated(newPharm);
           setSelectedPharmacy(newPharm);
+          void loadDirectoryFromSupabase();
           onRefresh();
-          alert(`Pharmacy "${newPharm.name}" (${newPharm.pharmacy_code}) activated successfully with ${newPharm.communications?.bouquet || 'STANDARD'} communication bouquet.`);
+          setActivationNotice(
+            `Pharmacy "${newPharm.name}" (${newPharm.pharmacy_code}) saved to Supabase and activated successfully.`
+          );
+        }}
+      />
+
+      {/* MODAL 7b: Quick SuperAdmin Create Facility Modal (Pharmacy or Professional Centre) */}
+      <CreateFacilityModal
+        isOpen={showCreateFacilityModal}
+        onClose={() => setShowCreateFacilityModal(false)}
+        onSuccess={(newFacility) => {
+          if (onPharmacyUpdated) onPharmacyUpdated(newFacility);
+          setSelectedPharmacy(newFacility);
+          void loadDirectoryFromSupabase();
+          onRefresh();
+          setActivationNotice(
+            `Facility "${newFacility.name}" (${newFacility.pharmacy_code}) saved to Supabase and created successfully.`
+          );
         }}
       />
 

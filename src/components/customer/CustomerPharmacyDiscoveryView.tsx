@@ -93,12 +93,18 @@ export const CustomerPharmacyDiscoveryView: React.FC<CustomerPharmacyDiscoveryVi
     }
   };
 
-  // Filter pharmacies with expanded geolocation identifiers
+  const normalizeCounty = (val?: string) =>
+    String(val || '')
+      .toLowerCase()
+      .replace(/\bcounty\b/g, '')
+      .trim();
+
+  // Filter pharmacies with expanded geolocation identifiers (ANY field match)
   const filtered = pharmacies.filter((p) => {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !q ||
-      p.name.toLowerCase().includes(q) ||
+      (p.name || '').toLowerCase().includes(q) ||
       (p.county && p.county.toLowerCase().includes(q)) ||
       (p.sub_county && p.sub_county.toLowerCase().includes(q)) ||
       (p.town_estate && p.town_estate.toLowerCase().includes(q)) ||
@@ -107,13 +113,28 @@ export const CustomerPharmacyDiscoveryView: React.FC<CustomerPharmacyDiscoveryVi
       (p.plus_code && p.plus_code.toLowerCase().includes(q)) ||
       (p.address && p.address.toLowerCase().includes(q));
 
-    const matchesCounty = selectedCounty === 'All' || p.county === selectedCounty;
-    const matchesSubCounty = selectedSubCounty === 'All' || p.sub_county === selectedSubCounty;
-    const matchesDelivery = !deliveryOnly || p.delivery_available;
+    const matchesCounty =
+      selectedCounty === 'All' ||
+      normalizeCounty(p.county) === normalizeCounty(selectedCounty) ||
+      normalizeCounty(p.county).includes(normalizeCounty(selectedCounty));
+    const matchesSubCounty =
+      selectedSubCounty === 'All' ||
+      (p.sub_county || '').toLowerCase() === selectedSubCounty.toLowerCase();
+    const matchesDelivery = !deliveryOnly || p.delivery_available !== false;
     const matches24Hours = !filter24HoursOnly || p.is_24_hours;
 
     return matchesSearch && matchesCounty && matchesSubCounty && matchesDelivery && matches24Hours;
   });
+
+  useEffect(() => {
+    if (filtered.length === 0) {
+      setActivePin((prev) => (prev === null ? prev : null));
+    } else {
+      setActivePin((prev) =>
+        prev && filtered.some((p) => p.id === prev.id) ? prev : filtered[0]
+      );
+    }
+  }, [filtered.length, searchQuery, selectedCounty, selectedSubCounty]);
 
   const counties = ['All', ...Array.from(new Set(pharmacies.map((p) => p.county).filter(Boolean) as string[]))];
   const subCounties = [
@@ -121,7 +142,11 @@ export const CustomerPharmacyDiscoveryView: React.FC<CustomerPharmacyDiscoveryVi
     ...Array.from(
       new Set(
         pharmacies
-          .filter((p) => selectedCounty === 'All' || p.county === selectedCounty)
+          .filter(
+            (p) =>
+              selectedCounty === 'All' ||
+              normalizeCounty(p.county) === normalizeCounty(selectedCounty)
+          )
           .map((p) => p.sub_county)
           .filter(Boolean) as string[]
       )

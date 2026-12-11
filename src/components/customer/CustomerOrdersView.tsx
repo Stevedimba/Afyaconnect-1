@@ -93,6 +93,9 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   const [escalationReason, setEscalationReason] = useState<string>('');
   const [isGeneratingOtp, setIsGeneratingOtp] = useState<boolean>(false);
   const [otpStatusNotice, setOtpStatusNotice] = useState<string | null>(null);
+  const [isVerifyingOrderMpesa, setIsVerifyingOrderMpesa] = useState<boolean>(false);
+  const [orderMpesaError, setOrderMpesaError] = useState<string | null>(null);
+  const [orderMpesaSuccess, setOrderMpesaSuccess] = useState<string | null>(null);
 
   const handleOrderReplyFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -966,12 +969,49 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   </p>
                 </div>
                 <div>
-                  <span className="text-slate-500 block mb-0.5">M-Pesa Receipt:</span>
+                  <span className="text-slate-500 block mb-0.5">M-Pesa Code / Receipt:</span>
                   <p className="font-mono font-bold text-slate-900">
-                    {selectedOrder.mpesa_receipt || 'STK-PENDING'}
+                    {selectedOrder.mpesa_receipt || selectedOrder.mpesa_code || selectedOrder.provider_transaction_id || 'STK-PENDING'}
                   </p>
                 </div>
               </div>
+
+              {(selectedOrder.payment_status === 'pending_verification' ||
+                selectedOrder.payment_status === 'amount_mismatch' ||
+                selectedOrder.payment_status === 'rejected' ||
+                orderMpesaSuccess) && (
+                <div
+                  className={`p-3 rounded-xl border text-xs space-y-1 ${
+                    selectedOrder.payment_status === 'rejected' || selectedOrder.payment_status === 'amount_mismatch'
+                      ? 'bg-rose-50 border-rose-200 text-rose-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="font-bold flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>
+                      {selectedOrder.payment_status === 'rejected'
+                        ? 'M-Pesa Code Rejected — Action Required'
+                        : selectedOrder.payment_status === 'amount_mismatch'
+                        ? 'Payment Amount Mismatch Under Review'
+                        : 'Awaiting Verification'}
+                    </span>
+                  </div>
+                  <p>
+                    {selectedOrder.payment_status === 'rejected'
+                      ? selectedOrder.mpesa_rejected_reason || 'Submitted M-Pesa code could not be verified. Please enter the correct 10-character code below.'
+                      : selectedOrder.payment_status === 'amount_mismatch'
+                      ? selectedOrder.mpesa_verification_notes || 'Received amount differs from the order total. Our facility team is reviewing.'
+                      : orderMpesaSuccess || "Code received. We'll verify it and confirm your order shortly."}
+                  </p>
+                  {selectedOrder.mpesa_code && (
+                    <div className="text-[11px] font-mono">
+                      Submitted Code: <strong>{selectedOrder.mpesa_code}</strong>
+                      {selectedOrder.mpesa_phone ? ` · Phone: ${selectedOrder.mpesa_phone}` : ''}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Official Klinik Payment Channels & Settlement Receipt */}
               <div className="pt-2">
@@ -983,6 +1023,32 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                   referenceId={selectedOrder.order_number}
                   isPaid={lc.isPaid}
                   mpesaReceipt={selectedOrder.mpesa_receipt || selectedOrder.payment_reference}
+                  defaultPhone={selectedOrder.mpesa_phone || selectedOrder.contact_phone || currentUser.phone || ''}
+                  requireConsent={false}
+                  isVerifyingManualCode={isVerifyingOrderMpesa}
+                  manualCodeError={orderMpesaError}
+                  onSubmitManualMpesaCode={
+                    !lc.isPaid && selectedOrder.status !== 'cancelled'
+                      ? async (code, phone) => {
+                          setIsVerifyingOrderMpesa(true);
+                          setOrderMpesaError(null);
+                          setOrderMpesaSuccess(null);
+                          try {
+                            const res = await api.submitManualMpesaPayment(selectedOrder.id, {
+                              mpesa_code: code,
+                              mpesa_phone: phone,
+                            });
+                            setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+                            setSelectedOrder(res.order);
+                            setOrderMpesaSuccess(res.message);
+                          } catch (err: any) {
+                            setOrderMpesaError(err?.message || 'Failed to verify M-Pesa code.');
+                          } finally {
+                            setIsVerifyingOrderMpesa(false);
+                          }
+                        }
+                      : undefined
+                  }
                   compact={true}
                   title={
                     lc.isPaid

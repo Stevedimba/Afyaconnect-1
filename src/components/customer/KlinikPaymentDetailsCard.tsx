@@ -11,10 +11,13 @@ import {
   Send,
   FileText,
   X,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { LegalDocumentSlug, LegalDocumentVersion } from '../../types';
 import { getDefaultPolicyBySlug } from '../../data/defaultLegalPolicies';
+import { validateAndNormalizePhoneNumber } from '../../utils/phoneValidation';
 
 export interface KlinikPaymentDetailsCardProps {
   amount: number;
@@ -24,7 +27,12 @@ export interface KlinikPaymentDetailsCardProps {
   defaultPhone?: string;
   onSimulateMpesaStk?: (phone: string) => Promise<void> | void;
   onConfirmBankReference?: (referenceCode: string) => Promise<void> | void;
+  onSubmitManualMpesaCode?: (code: string, phone: string) => Promise<void> | void;
   isLoading?: boolean;
+  isVerifyingManualCode?: boolean;
+  manualCodeError?: string | null;
+  stkSucceeded?: boolean;
+  requireConsent?: boolean;
   compact?: boolean;
   title?: string;
   subtitle?: string;
@@ -57,7 +65,12 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
   defaultPhone = '',
   onSimulateMpesaStk,
   onConfirmBankReference,
+  onSubmitManualMpesaCode,
   isLoading = false,
+  isVerifyingManualCode = false,
+  manualCodeError = null,
+  stkSucceeded = false,
+  requireConsent = true,
   compact = false,
   title,
   subtitle,
@@ -66,9 +79,27 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
   const [activeTab, setActiveTab] = useState<'mpesa' | 'bank'>('mpesa');
   const [phoneInput, setPhoneInput] = useState(defaultPhone);
   const [bankRefInput, setBankRefInput] = useState('');
+  const [manualCodeInput, setManualCodeInput] = useState('');
+  const [manualPhoneInput, setManualPhoneInput] = useState(defaultPhone);
+  const [manualCodeTouched, setManualCodeTouched] = useState(false);
+  const [manualPhoneTouched, setManualPhoneTouched] = useState(false);
+  const [localManualError, setLocalManualError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<LegalDocumentVersion | null>(null);
+
+  React.useEffect(() => {
+    if (defaultPhone) {
+      setPhoneInput((prev) => prev || defaultPhone);
+      setManualPhoneInput((prev) => prev || defaultPhone);
+    }
+  }, [defaultPhone]);
+
+  const normalizedManualCode = manualCodeInput.replace(/\s+/g, '').trim().toUpperCase();
+  const isManualCodeValid = /^[A-Z0-9]{10}$/.test(normalizedManualCode);
+  const manualPhoneCheck = validateAndNormalizePhoneNumber(manualPhoneInput);
+  const needsConsent = requireConsent && Boolean(onSimulateMpesaStk || onConfirmBankReference || onSubmitManualMpesaCode);
+  const consentSatisfied = !needsConsent || checkoutConsentAccepted;
 
   const openPolicyPreview = async (slug: LegalDocumentSlug) => {
     const fb = getDefaultPolicyBySlug(slug).version;
@@ -468,8 +499,137 @@ export const KlinikPaymentDetailsCard: React.FC<KlinikPaymentDetailsCardProps> =
             </div>
           )}
 
+          {/* Already Paid? Manual M-Pesa Code Confirmation (Shown below Paybill/Bank instructions for BOTH options; hidden when STK / order is paid) */}
+          {onSubmitManualMpesaCode && !isPaid && !stkSucceeded && (
+            <div className="p-3.5 bg-white/5 rounded-xl border border-amber-400/30 space-y-3">
+              <div className="space-y-0.5">
+                <h5 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Already paid? Confirm your payment</span>
+                </h5>
+                <p className="text-[10px] text-slate-300">
+                  Paid manually via Lipa na M-Pesa Paybill 756756 (Account 500467)? Submit your SMS code below for verification.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-200 mb-1">
+                    M-Pesa Transaction Code
+                  </label>
+                  <input
+                    type="text"
+                    value={manualCodeInput}
+                    maxLength={10}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 10);
+                      setManualCodeInput(cleaned);
+                      if (localManualError) setLocalManualError(null);
+                    }}
+                    onBlur={() => setManualCodeTouched(true)}
+                    placeholder="e.g. QK7X9AB123"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono tracking-wider uppercase focus:border-amber-400 focus:outline-none"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    Find it in your M-Pesa SMS — e.g. QK7X... Confirmed.
+                  </p>
+                  {((manualCodeTouched && !isManualCodeValid) ||
+                    (manualCodeInput.length > 0 && !isManualCodeValid && manualCodeInput.length < 10)) && (
+                    <p className="text-[11px] text-rose-300 mt-1 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Enter the 10-character code from your M-Pesa SMS.</span>
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-200 mb-1">
+                    Phone number used to pay
+                  </label>
+                  <input
+                    type="tel"
+                    value={manualPhoneInput}
+                    onChange={(e) => {
+                      setManualPhoneInput(e.target.value);
+                      if (localManualError) setLocalManualError(null);
+                    }}
+                    onBlur={() => setManualPhoneTouched(true)}
+                    placeholder="0712 345 678 or +254712345678"
+                    className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono focus:border-amber-400 focus:outline-none"
+                  />
+                  {manualPhoneTouched && !manualPhoneCheck.valid && (
+                    <p className="text-[11px] text-rose-300 mt-1">
+                      {manualPhoneCheck.error || 'Enter a valid M-Pesa mobile number.'}
+                    </p>
+                  )}
+                </div>
+
+                {(localManualError || manualCodeError) && (
+                  <div className="p-2 bg-rose-950/70 border border-rose-500/40 rounded-lg text-[11px] text-rose-200 flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{localManualError || manualCodeError}</span>
+                  </div>
+                )}
+
+                {needsConsent && !checkoutConsentAccepted && isManualCodeValid && manualPhoneCheck.valid && (
+                  <p className="text-[10px] text-amber-300">
+                    Please accept the checkout terms below to verify your payment.
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={
+                    isVerifyingManualCode ||
+                    isLoading ||
+                    !isManualCodeValid ||
+                    !manualPhoneCheck.valid ||
+                    !consentSatisfied
+                  }
+                  onClick={async () => {
+                    if (isVerifyingManualCode || isLoading) return;
+                    setManualCodeTouched(true);
+                    setManualPhoneTouched(true);
+                    if (!isManualCodeValid) {
+                      setLocalManualError('Enter the 10-character code from your M-Pesa SMS.');
+                      return;
+                    }
+                    if (!manualPhoneCheck.valid) {
+                      setLocalManualError(manualPhoneCheck.error || 'Enter a valid M-Pesa phone number.');
+                      return;
+                    }
+                    setLocalManualError(null);
+                    if (needsConsent) {
+                      await recordCheckoutConsent();
+                    }
+                    await onSubmitManualMpesaCode(normalizedManualCode, manualPhoneCheck.normalized);
+                  }}
+                  className="w-full py-2 px-4 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
+                >
+                  {isVerifyingManualCode ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Verifying...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Verify Payment</span>
+                    </>
+                  )}
+                </button>
+
+                <p className="text-[10px] text-slate-400 text-center">
+                  Paid via STK? No need to enter a code — we&apos;ll confirm automatically.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Mandatory Checkout Policy Consent */}
-          {(onSimulateMpesaStk || onConfirmBankReference) && (
+          {needsConsent && (
             <label className="flex items-start gap-2.5 p-3 bg-white/5 border border-white/15 rounded-xl cursor-pointer text-[11px] text-slate-200 leading-relaxed">
               <input
                 type="checkbox"

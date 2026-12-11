@@ -31,7 +31,8 @@ import {
   CommunicationProviderInfo,
   SubscriptionPlan,
 } from '../../types';
-import { api } from '../../services/api';
+import { api, mapFacilityRowToTenant } from '../../services/api';
+import { supabase, isSupabaseConfigured } from '../../services/supabaseClient';
 import { KENYA_COUNTIES } from '../../data/kenyaLocations';
 
 interface AddPharmacyWizardModalProps {
@@ -277,6 +278,176 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
           },
         },
       };
+
+      if (isSupabaseConfigured() && supabase) {
+        const trimmedName = pharmacyName.trim();
+        const trimmedReg = regNumber.trim() || `PPB/RET/2026/${Math.floor(1000 + Math.random() * 9000)}`;
+        const cleanFacilityEmail =
+          pharmacyEmail.trim() ||
+          `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'facility'}.co.ke`;
+        const trimmedAdminEmail = adminEmail.trim().toLowerCase();
+        const trimmedAdminPhone = adminPhone.trim() || pharmacyPhone.trim() || '+254700000000';
+        const trimmedFacilityPhone = pharmacyPhone.trim() || trimmedAdminPhone;
+
+        // 1. Check duplicates directly against Supabase public.facilities and public.facility_users
+        const { data: existingFacs, error: dupFacErr } = await supabase
+          .from('facilities')
+          .select('id, facility_code, name, county, registration_number');
+        console.log('[ACTIVATE PHARMACY] Duplicate check on public.facilities:', {
+          rowCount: existingFacs?.length ?? 0,
+          error: dupFacErr,
+        });
+        if (dupFacErr) {
+          throw new Error(
+            `Supabase error checking public.facilities (${dupFacErr.code || 'ERROR'}): ${dupFacErr.message}`
+          );
+        }
+
+        const dupFacName = (existingFacs || []).find(
+          (f: any) =>
+            f &&
+            typeof f.name === 'string' &&
+            typeof f.county === 'string' &&
+            f.name.trim().toLowerCase() === trimmedName.toLowerCase() &&
+            f.county.trim().toLowerCase() === county.trim().toLowerCase()
+        );
+        if (dupFacName) {
+          console.log('[ACTIVATE PHARMACY] Duplicate matched in table: public.facilities (name+county)', dupFacName);
+          throw new Error(
+            `A pharmacy with name "${trimmedName}" is already registered in ${county} (${dupFacName.facility_code || dupFacName.id}).`
+          );
+        }
+
+        const { data: existingFacUsers, error: dupUserErr } = await supabase
+          .from('facility_users')
+          .select('id, facility_id, user_id, email');
+        console.log('[ACTIVATE PHARMACY] Duplicate check on public.facility_users:', {
+          rowCount: existingFacUsers?.length ?? 0,
+          error: dupUserErr,
+        });
+        if (dupUserErr) {
+          throw new Error(
+            `Supabase error checking public.facility_users (${dupUserErr.code || 'ERROR'}): ${dupUserErr.message}`
+          );
+        }
+
+        const dupUser = (existingFacUsers || []).find(
+          (u: any) => u && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
+        );
+        if (dupUser) {
+          console.log('[ACTIVATE PHARMACY] Duplicate matched in table: public.facility_users (email)', dupUser);
+          throw new Error(`User account with email "${trimmedAdminEmail}" is already registered on the platform.`);
+        }
+
+        const existingCodes = new Set((existingFacs || []).map((f: any) => f.facility_code).filter(Boolean));
+        let facilityCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
+        while (existingCodes.has(facilityCode)) {
+          facilityCode = `AFYA-${Math.floor(100 + Math.random() * 900)}`;
+        }
+
+        const isDedicatedDID = bouquet !== 'BASIC';
+        const isDedicatedSMS = bouquet === 'PREMIUM';
+        const isDedicatedWA = bouquet === 'PREMIUM';
+
+        // 2. REAL Supabase INSERT into public.facilities
+        const facilityRow = {
+          facility_code: facilityCode,
+          facility_type: 'pharmacy',
+          practice_mode: null,
+          name: trimmedName,
+          registration_number: trimmedReg,
+          licensing_body: 'PPB',
+          phone: trimmedFacilityPhone,
+          email: cleanFacilityEmail,
+          county,
+          address: address.trim() || 'Nairobi Central Business District',
+          operating_hours: 'Mon-Sat 08:00-18:00',
+          status: 'active',
+          approval_status: 'approved',
+          subscription_plan: subscriptionPlan,
+          consultation_config: {
+            communications: {
+              bouquet,
+              voice_enabled: true,
+              did_number: isDedicatedDID ? didNumber : '+254 20 790 0000',
+              did_provider: 'RP Digital Phone',
+              voice_mode: isDedicatedDID ? 'dedicated' : 'shared',
+              sms_enabled: true,
+              sms_mode: isDedicatedSMS ? 'dedicated' : 'shared',
+              sms_sender: isDedicatedSMS ? smsSenderId || 'AFYACARE' : 'AFYACARE',
+              whatsapp_enabled: bouquet !== 'BASIC',
+              whatsapp_number: isDedicatedWA ? whatsappNumber : '+254 700 000 111',
+              whatsapp_mode: isDedicatedWA ? 'dedicated' : 'shared',
+              status: 'active',
+              channels: payload.channels,
+              usage: {
+                sms_count: 0,
+                whatsapp_count: 0,
+                voice_minutes: 0,
+                calls_count: 0,
+                failed_count: 0,
+              },
+            },
+          },
+        };
+
+        const { data: insertedFacility, error: facilityError } = await supabase
+          .from('facilities')
+          .insert([facilityRow])
+          .select()
+          .single();
+
+        console.log('[ACTIVATE PHARMACY] supabase.from("facilities").insert result:', {
+          data: insertedFacility,
+          error: facilityError,
+        });
+
+        if (facilityError || !insertedFacility) {
+          console.error('[ACTIVATE PHARMACY] facilities insert failed:', facilityError);
+          throw new Error(
+            facilityError
+              ? `Supabase facilities insert failed (${facilityError.code || 'ERROR'}): ${facilityError.message}${facilityError.details ? ' — ' + facilityError.details : ''}${facilityError.hint ? ' (' + facilityError.hint + ')' : ''}`
+              : 'Supabase facilities insert returned no row (check RLS policies on public.facilities).'
+          );
+        }
+
+        // 3. REAL Supabase INSERT into public.facility_users linked to insertedFacility.id
+        const adminUserId = `user-admin-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+        const adminUserRow = {
+          facility_id: insertedFacility.id,
+          user_id: adminUserId,
+          full_name: adminName.trim(),
+          email: trimmedAdminEmail,
+          phone: trimmedAdminPhone,
+          role: 'admin',
+          status: 'active',
+        };
+
+        const { data: insertedFacilityUser, error: userError } = await supabase
+          .from('facility_users')
+          .insert([adminUserRow])
+          .select()
+          .single();
+
+        console.log('[ACTIVATE PHARMACY] supabase.from("facility_users").insert result:', {
+          data: insertedFacilityUser,
+          error: userError,
+        });
+
+        if (userError || !insertedFacilityUser) {
+          console.error('[ACTIVATE PHARMACY] facility_users insert failed:', userError);
+          throw new Error(
+            userError
+              ? `Facility saved (${insertedFacility.id}), but Supabase facility_users insert failed (${userError.code || 'ERROR'}): ${userError.message}${userError.details ? ' — ' + userError.details : ''}${userError.hint ? ' (' + userError.hint + ')' : ''}`
+              : 'Supabase facility_users insert returned no row (check RLS policies on public.facility_users).'
+          );
+        }
+
+        const mappedPharmacy = mapFacilityRowToTenant(insertedFacility);
+        onSuccess(mappedPharmacy);
+        onClose();
+        return;
+      }
 
       const result = await api.onboardPharmacy(payload);
       onSuccess(result.pharmacy);
@@ -1272,12 +1443,13 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                setErrorMessage(null);
                 if (currentStep === 1 && !pharmacyName.trim()) {
-                  alert('Please enter a pharmacy name to continue.');
+                  setErrorMessage('Please enter a pharmacy name to continue.');
                   return;
                 }
                 if (currentStep === 2 && (!adminName.trim() || !adminEmail.trim())) {
-                  alert('Please enter administrator name and email.');
+                  setErrorMessage('Please enter administrator name and email.');
                   return;
                 }
                 setCurrentStep((prev) => Math.min(8, prev + 1));

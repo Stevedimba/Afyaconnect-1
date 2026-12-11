@@ -13,6 +13,7 @@
     "verify:production": "npx tsx scripts/verify-production-isolation.ts",
     "test:production-isolation": "npx tsx scripts/verify-production-isolation.ts",
     "test:cybersecurity": "npx tsx scripts/verify-cybersecurity-hardening.ts",
+    "test:notifications": "npx tsx scripts/verify-notification-framework.ts",
     "predeploy": "node scripts/pre-deploy-check.js"
   },
   "dependencies": {

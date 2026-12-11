@@ -85,7 +85,7 @@ export const PharmacistDashboard: React.FC<PharmacistDashboardProps> = ({
   // Dynamically derive Queue Items from real patients
   useEffect(() => {
     if (!patients || patients.length === 0) {
-      setQueueItems([]);
+      setQueueItems((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 

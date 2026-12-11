@@ -1562,7 +1562,7 @@ export function calculateCommercialKpis(windowDays: 7 | 30 | 60 | 90 = 30): Comm
 
   const metrics: CommercialKpiMetric[] = [
     // Customers
-    mkMetric('cust_total_registered', 'customers', 'New Customer Registrations', 'count', custInWin.length, null, custInWin.length, 'Count of customer accounts registered within window.', ['users', 'customer_profiles']),
+    mkMetric('cust_total_registered', 'customers', 'New Customer Registrations', 'count', custInWin.length, null, custInWin.length, 'Count of customer accounts registered within window.', ['users', 'profiles']),
     mkMetric('cust_activation_rate', 'customers', 'Customer Activation Rate (True Fulfillment)', 'percent', custActivatedInWin.length, custInWin.length, custInWin.length > 0 ? (custActivatedInWin.length / custInWin.length) * 100 : null, 'Activated customers (1st completed order/consultation) / Registered customers in window.', ['participant_journeys', 'customer_orders', 'prescription_tickets']),
     mkMetric('cust_time_to_activation', 'customers', 'Avg Time to First Activation', 'hours', activatedTimes.length, activatedTimes.length, avgCustActivationHrs, 'Mean hours between registration and 1st completed fulfillment.', ['participant_journeys']),
     mkMetric('cust_repeat_rate', 'customers', 'Repeat Customer Rate', 'percent', custRepeat.length, customers.length, customers.length > 0 ? (custRepeat.length / customers.length) * 100 : null, 'Customers with >= 2 completed orders or consultations / Total customers.', ['customer_orders', 'prescription_tickets', 'customer_consultations']),
