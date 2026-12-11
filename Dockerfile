@@ -1,6 +1,6 @@
-FROM node:22-alpine
+FROM node:22-slim
 WORKDIR /app
-RUN apk update && apk add --no-cache curl wget
+RUN apt-get update && apt-get install -y curl wget && rm -rf /var/lib/apt/lists/*
 COPY package.json ./
 RUN npm install --legacy-peer-deps
 COPY . .
