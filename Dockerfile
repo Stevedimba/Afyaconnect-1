@@ -1,6 +1,6 @@
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
-RUN apk add --no-cache curl wget
+RUN apk update && apk add --no-cache curl wget
 COPY package.json ./
 RUN npm install --legacy-peer-deps
 COPY . .
