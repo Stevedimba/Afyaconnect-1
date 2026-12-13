@@ -1655,6 +1655,46 @@ export const api = {
     return res.json();
   },
 
+  async sasapayStkPush(payload: {
+    bookingId: string;
+    phone: string;
+    amount: number;
+    channel?: string;
+  }): Promise<{
+    success: boolean;
+    checkout_request_id: string;
+    merchant_transaction_reference: string;
+    message: string;
+  }> {
+    const res = await fetch('/api/payments/sasapay/stk-push', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async getPaymentStatus(bookingId: string): Promise<{
+    success: boolean;
+    payment_status: string;
+    status: string;
+    receipt_number?: string;
+    appointment_number?: string;
+  }> {
+    const res = await fetch(`/api/payments/status/${bookingId}`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   // SasaPay WAAS Status Check
   async checkSasaPayStatus(payload: {
     transaction_id?: string;

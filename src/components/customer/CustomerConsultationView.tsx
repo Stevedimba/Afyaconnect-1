@@ -447,12 +447,46 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         }
 
         const res = await api.bookConsultationAppointment(payload, currentUser.id);
+
+        if (personalChannel === 'personal_mpesa') {
+          try {
+            await api.sasapayStkPush({
+              bookingId: res.appointment.id,
+              phone: paymentPhoneInput.trim() || currentUser.phone || '254700000000',
+              amount: Number(res.appointment.total_payable_kes || 0),
+            });
+            emitAppToast('SasaPay M-Pesa prompt dispatched to your phone. Please authorize payment.', 'success');
+
+            let pollCount = 0;
+            const pollInterval = setInterval(async () => {
+              pollCount++;
+              if (pollCount > 24) {
+                clearInterval(pollInterval);
+                return;
+              }
+              try {
+                const statusRes = await api.getPaymentStatus(res.appointment.id);
+                if (statusRes.payment_status === 'paid' || statusRes.status === 'confirmed') {
+                  clearInterval(pollInterval);
+                  emitAppToast(`Payment verified for ${statusRes.appointment_number || res.appointment.appointment_number}!`, 'success');
+                  const updatedList = await api.getConsultationAppointments(currentUser.id);
+                  setAppointments(updatedList.appointments || []);
+                }
+              } catch (e) {
+                // Ignore transient polling errors
+              }
+            }, 5000);
+          } catch (stkErr: any) {
+            console.error('[SasaPay STK Push Trigger Error]', stkErr);
+          }
+        }
+
         setAppointments((prev) => [res.appointment, ...prev]);
         setActiveBookingProf(null);
         bookingFormHook.resetFormState();
         const notice =
           res.appointment.status === 'pending_payment_verification'
-            ? `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending SuperAdmin / M-Pesa confirmation of Ref ${res.appointment.payment_reference}.`
+            ? `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending SasaPay / M-Pesa confirmation of Ref ${res.appointment.payment_reference}.`
             : `Appointment ${res.appointment.appointment_number} (${res.appointment.status.replace(/_/g, ' ').toUpperCase()}) confirmed with ${res.appointment.professional_name} on ${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}.`;
         setBookingNotice(notice);
         emitAppToast(`Consultation ${res.appointment.appointment_number} booked successfully.`, 'success');

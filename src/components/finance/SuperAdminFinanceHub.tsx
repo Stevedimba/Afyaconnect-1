@@ -101,6 +101,18 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [sasaPayConfig, setSasaPayConfig] = useState<any>(null);
+
+  useEffect(() => {
+    api.getSasaPayConfig().then(setSasaPayConfig).catch(() => {});
+  }, []);
+
+  const isLiveSasaPay = useMemo(() => {
+    if (!sasaPayConfig) return false;
+    const baseUrl = String(sasaPayConfig.api_base_url || '').toLowerCase();
+    const env = String(sasaPayConfig.environment || '').toUpperCase();
+    return env === 'PRODUCTION' || (baseUrl.includes('api.sasapay.app') && !baseUrl.includes('sandbox'));
+  }, [sasaPayConfig]);
 
   const [overview, setOverview] = useState<any>(null);
   const [wallets, setWallets] = useState<
@@ -2092,7 +2104,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   consultPaymentsData.submissions
                     .filter((s) => consultPayStatusFilter === 'ALL' || s.status === consultPayStatusFilter)
                     .map((sub) => {
-                      const canAct = isConsultSubmissionActionable(sub.status);
+                      const canAct = isConsultSubmissionActionable(sub.status) && !isLiveSasaPay;
                       return (
                         <tr
                           key={sub.id}

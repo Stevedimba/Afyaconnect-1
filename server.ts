@@ -4669,6 +4669,154 @@ app.post('/api/payments/sasapay/initiate', async (req: AuthenticatedRequest, res
   }
 });
 
+// 5.b SasaPay C2B STK Push for Consultation Bookings
+app.post('/api/payments/sasapay/stk-push', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const { bookingId, appointmentId, phone, amount, channel = process.env.SASAPAY_NETWORK_CODE || '63902' } = req.body;
+    const targetId = bookingId || appointmentId;
+
+    if (!targetId) {
+      return res.status(400).json({ error: 'Booking ID or Appointment ID is required.' });
+    }
+    if (!phone) {
+      return res.status(400).json({ error: 'Customer mobile phone number is required.' });
+    }
+
+    const liveDb = storageManager.getState();
+    const appt = (liveDb.consultationAppointments || []).find(
+      (a) => a.id === targetId || a.appointment_number === targetId
+    );
+    if (!appt) {
+      return res.status(404).json({ error: 'Booking / appointment not found.' });
+    }
+
+    const normalizedPhone = sasaPayService.normalizePhoneNumber(phone);
+    const chargeAmount = Number(amount || appt.total_payable_kes || 0);
+    const merchantTxnRef = `TXN-SASA-${appt.appointment_number}-${Date.now().toString().slice(-6)}`;
+    const callbackUrl = process.env.SASAPAY_CALLBACK_URL || sasaPayService.getConfig().callback_url;
+
+    const sasapayResponse = await sasaPayService.requestPayment({
+      networkCode: channel,
+      phoneNumber: normalizedPhone,
+      amount: chargeAmount,
+      currency: 'KES',
+      accountReference: appt.appointment_number,
+      transactionDesc: `AfyaConnect ${appt.appointment_number}`,
+      callBackURL: callbackUrl,
+    });
+
+    const now = new Date().toISOString();
+    appt.payment_status = 'pending_verification';
+    appt.status = 'pending_payment_verification';
+    appt.payment_reference = sasapayResponse.MerchantTransactionReference || merchantTxnRef;
+    appt.payment_provider = 'SasaPay';
+    appt.paybill_number = '756756';
+    appt.paybill_account = '500467';
+    appt.updated_at = now;
+
+    let submission = (liveDb.consultationPaymentSubmissions || []).find(
+      (s) => s.appointment_id === appt.id || s.booking_reference === appt.appointment_number
+    );
+    if (!submission) {
+      submission = {
+        id: `cpay-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        booking_reference: appt.appointment_number,
+        appointment_id: appt.id,
+        facility_id: appt.facility_id,
+        facility_name: appt.facility_name,
+        professional_id: appt.professional_id,
+        professional_name: appt.professional_name,
+        service_name: appt.service_name,
+        consultation_mode: appt.consultation_mode,
+        scheduled_date: appt.scheduled_date,
+        scheduled_time: appt.scheduled_time,
+        customer_id: appt.customer_id,
+        customer_name: appt.customer_name,
+        payment_method: 'personal_mpesa',
+        payment_provider: 'SasaPay',
+        paybill_number: '756756',
+        paybill_account: '500467',
+        transaction_reference: sasapayResponse.MerchantTransactionReference || merchantTxnRef,
+        normalized_reference: String(sasapayResponse.MerchantTransactionReference || merchantTxnRef).trim().toUpperCase(),
+        account_holder_name: appt.customer_name,
+        payment_phone: normalizedPhone,
+        amount_kes: chargeAmount,
+        transaction_date: now.slice(0, 10),
+        transaction_time: now.slice(11, 16),
+        status: 'PENDING_VERIFICATION',
+        verification_mode: 'automated_callback',
+        internal_notes: [],
+        audit_trail: [
+          {
+            action: 'SASAPAY_STK_PUSH_DISPATCHED',
+            actor_id: user.id,
+            actor_name: user.name || 'System',
+            actor_role: user.role,
+            details: `Dispatched SasaPay STK push to ${normalizedPhone} for KES ${chargeAmount}. CheckoutID: ${sasapayResponse.CheckoutRequestID}`,
+            timestamp: now,
+          },
+        ],
+        submitted_at: now,
+        updated_at: now,
+      };
+      if (!liveDb.consultationPaymentSubmissions) liveDb.consultationPaymentSubmissions = [];
+      liveDb.consultationPaymentSubmissions.unshift(submission);
+      appt.payment_submission_id = submission.id;
+    } else {
+      submission.transaction_reference = sasapayResponse.MerchantTransactionReference || merchantTxnRef;
+      submission.payment_phone = normalizedPhone;
+      submission.amount_kes = chargeAmount;
+      submission.status = 'PENDING_VERIFICATION';
+      submission.updated_at = now;
+      submission.audit_trail.push({
+        action: 'SASAPAY_STK_PUSH_DISPATCHED',
+        actor_id: user.id,
+        actor_name: user.name || 'System',
+        actor_role: user.role,
+        details: `Dispatched SasaPay STK push to ${normalizedPhone} for KES ${chargeAmount}. CheckoutID: ${sasapayResponse.CheckoutRequestID}`,
+        timestamp: now,
+      });
+    }
+
+    storageManager.saveImmediate();
+
+    res.json({
+      success: true,
+      checkout_request_id: sasapayResponse.CheckoutRequestID,
+      merchant_transaction_reference: sasapayResponse.MerchantTransactionReference || merchantTxnRef,
+      message: `SasaPay payment prompt dispatched to ${normalizedPhone}. Please check your phone and enter your M-Pesa PIN.`,
+    });
+  } catch (err: any) {
+    console.error('[SasaPay STK Push Error]', err);
+    res.status(500).json({ error: err.message || 'Failed to dispatch SasaPay STK push.' });
+  }
+});
+
+// 5.d Check Payment Status Endpoint
+app.get('/api/payments/status/:bookingId', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { bookingId } = req.params;
+    const liveDb = storageManager.getState();
+    const appt = (liveDb.consultationAppointments || []).find(
+      (a) => a.id === bookingId || a.appointment_number === bookingId
+    );
+    if (!appt) {
+      return res.status(404).json({ error: 'Booking not found.' });
+    }
+
+    res.json({
+      success: true,
+      payment_status: appt.payment_status,
+      status: appt.status,
+      receipt_number: appt.payment_receipt_number,
+      appointment_number: appt.appointment_number,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to fetch payment status.' });
+  }
+});
+
 // 6. SasaPay Callback Webhook (Dedicated HTTPS Endpoint with HMAC-SHA512 Security)
 app.post('/api/payments/sasapay/callback', async (req: Request, res: Response) => {
   const receivedAt = new Date().toISOString();
