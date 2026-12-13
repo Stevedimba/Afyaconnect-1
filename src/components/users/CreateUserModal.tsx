@@ -13,14 +13,23 @@ import {
   Mail,
   Phone,
   CheckCircle2,
-  AlertCircle,
   Loader2,
   X,
-  Lock,
 } from 'lucide-react';
 import { Role, UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
-import { validateAndNormalizePhoneNumber } from '../../utils/phoneValidation';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CreateUserModalProps {
   isOpen: boolean;
@@ -49,8 +58,9 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   const [mustChangePassword, setMustChangePassword] = useState(true);
   const [mfaEnabled, setMfaEnabled] = useState(true);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const form = useCreateForm<'name' | 'email' | 'phone' | 'temp_password' | 'employee_id'>({
+    identifierLabel: 'Employee ID',
+  });
   const [createdCredentials, setCreatedCredentials] = useState<{
     username: string;
     temp_password: string;
@@ -75,48 +85,66 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       setName('');
       setEmail('');
       setPhone('');
-      setRole(currentUserRole === 'admin' ? 'pharmacist' : 'pharmacist');
+      setRole('pharmacist');
       setSelectedPharmacyId(currentPharmacyId);
       setEmployeeId(`EMP-${Math.floor(1000 + Math.random() * 9000)}`);
       generateRandomPassword();
-      setError(null);
+      form.resetFormState();
       setCreatedCredentials(null);
       setCopied(false);
       setShowPassword(false);
       setSmsSent(false);
     }
-  }, [isOpen, currentPharmacyId, currentUserRole]);
+  }, [isOpen, currentPharmacyId, currentUserRole, form.resetFormState]);
 
   if (!isOpen) return null;
 
+  const handleClose = () => {
+    form.resetFormState();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) {
-      setError('Please provide full name and valid email address.');
-      return;
-    }
+    if (form.isSubmitting) return;
 
-    // Validate Mandatory Phone Number
-    const phoneVal = validateAndNormalizePhoneNumber(phone);
-    if (!phoneVal.valid) {
-      setError(phoneVal.error || 'Please provide a valid phone number (e.g. +2547XXXXXXXX or 07XXXXXXXX).');
-      return;
-    }
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
+    const cleanPassword = tempPassword.trim();
 
-    setIsSubmitting(true);
-    setError(null);
+    const valid = form.validateFields([
+      { field: 'name', value: cleanName, required: true },
+      { field: 'email', value: cleanEmail, required: true, type: 'email' },
+      { field: 'phone', value: cleanPhone, required: true, type: 'phone' },
+      { field: 'temp_password', value: cleanPassword, required: true, type: 'password', minLength: 6 },
+    ]);
 
-    try {
+    if (!valid) return;
+
+    await form.runSubmit(async () => {
+      const dup = await checkProfileDuplicatesInSupabase({
+        phone: cleanPhone,
+        email: cleanEmail,
+        roleFilter: 'any',
+      });
+      if (dup.duplicateField) {
+        const dupErr: any = new Error(dup.message || FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+        dupErr.field = dup.duplicateField;
+        dupErr.code = dup.duplicateField === 'phone' ? 'DUPLICATE_PHONE' : 'DUPLICATE_EMAIL';
+        throw dupErr;
+      }
+
       const res = await api.createUser({
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        phone: phoneVal.normalized,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
         role,
         pharmacy_id: selectedPharmacyId,
-        temp_password: tempPassword,
+        temp_password: cleanPassword,
         must_change_password: mustChangePassword,
         mfa_enabled: mfaEnabled,
-        employee_id: employeeId,
+        employee_id: employeeId.trim(),
       });
 
       const targetPh = allPharmacies.find((p) => p.id === selectedPharmacyId);
@@ -128,12 +156,9 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
         pharmacyName: targetPh ? targetPh.name : 'AfyaCare Platform',
       });
 
+      emitAppToast(`Staff ${res.user.name} created successfully`, 'success');
       onUserCreated(res.user);
-    } catch (err: any) {
-      setError(err.message || 'Failed to create user credentials');
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   const copyCredentials = () => {
@@ -173,20 +198,26 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             {!createdCredentials && (
               <button
                 type="button"
-                onClick={(e) => {
-                  const form = (e.currentTarget.closest('.bg-white') as HTMLElement)?.querySelector('form');
-                  if (form) form.requestSubmit();
+                onClick={() => {
+                  if (!form.isSubmitting) {
+                    form.formRef.current?.requestSubmit();
+                  }
                 }}
-                disabled={isSubmitting}
+                disabled={form.isSubmitting}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-xs shadow-sm transition-colors cursor-pointer disabled:opacity-50"
                 title="Save and provision account immediately"
               >
-                <Key className="w-3.5 h-3.5 text-white" />
-                <span>Issue Credentials</span>
+                {form.isSubmitting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                ) : (
+                  <Key className="w-3.5 h-3.5 text-white" />
+                )}
+                <span>{form.isSubmitting ? 'Creating...' : 'Issue Credentials'}</span>
               </button>
             )}
             <button
-              onClick={onClose}
+              type="button"
+              onClick={handleClose}
               className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer shrink-0"
               aria-label="Close"
             >
@@ -275,15 +306,10 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
           </div>
         ) : (
           /* User Creation Form */
-          <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <form ref={form.formRef} onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
             {/* Scrollable Form Content */}
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3.5 text-xs">
-              {error && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
+              <FormBannerError message={form.fieldErrors.form} />
 
             {/* Full Name & Email */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -292,26 +318,42 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   Full Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="name"
                   type="text"
                   placeholder="e.g. Dr. Allan Omwamba"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                  required
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    form.clearFieldError('name');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.name,
+                    'w-full px-3 py-1.5 border rounded-lg focus:ring-1 focus:outline-none',
+                    'border-slate-300 bg-white focus:ring-slate-900'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.name} />
               </div>
               <div>
                 <label className="block text-slate-600 font-medium mb-1">
                   Email (Username) <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="email"
                   type="email"
                   placeholder="allan@afyacare.co.ke"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                  required
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    form.clearFieldError('email');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.email,
+                    'w-full px-3 py-1.5 border rounded-lg focus:ring-1 focus:outline-none',
+                    'border-slate-300 bg-white focus:ring-slate-900'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.email} />
               </div>
             </div>
 
@@ -322,28 +364,45 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                   Phone Number <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2 pointer-events-none" />
                   <input
-                    type="text"
-                    placeholder="+254 7XX XXX XXX or 07XXXXXXXX"
+                    name="phone"
+                    type="tel"
+                    placeholder="0712 345 678"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none font-mono text-xs"
-                    required
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      form.clearFieldError('phone');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.phone,
+                      'w-full pl-9 pr-3 py-1.5 border rounded-lg focus:ring-1 focus:outline-none font-mono text-xs',
+                      'border-slate-300 bg-white focus:ring-slate-900'
+                    )}
                   />
                 </div>
+                <FormFieldError message={form.fieldErrors.phone} />
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Mandatory Kenyan format (+2547XXXXXXXX or 07XXXXXXXX) for SMS/calls.
+                  Kenyan format (0712 345 678 or +254712345678) for SMS/calls.
                 </p>
               </div>
               <div>
                 <label className="block text-slate-600 font-medium mb-1">Staff / Employee ID</label>
                 <input
+                  name="employee_id"
                   type="text"
                   value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none font-mono"
+                  onChange={(e) => {
+                    setEmployeeId(e.target.value);
+                    form.clearFieldError('employee_id');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.employee_id,
+                    'w-full px-3 py-1.5 border rounded-lg focus:ring-1 focus:outline-none font-mono',
+                    'border-slate-300 bg-white focus:ring-slate-900'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.employee_id} />
               </div>
             </div>
 
@@ -475,12 +534,20 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 </button>
               </div>
               <input
+                name="temp_password"
                 type="text"
                 value={tempPassword}
-                onChange={(e) => setTempPassword(e.target.value)}
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-md font-mono text-xs bg-white text-slate-900"
-                required
+                onChange={(e) => {
+                  setTempPassword(e.target.value);
+                  form.clearFieldError('temp_password');
+                }}
+                className={getInputErrorClass(
+                  form.fieldErrors.temp_password,
+                  'w-full px-3 py-1.5 border rounded-md font-mono text-xs text-slate-900 focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               />
+              <FormFieldError message={form.fieldErrors.temp_password} />
               <p className="text-[10px] text-slate-500">
                 A random 10-character strong temporary password generated according to healthcare IT security policy.
               </p>
@@ -530,28 +597,20 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             <div className="shrink-0 sticky bottom-0 z-20 flex items-center justify-between px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-white/95 backdrop-blur-xs shadow-md">
               <button
                 type="button"
-                onClick={onClose}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                onClick={handleClose}
+                disabled={form.isSubmitting}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all rounded-lg shadow-md disabled:opacity-50 cursor-pointer active:scale-[0.99]"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Provisioning Account...</span>
-                  </>
-                ) : (
-                  <>
-                    <Key className="w-4 h-4 text-white" />
-                    <span>Issue Login Credentials &rarr;</span>
-                  </>
-                )}
-              </button>
+              <FormSubmitButton
+                isSubmitting={form.isSubmitting}
+                isSlow={form.isSlow}
+                label="Issue Login Credentials →"
+                loadingLabel="Creating..."
+                icon={<Key className="w-4 h-4 text-white" />}
+                className="px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-md"
+              />
             </div>
           </form>
         )}
@@ -561,8 +620,8 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
           <div className="flex items-center justify-end px-6 py-4 border-t border-slate-200 bg-slate-50">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+              onClick={handleClose}
+              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
             >
               Done & Close
             </button>

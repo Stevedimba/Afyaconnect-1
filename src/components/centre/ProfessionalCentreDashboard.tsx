@@ -61,6 +61,20 @@ import {
 } from '../clinical/ConsultationAudioScribePanel';
 import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
 import { ProviderDpaCompliancePanel } from '../facility/ProviderDpaCompliancePanel';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  phonesMatchKenyan,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface ProfessionalCentreDashboardProps {
   facility: PharmacyTenant;
@@ -79,6 +93,23 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   onTabChange,
 }) => {
   const { context: rbacContext, can, canViewClinicalNotes } = useCentreRbac();
+
+  const addProfHook = useCreateForm<
+    'full_name' | 'category_id' | 'registration_number' | 'licensing_body' | 'consultation_fee_kes' | 'email' | 'phone'
+  >({ identifierLabel: 'Registration Number' });
+  const uploadCredHook = useCreateForm<'document_name' | 'license_number' | 'issuing_body' | 'data_url'>({
+    identifierLabel: 'License / Certificate Number',
+  });
+  const serviceHook = useCreateForm<'name' | 'duration_minutes' | 'fee_kes'>();
+  const editProfHook = useCreateForm<'full_name' | 'registration_number' | 'licensing_body'>({
+    identifierLabel: 'Registration Number',
+  });
+  const govHook = useCreateForm<
+    'administrator_email' | 'administrator_phone' | 'clinical_director_email' | 'clinical_director_password'
+  >();
+  const videoLinkHook = useCreateForm<'video_room_url'>();
+  const consultRxHook = useCreateForm<'diagnosis_indication' | 'medications'>();
+  const consultAddendumHook = useCreateForm<'reason_for_correction' | 'addendum_text'>();
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -286,7 +317,6 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     video_room_url: '',
     video_instructions: '',
   });
-  const [videoSaving, setVideoSaving] = useState(false);
   // Digital Prescription form inside Encounter (Module 3)
   const [showRxBuilder, setShowRxBuilder] = useState(false);
   const [rxBuilder, setRxBuilder] = useState({
@@ -306,7 +336,6 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       },
     ],
   });
-  const [rxIssuing, setRxIssuing] = useState(false);
   const [issuedRxBanner, setIssuedRxBanner] = useState<{ ref: string; code: string; pdfUrl: string } | null>(null);
   // Dated Addendum on completed consultation (Module 9)
   const [consultAddendumForm, setConsultAddendumForm] = useState({
@@ -315,7 +344,6 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     diagnosis_update: '',
     treatment_plan_update: '',
   });
-  const [consultAddendumSaving, setConsultAddendumSaving] = useState(false);
 
   const notifySuccess = (msg: string) => {
     setSuccessMsg(msg);
@@ -386,7 +414,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       }
     } catch (err: any) {
       if (loadSeqRef.current !== reqSeq) return;
-      setErrorMsg(err.message || 'Failed to load Professional Centre dashboard.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       if (loadSeqRef.current === reqSeq) {
         setLoading(false);
@@ -435,53 +463,151 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
   const handleAddProfessional = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
-      const res = await api.createFacilityProfessional(facility.id, {
-        ...profForm,
-        years_experience: Number(profForm.years_experience) || 1,
-        consultation_fee_kes: Number(profForm.consultation_fee_kes) || 1000,
-      });
-      setShowProfModal(false);
-      if (res.activation_invite) {
-        setActivationInviteInfo({
-          practitioner_name: res.professional.full_name,
-          ...res.activation_invite,
-        });
-      }
-      notifySuccess(
-        `Added ${res.professional.full_name} (${res.professional.category_name}). Activation & verification workflow initialized.`
-      );
-      loadDashboard();
-    } catch (err: any) {
-      const msg = String(err?.message || 'Failed to add practitioner.');
-      if (msg.includes('PRACTITIONER_SEAT_LIMIT_REACHED') || msg.includes('SUBSCRIPTION_RESTRICTED')) {
-        setShowProfModal(false);
-        setUpgradePromptMsg(msg);
-      } else {
-        setErrorMsg(msg);
-      }
+    const ok = addProfHook.validateFields([
+      { field: 'full_name', value: profForm.full_name, required: true },
+      { field: 'category_id', value: profForm.category_id, required: true },
+      { field: 'registration_number', value: profForm.registration_number, required: true },
+      { field: 'licensing_body', value: profForm.licensing_body, required: true },
+      {
+        field: 'consultation_fee_kes',
+        value: profForm.consultation_fee_kes,
+        required: true,
+        custom: (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a valid fee amount' : null),
+      },
+      { field: 'email', value: profForm.email, type: 'email' },
+      { field: 'phone', value: profForm.phone, type: 'phone' },
+    ]);
+    if (!ok) return;
+
+    const cleanReg = profForm.registration_number.trim().toLowerCase();
+    if (professionals.some((p) => (p.registration_number || '').trim().toLowerCase() === cleanReg)) {
+      addProfHook.failField('registration_number', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Registration Number'));
+      return;
     }
+
+    const cleanEmail = profForm.email.trim().toLowerCase();
+    if (
+      cleanEmail &&
+      (professionals.some((p) => (p.email || '').trim().toLowerCase() === cleanEmail) ||
+        staffAccounts.some((sa) => (sa.email || '').trim().toLowerCase() === cleanEmail))
+    ) {
+      addProfHook.failField('email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+      return;
+    }
+
+    const cleanPhone = profForm.phone.trim();
+    if (
+      cleanPhone &&
+      (professionals.some((p) => phonesMatchKenyan(p.phone, cleanPhone)) ||
+        staffAccounts.some((sa) => phonesMatchKenyan(sa.phone, cleanPhone)))
+    ) {
+      addProfHook.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+
+    await addProfHook.runSubmit(
+      async () => {
+        if (cleanPhone || cleanEmail) {
+          const dup = await checkProfileDuplicatesInSupabase({
+            phone: cleanPhone || undefined,
+            email: cleanEmail || undefined,
+          });
+          if (dup.duplicateField) {
+            addProfHook.setFieldError(dup.duplicateField, dup.message || FRIENDLY_FORM_ERRORS.UNKNOWN);
+            addProfHook.focusField(dup.duplicateField);
+            emitAppToast(dup.message || FRIENDLY_FORM_ERRORS.UNKNOWN, 'error');
+            return;
+          }
+        }
+
+        const res = await api.createFacilityProfessional(facility.id, {
+          ...profForm,
+          full_name: profForm.full_name.trim(),
+          registration_number: profForm.registration_number.trim(),
+          licensing_body: profForm.licensing_body.trim(),
+          email: cleanEmail,
+          phone: cleanPhone,
+          years_experience: Number(profForm.years_experience) || 1,
+          consultation_fee_kes: Number(profForm.consultation_fee_kes) || 1000,
+        });
+        setShowProfModal(false);
+        addProfHook.resetFormState();
+        setProfForm((prev) => ({
+          ...prev,
+          full_name: '',
+          title: '',
+          registration_number: '',
+          years_experience: '5',
+          consultation_fee_kes: '1500',
+          bio: '',
+          email: '',
+          phone: '',
+        }));
+        if (res.activation_invite) {
+          setActivationInviteInfo({
+            practitioner_name: res.professional.full_name,
+            ...res.activation_invite,
+          });
+        }
+        emitAppToast(`Practitioner ${res.professional.full_name} created successfully`, 'success');
+        notifySuccess(
+          `Added ${res.professional.full_name} (${res.professional.category_name}). Activation & verification workflow initialized.`
+        );
+        loadDashboard();
+      },
+      {
+        showErrorToast: false,
+        onError: (mapped) => {
+          if (
+            mapped.code === 'PRACTITIONER_SEAT_LIMIT_REACHED' ||
+            mapped.code === 'SUBSCRIPTION_RESTRICTED' ||
+            mapped.message.includes('PRACTITIONER_SEAT_LIMIT_REACHED') ||
+            mapped.message.includes('SUBSCRIPTION_RESTRICTED')
+          ) {
+            setShowProfModal(false);
+            setUpgradePromptMsg(mapped.message);
+          } else if (mapped.field) {
+            addProfHook.setFieldError(mapped.field as any, mapped.message);
+            addProfHook.focusField(mapped.field);
+            emitAppToast(mapped.message, 'error');
+          } else {
+            addProfHook.setFieldError('form', mapped.message);
+            emitAppToast(mapped.message, 'error');
+          }
+        },
+      }
+    );
   };
 
   const handleUploadCredential = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!credModalProf) return;
-    if (!credForm.data_url) {
-      setErrorMsg('Please select a PDF, PNG, or JPEG file (max 10 MB).');
-      return;
-    }
     setErrorMsg(null);
-    try {
+    const ok = uploadCredHook.validateFields([
+      { field: 'document_name', value: credForm.document_name, required: true },
+      { field: 'license_number', value: credForm.license_number, required: true },
+      { field: 'issuing_body', value: credForm.issuing_body, required: true },
+      {
+        field: 'data_url',
+        value: credForm.data_url,
+        required: true,
+        requiredMessage: 'Please select a PDF, PNG, or JPEG file (max 10 MB).',
+      },
+    ]);
+    if (!ok) return;
+
+    await uploadCredHook.runSubmit(async () => {
       await api.uploadProfessionalCredential(facility.id, credModalProf.id, {
         ...credForm,
         file_name: credForm.file_name || 'practitioner_credential.pdf',
       });
+      const profName = credModalProf.full_name;
       setCredModalProf(null);
-      notifySuccess(`Uploaded credential document for ${credModalProf.full_name}. Submitted for verification.`);
+      uploadCredHook.resetFormState();
+      emitAppToast(`Credential document for ${profName} uploaded successfully`, 'success');
+      notifySuccess(`Uploaded credential document for ${profName}. Submitted for verification.`);
       loadDashboard();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleOperationalReview = async (
@@ -502,7 +628,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess(`Updated practitioner ${prof.full_name}: ${action.replace('_', ' ').toUpperCase()}.`);
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Operational review action failed.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -511,23 +637,40 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       await api.updateFacilityProfessional(facility.id, prof.id, { [field]: !prof[field] });
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
   const handleCreateService = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = serviceHook.validateFields([
+      { field: 'name', value: serviceForm.name, required: true },
+      {
+        field: 'duration_minutes',
+        value: serviceForm.duration_minutes,
+        custom: (v) => (Number(v) < 5 ? 'Duration must be at least 5 minutes' : null),
+      },
+      {
+        field: 'fee_kes',
+        value: serviceForm.fee_kes,
+        custom: (v) => (Number(v) < 0 ? 'Fee cannot be negative' : null),
+      },
+    ]);
+    if (!ok) return;
+
+    await serviceHook.runSubmit(async () => {
+      const savedName = serviceForm.name.trim();
       await api.createFacilityService(facility.id, {
         professional_id: serviceForm.professional_id || undefined,
         service_category: serviceForm.service_category,
-        name: serviceForm.name,
+        name: savedName,
         description: serviceForm.description,
         duration_minutes: Number(serviceForm.duration_minutes) || 30,
         fee_kes: Number(serviceForm.fee_kes) || 0,
         supported_modes: serviceForm.supported_modes,
       });
       setShowServiceModal(false);
+      serviceHook.resetFormState();
       setServiceForm({
         professional_id: '',
         service_category: 'consultations',
@@ -537,11 +680,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         fee_kes: '1500',
         supported_modes: ['physical', 'phone', 'video', 'chat'],
       });
+      emitAppToast(`Service ${savedName} created successfully`, 'success');
       notifySuccess('Consultation service saved.');
       loadDashboard();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleSaveFacilityConfig = async () => {
@@ -553,7 +695,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess('Saved facility physical & virtual consultation settings.');
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -564,30 +706,63 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess('Saved practitioner availability schedule slots.');
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
   const handleSaveGovernance = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+    const ok = govHook.validateFields([
+      { field: 'administrator_email', value: govForm.administrator_email, type: 'email' },
+      { field: 'administrator_phone', value: govForm.administrator_phone, type: 'phone' },
+      {
+        field: 'clinical_director_email',
+        value: govForm.clinical_director_email,
+        required: govForm.create_clinical_director_login,
+        type: 'email',
+      },
+      ...(govForm.create_clinical_director_login && govForm.clinical_director_password.trim()
+        ? [{ field: 'clinical_director_password' as const, value: govForm.clinical_director_password, type: 'password' as const }]
+        : []),
+    ]);
+    if (!ok) return;
+
+    await govHook.runSubmit(async () => {
       await api.updateFacilityGovernance(facility.id, govForm);
       setShowGovModal(false);
+      govHook.resetFormState();
+      emitAppToast('Organisation governance updated successfully', 'success');
       notifySuccess('Updated Organisation Governance (Facility Administrator & Clinical Director).');
       loadDashboard();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleUpdatePractitioner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProf) return;
     setErrorMsg(null);
-    try {
+    const ok = editProfHook.validateFields([
+      { field: 'full_name', value: editProfForm.full_name, required: true },
+      { field: 'registration_number', value: editProfForm.registration_number, required: true },
+      { field: 'licensing_body', value: editProfForm.licensing_body, required: true },
+    ]);
+    if (!ok) return;
+
+    const cleanReg = editProfForm.registration_number.trim().toLowerCase();
+    if (
+      professionals.some(
+        (p) => p.id !== editingProf.id && (p.registration_number || '').trim().toLowerCase() === cleanReg
+      )
+    ) {
+      editProfHook.failField('registration_number', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Registration Number'));
+      return;
+    }
+
+    await editProfHook.runSubmit(async () => {
+      const updatedName = editProfForm.full_name.trim();
       await api.updateFacilityProfessional(facility.id, editingProf.id, {
-        full_name: editProfForm.full_name.trim(),
+        full_name: updatedName,
         registration_number: editProfForm.registration_number.trim(),
         licensing_body: editProfForm.licensing_body.trim(),
         consultation_fee_kes: Math.max(0, Number(editProfForm.consultation_fee_kes) || 0),
@@ -604,11 +779,11 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         status: editProfForm.status,
       });
       setEditingProf(null);
-      notifySuccess(`Updated profile for ${editProfForm.full_name}.`);
+      editProfHook.resetFormState();
+      emitAppToast(`Practitioner ${updatedName} updated successfully`, 'success');
+      notifySuccess(`Updated profile for ${updatedName}.`);
       loadDashboard();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleAppointClinicalDirector = async (prof: ProfessionalProfile) => {
@@ -618,7 +793,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess(`Appointed ${prof.full_name} as Clinical Director for ${facility.name}.`);
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -627,7 +802,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       await api.updateFacilityService(facility.id, svc.id, { is_active: !svc.is_active });
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -637,7 +812,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess(`Removed service "${svc.name}".`);
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -651,7 +826,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         patientId,
         apptContext,
         loading: false,
-        error: err?.message || 'Failed to retrieve client clinical history.',
+        error: sanitizeFriendlyErrorMessage(err?.message),
         data: null,
       });
     }
@@ -661,6 +836,9 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
     setActiveEncounterAppt(appt);
     setShowRxBuilder(false);
     setIssuedRxBanner(null);
+    videoLinkHook.resetFormState();
+    consultRxHook.resetFormState();
+    consultAddendumHook.resetFormState();
     setConsultAddendumForm({
       reason_for_correction: '',
       addendum_text: '',
@@ -697,37 +875,67 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         follow_up_notes: res.session?.follow_up_notes || appt.follow_up_notes || '',
       });
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
   const handleSaveVideoLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEncounterAppt) return;
-    setVideoSaving(true);
     setErrorMsg(null);
-    try {
+    const ok = videoLinkHook.validateFields([
+      {
+        field: 'video_room_url',
+        value: videoForm.video_room_url,
+        required: true,
+        custom: (v) =>
+          /^https?:\/\/\S+/i.test(String(v || '').trim())
+            ? null
+            : 'Enter a valid meeting link starting with https:// or http://',
+      },
+    ]);
+    if (!ok) return;
+
+    await videoLinkHook.runSubmit(async () => {
       const res = await api.putVideoLink(activeEncounterAppt.id, {
         video_platform: videoForm.video_platform,
         video_room_url: videoForm.video_room_url.trim(),
         video_instructions: videoForm.video_instructions.trim() || undefined,
       });
       setActiveEncounterAppt(res.appointment);
+      emitAppToast('Video meeting link saved successfully', 'success');
       notifySuccess(`Saved ${videoForm.video_platform} meeting link for ${activeEncounterAppt.customer_name}.`);
       loadDashboard();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to save video meeting link.');
-    } finally {
-      setVideoSaving(false);
-    }
+    });
   };
 
   const handleIssueConsultationRx = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEncounterAppt) return;
-    setRxIssuing(true);
     setErrorMsg(null);
-    try {
+    const hasValidMedication = rxBuilder.medications.every(
+      (m) =>
+        m.medicine_name.trim() &&
+        m.strength.trim() &&
+        m.dosage.trim() &&
+        m.frequency.trim() &&
+        m.duration.trim() &&
+        m.quantity.trim()
+    );
+    const ok = consultRxHook.validateFields([
+      { field: 'diagnosis_indication', value: rxBuilder.diagnosis_indication, required: true },
+      {
+        field: 'medications',
+        value: hasValidMedication ? 'ok' : '',
+        custom: () =>
+          hasValidMedication
+            ? null
+            : 'Please complete medicine name, strength, dosage, frequency, duration, and quantity for all items.',
+      },
+    ]);
+    if (!ok) return;
+
+    await consultRxHook.runSubmit(async () => {
       const res = await api.issueConsultationPrescription(activeEncounterAppt.id, {
         diagnosis_indication: rxBuilder.diagnosis_indication.trim() || 'Clinical consultation evaluation',
         general_instructions: rxBuilder.general_instructions.trim() || undefined,
@@ -739,22 +947,37 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         pdfUrl: res.pdf_download_url || api.getPrescriptionPdfUrl(res.prescription.id),
       });
       setShowRxBuilder(false);
+      consultRxHook.resetFormState();
+      emitAppToast(`Digital Prescription ${res.prescription.prescription_reference} issued successfully`, 'success');
       notifySuccess(`Digital Prescription ${res.prescription.prescription_reference} issued & PDF generated.`);
       openEncounter(activeEncounterAppt);
       loadDashboard();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to issue digital prescription.');
-    } finally {
-      setRxIssuing(false);
-    }
+    });
   };
 
   const handleAppendConsultAddendum = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEncounterAppt) return;
-    setConsultAddendumSaving(true);
     setErrorMsg(null);
-    try {
+    const ok = consultAddendumHook.validateFields([
+      {
+        field: 'reason_for_correction',
+        value: consultAddendumForm.reason_for_correction,
+        required: true,
+        custom: (v) =>
+          String(v || '').trim().length < 5 ? 'Please enter at least 5 characters explaining the reason.' : null,
+      },
+      {
+        field: 'addendum_text',
+        value: consultAddendumForm.addendum_text,
+        required: true,
+        custom: (v) =>
+          String(v || '').trim().length < 5 ? 'Please enter at least 5 characters of clinical addendum details.' : null,
+      },
+    ]);
+    if (!ok) return;
+
+    await consultAddendumHook.runSubmit(async () => {
       const res = await api.appendConsultationAddendum(activeEncounterAppt.id, {
         reason_for_correction: consultAddendumForm.reason_for_correction.trim(),
         addendum_text: consultAddendumForm.addendum_text.trim(),
@@ -768,12 +991,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
         diagnosis_update: '',
         treatment_plan_update: '',
       });
+      consultAddendumHook.resetFormState();
+      emitAppToast('Clinical addendum saved successfully', 'success');
       notifySuccess('Timestamped clinical addendum permanently appended.');
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to append addendum.');
-    } finally {
-      setConsultAddendumSaving(false);
-    }
+    });
   };
 
   const handleSendEncounterMessage = async () => {
@@ -784,7 +1005,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       setChatDraft('');
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -795,7 +1016,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       loadDashboard();
       if (activeEncounterAppt?.id === appt.id) openEncounter(res.appointment);
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -827,7 +1048,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       setEncounterAudioMeta(null);
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -841,7 +1062,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
       notifySuccess(`Appointment ${appt.appointment_number} marked ${status.toUpperCase()}.`);
       loadDashboard();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update appointment status.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -1028,7 +1249,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           {can('facility_management', 'UPDATE') && (
             <button
               type="button"
-              onClick={() => setShowGovModal(true)}
+              onClick={() => {
+                govHook.resetFormState();
+                setShowGovModal(true);
+              }}
               className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -1038,7 +1262,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
           {can('practitioner_management', 'CREATE') && (
             <button
               type="button"
-              onClick={() => setShowProfModal(true)}
+              onClick={() => {
+                addProfHook.resetFormState();
+                setShowProfModal(true);
+              }}
               className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1139,7 +1366,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               {can('facility_management', 'UPDATE') && (
                 <button
                   type="button"
-                  onClick={() => setShowGovModal(true)}
+                  onClick={() => {
+                    govHook.resetFormState();
+                    setShowGovModal(true);
+                  }}
                   className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Assign Roles &amp; Governance
@@ -1340,7 +1570,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               {can('practitioner_management', 'CREATE') && (
                 <button
                   type="button"
-                  onClick={() => setShowProfModal(true)}
+                  onClick={() => {
+                    addProfHook.resetFormState();
+                    setShowProfModal(true);
+                  }}
                   className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1471,6 +1704,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                             <button
                               type="button"
                               onClick={() => {
+                                uploadCredHook.resetFormState();
                                 setCredModalProf(p);
                                 setCredForm({
                                   credential_type: 'practice_license',
@@ -1618,6 +1852,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                               <button
                                 type="button"
                                 onClick={() => {
+                                  editProfHook.resetFormState();
                                   setEditingProf(p);
                                   setEditProfForm({
                                     full_name: p.full_name,
@@ -1680,7 +1915,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowGovModal(true)}
+                  onClick={() => {
+                    govHook.resetFormState();
+                    setShowGovModal(true);
+                  }}
                   className="text-xs font-semibold text-[#00A3FF] hover:underline cursor-pointer"
                 >
                   Manage Governance
@@ -1744,7 +1982,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               </select>
               <button
                 type="button"
-                onClick={() => setShowServiceModal(true)}
+                onClick={() => {
+                  serviceHook.resetFormState();
+                  setShowServiceModal(true);
+                }}
                 className="px-3.5 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -2575,7 +2816,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               </button>
               <button
                 type="button"
-                onClick={() => setShowGovModal(true)}
+                onClick={() => {
+                  govHook.resetFormState();
+                  setShowGovModal(true);
+                }}
                 className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
               >
                 Update Governance
@@ -2634,24 +2878,30 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 Close
               </button>
             </div>
-            <form onSubmit={handleAddProfessional} className="space-y-3">
+            <form ref={addProfHook.formRef} onSubmit={handleAddProfessional} noValidate className="space-y-3">
+              <FormBannerError message={addProfHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Full Name *</label>
                   <input
-                    required
+                    name="full_name"
                     value={profForm.full_name}
-                    onChange={(e) => setProfForm({ ...profForm, full_name: e.target.value })}
+                    onChange={(e) => {
+                      addProfHook.clearFieldError('full_name');
+                      setProfForm({ ...profForm, full_name: e.target.value });
+                    }}
                     placeholder="e.g. Dr. Jane Njeri"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(addProfHook.fieldErrors.full_name, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={addProfHook.fieldErrors.full_name} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Professional Category *</label>
                   <select
-                    required
+                    name="category_id"
                     value={profForm.category_id}
                     onChange={(e) => {
+                      addProfHook.clearFieldError('category_id');
                       const cat = categories.find((c) => c.id === e.target.value);
                       setProfForm({
                         ...profForm,
@@ -2659,7 +2909,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         licensing_body: cat?.licensing_body || profForm.licensing_body,
                       });
                     }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    className={getInputErrorClass(addProfHook.fieldErrors.category_id, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -2667,36 +2917,49 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                       </option>
                     ))}
                   </select>
+                  <FormFieldError message={addProfHook.fieldErrors.category_id} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Registration / License Number *</label>
                   <input
-                    required
+                    name="registration_number"
                     value={profForm.registration_number}
-                    onChange={(e) => setProfForm({ ...profForm, registration_number: e.target.value })}
+                    onChange={(e) => {
+                      addProfHook.clearFieldError('registration_number');
+                      setProfForm({ ...profForm, registration_number: e.target.value });
+                    }}
                     placeholder="e.g. KMPDC/A/9021"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(addProfHook.fieldErrors.registration_number, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={addProfHook.fieldErrors.registration_number} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Licensing Body *</label>
                   <input
-                    required
+                    name="licensing_body"
                     value={profForm.licensing_body}
-                    onChange={(e) => setProfForm({ ...profForm, licensing_body: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      addProfHook.clearFieldError('licensing_body');
+                      setProfForm({ ...profForm, licensing_body: e.target.value });
+                    }}
+                    className={getInputErrorClass(addProfHook.fieldErrors.licensing_body, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={addProfHook.fieldErrors.licensing_body} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Consultation Fee (KES) *</label>
                   <input
-                    required
+                    name="consultation_fee_kes"
                     type="number"
                     min="0"
                     value={profForm.consultation_fee_kes}
-                    onChange={(e) => setProfForm({ ...profForm, consultation_fee_kes: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      addProfHook.clearFieldError('consultation_fee_kes');
+                      setProfForm({ ...profForm, consultation_fee_kes: e.target.value });
+                    }}
+                    className={getInputErrorClass(addProfHook.fieldErrors.consultation_fee_kes, 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                   />
+                  <FormFieldError message={addProfHook.fieldErrors.consultation_fee_kes} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Years of Experience</label>
@@ -2727,19 +2990,30 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <div>
                   <label className="block font-semibold mb-1">Practitioner Work Email (for login)</label>
                   <input
+                    name="email"
                     type="email"
                     value={profForm.email}
-                    onChange={(e) => setProfForm({ ...profForm, email: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      addProfHook.clearFieldError('email');
+                      setProfForm({ ...profForm, email: e.target.value });
+                    }}
+                    className={getInputErrorClass(addProfHook.fieldErrors.email, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={addProfHook.fieldErrors.email} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Phone Number</label>
                   <input
+                    name="phone"
                     value={profForm.phone}
-                    onChange={(e) => setProfForm({ ...profForm, phone: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      addProfHook.clearFieldError('phone');
+                      setProfForm({ ...profForm, phone: e.target.value });
+                    }}
+                    placeholder="0712 345 678"
+                    className={getInputErrorClass(addProfHook.fieldErrors.phone, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={addProfHook.fieldErrors.phone} />
                 </div>
               </div>
               <div>
@@ -2775,9 +3049,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <button type="button" onClick={() => setShowProfModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Practitioner
-                </button>
+                <FormSubmitButton
+                  isSubmitting={addProfHook.isSubmitting}
+                  isSlow={addProfHook.isSlow}
+                  label="Save Practitioner"
+                  loadingLabel="Creating..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -2794,7 +3072,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 Close
               </button>
             </div>
-            <form onSubmit={handleUploadCredential} className="space-y-3">
+            <form ref={uploadCredHook.formRef} onSubmit={handleUploadCredential} noValidate className="space-y-3">
+              <FormBannerError message={uploadCredHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Credential Type</label>
                 <select
@@ -2814,30 +3093,42 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               <div>
                 <label className="block font-semibold mb-1">Document Title *</label>
                 <input
-                  required
+                  name="document_name"
                   value={credForm.document_name}
-                  onChange={(e) => setCredForm({ ...credForm, document_name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    uploadCredHook.clearFieldError('document_name');
+                    setCredForm({ ...credForm, document_name: e.target.value });
+                  }}
+                  className={getInputErrorClass(uploadCredHook.fieldErrors.document_name, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                 />
+                <FormFieldError message={uploadCredHook.fieldErrors.document_name} />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">License / Certificate Number *</label>
                   <input
-                    required
+                    name="license_number"
                     value={credForm.license_number}
-                    onChange={(e) => setCredForm({ ...credForm, license_number: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      uploadCredHook.clearFieldError('license_number');
+                      setCredForm({ ...credForm, license_number: e.target.value });
+                    }}
+                    className={getInputErrorClass(uploadCredHook.fieldErrors.license_number, 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                   />
+                  <FormFieldError message={uploadCredHook.fieldErrors.license_number} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Issuing Regulatory Body *</label>
                   <input
-                    required
+                    name="issuing_body"
                     value={credForm.issuing_body}
-                    onChange={(e) => setCredForm({ ...credForm, issuing_body: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      uploadCredHook.clearFieldError('issuing_body');
+                      setCredForm({ ...credForm, issuing_body: e.target.value });
+                    }}
+                    className={getInputErrorClass(uploadCredHook.fieldErrors.issuing_body, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={uploadCredHook.fieldErrors.issuing_body} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Issue Date</label>
@@ -2861,18 +3152,20 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
               <div>
                 <label className="block font-semibold mb-1">Upload File (PDF, PNG, JPEG · Max 10 MB) *</label>
                 <input
+                  name="data_url"
                   type="file"
                   accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
                   onChange={(e) => {
+                    uploadCredHook.clearFieldError('data_url');
                     const file = e.target.files?.[0];
                     if (!file) return;
                     if (file.size > 10 * 1024 * 1024) {
-                      setErrorMsg('File exceeds 10 MB maximum allowed credential size.');
+                      uploadCredHook.setFieldError('data_url', 'File exceeds 10 MB maximum allowed credential size.');
                       return;
                     }
                     const extOk = /\.(pdf|png|jpe?g)$/i.test(file.name) || ['application/pdf', 'image/png', 'image/jpeg'].includes(file.type);
                     if (!extOk) {
-                      setErrorMsg('Only PDF, PNG, and JPEG credential documents are accepted.');
+                      uploadCredHook.setFieldError('data_url', 'Only PDF, PNG, and JPEG credential documents are accepted.');
                       return;
                     }
                     const reader = new FileReader();
@@ -2885,14 +3178,19 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 {credForm.file_name && (
                   <p className="text-[11px] text-emerald-700 mt-1 font-mono">Selected: {credForm.file_name}</p>
                 )}
+                <FormFieldError message={uploadCredHook.fieldErrors.data_url} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setCredModalProf(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Submit for Verification
-                </button>
+                <FormSubmitButton
+                  isSubmitting={uploadCredHook.isSubmitting}
+                  isSlow={uploadCredHook.isSlow}
+                  label="Submit for Verification"
+                  loadingLabel="Uploading..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -2909,16 +3207,21 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 Close
               </button>
             </div>
-            <form onSubmit={handleCreateService} className="space-y-3">
+            <form ref={serviceHook.formRef} onSubmit={handleCreateService} noValidate className="space-y-3">
+              <FormBannerError message={serviceHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Service Name *</label>
                 <input
-                  required
+                  name="name"
                   value={serviceForm.name}
-                  onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
+                  onChange={(e) => {
+                    serviceHook.clearFieldError('name');
+                    setServiceForm({ ...serviceForm, name: e.target.value });
+                  }}
                   placeholder="e.g. Comprehensive Diabetes Review"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(serviceHook.fieldErrors.name, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                 />
+                <FormFieldError message={serviceHook.fieldErrors.name} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Assigned Professional (Optional)</label>
@@ -2939,22 +3242,32 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <div>
                   <label className="block font-semibold mb-1">Duration (minutes)</label>
                   <input
+                    name="duration_minutes"
                     type="number"
                     min="5"
                     value={serviceForm.duration_minutes}
-                    onChange={(e) => setServiceForm({ ...serviceForm, duration_minutes: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      serviceHook.clearFieldError('duration_minutes');
+                      setServiceForm({ ...serviceForm, duration_minutes: e.target.value });
+                    }}
+                    className={getInputErrorClass(serviceHook.fieldErrors.duration_minutes, 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                   />
+                  <FormFieldError message={serviceHook.fieldErrors.duration_minutes} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Fee (KES)</label>
                   <input
+                    name="fee_kes"
                     type="number"
                     min="0"
                     value={serviceForm.fee_kes}
-                    onChange={(e) => setServiceForm({ ...serviceForm, fee_kes: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      serviceHook.clearFieldError('fee_kes');
+                      setServiceForm({ ...serviceForm, fee_kes: e.target.value });
+                    }}
+                    className={getInputErrorClass(serviceHook.fieldErrors.fee_kes, 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                   />
+                  <FormFieldError message={serviceHook.fieldErrors.fee_kes} />
                 </div>
               </div>
               <div>
@@ -2970,9 +3283,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <button type="button" onClick={() => setShowServiceModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Service
-                </button>
+                <FormSubmitButton
+                  isSubmitting={serviceHook.isSubmitting}
+                  isSlow={serviceHook.isSlow}
+                  label="Save Service"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -3057,7 +3374,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                       Video meeting links can only be added or sent once payment is verified and booking is confirmed (current status: {activeEncounterAppt.status}).
                     </p>
                   ) : !isLockedCompleted ? (
-                    <form onSubmit={handleSaveVideoLink} className="space-y-2.5">
+                    <form ref={videoLinkHook.formRef} onSubmit={handleSaveVideoLink} noValidate className="space-y-2.5">
+                      <FormBannerError message={videoLinkHook.fieldErrors.form} />
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                           <label className="block font-semibold mb-1">Video Platform</label>
@@ -3075,13 +3393,17 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         <div className="sm:col-span-2">
                           <label className="block font-semibold mb-1">Meeting Room URL (https://) *</label>
                           <input
-                            required
+                            name="video_room_url"
                             type="url"
                             value={videoForm.video_room_url}
-                            onChange={(e) => setVideoForm({ ...videoForm, video_room_url: e.target.value })}
+                            onChange={(e) => {
+                              videoLinkHook.clearFieldError('video_room_url');
+                              setVideoForm({ ...videoForm, video_room_url: e.target.value });
+                            }}
                             placeholder="https://meet.google.com/... or https://teams.microsoft.com/..."
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
+                            className={getInputErrorClass(videoLinkHook.fieldErrors.video_room_url, 'w-full px-2.5 py-1.5 border rounded-lg font-mono focus:outline-none')}
                           />
+                          <FormFieldError message={videoLinkHook.fieldErrors.video_room_url} />
                         </div>
                       </div>
                       <div className="flex flex-col sm:flex-row gap-2">
@@ -3091,13 +3413,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                           placeholder="Optional join instructions or passcode..."
                           className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg"
                         />
-                        <button
-                          type="submit"
-                          disabled={videoSaving}
-                          className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
-                        >
-                          {activeEncounterAppt.video_room_url ? 'Update Video Link' : 'Save & Notify Client'}
-                        </button>
+                        <FormSubmitButton
+                          isSubmitting={videoLinkHook.isSubmitting}
+                          isSlow={videoLinkHook.isSlow}
+                          label={activeEncounterAppt.video_room_url ? 'Update Video Link' : 'Save & Notify Client'}
+                          loadingLabel="Saving..."
+                          className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold whitespace-nowrap"
+                        />
                       </div>
                     </form>
                   ) : activeEncounterAppt.video_room_url ? (
@@ -3182,17 +3504,22 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   )}
 
                   {showRxBuilder && !isPrescribingDenied && (
-                    <form onSubmit={handleIssueConsultationRx} className="space-y-3 border-t border-slate-100 pt-3">
+                    <form ref={consultRxHook.formRef} onSubmit={handleIssueConsultationRx} noValidate className="space-y-3 border-t border-slate-100 pt-3">
+                      <FormBannerError message={consultRxHook.fieldErrors.form} />
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                           <label className="block font-semibold mb-1">Diagnosis / Clinical Indication *</label>
                           <input
-                            required
+                            name="diagnosis_indication"
                             value={rxBuilder.diagnosis_indication}
-                            onChange={(e) => setRxBuilder({ ...rxBuilder, diagnosis_indication: e.target.value })}
+                            onChange={(e) => {
+                              consultRxHook.clearFieldError('diagnosis_indication');
+                              setRxBuilder({ ...rxBuilder, diagnosis_indication: e.target.value });
+                            }}
                             placeholder="e.g. Acute bacterial pharyngitis"
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                            className={getInputErrorClass(consultRxHook.fieldErrors.diagnosis_indication, 'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none')}
                           />
+                          <FormFieldError message={consultRxHook.fieldErrors.diagnosis_indication} />
                         </div>
                         <div>
                           <label className="block font-semibold mb-1">General Patient Instructions</label>
@@ -3205,15 +3532,15 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         </div>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-2" data-field="medications">
                         {rxBuilder.medications.map((med, mi) => (
                           <div key={mi} className="p-2.5 border border-slate-200 rounded-lg space-y-2">
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               <input
-                                required
                                 placeholder="Medicine name *"
                                 value={med.medicine_name}
                                 onChange={(e) => {
+                                  consultRxHook.clearFieldError('medications');
                                   const meds = [...rxBuilder.medications];
                                   meds[mi] = { ...meds[mi], medicine_name: e.target.value };
                                   setRxBuilder({ ...rxBuilder, medications: meds });
@@ -3221,10 +3548,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 className="px-2 py-1 border border-slate-300 rounded"
                               />
                               <input
-                                required
                                 placeholder="Strength (500mg) *"
                                 value={med.strength}
                                 onChange={(e) => {
+                                  consultRxHook.clearFieldError('medications');
                                   const meds = [...rxBuilder.medications];
                                   meds[mi] = { ...meds[mi], strength: e.target.value };
                                   setRxBuilder({ ...rxBuilder, medications: meds });
@@ -3232,10 +3559,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 className="px-2 py-1 border border-slate-300 rounded"
                               />
                               <input
-                                required
                                 placeholder="Dosage (1 tab) *"
                                 value={med.dosage}
                                 onChange={(e) => {
+                                  consultRxHook.clearFieldError('medications');
                                   const meds = [...rxBuilder.medications];
                                   meds[mi] = { ...meds[mi], dosage: e.target.value };
                                   setRxBuilder({ ...rxBuilder, medications: meds });
@@ -3243,10 +3570,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 className="px-2 py-1 border border-slate-300 rounded"
                               />
                               <input
-                                required
                                 placeholder="Frequency (BD/TDS) *"
                                 value={med.frequency}
                                 onChange={(e) => {
+                                  consultRxHook.clearFieldError('medications');
                                   const meds = [...rxBuilder.medications];
                                   meds[mi] = { ...meds[mi], frequency: e.target.value };
                                   setRxBuilder({ ...rxBuilder, medications: meds });
@@ -3254,10 +3581,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 className="px-2 py-1 border border-slate-300 rounded"
                               />
                               <input
-                                required
                                 placeholder="Duration (5 days) *"
                                 value={med.duration}
                                 onChange={(e) => {
+                                  consultRxHook.clearFieldError('medications');
                                   const meds = [...rxBuilder.medications];
                                   meds[mi] = { ...meds[mi], duration: e.target.value };
                                   setRxBuilder({ ...rxBuilder, medications: meds });
@@ -3265,10 +3592,10 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                                 className="px-2 py-1 border border-slate-300 rounded"
                               />
                               <input
-                                required
                                 placeholder="Quantity (10 tabs) *"
                                 value={med.quantity}
                                 onChange={(e) => {
+                                  consultRxHook.clearFieldError('medications');
                                   const meds = [...rxBuilder.medications];
                                   meds[mi] = { ...meds[mi], quantity: e.target.value };
                                   setRxBuilder({ ...rxBuilder, medications: meds });
@@ -3298,6 +3625,7 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                             </div>
                           </div>
                         ))}
+                        <FormFieldError message={consultRxHook.fieldErrors.medications} />
                       </div>
 
                       <div className="flex items-center justify-between">
@@ -3326,13 +3654,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                         >
                           + Add Medication Row
                         </button>
-                        <button
-                          type="submit"
-                          disabled={rxIssuing}
-                          className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          {rxIssuing ? 'Generating Rx PDF...' : 'Issue Digital Rx PDF'}
-                        </button>
+                        <FormSubmitButton
+                          isSubmitting={consultRxHook.isSubmitting}
+                          isSlow={consultRxHook.isSlow}
+                          label="Issue Digital Rx PDF"
+                          loadingLabel="Generating Rx PDF..."
+                          className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                        />
                       </div>
                     </form>
                   )}
@@ -3505,37 +3833,44 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                           ))}
                         </div>
                       )}
-                      <form onSubmit={handleAppendConsultAddendum} className="space-y-2 border border-slate-200 rounded-lg p-3">
+                      <form ref={consultAddendumHook.formRef} onSubmit={handleAppendConsultAddendum} noValidate className="space-y-2 border border-slate-200 rounded-lg p-3">
                         <p className="font-semibold text-slate-800">Append Timestamped Addendum</p>
-                        <input
-                          required
-                          minLength={5}
-                          value={consultAddendumForm.reason_for_correction}
-                          onChange={(e) =>
-                            setConsultAddendumForm({ ...consultAddendumForm, reason_for_correction: e.target.value })
-                          }
-                          placeholder="Reason for correction / follow-up update *"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
-                        />
-                        <textarea
-                          required
-                          minLength={5}
-                          rows={2}
-                          value={consultAddendumForm.addendum_text}
-                          onChange={(e) =>
-                            setConsultAddendumForm({ ...consultAddendumForm, addendum_text: e.target.value })
-                          }
-                          placeholder="Enter addendum clinical details *"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded"
-                        />
+                        <FormBannerError message={consultAddendumHook.fieldErrors.form} />
+                        <div>
+                          <input
+                            name="reason_for_correction"
+                            value={consultAddendumForm.reason_for_correction}
+                            onChange={(e) => {
+                              consultAddendumHook.clearFieldError('reason_for_correction');
+                              setConsultAddendumForm({ ...consultAddendumForm, reason_for_correction: e.target.value });
+                            }}
+                            placeholder="Reason for correction / follow-up update *"
+                            className={getInputErrorClass(consultAddendumHook.fieldErrors.reason_for_correction, 'w-full px-2.5 py-1.5 border rounded focus:outline-none')}
+                          />
+                          <FormFieldError message={consultAddendumHook.fieldErrors.reason_for_correction} />
+                        </div>
+                        <div>
+                          <textarea
+                            name="addendum_text"
+                            rows={2}
+                            value={consultAddendumForm.addendum_text}
+                            onChange={(e) => {
+                              consultAddendumHook.clearFieldError('addendum_text');
+                              setConsultAddendumForm({ ...consultAddendumForm, addendum_text: e.target.value });
+                            }}
+                            placeholder="Enter addendum clinical details *"
+                            className={getInputErrorClass(consultAddendumHook.fieldErrors.addendum_text, 'w-full px-2.5 py-1.5 border rounded focus:outline-none')}
+                          />
+                          <FormFieldError message={consultAddendumHook.fieldErrors.addendum_text} />
+                        </div>
                         <div className="flex justify-end">
-                          <button
-                            type="submit"
-                            disabled={consultAddendumSaving}
-                            className="px-3.5 py-1.5 bg-slate-900 text-white rounded font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            Append Signed Addendum
-                          </button>
+                          <FormSubmitButton
+                            isSubmitting={consultAddendumHook.isSubmitting}
+                            isSlow={consultAddendumHook.isSlow}
+                            label="Append Signed Addendum"
+                            loadingLabel="Saving..."
+                            className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded font-semibold"
+                          />
                         </div>
                       </form>
                     </div>
@@ -3557,16 +3892,21 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 Close
               </button>
             </div>
-            <form onSubmit={handleUpdatePractitioner} className="space-y-3">
+            <form ref={editProfHook.formRef} onSubmit={handleUpdatePractitioner} noValidate className="space-y-3">
+              <FormBannerError message={editProfHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1">Full Name</label>
+                  <label className="block font-semibold mb-1">Full Name *</label>
                   <input
-                    required
+                    name="full_name"
                     value={editProfForm.full_name}
-                    onChange={(e) => setEditProfForm({ ...editProfForm, full_name: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editProfHook.clearFieldError('full_name');
+                      setEditProfForm({ ...editProfForm, full_name: e.target.value });
+                    }}
+                    className={getInputErrorClass(editProfHook.fieldErrors.full_name, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={editProfHook.fieldErrors.full_name} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Account Status</label>
@@ -3581,22 +3921,30 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Registration / License Number</label>
+                  <label className="block font-semibold mb-1">Registration / License Number *</label>
                   <input
-                    required
+                    name="registration_number"
                     value={editProfForm.registration_number}
-                    onChange={(e) => setEditProfForm({ ...editProfForm, registration_number: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editProfHook.clearFieldError('registration_number');
+                      setEditProfForm({ ...editProfForm, registration_number: e.target.value });
+                    }}
+                    className={getInputErrorClass(editProfHook.fieldErrors.registration_number, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={editProfHook.fieldErrors.registration_number} />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Licensing Body</label>
+                  <label className="block font-semibold mb-1">Licensing Body *</label>
                   <input
-                    required
+                    name="licensing_body"
                     value={editProfForm.licensing_body}
-                    onChange={(e) => setEditProfForm({ ...editProfForm, licensing_body: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editProfHook.clearFieldError('licensing_body');
+                      setEditProfForm({ ...editProfForm, licensing_body: e.target.value });
+                    }}
+                    className={getInputErrorClass(editProfHook.fieldErrors.licensing_body, 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                   />
+                  <FormFieldError message={editProfHook.fieldErrors.licensing_body} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Consultation Fee (KES)</label>
@@ -3648,9 +3996,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <button type="button" onClick={() => setEditingProf(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Changes
-                </button>
+                <FormSubmitButton
+                  isSubmitting={editProfHook.isSubmitting}
+                  isSlow={editProfHook.isSlow}
+                  label="Save Changes"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -3672,7 +4024,8 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 Close
               </button>
             </div>
-            <form onSubmit={handleSaveGovernance} className="space-y-4">
+            <form ref={govHook.formRef} onSubmit={handleSaveGovernance} noValidate className="space-y-4">
+              <FormBannerError message={govHook.fieldErrors.form} />
               <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
                 <p className="font-bold text-slate-900">1. Administrator (Facility Management)</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -3687,19 +4040,30 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   <div>
                     <label className="block font-semibold mb-1">Administrator Email</label>
                     <input
+                      name="administrator_email"
                       type="email"
                       value={govForm.administrator_email}
-                      onChange={(e) => setGovForm({ ...govForm, administrator_email: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      onChange={(e) => {
+                        govHook.clearFieldError('administrator_email');
+                        setGovForm({ ...govForm, administrator_email: e.target.value });
+                      }}
+                      className={getInputErrorClass(govHook.fieldErrors.administrator_email, 'w-full px-3 py-2 border rounded-lg bg-white focus:outline-none')}
                     />
+                    <FormFieldError message={govHook.fieldErrors.administrator_email} />
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">Administrator Phone</label>
                     <input
+                      name="administrator_phone"
                       value={govForm.administrator_phone}
-                      onChange={(e) => setGovForm({ ...govForm, administrator_phone: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      onChange={(e) => {
+                        govHook.clearFieldError('administrator_phone');
+                        setGovForm({ ...govForm, administrator_phone: e.target.value });
+                      }}
+                      placeholder="0712 345 678"
+                      className={getInputErrorClass(govHook.fieldErrors.administrator_phone, 'w-full px-3 py-2 border rounded-lg bg-white focus:outline-none')}
                     />
+                    <FormFieldError message={govHook.fieldErrors.administrator_phone} />
                   </div>
                 </div>
               </div>
@@ -3763,11 +4127,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   <div>
                     <label className="block font-semibold mb-1">Clinical Director Email</label>
                     <input
+                      name="clinical_director_email"
                       type="email"
                       value={govForm.clinical_director_email}
-                      onChange={(e) => setGovForm({ ...govForm, clinical_director_email: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      onChange={(e) => {
+                        govHook.clearFieldError('clinical_director_email');
+                        setGovForm({ ...govForm, clinical_director_email: e.target.value });
+                      }}
+                      className={getInputErrorClass(govHook.fieldErrors.clinical_director_email, 'w-full px-3 py-2 border rounded-lg bg-white focus:outline-none')}
                     />
+                    <FormFieldError message={govHook.fieldErrors.clinical_director_email} />
                   </div>
                 </div>
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -3786,11 +4155,16 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                   <div>
                     <label className="block font-semibold mb-1">Initial Password (optional, defaults to Afya#2026)</label>
                     <input
+                      name="clinical_director_password"
                       type="password"
                       value={govForm.clinical_director_password}
-                      onChange={(e) => setGovForm({ ...govForm, clinical_director_password: e.target.value })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                      onChange={(e) => {
+                        govHook.clearFieldError('clinical_director_password');
+                        setGovForm({ ...govForm, clinical_director_password: e.target.value });
+                      }}
+                      className={getInputErrorClass(govHook.fieldErrors.clinical_director_password, 'w-full px-3 py-2 border rounded-lg bg-white focus:outline-none')}
                     />
+                    <FormFieldError message={govHook.fieldErrors.clinical_director_password} />
                   </div>
                 )}
               </div>
@@ -3799,9 +4173,13 @@ export const ProfessionalCentreDashboard: React.FC<ProfessionalCentreDashboardPr
                 <button type="button" onClick={() => setShowGovModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Governance
-                </button>
+                <FormSubmitButton
+                  isSubmitting={govHook.isSubmitting}
+                  isSlow={govHook.isSlow}
+                  label="Save Governance"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>

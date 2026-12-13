@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { OnboardingStage } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 interface OnboardingEngineViewProps {
   onRefreshParent?: () => void;
@@ -51,8 +52,9 @@ export const OnboardingEngineView: React.FC<OnboardingEngineViewProps> = ({ onRe
       await api.toggleOnboardingRequirement(stageNumber, reqId, !currentSatisfied);
       await loadStages();
       if (onRefreshParent) onRefreshParent();
+      emitAppToast('Onboarding requirement updated.', 'success');
     } catch (err: any) {
-      alert(`Update failed: ${err.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setUpdating(false);
     }
@@ -64,9 +66,9 @@ export const OnboardingEngineView: React.FC<OnboardingEngineViewProps> = ({ onRe
       await api.approveOnboardingStage(stageNumber);
       await loadStages();
       if (onRefreshParent) onRefreshParent();
-      alert(`Onboarding Stage ${stageNumber} approved with digital cryptographic signature.`);
+      emitAppToast(`Onboarding Stage ${stageNumber} approved with digital cryptographic signature.`, 'success');
     } catch (err: any) {
-      alert(`Approval failed: ${err.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setUpdating(false);
     }

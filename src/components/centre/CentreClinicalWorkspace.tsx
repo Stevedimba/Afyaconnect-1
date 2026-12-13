@@ -34,6 +34,20 @@ import {
   ReviewedConsultationDraft,
 } from '../clinical/ConsultationAudioScribePanel';
 import { SharedClientHistoryList } from '../clinical/SharedClientHistoryList';
+import {
+  useCreateForm,
+  emitAppToast,
+  checkProfileDuplicatesInSupabase,
+  phonesMatchKenyan,
+  sanitizeFriendlyErrorMessage,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CentreClinicalWorkspaceProps {
   facilityId: string;
@@ -165,7 +179,25 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
     diagnosis_update: '',
     treatment_plan_update: '',
   });
-  const [addendumSubmitting, setAddendumSubmitting] = useState(false);
+
+  const registerPatientHook = useCreateForm<
+    'full_name' | 'phone' | 'email' | 'emergency_contact_phone'
+  >();
+  const triageHook = useCreateForm<
+    'systolic_bp' | 'diastolic_bp' | 'pulse_bpm' | 'temperature_c' | 'weight_kg'
+  >();
+  const encounterHook = useCreateForm<
+    'patient_id' | 'chief_complaint' | 'diagnosis_summary' | 'confidential_clinical_notes' | 'treatment_plan'
+  >();
+  const rxHook = useCreateForm<
+    'patient_id' | 'drug_name' | 'strength' | 'dosage' | 'duration_days'
+  >();
+  const labHook = useCreateForm<'patient_id' | 'test_panel'>();
+  const counsellingHook = useCreateForm<
+    'patient_id' | 'session_theme' | 'confidential_therapy_notes'
+  >();
+  const bgHook = useCreateForm<'patient_id' | 'reason' | 'duration_minutes'>();
+  const addendumHook = useCreateForm<'reason_for_correction' | 'addendum_text'>();
 
   // Audio Scribe metadata & Cross-Professional Shared History modal
   const [encounterAudioMeta, setEncounterAudioMeta] = useState<{
@@ -238,7 +270,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         patientId,
         patientName,
         loading: false,
-        error: err?.message || 'Unable to load shared consultation history.',
+        error: sanitizeFriendlyErrorMessage(err?.message),
         records: [],
       });
     }
@@ -312,7 +344,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
 
       await Promise.all(jobs);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -336,7 +368,40 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
   const handleRegisterPatient = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = registerPatientHook.validateFields([
+      { field: 'full_name', value: patientForm.full_name, required: true },
+      { field: 'phone', value: patientForm.phone, required: true, type: 'phone' },
+      ...(patientForm.email.trim()
+        ? [{ field: 'email' as const, value: patientForm.email, type: 'email' as const }]
+        : []),
+      ...(patientForm.emergency_contact_phone.trim()
+        ? [{ field: 'emergency_contact_phone' as const, value: patientForm.emergency_contact_phone, type: 'phone' as const }]
+        : []),
+    ]);
+    if (!valid) return;
+
+    if (patients.some((p) => phonesMatchKenyan(p.phone, patientForm.phone))) {
+      registerPatientHook.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+    const cleanEmail = patientForm.email.trim().toLowerCase();
+    if (cleanEmail && patients.some((p) => (p.email || '').trim().toLowerCase() === cleanEmail)) {
+      registerPatientHook.failField('email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+      return;
+    }
+
+    const supaDup = await checkProfileDuplicatesInSupabase({
+      phone: patientForm.phone,
+      email: patientForm.email.trim() || undefined,
+      roleFilter: 'any',
+    });
+    if (supaDup.duplicateField && supaDup.message) {
+      registerPatientHook.failField(supaDup.duplicateField, supaDup.message);
+      return;
+    }
+
+    await registerPatientHook.runSubmit(async () => {
       const res = await api.createCentrePatient(facilityId, {
         full_name: patientForm.full_name.trim(),
         phone: patientForm.phone.trim(),
@@ -362,18 +427,20 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         department_id: '',
         assigned_practitioner_id: '',
       });
-      notify(`Registered patient ${res.patient.full_name} (${res.patient.patient_number}).`);
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to register patient.');
-    }
+      registerPatientHook.resetFormState();
+      const msg = `Patient ${res.patient.full_name} created successfully`;
+      notify(`${msg} (${res.patient.patient_number}).`);
+      emitAppToast(msg, 'success');
+      await loadWorkspace();
+    });
   };
 
   const handleSaveTriage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!triageTarget) return;
     setErrorMsg(null);
-    try {
+
+    await triageHook.runSubmit(async () => {
       await api.updateCentrePatientTriage(facilityId, triageTarget.id, {
         systolic_bp: triageForm.systolic_bp ? Number(triageForm.systolic_bp) : undefined,
         diastolic_bp: triageForm.diastolic_bp ? Number(triageForm.diastolic_bp) : undefined,
@@ -383,18 +450,29 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         triage_priority: triageForm.triage_priority,
         triage_notes: triageForm.triage_notes.trim() || undefined,
       });
-      notify(`Intake vitals recorded for ${triageTarget.full_name}.`);
+      const msg = `Intake vitals recorded for ${triageTarget.full_name}.`;
       setTriageTarget(null);
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to save triage vitals.');
-    }
+      triageHook.resetFormState();
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadWorkspace();
+    });
   };
 
   const handleCreateEncounter = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = encounterHook.validateFields([
+      { field: 'patient_id', value: encounterForm.patient_id, required: true },
+      { field: 'chief_complaint', value: encounterForm.chief_complaint, required: true },
+      { field: 'diagnosis_summary', value: encounterForm.diagnosis_summary, required: true },
+      { field: 'confidential_clinical_notes', value: encounterForm.confidential_clinical_notes, required: true },
+      { field: 'treatment_plan', value: encounterForm.treatment_plan, required: true },
+    ]);
+    if (!valid) return;
+
+    await encounterHook.runSubmit(async () => {
       await api.createCentreClinicalRecord(facilityId, {
         patient_id: encounterForm.patient_id,
         record_type: encounterForm.record_type,
@@ -420,17 +498,28 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         treatment_plan: '',
         follow_up_date: '',
       });
-      notify('Confidential clinical encounter recorded and encrypted in patient chart.');
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to create clinical record.');
-    }
+      encounterHook.resetFormState();
+      const msg = 'Clinical encounter saved successfully';
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadWorkspace();
+    });
   };
 
   const handleCreateRx = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = rxHook.validateFields([
+      { field: 'patient_id', value: rxForm.patient_id, required: true },
+      { field: 'drug_name', value: rxForm.drug_name, required: true },
+      { field: 'strength', value: rxForm.strength, required: true },
+      { field: 'dosage', value: rxForm.dosage, required: true },
+      { field: 'duration_days', value: rxForm.duration_days, required: true },
+    ]);
+    if (!valid) return;
+
+    await rxHook.runSubmit(async () => {
       await api.createCentreClinicalPrescription(facilityId, {
         patient_id: rxForm.patient_id,
         clinical_indication: rxForm.clinical_indication.trim() || undefined,
@@ -454,17 +543,25 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         duration_days: '5',
         instructions: 'Take after meals',
       });
-      notify('Clinical prescription issued.');
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to issue prescription.');
-    }
+      rxHook.resetFormState();
+      const msg = 'Clinical prescription issued successfully';
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadWorkspace();
+    });
   };
 
   const handleCreateLab = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = labHook.validateFields([
+      { field: 'patient_id', value: labForm.patient_id, required: true },
+      { field: 'test_panel', value: labForm.test_panel, required: true },
+    ]);
+    if (!valid) return;
+
+    await labHook.runSubmit(async () => {
       await api.createCentreLabRequest(facilityId, {
         patient_id: labForm.patient_id,
         test_panel: labForm.test_panel.trim(),
@@ -478,17 +575,26 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         urgency: 'routine',
         specimen_type: 'Venous Blood',
       });
-      notify('Laboratory investigation ordered.');
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to create lab request.');
-    }
+      labHook.resetFormState();
+      const msg = 'Laboratory investigation ordered successfully';
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadWorkspace();
+    });
   };
 
   const handleCreateCounselling = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = counsellingHook.validateFields([
+      { field: 'patient_id', value: counsellingForm.patient_id, required: true },
+      { field: 'session_theme', value: counsellingForm.session_theme, required: true },
+      { field: 'confidential_therapy_notes', value: counsellingForm.confidential_therapy_notes, required: true },
+    ]);
+    if (!valid) return;
+
+    await counsellingHook.runSubmit(async () => {
       await api.createCentreCounsellingRecord(facilityId, {
         patient_id: counsellingForm.patient_id,
         modality: counsellingForm.modality,
@@ -510,17 +616,33 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
         risk_assessment_level: 'low',
         next_session_date: '',
       });
-      notify('Confidential counselling & therapy session note saved.');
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to save counselling session note.');
-    }
+      counsellingHook.resetFormState();
+      const msg = 'Therapy session note saved successfully';
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadWorkspace();
+    });
   };
 
   const handleRequestBreakGlass = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = bgHook.validateFields([
+      { field: 'patient_id', value: bgForm.patient_id, required: true },
+      {
+        field: 'reason',
+        value: bgForm.reason,
+        required: true,
+        custom: (v) =>
+          String(v || '').trim().length < 10
+            ? 'Emergency justification must be at least 10 characters'
+            : null,
+      },
+    ]);
+    if (!valid) return;
+
+    await bgHook.runSubmit(async () => {
       const res = await api.requestCentreBreakGlass(facilityId, {
         patient_id: bgForm.patient_id || undefined,
         reason: bgForm.reason.trim(),
@@ -528,23 +650,28 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
       });
       setShowBreakGlassModal(false);
       setBgForm({ patient_id: '', reason: '', duration_minutes: '30' });
-      notify(res.message || 'Emergency Break-Glass access granted and logged.');
+      bgHook.resetFormState();
+      const msg = res.message || 'Emergency Break-Glass access granted and logged.';
+      notify(msg);
+      emitAppToast(msg, 'success');
       await refreshPermissions();
-      loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to invoke Break-Glass access.');
-    }
+      await loadWorkspace();
+    });
   };
 
   const handleRevokeBreakGlass = async (grantId: string) => {
     setErrorMsg(null);
     try {
       await api.revokeCentreBreakGlass(facilityId, grantId);
-      notify('Emergency Break-Glass grant revoked.');
+      const msg = 'Emergency Break-Glass grant revoked.';
+      notify(msg);
+      emitAppToast(msg, 'success');
       await refreshPermissions();
       loadWorkspace();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to revoke Break-Glass grant.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -1285,35 +1412,58 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 Close
               </button>
             </div>
-            <form onSubmit={handleRegisterPatient} className="space-y-3">
+            <form ref={registerPatientHook.formRef} onSubmit={handleRegisterPatient} noValidate className="space-y-3">
+              <FormBannerError message={registerPatientHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Full Name *</label>
                   <input
-                    required
+                    name="full_name"
                     value={patientForm.full_name}
-                    onChange={(e) => setPatientForm({ ...patientForm, full_name: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setPatientForm({ ...patientForm, full_name: e.target.value });
+                      registerPatientHook.clearFieldError('full_name');
+                    }}
+                    className={getInputErrorClass(
+                      registerPatientHook.fieldErrors.full_name,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={registerPatientHook.fieldErrors.full_name} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Phone Number *</label>
                   <input
-                    required
+                    name="phone"
                     value={patientForm.phone}
-                    onChange={(e) => setPatientForm({ ...patientForm, phone: e.target.value })}
-                    placeholder="+254 712 000 000"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setPatientForm({ ...patientForm, phone: e.target.value });
+                      registerPatientHook.clearFieldError('phone');
+                    }}
+                    placeholder="0712 345 678"
+                    className={getInputErrorClass(
+                      registerPatientHook.fieldErrors.phone,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={registerPatientHook.fieldErrors.phone} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Email</label>
                   <input
+                    name="email"
                     type="email"
                     value={patientForm.email}
-                    onChange={(e) => setPatientForm({ ...patientForm, email: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setPatientForm({ ...patientForm, email: e.target.value });
+                      registerPatientHook.clearFieldError('email');
+                    }}
+                    className={getInputErrorClass(
+                      registerPatientHook.fieldErrors.email,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={registerPatientHook.fieldErrors.email} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Gender</label>
@@ -1380,12 +1530,21 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 )}
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button type="button" onClick={() => setShowRegisterModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(false)}
+                  disabled={registerPatientHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Register Patient
-                </button>
+                <FormSubmitButton
+                  isSubmitting={registerPatientHook.isSubmitting}
+                  isSlow={registerPatientHook.isSlow}
+                  label="Register Patient"
+                  loadingLabel="Creating..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1402,7 +1561,8 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 Close
               </button>
             </div>
-            <form onSubmit={handleSaveTriage} className="space-y-3">
+            <form ref={triageHook.formRef} onSubmit={handleSaveTriage} noValidate className="space-y-3">
+              <FormBannerError message={triageHook.fieldErrors.form} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Systolic BP (mmHg)</label>
@@ -1476,12 +1636,21 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setTriageTarget(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setTriageTarget(null)}
+                  disabled={triageHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Vitals
-                </button>
+                <FormSubmitButton
+                  isSubmitting={triageHook.isSubmitting}
+                  isSlow={triageHook.isSlow}
+                  label="Save Vitals"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1537,14 +1706,22 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               );
             })()}
-            <form onSubmit={handleCreateEncounter} className="space-y-3">
+            <form ref={encounterHook.formRef} onSubmit={handleCreateEncounter} noValidate className="space-y-3">
+              <FormBannerError message={encounterHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Patient *</label>
                 <select
-                  required
+                  name="patient_id"
                   value={encounterForm.patient_id}
-                  onChange={(e) => setEncounterForm({ ...encounterForm, patient_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setEncounterForm({ ...encounterForm, patient_id: e.target.value });
+                    encounterHook.clearFieldError('patient_id');
+                  }}
+                  className={getInputErrorClass(
+                    encounterHook.fieldErrors.patient_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="">-- Select Patient --</option>
                   {patients.map((pt) => (
@@ -1553,16 +1730,24 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={encounterHook.fieldErrors.patient_id} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Chief Complaint *</label>
                   <input
-                    required
+                    name="chief_complaint"
                     value={encounterForm.chief_complaint}
-                    onChange={(e) => setEncounterForm({ ...encounterForm, chief_complaint: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setEncounterForm({ ...encounterForm, chief_complaint: e.target.value });
+                      encounterHook.clearFieldError('chief_complaint');
+                    }}
+                    className={getInputErrorClass(
+                      encounterHook.fieldErrors.chief_complaint,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={encounterHook.fieldErrors.chief_complaint} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">ICD-10 Code</label>
@@ -1577,33 +1762,52 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               <div>
                 <label className="block font-semibold mb-1">Diagnosis Summary *</label>
                 <input
-                  required
+                  name="diagnosis_summary"
                   value={encounterForm.diagnosis_summary}
-                  onChange={(e) => setEncounterForm({ ...encounterForm, diagnosis_summary: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setEncounterForm({ ...encounterForm, diagnosis_summary: e.target.value });
+                    encounterHook.clearFieldError('diagnosis_summary');
+                  }}
+                  className={getInputErrorClass(
+                    encounterHook.fieldErrors.diagnosis_summary,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={encounterHook.fieldErrors.diagnosis_summary} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Confidential Clinical Notes *</label>
                 <textarea
-                  required
+                  name="confidential_clinical_notes"
                   rows={2}
                   value={encounterForm.confidential_clinical_notes}
-                  onChange={(e) =>
-                    setEncounterForm({ ...encounterForm, confidential_clinical_notes: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setEncounterForm({ ...encounterForm, confidential_clinical_notes: e.target.value });
+                    encounterHook.clearFieldError('confidential_clinical_notes');
+                  }}
+                  className={getInputErrorClass(
+                    encounterHook.fieldErrors.confidential_clinical_notes,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={encounterHook.fieldErrors.confidential_clinical_notes} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Treatment Plan *</label>
                 <textarea
-                  required
+                  name="treatment_plan"
                   rows={2}
                   value={encounterForm.treatment_plan}
-                  onChange={(e) => setEncounterForm({ ...encounterForm, treatment_plan: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setEncounterForm({ ...encounterForm, treatment_plan: e.target.value });
+                    encounterHook.clearFieldError('treatment_plan');
+                  }}
+                  className={getInputErrorClass(
+                    encounterHook.fieldErrors.treatment_plan,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={encounterHook.fieldErrors.treatment_plan} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1612,13 +1816,18 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     setShowEncounterModal(false);
                     setEncounterAudioMeta(null);
                   }}
-                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                  disabled={encounterHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Encounter
-                </button>
+                <FormSubmitButton
+                  isSubmitting={encounterHook.isSubmitting}
+                  isSlow={encounterHook.isSlow}
+                  label="Save Encounter"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1635,14 +1844,22 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 Close
               </button>
             </div>
-            <form onSubmit={handleCreateRx} className="space-y-3">
+            <form ref={rxHook.formRef} onSubmit={handleCreateRx} noValidate className="space-y-3">
+              <FormBannerError message={rxHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Patient *</label>
                 <select
-                  required
+                  name="patient_id"
                   value={rxForm.patient_id}
-                  onChange={(e) => setRxForm({ ...rxForm, patient_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setRxForm({ ...rxForm, patient_id: e.target.value });
+                    rxHook.clearFieldError('patient_id');
+                  }}
+                  className={getInputErrorClass(
+                    rxHook.fieldErrors.patient_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="">-- Select Patient --</option>
                   {patients.map((pt) => (
@@ -1651,46 +1868,75 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={rxHook.fieldErrors.patient_id} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Drug Name *</label>
                   <input
-                    required
+                    name="drug_name"
                     value={rxForm.drug_name}
-                    onChange={(e) => setRxForm({ ...rxForm, drug_name: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setRxForm({ ...rxForm, drug_name: e.target.value });
+                      rxHook.clearFieldError('drug_name');
+                    }}
+                    className={getInputErrorClass(
+                      rxHook.fieldErrors.drug_name,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={rxHook.fieldErrors.drug_name} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Strength *</label>
                   <input
-                    required
+                    name="strength"
                     value={rxForm.strength}
-                    onChange={(e) => setRxForm({ ...rxForm, strength: e.target.value })}
+                    onChange={(e) => {
+                      setRxForm({ ...rxForm, strength: e.target.value });
+                      rxHook.clearFieldError('strength');
+                    }}
                     placeholder="500mg"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(
+                      rxHook.fieldErrors.strength,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={rxHook.fieldErrors.strength} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Dosage *</label>
                   <input
-                    required
+                    name="dosage"
                     value={rxForm.dosage}
-                    onChange={(e) => setRxForm({ ...rxForm, dosage: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setRxForm({ ...rxForm, dosage: e.target.value });
+                      rxHook.clearFieldError('dosage');
+                    }}
+                    className={getInputErrorClass(
+                      rxHook.fieldErrors.dosage,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={rxHook.fieldErrors.dosage} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Days *</label>
                   <input
-                    required
+                    name="duration_days"
                     type="number"
                     min="1"
                     value={rxForm.duration_days}
-                    onChange={(e) => setRxForm({ ...rxForm, duration_days: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      setRxForm({ ...rxForm, duration_days: e.target.value });
+                      rxHook.clearFieldError('duration_days');
+                    }}
+                    className={getInputErrorClass(
+                      rxHook.fieldErrors.duration_days,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={rxHook.fieldErrors.duration_days} />
                 </div>
               </div>
               <div>
@@ -1702,12 +1948,21 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowRxModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setShowRxModal(false)}
+                  disabled={rxHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Issue Prescription
-                </button>
+                <FormSubmitButton
+                  isSubmitting={rxHook.isSubmitting}
+                  isSlow={rxHook.isSlow}
+                  label="Issue Prescription"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1724,14 +1979,22 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 Close
               </button>
             </div>
-            <form onSubmit={handleCreateLab} className="space-y-3">
+            <form ref={labHook.formRef} onSubmit={handleCreateLab} noValidate className="space-y-3">
+              <FormBannerError message={labHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Patient *</label>
                 <select
-                  required
+                  name="patient_id"
                   value={labForm.patient_id}
-                  onChange={(e) => setLabForm({ ...labForm, patient_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setLabForm({ ...labForm, patient_id: e.target.value });
+                    labHook.clearFieldError('patient_id');
+                  }}
+                  className={getInputErrorClass(
+                    labHook.fieldErrors.patient_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="">-- Select Patient --</option>
                   {patients.map((pt) => (
@@ -1740,16 +2003,24 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={labHook.fieldErrors.patient_id} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Test Panel *</label>
                 <input
-                  required
+                  name="test_panel"
                   value={labForm.test_panel}
-                  onChange={(e) => setLabForm({ ...labForm, test_panel: e.target.value })}
+                  onChange={(e) => {
+                    setLabForm({ ...labForm, test_panel: e.target.value });
+                    labHook.clearFieldError('test_panel');
+                  }}
                   placeholder="e.g. Full Haemogram & CRP"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(
+                    labHook.fieldErrors.test_panel,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={labHook.fieldErrors.test_panel} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1774,12 +2045,21 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowLabModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setShowLabModal(false)}
+                  disabled={labHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Submit Lab Request
-                </button>
+                <FormSubmitButton
+                  isSubmitting={labHook.isSubmitting}
+                  isSlow={labHook.isSlow}
+                  label="Submit Lab Request"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1842,14 +2122,22 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               );
             })()}
-            <form onSubmit={handleCreateCounselling} className="space-y-3">
+            <form ref={counsellingHook.formRef} onSubmit={handleCreateCounselling} noValidate className="space-y-3">
+              <FormBannerError message={counsellingHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Patient *</label>
                 <select
-                  required
+                  name="patient_id"
                   value={counsellingForm.patient_id}
-                  onChange={(e) => setCounsellingForm({ ...counsellingForm, patient_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setCounsellingForm({ ...counsellingForm, patient_id: e.target.value });
+                    counsellingHook.clearFieldError('patient_id');
+                  }}
+                  className={getInputErrorClass(
+                    counsellingHook.fieldErrors.patient_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="">-- Select Patient --</option>
                   {patients.map((pt) => (
@@ -1858,6 +2146,7 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={counsellingHook.fieldErrors.patient_id} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1891,23 +2180,35 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               <div>
                 <label className="block font-semibold mb-1">Session Theme *</label>
                 <input
-                  required
+                  name="session_theme"
                   value={counsellingForm.session_theme}
-                  onChange={(e) => setCounsellingForm({ ...counsellingForm, session_theme: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setCounsellingForm({ ...counsellingForm, session_theme: e.target.value });
+                    counsellingHook.clearFieldError('session_theme');
+                  }}
+                  className={getInputErrorClass(
+                    counsellingHook.fieldErrors.session_theme,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={counsellingHook.fieldErrors.session_theme} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Confidential Therapy Notes *</label>
                 <textarea
-                  required
+                  name="confidential_therapy_notes"
                   rows={3}
                   value={counsellingForm.confidential_therapy_notes}
-                  onChange={(e) =>
-                    setCounsellingForm({ ...counsellingForm, confidential_therapy_notes: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setCounsellingForm({ ...counsellingForm, confidential_therapy_notes: e.target.value });
+                    counsellingHook.clearFieldError('confidential_therapy_notes');
+                  }}
+                  className={getInputErrorClass(
+                    counsellingHook.fieldErrors.confidential_therapy_notes,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={counsellingHook.fieldErrors.confidential_therapy_notes} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -1916,13 +2217,18 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     setShowCounsellingModal(false);
                     setCounsellingAudioMeta(null);
                   }}
-                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                  disabled={counsellingHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Therapy Note
-                </button>
+                <FormSubmitButton
+                  isSubmitting={counsellingHook.isSubmitting}
+                  isSlow={counsellingHook.isSlow}
+                  label="Save Therapy Note"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1945,14 +2251,22 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-950">
               All Break-Glass events are immutably hash-logged with IP/timestamp and immediately alert the Clinical Director and Facility Owner.
             </div>
-            <form onSubmit={handleRequestBreakGlass} className="space-y-3">
+            <form ref={bgHook.formRef} onSubmit={handleRequestBreakGlass} noValidate className="space-y-3">
+              <FormBannerError message={bgHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Target Patient *</label>
                 <select
-                  required
+                  name="patient_id"
                   value={bgForm.patient_id}
-                  onChange={(e) => setBgForm({ ...bgForm, patient_id: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setBgForm({ ...bgForm, patient_id: e.target.value });
+                    bgHook.clearFieldError('patient_id');
+                  }}
+                  className={getInputErrorClass(
+                    bgHook.fieldErrors.patient_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="">-- Select Patient --</option>
                   {patients.map((pt) => (
@@ -1961,18 +2275,25 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={bgHook.fieldErrors.patient_id} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Emergency Clinical Justification (min 10 chars) *</label>
                 <textarea
-                  required
-                  minLength={10}
+                  name="reason"
                   rows={2}
                   value={bgForm.reason}
-                  onChange={(e) => setBgForm({ ...bgForm, reason: e.target.value })}
+                  onChange={(e) => {
+                    setBgForm({ ...bgForm, reason: e.target.value });
+                    bgHook.clearFieldError('reason');
+                  }}
                   placeholder="Describe emergency clinical need requiring immediate access..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(
+                    bgHook.fieldErrors.reason,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={bgHook.fieldErrors.reason} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Time-Limited Duration (5–120 minutes)</label>
@@ -1986,12 +2307,21 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowBreakGlassModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setShowBreakGlassModal(false)}
+                  disabled={bgHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg font-semibold cursor-pointer">
-                  Grant Audited Override
-                </button>
+                <FormSubmitButton
+                  isSubmitting={bgHook.isSubmitting}
+                  isSlow={bgHook.isSlow}
+                  label="Grant Audited Override"
+                  loadingLabel="Granting..."
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -2016,12 +2346,35 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
               </button>
             </div>
             <form
+              ref={addendumHook.formRef}
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!addendumRecordTarget) return;
-                setAddendumSubmitting(true);
                 setErrorMsg(null);
-                try {
+                const valid = addendumHook.validateFields([
+                  {
+                    field: 'reason_for_correction',
+                    value: addendumForm.reason_for_correction,
+                    required: true,
+                    custom: (v) =>
+                      String(v || '').trim().length < 5
+                        ? 'Reason must be at least 5 characters'
+                        : null,
+                  },
+                  {
+                    field: 'addendum_text',
+                    value: addendumForm.addendum_text,
+                    required: true,
+                    custom: (v) =>
+                      String(v || '').trim().length < 5
+                        ? 'Addendum note must be at least 5 characters'
+                        : null,
+                  },
+                ]);
+                if (!valid) return;
+
+                await addendumHook.runSubmit(async () => {
                   await api.appendClinicalRecordAddendum(facilityId, addendumRecordTarget.id, {
                     reason_for_correction: addendumForm.reason_for_correction.trim(),
                     addendum_text: addendumForm.addendum_text.trim(),
@@ -2029,38 +2382,50 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                     treatment_plan_update: addendumForm.treatment_plan_update.trim() || undefined,
                   });
                   setAddendumRecordTarget(null);
-                  notify('Dated clinical addendum permanently appended.');
-                  loadWorkspace();
-                } catch (err: any) {
-                  setErrorMsg(err?.message || 'Failed to append clinical addendum.');
-                } finally {
-                  setAddendumSubmitting(false);
-                }
+                  addendumHook.resetFormState();
+                  const msg = 'Dated clinical addendum permanently appended.';
+                  notify(msg);
+                  emitAppToast(msg, 'success');
+                  await loadWorkspace();
+                });
               }}
               className="space-y-3"
             >
+              <FormBannerError message={addendumHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Reason for Correction / Amendment *</label>
                 <input
-                  required
-                  minLength={5}
+                  name="reason_for_correction"
                   value={addendumForm.reason_for_correction}
-                  onChange={(e) => setAddendumForm({ ...addendumForm, reason_for_correction: e.target.value })}
+                  onChange={(e) => {
+                    setAddendumForm({ ...addendumForm, reason_for_correction: e.target.value });
+                    addendumHook.clearFieldError('reason_for_correction');
+                  }}
                   placeholder="e.g. Updated lab culture sensitivity received..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(
+                    addendumHook.fieldErrors.reason_for_correction,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={addendumHook.fieldErrors.reason_for_correction} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Addendum Note *</label>
                 <textarea
-                  required
-                  minLength={5}
+                  name="addendum_text"
                   rows={3}
                   value={addendumForm.addendum_text}
-                  onChange={(e) => setAddendumForm({ ...addendumForm, addendum_text: e.target.value })}
+                  onChange={(e) => {
+                    setAddendumForm({ ...addendumForm, addendum_text: e.target.value });
+                    addendumHook.clearFieldError('addendum_text');
+                  }}
                   placeholder="Enter timestamped addendum findings..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(
+                    addendumHook.fieldErrors.addendum_text,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={addendumHook.fieldErrors.addendum_text} />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2084,17 +2449,18 @@ export const CentreClinicalWorkspace: React.FC<CentreClinicalWorkspaceProps> = (
                 <button
                   type="button"
                   onClick={() => setAddendumRecordTarget(null)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                  disabled={addendumHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={addendumSubmitting}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  Append Signed Addendum
-                </button>
+                <FormSubmitButton
+                  isSubmitting={addendumHook.isSubmitting}
+                  isSlow={addendumHook.isSlow}
+                  label="Append Signed Addendum"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>

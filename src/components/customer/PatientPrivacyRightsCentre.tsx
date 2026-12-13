@@ -17,6 +17,17 @@ import {
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PatientPrivacyRightsCentreProps {
   currentUser: UserSession;
@@ -74,6 +85,10 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
   const [closingAccount, setClosingAccount] = useState(false);
   const [closureResult, setClosureResult] = useState<any>(null);
 
+  const minorFormHook = useCreateForm<'minorName' | 'minorDob' | 'guardianName' | 'guardianPhone' | 'guardianIdLast4'>();
+  const dsrFormHook = useCreateForm<'dsrDetails'>();
+  const closureFormHook = useCreateForm<'closureReason' | 'closureConfirmText'>();
+
   const loadPreferences = async () => {
     setLoadingPrefs(true);
     try {
@@ -117,10 +132,14 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
           research_consent: researchOptIn,
         }).catch(() => null),
       ]);
-      onFeedback({ type: 'success', message: 'Marketing and research preferences saved and applied immediately.' });
+      const msg = 'Marketing and research preferences saved and applied immediately.';
+      onFeedback({ type: 'success', message: msg });
+      emitAppToast(msg, 'success');
       await Promise.all([loadPreferences(), onRefresh()]);
     } catch (err: any) {
-      onFeedback({ type: 'error', message: err.message || 'Failed to update privacy preferences.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to update privacy preferences.';
+      onFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
     } finally {
       setSavingPrefs(false);
     }
@@ -143,10 +162,14 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
       setSmsMarketing(false);
       setEmailMarketing(false);
       setWhatsappMarketing(false);
-      onFeedback({ type: 'success', message: 'All optional SMS, Email, and WhatsApp marketing communications disabled immediately.' });
+      const msg = 'All optional SMS, Email, and WhatsApp marketing communications disabled immediately.';
+      onFeedback({ type: 'success', message: msg });
+      emitAppToast(msg, 'success');
       await Promise.all([loadPreferences(), onRefresh()]);
     } catch (err: any) {
-      onFeedback({ type: 'error', message: err.message || 'Failed to withdraw marketing consent.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to withdraw marketing consent.';
+      onFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
     } finally {
       setSavingPrefs(false);
     }
@@ -167,8 +190,11 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
       a.remove();
       URL.revokeObjectURL(url);
       onFeedback({ type: 'success', message: 'Personal data bundle (JSON) downloaded.' });
+      emitAppToast('Personal data bundle (JSON) downloaded.', 'success');
     } catch (err: any) {
-      onFeedback({ type: 'error', message: err.message || 'Failed to export personal data JSON.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to export personal data JSON.';
+      onFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
     } finally {
       setExportingJson(false);
     }
@@ -195,8 +221,11 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
       a.remove();
       URL.revokeObjectURL(url);
       onFeedback({ type: 'success', message: 'Personal data export PDF downloaded.' });
+      emitAppToast('Personal data export PDF downloaded.', 'success');
     } catch (err: any) {
-      onFeedback({ type: 'error', message: err.message || 'PDF download failed.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'PDF download failed.';
+      onFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
     } finally {
       setExportingPdf(false);
     }
@@ -204,39 +233,113 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
 
   const handleSubmitMinorConsent = async (e: React.FormEvent) => {
     e.preventDefault();
+    const ok = minorFormHook.validateFields([
+      { field: 'minorName', value: minorName, required: true },
+      { field: 'minorDob', value: minorDob, required: true },
+      { field: 'guardianName', value: guardianName, required: true },
+      { field: 'guardianPhone', value: guardianPhone, required: true, type: 'phone' },
+      {
+        field: 'guardianIdLast4',
+        value: guardianIdLast4,
+        custom: (val) => {
+          const clean = String(val || '').trim();
+          if (clean && clean.length !== 4) {
+            return 'Enter the last 4 digits of the guardian ID.';
+          }
+          return null;
+        },
+      },
+    ]);
+    if (!ok) return;
+
     setSubmittingMinor(true);
     try {
-      await api.submitMinorGuardianConsent({
-        minor_name: minorName.trim(),
-        minor_dob: minorDob,
-        guardian_name: guardianName.trim(),
-        guardian_relationship: guardianRel,
-        guardian_phone: guardianPhone.trim(),
-        guardian_id_number_last4: guardianIdLast4.trim() || undefined,
-        service_context: 'profile_privacy_centre',
-        escalate_clinical_legal_review: escalateReview,
+      await minorFormHook.runSubmit(async () => {
+        await api.submitMinorGuardianConsent({
+          minor_name: minorName.trim(),
+          minor_dob: minorDob,
+          guardian_name: guardianName.trim(),
+          guardian_relationship: guardianRel,
+          guardian_phone: guardianPhone.trim(),
+          guardian_id_number_last4: guardianIdLast4.trim() || undefined,
+          service_context: 'profile_privacy_centre',
+          escalate_clinical_legal_review: escalateReview,
+        });
+        const msg = 'Minor & guardian authorisation record saved (excluded from corporate reports).';
+        onFeedback({ type: 'success', message: msg });
+        emitAppToast(msg, 'success');
+        setShowMinorForm(false);
+        setMinorName('');
+        setMinorDob('');
+        minorFormHook.resetFormState();
+        await loadPreferences();
       });
-      onFeedback({ type: 'success', message: 'Minor & guardian authorisation record saved (excluded from corporate reports).' });
-      setShowMinorForm(false);
-      setMinorName('');
-      setMinorDob('');
-      await loadPreferences();
-    } catch (err: any) {
-      onFeedback({ type: 'error', message: err.message || 'Failed to record guardian consent.' });
     } finally {
       setSubmittingMinor(false);
     }
   };
 
+  const handleSubmitDsr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = dsrFormHook.validateFields([
+      {
+        field: 'dsrDetails',
+        value: dsrDetails,
+        required: true,
+        custom: (val) =>
+          String(val || '').trim().length < 5
+            ? 'Please enter at least 5 characters describing your privacy request.'
+            : null,
+      },
+    ]);
+    if (!ok) return;
+
+    setIsSubmittingDsr(true);
+    try {
+      await dsrFormHook.runSubmit(async () => {
+        await api.submitPrivacyRequest({
+          request_type: dsrType,
+          details: `[Controller Scope: ${dsrController}] ${dsrDetails.trim()}`,
+        });
+        setDsrDetails('');
+        dsrFormHook.resetFormState();
+        const msg =
+          'Privacy & Data Subject Rights request submitted. Klinik DPO & SuperAdmin will verify and respond within statutory timelines.';
+        onFeedback({ type: 'success', message: msg });
+        emitAppToast(msg, 'success');
+        await onRefresh();
+      });
+    } finally {
+      setIsSubmittingDsr(false);
+    }
+  };
+
   const handleCloseAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (closureConfirmText.trim().toUpperCase() !== 'CLOSE ACCOUNT') return;
+    const ok = closureFormHook.validateFields([
+      {
+        field: 'closureConfirmText',
+        value: closureConfirmText,
+        required: true,
+        custom: (val) =>
+          String(val || '').trim().toUpperCase() !== 'CLOSE ACCOUNT'
+            ? 'Type CLOSE ACCOUNT exactly to confirm account closure.'
+            : null,
+      },
+    ]);
+    if (!ok) return;
+
     setClosingAccount(true);
     try {
-      const res = await api.closeMyPatientAccount(closureReason.trim() || 'Patient self-service account closure');
-      setClosureResult(res);
-    } catch (err: any) {
-      onFeedback({ type: 'error', message: err.message || 'Failed to close account.' });
+      await closureFormHook.runSubmit(async () => {
+        const res = await api.closeMyPatientAccount(
+          closureReason.trim() || 'Patient self-service account closure'
+        );
+        setClosureResult(res);
+        closureFormHook.resetFormState();
+        emitAppToast('Your account has been closed.', 'success');
+      });
+    } finally {
       setClosingAccount(false);
     }
   };
@@ -499,37 +602,50 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
         </div>
 
         {showMinorForm && (
-          <form onSubmit={handleSubmitMinorConsent} className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+          <form ref={minorFormHook.formRef} onSubmit={handleSubmitMinorConsent} noValidate className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+            <FormBannerError message={minorFormHook.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Minor Full Name *</label>
                 <input
+                  name="minorName"
                   type="text"
-                  required
                   value={minorName}
-                  onChange={(e) => setMinorName(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setMinorName(e.target.value);
+                    minorFormHook.clearFieldError('minorName');
+                  }}
+                  className={getInputErrorClass(Boolean(minorFormHook.fieldErrors.minorName), 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                 />
+                <FormFieldError message={minorFormHook.fieldErrors.minorName} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Minor Date of Birth (&lt; 18) *</label>
                 <input
+                  name="minorDob"
                   type="date"
-                  required
                   value={minorDob}
-                  onChange={(e) => setMinorDob(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setMinorDob(e.target.value);
+                    minorFormHook.clearFieldError('minorDob');
+                  }}
+                  className={getInputErrorClass(Boolean(minorFormHook.fieldErrors.minorDob), 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                 />
+                <FormFieldError message={minorFormHook.fieldErrors.minorDob} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Guardian Full Name *</label>
                 <input
+                  name="guardianName"
                   type="text"
-                  required
                   value={guardianName}
-                  onChange={(e) => setGuardianName(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setGuardianName(e.target.value);
+                    minorFormHook.clearFieldError('guardianName');
+                  }}
+                  className={getInputErrorClass(Boolean(minorFormHook.fieldErrors.guardianName), 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                 />
+                <FormFieldError message={minorFormHook.fieldErrors.guardianName} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Relationship *</label>
@@ -546,22 +662,31 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Guardian Phone *</label>
                 <input
+                  name="guardianPhone"
                   type="tel"
-                  required
                   value={guardianPhone}
-                  onChange={(e) => setGuardianPhone(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setGuardianPhone(e.target.value);
+                    minorFormHook.clearFieldError('guardianPhone');
+                  }}
+                  className={getInputErrorClass(Boolean(minorFormHook.fieldErrors.guardianPhone), 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                 />
+                <FormFieldError message={minorFormHook.fieldErrors.guardianPhone} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Guardian ID Last 4 Digits</label>
                 <input
+                  name="guardianIdLast4"
                   type="text"
                   maxLength={4}
                   value={guardianIdLast4}
-                  onChange={(e) => setGuardianIdLast4(e.target.value.replace(/\D/g, ''))}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setGuardianIdLast4(e.target.value.replace(/\D/g, ''));
+                    minorFormHook.clearFieldError('guardianIdLast4');
+                  }}
+                  className={getInputErrorClass(Boolean(minorFormHook.fieldErrors.guardianIdLast4), 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                 />
+                <FormFieldError message={minorFormHook.fieldErrors.guardianIdLast4} />
               </div>
             </div>
             <label className="flex items-center gap-2 cursor-pointer">
@@ -573,13 +698,13 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
               <span className="text-slate-700">Escalate to Clinical &amp; Legal Safeguarding Review</span>
             </label>
             <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={submittingMinor}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                {submittingMinor ? 'Saving...' : 'Save Guardian Consent'}
-              </button>
+              <FormSubmitButton
+                isSubmitting={minorFormHook.isSubmitting || submittingMinor}
+                isSlow={minorFormHook.isSlow}
+                label="Save Guardian Consent"
+                loadingLabel="Saving..."
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+              />
             </div>
           </form>
         )}
@@ -674,29 +799,12 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
         </div>
 
         <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (dsrDetails.trim().length < 5) return;
-            setIsSubmittingDsr(true);
-            try {
-              await api.submitPrivacyRequest({
-                request_type: dsrType,
-                details: `[Controller Scope: ${dsrController}] ${dsrDetails.trim()}`,
-              });
-              setDsrDetails('');
-              onFeedback({
-                type: 'success',
-                message: 'Privacy & Data Subject Rights request submitted. Klinik DPO & SuperAdmin will verify and respond within statutory timelines.',
-              });
-              await onRefresh();
-            } catch (err: any) {
-              onFeedback({ type: 'error', message: err.message || 'Failed to submit privacy request' });
-            } finally {
-              setIsSubmittingDsr(false);
-            }
-          }}
+          ref={dsrFormHook.formRef}
+          onSubmit={handleSubmitDsr}
+          noValidate
           className="space-y-3 text-xs"
         >
+          <FormBannerError message={dsrFormHook.fieldErrors.form} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Right / Request Type *</label>
@@ -730,21 +838,27 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
           <div>
             <label className="block font-semibold text-slate-700 mb-1">Request Details *</label>
             <textarea
+              name="dsrDetails"
               rows={3}
-              required
               value={dsrDetails}
-              onChange={(e) => setDsrDetails(e.target.value)}
+              onChange={(e) => {
+                setDsrDetails(e.target.value);
+                dsrFormHook.clearFieldError('dsrDetails');
+              }}
               placeholder="Specify the records, corrections, or complaint details..."
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+              className={getInputErrorClass(Boolean(dsrFormHook.fieldErrors.dsrDetails), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
+            />
+            <FormFieldError message={dsrFormHook.fieldErrors.dsrDetails} />
+          </div>
+          <div className="flex justify-start [&>div]:items-start">
+            <FormSubmitButton
+              isSubmitting={dsrFormHook.isSubmitting || isSubmittingDsr}
+              isSlow={dsrFormHook.isSlow}
+              label="Submit Privacy Request"
+              loadingLabel="Submitting..."
+              className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg cursor-pointer"
             />
           </div>
-          <button
-            type="submit"
-            disabled={isSubmittingDsr || dsrDetails.trim().length < 5}
-            className="px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
-          >
-            {isSubmittingDsr ? 'Submitting...' : 'Submit Privacy Request'}
-          </button>
         </form>
 
         {privacyRequests.length > 0 && (
@@ -829,7 +943,8 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleCloseAccount} className="space-y-3.5">
+              <form ref={closureFormHook.formRef} onSubmit={handleCloseAccount} noValidate className="space-y-3.5">
+                <FormBannerError message={closureFormHook.fieldErrors.form} />
                 <div className="flex items-center gap-2 font-bold text-rose-900 text-sm">
                   <AlertTriangle className="w-5 h-5 text-rose-600" />
                   <span>Confirm Account Closure</span>
@@ -840,6 +955,7 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Reason (Optional)</label>
                   <input
+                    name="closureReason"
                     type="text"
                     value={closureReason}
                     onChange={(e) => setClosureReason(e.target.value)}
@@ -852,29 +968,36 @@ export const PatientPrivacyRightsCentre: React.FC<PatientPrivacyRightsCentreProp
                     Type <span className="font-mono text-rose-700">CLOSE ACCOUNT</span> to confirm *
                   </label>
                   <input
+                    name="closureConfirmText"
                     type="text"
-                    required
                     value={closureConfirmText}
-                    onChange={(e) => setClosureConfirmText(e.target.value)}
+                    onChange={(e) => {
+                      setClosureConfirmText(e.target.value);
+                      closureFormHook.clearFieldError('closureConfirmText');
+                    }}
                     placeholder="CLOSE ACCOUNT"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    className={getInputErrorClass(Boolean(closureFormHook.fieldErrors.closureConfirmText), 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
                   />
+                  <FormFieldError message={closureFormHook.fieldErrors.closureConfirmText} />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setShowDeleteModal(false)}
+                    onClick={() => {
+                      setShowDeleteModal(false);
+                      closureFormHook.resetFormState();
+                    }}
                     className="px-3.5 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={closingAccount || closureConfirmText.trim().toUpperCase() !== 'CLOSE ACCOUNT'}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-semibold rounded-lg cursor-pointer"
-                  >
-                    {closingAccount ? 'Closing...' : 'Permanently Close Account'}
-                  </button>
+                  <FormSubmitButton
+                    isSubmitting={closureFormHook.isSubmitting || closingAccount}
+                    isSlow={closureFormHook.isSlow}
+                    label="Permanently Close Account"
+                    loadingLabel="Closing..."
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg cursor-pointer"
+                  />
                 </div>
               </form>
             )}

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { ActionRequiredItem } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, useCreateForm } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface ActionRequiredPanelProps {
   onRefreshParent?: () => void;
@@ -31,8 +33,9 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [resolvingItem, setResolvingItem] = useState<ActionRequiredItem | null>(null);
   const [resolutionNotes, setResolutionNotes] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [filterSeverity, setFilterSeverity] = useState<'all' | 'critical' | 'high' | 'medium' | 'low'>('all');
+
+  const resolveForm = useCreateForm<'resolutionNotes'>();
 
   useEffect(() => {
     loadItems();
@@ -53,18 +56,20 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
   const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolvingItem) return;
-    setSubmitting(true);
-    try {
-      await api.resolveActionItem(resolvingItem.id, resolutionNotes);
+    const ok = resolveForm.validateFields([
+      { field: 'resolutionNotes', value: resolutionNotes, required: true },
+    ]);
+    if (!ok) return;
+
+    await resolveForm.runSubmit(async () => {
+      await api.resolveActionItem(resolvingItem.id, resolutionNotes.trim());
       setResolvingItem(null);
       setResolutionNotes('');
+      resolveForm.resetFormState();
+      emitAppToast('Action item resolved and signed.', 'success');
       await loadItems();
       if (onRefreshParent) onRefreshParent();
-    } catch (err: any) {
-      alert(`Failed to resolve item: ${err.message}`);
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
   const unresolvedItems = items.filter((item) => item.status !== 'resolved');
@@ -226,6 +231,7 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
               <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
                 <button
                   onClick={() => {
+                    resolveForm.resetFormState();
                     setResolvingItem(item);
                     setResolutionNotes(`Verified and resolved under platform oversight on ${new Date().toLocaleDateString()}.`);
                   }}
@@ -243,7 +249,7 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
       {resolvingItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <form onSubmit={handleResolve}>
+            <form ref={resolveForm.formRef} onSubmit={handleResolve} noValidate>
               <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -253,7 +259,10 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setResolvingItem(null)}
+                  onClick={() => {
+                    resolveForm.resetFormState();
+                    setResolvingItem(null);
+                  }}
                   className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -261,6 +270,8 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
               </div>
 
               <div className="p-5 space-y-4 text-xs">
+                <FormBannerError message={resolveForm.fieldErrors.form} />
+
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] text-slate-500 uppercase">{resolvingItem.id}</span>
@@ -279,13 +290,21 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
                     Resolution Notes & Mitigation Verification *
                   </label>
                   <textarea
+                    name="resolutionNotes"
                     rows={4}
                     value={resolutionNotes}
-                    onChange={(e) => setResolutionNotes(e.target.value)}
-                    required
+                    onChange={(e) => {
+                      resolveForm.clearFieldError('resolutionNotes');
+                      setResolutionNotes(e.target.value);
+                    }}
                     placeholder="Enter concrete resolution steps taken (e.g. PPB practicing certificate verified, webhook retry executed, MFA policy applied)..."
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 font-sans"
+                    className={getInputErrorClass(
+                      resolveForm.fieldErrors.resolutionNotes,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-2 font-sans',
+                      'border-slate-300 bg-white focus:ring-slate-900'
+                    )}
                   />
+                  <FormFieldError message={resolveForm.fieldErrors.resolutionNotes} />
                   <span className="text-[10px] text-slate-400 mt-1 block">
                     This resolution note is cryptographically signed and recorded in the immutable platform security audit log.
                   </span>
@@ -295,18 +314,21 @@ export const ActionRequiredPanel: React.FC<ActionRequiredPanelProps> = ({
               <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setResolvingItem(null)}
+                  onClick={() => {
+                    resolveForm.resetFormState();
+                    setResolvingItem(null);
+                  }}
                   className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg cursor-pointer transition-colors shadow-2xs disabled:opacity-50"
-                >
-                  {submitting ? 'Signing...' : 'Sign & Complete Resolution'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={resolveForm.isSubmitting}
+                  isSlow={resolveForm.isSlow}
+                  label="Sign & Complete Resolution"
+                  loadingLabel="Signing..."
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-2xs"
+                />
               </div>
             </form>
           </div>

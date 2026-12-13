@@ -1,14 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   PackageCheck,
   X,
   CheckCircle2,
-  AlertCircle,
-  Truck,
-  Plus,
 } from 'lucide-react';
 import { InventoryItem } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface ReceiveStockModalProps {
   isOpen: boolean;
@@ -28,39 +35,59 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
   const [purchaseCostKes, setPurchaseCostKes] = useState<string>('');
   const [deliveryNoteRef, setDeliveryNoteRef] = useState<string>('');
   const [supplierName, setSupplierName] = useState<string>('Standard Medical Wholesalers Ltd');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const form = useCreateForm<'selected_item_id' | 'quantity_received'>({
+    identifierLabel: 'Delivery Note',
+  });
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedItemId((prev) => prev || inventory[0]?.id || '');
+      form.resetFormState();
+    }
+  }, [isOpen, inventory, form.resetFormState]);
 
   if (!isOpen) return null;
 
   const currentItem = inventory.find((i) => i.id === selectedItemId) || inventory[0];
 
+  const handleClose = () => {
+    if (form.isSubmitting) return;
+    form.resetFormState();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItemId) {
-      setError('Please select a medicine to restock.');
-      return;
-    }
-    if (quantityReceived <= 0) {
-      setError('Quantity received must be at least 1 unit.');
-      return;
-    }
+    if (form.isSubmitting) return;
 
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      await api.restockInventory(selectedItemId, quantityReceived, {
+    const targetItemId = selectedItemId || currentItem?.id || '';
+    const valid = form.validateFields([
+      {
+        field: 'selected_item_id',
+        value: targetItemId,
+        required: true,
+        requiredMessage: 'Please select a medicine to restock.',
+      },
+      {
+        field: 'quantity_received',
+        value: quantityReceived,
+        custom: (v) => (!v || Number(v) <= 0 ? 'Quantity received must be at least 1 unit.' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    await form.runSubmit(async () => {
+      await api.restockInventory(targetItemId, quantityReceived, {
         purchase_cost_kes: purchaseCostKes.trim() !== '' ? Number(purchaseCostKes) : undefined,
         supplier_name: supplierName.trim() || undefined,
         delivery_note_ref: deliveryNoteRef.trim() || undefined,
       });
+      emitAppToast(`Stock updated for ${currentItem?.brand_name || 'item'} successfully`, 'success');
       onSuccess();
+      form.resetFormState();
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to update stock');
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   return (
@@ -77,30 +104,33 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 cursor-pointer"
+            type="button"
+            onClick={handleClose}
+            disabled={form.isSubmitting}
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs flex-1">
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+        <form ref={form.formRef} onSubmit={handleSubmit} noValidate className="p-5 space-y-4 text-xs flex-1">
+          <FormBannerError message={form.fieldErrors.form} />
 
           <div>
             <label className="block text-slate-700 font-semibold mb-1">
               Select Medicine / Product <span className="text-rose-500">*</span>
             </label>
             <select
-              value={selectedItemId || currentItem?.id}
-              onChange={(e) => setSelectedItemId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-              required
+              name="selected_item_id"
+              value={selectedItemId || currentItem?.id || ''}
+              onChange={(e) => {
+                setSelectedItemId(e.target.value);
+                form.clearFieldError('selected_item_id');
+              }}
+              className={getInputErrorClass(
+                form.fieldErrors.selected_item_id,
+                'w-full px-3 py-2 border rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20'
+              )}
             >
               {inventory.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -108,6 +138,7 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                 </option>
               ))}
             </select>
+            <FormFieldError message={form.fieldErrors.selected_item_id} />
           </div>
 
           {currentItem && (
@@ -131,13 +162,20 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
                 Units Received <span className="text-rose-500">*</span>
               </label>
               <input
+                name="quantity_received"
                 type="number"
                 min="1"
                 value={quantityReceived}
-                onChange={(e) => setQuantityReceived(Math.max(1, parseInt(e.target.value) || 1))}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
-                required
+                onChange={(e) => {
+                  setQuantityReceived(Math.max(0, parseInt(e.target.value, 10) || 0));
+                  form.clearFieldError('quantity_received');
+                }}
+                className={getInputErrorClass(
+                  form.fieldErrors.quantity_received,
+                  'w-full px-3 py-2 border rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none'
+                )}
               />
+              <FormFieldError message={form.fieldErrors.quantity_received} />
             </div>
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Delivery Note / Invoice No.</label>
@@ -181,25 +219,20 @@ export const ReceiveStockModal: React.FC<ReceiveStockModalProps> = ({
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
             <button
               type="button"
-              onClick={onClose}
-              className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer"
+              onClick={handleClose}
+              disabled={form.isSubmitting}
+              className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-            >
-              {isSubmitting ? (
-                <span>Updating Stock...</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Confirm Received Stock</span>
-                </>
-              )}
-            </button>
+            <FormSubmitButton
+              isSubmitting={form.isSubmitting}
+              isSlow={form.isSlow}
+              label="Confirm Received Stock"
+              loadingLabel="Saving..."
+              icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-xs text-xs"
+            />
           </div>
         </form>
       </div>

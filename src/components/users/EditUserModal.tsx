@@ -1,12 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   UserCheck,
-  UserX,
   Mail,
   Phone,
-  Shield,
-  AlertCircle,
-  Loader2,
   X,
   Check,
   AlertTriangle,
@@ -14,6 +10,17 @@ import {
 import { Role, UserSession } from '../../types';
 import { api } from '../../services/api';
 import { validateAndNormalizePhoneNumber } from '../../utils/phoneValidation';
+import {
+  useCreateForm,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface EditUserModalProps {
   isOpen: boolean;
@@ -38,10 +45,11 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
   const [role, setRole] = useState<Role>('pharmacist');
   const [status, setStatus] = useState<'active' | 'suspended'>('active');
   const [employeeId, setEmployeeId] = useState('');
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [showDeactivateConfirm, setShowDeactivateConfirm] = useState(false);
+
+  const form = useCreateForm<'name' | 'email' | 'phone' | 'employee_id'>({
+    identifierLabel: 'Employee ID',
+  });
 
   useEffect(() => {
     if (user && isOpen) {
@@ -51,68 +59,69 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       setRole(user.role);
       setStatus(user.status === 'suspended' ? 'suspended' : 'active');
       setEmployeeId(user.employee_id || '');
-      setError(null);
+      form.resetFormState();
       setShowDeactivateConfirm(false);
     }
-  }, [user, isOpen]);
+  }, [user, isOpen, form.resetFormState]);
 
   if (!isOpen || !user) return null;
 
   const isEditingSelf = user.id === currentUserId;
 
+  const handleClose = () => {
+    if (form.isSubmitting) return;
+    form.resetFormState();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    if (form.isSubmitting) return;
 
-    if (!name.trim()) {
-      setError('Staff member full name is required.');
-      return;
-    }
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
 
-    if (!email.trim()) {
-      setError('Email address is required.');
-      return;
-    }
+    const valid = form.validateFields([
+      { field: 'name', value: cleanName, required: true },
+      { field: 'email', value: cleanEmail, required: true, type: 'email' },
+      { field: 'phone', value: cleanPhone, required: true, type: 'phone' },
+    ]);
+    if (!valid) return;
 
-    // Validate phone number with Kenyan & International E.164 rules
-    const phoneVal = validateAndNormalizePhoneNumber(phone);
+    const phoneVal = validateAndNormalizePhoneNumber(cleanPhone);
     if (!phoneVal.valid) {
-      setError(phoneVal.error || 'Please provide a valid phone number.');
+      form.failField('phone', FRIENDLY_FORM_ERRORS.INVALID_PHONE, false);
       return;
     }
 
-    // Role safety: Pharmacy Admin cannot promote anyone to Admin or SuperAdmin
     if (currentUserRole === 'admin' && (role === 'admin' || role === 'superadmin') && user.role !== role) {
-      setError('Permission denied: Pharmacy Administrators cannot assign Admin or SuperAdmin privileges.');
+      form.setFieldError('form', FRIENDLY_FORM_ERRORS.PERMISSION);
+      emitAppToast(FRIENDLY_FORM_ERRORS.PERMISSION, 'error');
       return;
     }
 
-    // If changing status from active to suspended, show confirmation dialog first
     if (user.status === 'active' && status === 'suspended' && !showDeactivateConfirm) {
       setShowDeactivateConfirm(true);
       return;
     }
 
-    setIsSubmitting(true);
-
-    try {
+    await form.runSubmit(async () => {
       const updated = await api.updateUser(user.id, {
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
+        name: cleanName,
+        email: cleanEmail,
         phone: phoneVal.normalized,
         role: isEditingSelf ? user.role : role,
         status,
         employee_id: employeeId.trim() || undefined,
       });
 
+      emitAppToast(`Staff ${updated.name} updated successfully`, 'success');
       onUserUpdated(updated);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to update staff details');
-    } finally {
-      setIsSubmitting(false);
+      form.resetFormState();
       setShowDeactivateConfirm(false);
-    }
+      onClose();
+    });
   };
 
   return (
@@ -136,19 +145,18 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={(e) => {
-                const form = (e.currentTarget.closest('.bg-white') as HTMLElement)?.querySelector('form');
-                if (form) form.requestSubmit();
-              }}
-              disabled={isSubmitting}
+              onClick={() => form.formRef.current?.requestSubmit()}
+              disabled={form.isSubmitting}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50"
             >
               <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Save</span>
+              <span>{form.isSubmitting ? 'Saving...' : 'Save'}</span>
             </button>
             <button
-              onClick={onClose}
-              className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer"
+              type="button"
+              onClick={handleClose}
+              disabled={form.isSubmitting}
+              className="text-slate-400 hover:text-slate-700 p-1.5 rounded-md hover:bg-slate-100 cursor-pointer disabled:opacity-50"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -170,10 +178,10 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={isSubmitting}
-                className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white font-medium rounded-lg text-xs cursor-pointer"
+                disabled={form.isSubmitting}
+                className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white font-medium rounded-lg text-xs cursor-pointer disabled:opacity-50"
               >
-                {isSubmitting ? 'Suspending...' : 'Yes, Suspend Account'}
+                {form.isSubmitting ? 'Saving...' : 'Yes, Suspend Account'}
               </button>
               <button
                 type="button"
@@ -181,7 +189,8 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
                   setShowDeactivateConfirm(false);
                   setStatus('active');
                 }}
-                className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded-lg text-xs cursor-pointer"
+                disabled={form.isSubmitting}
+                className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded-lg text-xs cursor-pointer disabled:opacity-50"
               >
                 Keep Active
               </button>
@@ -190,158 +199,174 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <form ref={form.formRef} onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-            {error && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <span>{error}</span>
+            <FormBannerError message={form.fieldErrors.form} />
+
+            {isEditingSelf && (
+              <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900">
+                * Notice: You are editing your own administrator profile. Role and privilege modifications are restricted to prevent self-privilege escalation.
               </div>
             )}
 
-          {isEditingSelf && (
-            <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900">
-              * Notice: You are editing your own administrator profile. Role and privilege modifications are restricted to prevent self-privilege escalation.
-            </div>
-          )}
-
-          {/* Full Name & Employee ID */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Full Name <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Staff full name"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Staff / Employee ID
-              </label>
-              <input
-                type="text"
-                value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                placeholder="EMP-1234"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Email & Mandatory Phone Number */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Email / Login Username <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            {/* Full Name & Employee ID */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Full Name <span className="text-rose-500">*</span>
+                </label>
                 <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="staff@pharmacy.co.ke"
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Phone Number <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
+                  name="name"
                   type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+254 7XX XXX XXX or 07XXXXXXXX"
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
-                  required
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    form.clearFieldError('name');
+                  }}
+                  placeholder="Staff full name"
+                  className={getInputErrorClass(
+                    form.fieldErrors.name,
+                    'w-full px-3 py-2 border rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.name} />
               </div>
-              <p className="text-[10px] text-slate-400 mt-1">
-                Mandatory Kenyan format (+2547XXXXXXXX or 07XXXXXXXX) for SMS/calls.
-              </p>
-            </div>
-          </div>
-
-          {/* Role and Account Status */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Assigned Role &amp; Clearance
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as Role)}
-                disabled={isEditingSelf}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none bg-white disabled:bg-slate-100 cursor-pointer"
-              >
-                <option value="pharmacist">Clinical Pharmacist</option>
-                <option value="pharmTech">Pharmacy Technician</option>
-                <option value="assistant">Pharmacy Assistant</option>
-                <option value="patient">Patient Portal User</option>
-                {currentUserRole === 'superadmin' && (
-                  <>
-                    <option value="admin">Pharmacy Administrator</option>
-                    <option value="superadmin">SuperAdmin</option>
-                  </>
-                )}
-              </select>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Staff / Employee ID
+                </label>
+                <input
+                  name="employee_id"
+                  type="text"
+                  value={employeeId}
+                  onChange={(e) => {
+                    setEmployeeId(e.target.value);
+                    form.clearFieldError('employee_id');
+                  }}
+                  placeholder="EMP-1234"
+                  className={getInputErrorClass(
+                    form.fieldErrors.employee_id,
+                    'w-full px-3 py-2 border rounded-lg text-slate-900 font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none'
+                  )}
+                />
+                <FormFieldError message={form.fieldErrors.employee_id} />
+              </div>
             </div>
 
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Account Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as 'active' | 'suspended')}
-                disabled={isEditingSelf}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none bg-white disabled:bg-slate-100 cursor-pointer"
-              >
-                <option value="active">Active (Access Granted)</option>
-                <option value="suspended">Suspended / Deactivated</option>
-              </select>
+            {/* Email & Mandatory Phone Number */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Email / Login Username <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    name="email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      form.clearFieldError('email');
+                    }}
+                    placeholder="staff@pharmacy.co.ke"
+                    className={getInputErrorClass(
+                      form.fieldErrors.email,
+                      'w-full pl-9 pr-3 py-2 border rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none'
+                    )}
+                  />
+                </div>
+                <FormFieldError message={form.fieldErrors.email} />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    name="phone"
+                    type="text"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      form.clearFieldError('phone');
+                    }}
+                    placeholder="0712 345 678 or +254712345678"
+                    className={getInputErrorClass(
+                      form.fieldErrors.phone,
+                      'w-full pl-9 pr-3 py-2 border rounded-lg text-slate-900 font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none'
+                    )}
+                  />
+                </div>
+                <FormFieldError message={form.fieldErrors.phone} />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Mandatory Kenyan format (+2547XXXXXXXX or 07XXXXXXXX) for SMS/calls.
+                </p>
+              </div>
             </div>
-          </div>
+
+            {/* Role and Account Status */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Assigned Role &amp; Clearance
+                </label>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as Role)}
+                  disabled={isEditingSelf}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none bg-white disabled:bg-slate-100 cursor-pointer"
+                >
+                  <option value="pharmacist">Clinical Pharmacist</option>
+                  <option value="pharmTech">Pharmacy Technician</option>
+                  <option value="assistant">Pharmacy Assistant</option>
+                  <option value="patient">Patient Portal User</option>
+                  {currentUserRole === 'superadmin' && (
+                    <>
+                      <option value="admin">Pharmacy Administrator</option>
+                      <option value="superadmin">SuperAdmin</option>
+                    </>
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Account Status
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as 'active' | 'suspended')}
+                  disabled={isEditingSelf}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:ring-1 focus:ring-slate-900 focus:outline-none bg-white disabled:bg-slate-100 cursor-pointer"
+                >
+                  <option value="active">Active (Access Granted)</option>
+                  <option value="suspended">Suspended / Deactivated</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           {/* Fixed Sticky Footer - ALWAYS VISIBLE */}
           <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs shadow-xs">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
+              onClick={handleClose}
+              disabled={form.isSubmitting}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-5 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors flex items-center gap-2 cursor-pointer shadow-sm"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Saving Changes...</span>
-                </>
-              ) : (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Save Staff Details &rarr;</span>
-                </>
-              )}
-            </button>
+            <FormSubmitButton
+              isSubmitting={form.isSubmitting}
+              isSlow={form.isSlow}
+              label="Save Staff Details →"
+              loadingLabel="Saving..."
+              icon={<Check className="w-3.5 h-3.5 text-emerald-400" />}
+              className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-xs shadow-sm"
+            />
           </div>
         </form>
       </div>

@@ -24,6 +24,17 @@ import {
   ConsultationMode,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CounsellingRateCardPanelProps {
   facilityId: string;
@@ -127,8 +138,17 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
     billing_arrangements: settings.billing_arrangements,
   });
 
+  const negFormHook = useCreateForm<
+    'corporate_client_id' | 'rate_card_entry_id' | 'negotiated_price_kes'
+  >();
+  const settingsFormHook = useCreateForm<'included_items' | 'excluded_items'>();
+  const svcFormHook = useCreateForm<
+    'service_code' | 'service_name' | 'unit_price_kes'
+  >();
+
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -160,6 +180,7 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       supported_modes: ['physical', 'video', 'phone'],
       is_active: true,
     });
+    svcFormHook.resetFormState();
     setShowServiceModal(true);
   };
 
@@ -193,6 +214,7 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       supported_modes: entry.supported_modes,
       is_active: entry.is_active,
     });
+    svcFormHook.resetFormState();
     setShowServiceModal(true);
   };
 
@@ -208,7 +230,9 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       );
       onRefresh();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to import default rate card.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setBusy(false);
     }
@@ -250,6 +274,18 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
     e.preventDefault();
     setErrorMsg(null);
 
+    const valid = svcFormHook.validateFields([
+      { field: 'service_code', value: svcForm.service_code, required: true },
+      { field: 'service_name', value: svcForm.service_name, required: true },
+      {
+        field: 'unit_price_kes',
+        value: svcForm.unit_price_kes,
+        required: true,
+        custom: (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a valid KES amount' : null),
+      },
+    ]);
+    if (!valid) return;
+
     if (editingEntry) {
       const priceChanged =
         Number(svcForm.unit_price_kes) !== editingEntry.unit_price_kes ||
@@ -262,8 +298,7 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       }
     }
 
-    setBusy(true);
-    try {
+    await svcFormHook.runSubmit(async () => {
       const payload = buildPayload();
       if (editingEntry) {
         await api.updateCounsellingRateCardEntry(facilityId, editingEntry.id, {
@@ -277,12 +312,9 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       }
       setShowPriceConfirmModal(false);
       setShowServiceModal(false);
+      svcFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Unable to save rate card service.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleToggleActive = async (entry: CounsellingRateCardEntry) => {
@@ -293,7 +325,9 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       notify(`${entry.is_active ? 'Deactivated' : 'Activated'} "${entry.service_name}".`);
       onRefresh();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update status.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setBusy(false);
     }
@@ -312,7 +346,9 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       }
       onRefresh();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to remove/archive service.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setBusy(false);
     }
@@ -320,9 +356,8 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setErrorMsg(null);
-    try {
+    await settingsFormHook.runSubmit(async () => {
       await api.updateCounsellingRateCardSettings(facilityId, {
         included_items: settingsDraft.included_items.split('\n').map((s) => s.trim()).filter(Boolean),
         excluded_items: settingsDraft.excluded_items.split('\n').map((s) => s.trim()).filter(Boolean),
@@ -332,19 +367,25 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       });
       notify('Rate card conditions, billing arrangements, and workflow policies saved.');
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to save settings.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleSaveNegotiatedRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!negForm.corporate_client_id || !negForm.rate_card_entry_id || !negForm.negotiated_price_kes) return;
-    setBusy(true);
     setErrorMsg(null);
-    try {
+    const valid = negFormHook.validateFields([
+      { field: 'corporate_client_id', value: negForm.corporate_client_id, required: true },
+      { field: 'rate_card_entry_id', value: negForm.rate_card_entry_id, required: true },
+      {
+        field: 'negotiated_price_kes',
+        value: negForm.negotiated_price_kes,
+        required: true,
+        custom: (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a valid KES amount' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    await negFormHook.runSubmit(async () => {
       await api.upsertCounsellingNegotiatedRate(facilityId, {
         corporate_client_id: negForm.corporate_client_id,
         rate_card_entry_id: negForm.rate_card_entry_id,
@@ -353,12 +394,9 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
       });
       notify('Corporate negotiated rate saved.');
       setNegForm((prev) => ({ ...prev, negotiated_price_kes: '', notes: '' }));
+      negFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to save negotiated rate.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const filteredEntries = entries.filter((e) => {
@@ -421,14 +459,7 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
         )}
       </div>
 
-      {errorMsg && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-2">
-          <span>{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg(null)} className="font-semibold cursor-pointer">
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FormBannerError message={errorMsg} onDismiss={() => setErrorMsg(null)} />
       {successMsg && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2 font-medium">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -662,15 +693,30 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
           </div>
 
           {canEdit && (
-            <form onSubmit={handleSaveNegotiatedRate} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <form
+              ref={negFormHook.formRef}
+              noValidate
+              onSubmit={handleSaveNegotiatedRate}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+            >
               <h4 className="font-bold text-slate-900 text-sm">Set Negotiated Corporate Rate</h4>
+              <FormBannerError
+                message={negFormHook.fieldErrors.form}
+                onDismiss={() => negFormHook.clearFieldError('form')}
+              />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Corporate Client</label>
                 <select
+                  name="corporate_client_id"
                   value={negForm.corporate_client_id}
-                  onChange={(e) => setNegForm((p) => ({ ...p, corporate_client_id: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  required
+                  onChange={(e) => {
+                    setNegForm((p) => ({ ...p, corporate_client_id: e.target.value }));
+                    negFormHook.clearFieldError('corporate_client_id');
+                  }}
+                  className={getInputErrorClass(
+                    Boolean(negFormHook.fieldErrors.corporate_client_id),
+                    'w-full px-3 py-2 border rounded-lg bg-white'
+                  )}
                 >
                   <option value="">Select corporate client...</option>
                   {corporateClients.map((c) => (
@@ -679,14 +725,21 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={negFormHook.fieldErrors.corporate_client_id} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Counselling Service</label>
                 <select
+                  name="rate_card_entry_id"
                   value={negForm.rate_card_entry_id}
-                  onChange={(e) => setNegForm((p) => ({ ...p, rate_card_entry_id: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  required
+                  onChange={(e) => {
+                    setNegForm((p) => ({ ...p, rate_card_entry_id: e.target.value }));
+                    negFormHook.clearFieldError('rate_card_entry_id');
+                  }}
+                  className={getInputErrorClass(
+                    Boolean(negFormHook.fieldErrors.rate_card_entry_id),
+                    'w-full px-3 py-2 border rounded-lg bg-white'
+                  )}
                 >
                   <option value="">Select service...</option>
                   {entries.filter((e) => !e.is_archived).map((e) => (
@@ -695,17 +748,25 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={negFormHook.fieldErrors.rate_card_entry_id} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Negotiated Unit Price (KES)</label>
                 <input
                   type="number"
+                  name="negotiated_price_kes"
                   min={0}
                   value={negForm.negotiated_price_kes}
-                  onChange={(e) => setNegForm((p) => ({ ...p, negotiated_price_kes: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  required
+                  onChange={(e) => {
+                    setNegForm((p) => ({ ...p, negotiated_price_kes: e.target.value }));
+                    negFormHook.clearFieldError('negotiated_price_kes');
+                  }}
+                  className={getInputErrorClass(
+                    Boolean(negFormHook.fieldErrors.negotiated_price_kes),
+                    'w-full px-3 py-2 border rounded-lg font-mono'
+                  )}
                 />
+                <FormFieldError message={negFormHook.fieldErrors.negotiated_price_kes} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Contract Notes</label>
@@ -717,13 +778,15 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
                   placeholder="Optional SLA / MOU ref"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Save Negotiated Rate
-              </button>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={negFormHook.isSubmitting}
+                  isSlow={negFormHook.isSlow}
+                  label="Save Negotiated Rate"
+                  loadingLabel="Saving..."
+                  className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                />
+              </div>
             </form>
           )}
         </div>
@@ -731,13 +794,22 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
 
       {/* TAB 3: PRICING CONDITIONS & WORKFLOW POLICIES */}
       {subTab === 'settings' && (
-        <form onSubmit={handleSaveSettings} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 text-xs">
+        <form
+          ref={settingsFormHook.formRef}
+          noValidate
+          onSubmit={handleSaveSettings}
+          className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 text-xs"
+        >
           <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
             <SlidersHorizontal className="w-4 h-4 text-emerald-600" />
             <h3 className="text-sm font-bold text-slate-900">
               Pricing Conditions, Billing Arrangements &amp; Intake Workflow Rules
             </h3>
           </div>
+          <FormBannerError
+            message={settingsFormHook.fieldErrors.form}
+            onDismiss={() => settingsFormHook.clearFieldError('form')}
+          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -802,13 +874,13 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
 
           {canEdit && (
             <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={busy}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Save Pricing &amp; Workflow Policies
-              </button>
+              <FormSubmitButton
+                isSubmitting={settingsFormHook.isSubmitting}
+                isSlow={settingsFormHook.isSlow}
+                label="Save Pricing & Workflow Policies"
+                loadingLabel="Saving..."
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           )}
         </form>
@@ -859,27 +931,50 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
               </button>
             </div>
 
-            <form onSubmit={(e) => handleSaveService(e, false)} className="space-y-3">
+            <form
+              ref={svcFormHook.formRef}
+              noValidate
+              onSubmit={(e) => handleSaveService(e, false)}
+              className="space-y-3"
+            >
+              <FormBannerError
+                message={svcFormHook.fieldErrors.form}
+                onDismiss={() => svcFormHook.clearFieldError('form')}
+              />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Service Code</label>
                   <input
                     type="text"
+                    name="service_code"
                     value={svcForm.service_code}
-                    onChange={(e) => setSvcForm((p) => ({ ...p, service_code: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                    required
+                    onChange={(e) => {
+                      setSvcForm((p) => ({ ...p, service_code: e.target.value }));
+                      svcFormHook.clearFieldError('service_code');
+                    }}
+                    className={getInputErrorClass(
+                      Boolean(svcFormHook.fieldErrors.service_code),
+                      'w-full px-3 py-2 border rounded-lg font-mono'
+                    )}
                   />
+                  <FormFieldError message={svcFormHook.fieldErrors.service_code} />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 mb-1">Service Name</label>
                   <input
                     type="text"
+                    name="service_name"
                     value={svcForm.service_name}
-                    onChange={(e) => setSvcForm((p) => ({ ...p, service_name: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    required
+                    onChange={(e) => {
+                      setSvcForm((p) => ({ ...p, service_name: e.target.value }));
+                      svcFormHook.clearFieldError('service_name');
+                    }}
+                    className={getInputErrorClass(
+                      Boolean(svcFormHook.fieldErrors.service_name),
+                      'w-full px-3 py-2 border rounded-lg'
+                    )}
                   />
+                  <FormFieldError message={svcFormHook.fieldErrors.service_name} />
                 </div>
               </div>
 
@@ -941,12 +1036,19 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
                   <label className="block font-semibold text-slate-700 mb-1">Standard Price (KES)</label>
                   <input
                     type="number"
+                    name="unit_price_kes"
                     min={0}
                     value={svcForm.unit_price_kes}
-                    onChange={(e) => setSvcForm((p) => ({ ...p, unit_price_kes: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                    required
+                    onChange={(e) => {
+                      setSvcForm((p) => ({ ...p, unit_price_kes: e.target.value }));
+                      svcFormHook.clearFieldError('unit_price_kes');
+                    }}
+                    className={getInputErrorClass(
+                      Boolean(svcFormHook.fieldErrors.unit_price_kes),
+                      'w-full px-3 py-2 border rounded-lg font-mono'
+                    )}
                   />
+                  <FormFieldError message={svcFormHook.fieldErrors.unit_price_kes} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Corporate Price (KES)</label>
@@ -1038,13 +1140,13 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  {editingEntry ? 'Save Service Updates' : 'Create Service'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={svcFormHook.isSubmitting}
+                  isSlow={svcFormHook.isSlow}
+                  label={editingEntry ? 'Save Service Updates' : 'Create Service'}
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+                />
               </div>
             </form>
           </div>
@@ -1077,14 +1179,15 @@ export const CounsellingRateCardPanel: React.FC<CounsellingRateCardPanelProps> =
               >
                 Go Back
               </button>
-              <button
+              <FormSubmitButton
                 type="button"
-                disabled={busy}
-                onClick={(e) => handleSaveService(e as any, true)}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Confirm &amp; Update Future Rate
-              </button>
+                isSubmitting={svcFormHook.isSubmitting}
+                isSlow={svcFormHook.isSlow}
+                onClick={() => handleSaveService({ preventDefault: () => {} } as any, true)}
+                label="Confirm & Update Future Rate"
+                loadingLabel="Updating..."
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           </div>
         </div>

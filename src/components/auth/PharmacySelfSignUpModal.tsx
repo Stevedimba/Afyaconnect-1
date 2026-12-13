@@ -75,6 +75,12 @@ import {
   getDefaultPolicyBySlug,
 } from '../../data/defaultLegalPolicies';
 import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import { FormSubmitButton } from '../common/FormError';
 
 interface UploadedKycFile {
   doc_type: 'ppb_license' | 'superintendent_license' | 'incorporation_cert' | 'kra_pin';
@@ -103,7 +109,8 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
 }) => {
   const [step, setStep] = useState<number>(initialStep || 1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const signupFormHook = useCreateForm<never>();
+  const isSubmitting = signupFormHook.isSubmitting;
   const botDefense = useBotDefense(false);
 
   useEffect(() => {
@@ -752,12 +759,12 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
             setStkPushStep('confirmed');
           }
         } catch (err: any) {
-          setErrorMsg(err.message || 'Payment query error');
+          setErrorMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not verify payment status. Please try again.');
           setStkPushStep('idle');
         }
       }, 1800);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to initiate M-Pesa STK Push');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not initiate M-Pesa payment prompt. Please try again.');
       setStkPushStep('idle');
     }
   };
@@ -846,33 +853,34 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
   // Handler for applicant resubmitting corrected application
   const handleResubmitCorrectedApplication = async () => {
     if (!activatedResult?.pharmacy?.id) return;
-    setIsSubmitting(true);
     setErrorMsg(null);
-    try {
-      const res = await api.resubmitPharmacy(activatedResult.pharmacy.id, {
-        kyc_documents: kycDocs,
-        pasted_payment_confirmation: pastedPaymentDetails,
-        payment: {
-          reference: paymentReference || `REF-${Date.now().toString().slice(-8)}`,
-          method: paymentMethod,
-          phone_number: mpesaPhone,
-          amount_kes: currentPrice,
-          pasted_confirmation: pastedPaymentDetails,
-        },
-        superintendent_name: superintendentName,
-        superintendent_reg_number: superintendentRegNumber,
-        address,
-      });
+    await signupFormHook.runSubmit(
+      async () => {
+        const res = await api.resubmitPharmacy(activatedResult.pharmacy.id, {
+          kyc_documents: kycDocs,
+          pasted_payment_confirmation: pastedPaymentDetails,
+          payment: {
+            reference: paymentReference || `REF-${Date.now().toString().slice(-8)}`,
+            method: paymentMethod,
+            phone_number: mpesaPhone,
+            amount_kes: currentPrice,
+            pasted_confirmation: pastedPaymentDetails,
+          },
+          superintendent_name: superintendentName,
+          superintendent_reg_number: superintendentRegNumber,
+          address,
+        });
 
-      setActivatedResult((prev) => prev ? { ...prev, pharmacy: res.pharmacy } : prev);
-      setStatusCheckMessage('Application successfully corrected and resubmitted! It is now pending SuperAdmin review & approval.');
-      setStep(7);
-    } catch (err: any) {
-      console.error('[Resubmission Error]', err);
-      setErrorMsg(err.message || 'Failed to resubmit application. Please try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
+        setActivatedResult((prev) => (prev ? { ...prev, pharmacy: res.pharmacy } : prev));
+        setStatusCheckMessage('Application successfully corrected and resubmitted! It is now pending SuperAdmin review & approval.');
+        emitAppToast('Application resubmitted successfully', 'success');
+        setStep(7);
+      },
+      {
+        fallbackMessage: 'Could not resubmit application. Please try again.',
+        onError: (mapped) => setErrorMsg(mapped.message),
+      }
+    );
   };
 
   // Validation before changing steps
@@ -1081,8 +1089,7 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
       return;
     }
 
-    setIsSubmitting(true);
-    try {
+    await signupFormHook.runSubmit(async () => {
       const payload = {
         name: pharmacyName.trim(),
         registration_number: regNumber.trim(),
@@ -1232,20 +1239,15 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
           ? await api.registerFacility(payloadWithContext)
           : await api.selfSignupPharmacy(payloadWithContext);
       setActivatedResult(result);
+      emitAppToast('Facility application submitted successfully', 'success');
       setStep(7); // Move to celebration success screen
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      console.error('[Self Sign-Up Error]', {
-        message: err?.message,
-        url: err?.url,
-        status: err?.status,
-        payload: err?.payload,
-        responseBody: err?.responseBody,
-      });
-      setErrorMsg(err?.message || 'Registration failed. Please check inputs and try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    }, {
+      fallbackMessage: 'Could not complete registration. Please check your details and try again.',
+      onError: (mapped, rawErr) => {
+        botDefense.handleAuthError(rawErr);
+        setErrorMsg(mapped.message);
+      },
+    });
   };
 
   const kycUploadedCount = ['ppb_license', 'superintendent_license', 'incorporation_cert', 'kra_pin'].filter(
@@ -4444,37 +4446,21 @@ export const PharmacySelfSignUpModal: React.FC<PharmacySelfSignUpModalProps> = (
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               ) : (
-                <button
+                <FormSubmitButton
                   type="button"
                   onClick={handleFinalSubmit}
-                  disabled={
-                    isSubmitting ||
-                    (botDefense.status === 'locked' && botDefense.lockCountdown > 0) ||
-                    !agreePpbCompliance ||
-                    !agreeOdpcPrivacy ||
-                    !agreeProviderDpa ||
-                    !authorisedRepresentative.trim() ||
-                    !representativeDesignation.trim() ||
-                    !electronicSignature.trim()
+                  isSubmitting={signupFormHook.isSubmitting}
+                  isSlow={signupFormHook.isSlow}
+                  disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                  label={
+                    facilityType === 'professional_centre'
+                      ? 'I Agree & Submit Application'
+                      : 'I Agree & Activate Pharmacy Application'
                   }
+                  loadingLabel="Submitting Application..."
+                  icon={<ShieldCheck className="w-4 h-4" />}
                   className="min-h-[44px] py-2 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg transition-colors flex items-center gap-2 cursor-pointer text-xs shadow-xs"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Submitting Application...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>
-                        {facilityType === 'professional_centre'
-                          ? 'I Agree & Submit Application'
-                          : 'I Agree & Activate Pharmacy Application'}
-                      </span>
-                    </>
-                  )}
-                </button>
+                />
               )}
             </div>
           </div>

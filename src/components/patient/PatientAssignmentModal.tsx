@@ -5,7 +5,6 @@ import {
   ShieldCheck,
   Stethoscope,
   UserPlus,
-  AlertCircle,
   CheckCircle2,
   Users,
   Briefcase,
@@ -13,6 +12,12 @@ import {
 } from 'lucide-react';
 import { PatientRecord, UserSession } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import { FormBannerError, FormSubmitButton } from '../common/FormError';
 
 interface PatientAssignmentModalProps {
   isOpen: boolean;
@@ -29,10 +34,9 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
   currentUser,
   onAssigned,
 }) => {
+  const assignHook = useCreateForm<'form'>();
   const [usersList, setUsersList] = useState<UserSession[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Form selections
   const [selectedClinicianId, setSelectedClinicianId] = useState<string>('');
@@ -44,10 +48,10 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
 
   useEffect(() => {
     if (isOpen && patient) {
+      assignHook.resetFormState();
       setSelectedClinicianId(patient.assigned_pharmacist_id || '');
       setSelectedAssistantId(patient.assigned_assistant_id || '');
       setAssignmentNote('');
-      setErrorMessage(null);
 
       // Load pharmacy staff
       setLoadingUsers(true);
@@ -60,9 +64,8 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
           );
           setUsersList(pharmacyUsers);
         })
-        .catch((err) => {
-          console.error('Failed to load pharmacy users:', err);
-          setErrorMessage('Could not load pharmacy staff members.');
+        .catch(() => {
+          assignHook.setFieldError('form', 'Could not load pharmacy staff members.');
         })
         .finally(() => setLoadingUsers(false));
     }
@@ -80,10 +83,7 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
-    setSaving(true);
-
-    try {
+    await assignHook.runSubmit(async () => {
       const payload: {
         assigned_pharmacist_id?: string;
         assigned_assistant_id?: string;
@@ -101,14 +101,11 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
       }
 
       const updated = await api.assignPatientCareTeam(patient.id, payload);
+      emitAppToast(`Care assignment updated for ${patient.name} successfully`, 'success');
       onAssigned(updated);
+      assignHook.resetFormState();
       onClose();
-    } catch (err: any) {
-      console.error('Error assigning patient care team:', err);
-      setErrorMessage(err.message || 'Failed to update patient care assignment.');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   return (
@@ -137,13 +134,8 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
         </div>
 
         {/* Content */}
-        <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-          {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2 animate-in fade-in">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+        <form ref={assignHook.formRef} onSubmit={handleSave} noValidate className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+          <FormBannerError message={assignHook.fieldErrors.form} />
 
           {/* Access Policy Posture Notice */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
@@ -379,14 +371,14 @@ export const PatientAssignmentModal: React.FC<PatientAssignmentModalProps> = ({
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={saving}
+            <FormSubmitButton
+              isSubmitting={assignHook.isSubmitting}
+              isSlow={assignHook.isSlow}
+              label="Confirm Care Assignment"
+              loadingLabel="Saving..."
+              icon={<CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
               className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-sm disabled:opacity-50 min-h-[44px] sm:min-h-0"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>{saving ? 'Saving Care Assignment...' : 'Confirm Care Assignment'}</span>
-            </button>
+            />
           </div>
         </form>
       </div>

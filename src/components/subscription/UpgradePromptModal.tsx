@@ -18,6 +18,13 @@ import {
 } from 'lucide-react';
 import { FeatureId, SubscriptionTier } from '../../types';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface UpgradePromptModalProps {
   isOpen: boolean;
@@ -60,6 +67,8 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
   );
   const [requestSent, setRequestSent] = useState(false);
   const [packagePrices, setPackagePrices] = useState<Record<string, number>>({ basic: 1500, standard: 3500, premium: 7500 });
+  const paymentFormHook = useCreateForm<'txRef' | 'payerPhone'>();
+  const adminFormHook = useCreateForm<'adminNote'>();
 
   React.useEffect(() => {
     api.getSubscriptionPackages()
@@ -91,44 +100,64 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
     return 'This feature is available on AfyaCare Premium.';
   };
 
-  const handleInstantUpgrade = async () => {
+  const handleInstantUpgrade = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!showPaymentForm) {
+      paymentFormHook.resetFormState();
       setShowPaymentForm(true);
       return;
     }
 
-    if (!txRef.trim()) {
-      alert('Please enter your payment confirmation code or transaction reference.');
-      return;
-    }
+    const valid = paymentFormHook.validateFields([
+      { field: 'txRef', value: txRef, required: true },
+      { field: 'payerPhone', value: payerPhone, type: 'phone' },
+    ]);
+    if (!valid) return;
 
+    setUpgrading(true);
     try {
-      setUpgrading(true);
-      const res = await api.requestSubscriptionUpgrade(pharmacyId, {
-        target_plan: targetPlan,
-        billing_cycle: 'monthly',
-        payment_method: paymentMethod,
-        transaction_reference: txRef.trim().toUpperCase(),
-        amount_paid: priceKes,
-        payer_phone: payerPhone.trim() || undefined,
+      await paymentFormHook.runSubmit(async () => {
+        const res = await api.requestSubscriptionUpgrade(pharmacyId, {
+          target_plan: targetPlan,
+          billing_cycle: 'monthly',
+          payment_method: paymentMethod,
+          transaction_reference: txRef.trim().toUpperCase(),
+          amount_paid: priceKes,
+          payer_phone: payerPhone.trim() || undefined,
+        });
+        emitAppToast(
+          res.message || 'Upgrade request submitted! Queued for Super Admin payment verification.',
+          'success'
+        );
+        setTxRef('');
+        setPayerPhone('');
+        paymentFormHook.resetFormState();
+        if (onUpgradeSuccess) onUpgradeSuccess(targetPlan);
+        onClose();
       });
-      alert(res.message || `Upgrade request submitted! It is now queued for Super Admin payment verification. Your current package remains 100% active until approved.`);
-      if (onUpgradeSuccess) onUpgradeSuccess(targetPlan);
-      onClose();
-    } catch (e: any) {
-      alert(`Upgrade request failed: ${e.message}`);
     } finally {
       setUpgrading(false);
     }
   };
 
-  const handleSendAdminRequest = (e: React.FormEvent) => {
+  const handleSendAdminRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    setRequestSent(true);
-    setTimeout(() => {
-      setRequestSent(false);
-      setShowContactAdminForm(false);
-    }, 2000);
+    if (
+      !adminFormHook.validateFields([
+        { field: 'adminNote', value: adminNote, required: true },
+      ])
+    ) {
+      return;
+    }
+    await adminFormHook.runSubmit(async () => {
+      setRequestSent(true);
+      emitAppToast('Upgrade request submitted to pharmacy administrator', 'success');
+      setTimeout(() => {
+        setRequestSent(false);
+        setShowContactAdminForm(false);
+        adminFormHook.resetFormState();
+      }, 2000);
+    });
   };
 
   return (
@@ -234,25 +263,37 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                   <span>Upgrade request submitted to pharmacy administrator!</span>
                 </div>
               ) : (
-                <form onSubmit={handleSendAdminRequest} className="space-y-2.5">
-                  <textarea
-                    rows={2}
-                    value={adminNote}
-                    onChange={(e) => setAdminNote(e.target.value)}
-                    className="w-full p-2 border border-slate-300 rounded-lg text-xs"
-                    required
-                  />
+                <form ref={adminFormHook.formRef} noValidate onSubmit={handleSendAdminRequest} className="space-y-2.5">
+                  <FormBannerError message={adminFormHook.fieldErrors.form} />
+                  <div>
+                    <textarea
+                      name="adminNote"
+                      rows={2}
+                      value={adminNote}
+                      onChange={(e) => {
+                        setAdminNote(e.target.value);
+                        adminFormHook.clearFieldError('adminNote');
+                      }}
+                      className={getInputErrorClass(
+                        adminFormHook.fieldErrors.adminNote,
+                        'w-full p-2 border rounded-lg text-xs focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
+                    />
+                    <FormFieldError message={adminFormHook.fieldErrors.adminNote} />
+                  </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] text-slate-500">
                       Facility Admin: <strong>admin@afyacare.co.ke</strong>
                     </span>
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Send className="w-3 h-3" />
-                      <span>Send Request</span>
-                    </button>
+                    <FormSubmitButton
+                      isSubmitting={adminFormHook.isSubmitting}
+                      isSlow={adminFormHook.isSlow}
+                      label="Send Request"
+                      loadingLabel="Sending..."
+                      icon={<Send className="w-3 h-3" />}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-xs"
+                    />
                   </div>
                 </form>
               )}
@@ -261,7 +302,13 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
 
           {/* Payment Reference Submission Drawer / Form */}
           {showPaymentForm && (
-            <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-3.5">
+            <form
+              ref={paymentFormHook.formRef}
+              noValidate
+              onSubmit={handleInstantUpgrade}
+              className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-3.5"
+            >
+              <FormBannerError message={paymentFormHook.fieldErrors.form} />
               <div className="flex items-center justify-between">
                 <span className="font-bold text-emerald-950 text-xs flex items-center gap-1.5">
                   <CreditCard className="w-4 h-4 text-emerald-600" />
@@ -269,7 +316,10 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setShowPaymentForm(false)}
+                  onClick={() => {
+                    paymentFormHook.resetFormState();
+                    setShowPaymentForm(false);
+                  }}
                   className="text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
                 >
                   ✕
@@ -314,7 +364,10 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                       756756
                       <button
                         type="button"
-                        onClick={() => navigator.clipboard.writeText('756756')}
+                        onClick={() => {
+                          navigator.clipboard.writeText('756756');
+                          emitAppToast('Paybill 756756 copied', 'success');
+                        }}
                         className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
                         title="Copy"
                       >
@@ -328,7 +381,10 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                       500467
                       <button
                         type="button"
-                        onClick={() => navigator.clipboard.writeText('500467')}
+                        onClick={() => {
+                          navigator.clipboard.writeText('500467');
+                          emitAppToast('Account 500467 copied', 'success');
+                        }}
                         className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
                         title="Copy"
                       >
@@ -359,7 +415,10 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                       0982834001
                       <button
                         type="button"
-                        onClick={() => navigator.clipboard.writeText('0982834001')}
+                        onClick={() => {
+                          navigator.clipboard.writeText('0982834001');
+                          emitAppToast('Account 0982834001 copied', 'success');
+                        }}
                         className="text-emerald-600 hover:text-emerald-700 cursor-pointer"
                         title="Copy"
                       >
@@ -383,25 +442,42 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
                     M-Pesa Transaction Code / Bank Reference <span className="text-red-500">*</span>
                   </label>
                   <input
+                    name="txRef"
                     type="text"
                     placeholder={paymentMethod === 'SASAPAY_MPESA' ? 'e.g. QHJ8991XYZ' : 'e.g. FT262991000'}
                     value={txRef}
-                    onChange={(e) => setTxRef(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900"
-                    required
+                    onChange={(e) => {
+                      setTxRef(e.target.value.toUpperCase());
+                      paymentFormHook.clearFieldError('txRef');
+                    }}
+                    className={getInputErrorClass(
+                      paymentFormHook.fieldErrors.txRef,
+                      'w-full px-3 py-1.5 border rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none',
+                      'bg-white border-emerald-300'
+                    )}
                   />
+                  <FormFieldError message={paymentFormHook.fieldErrors.txRef} />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
                     Payer Phone / Contact (Optional)
                   </label>
                   <input
+                    name="payerPhone"
                     type="text"
                     placeholder="07XX XXX XXX"
                     value={payerPhone}
-                    onChange={(e) => setPayerPhone(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
+                    onChange={(e) => {
+                      setPayerPhone(e.target.value);
+                      paymentFormHook.clearFieldError('payerPhone');
+                    }}
+                    className={getInputErrorClass(
+                      paymentFormHook.fieldErrors.payerPhone,
+                      'w-full px-3 py-1.5 border rounded-lg text-xs text-slate-900 focus:outline-none',
+                      'bg-white border-slate-300'
+                    )}
                   />
+                  <FormFieldError message={paymentFormHook.fieldErrors.payerPhone} />
                 </div>
               </div>
 
@@ -409,27 +485,35 @@ export const UpgradePromptModal: React.FC<UpgradePromptModalProps> = ({
               <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-[10px] text-amber-900 leading-tight">
                 <strong>Super Admin Verification Required:</strong> Submitting your payment details creates an upgrade request in <code className="font-bold">PENDING_APPROVAL</code> status. Your new package will be activated as soon as Super Admin confirms the transaction.
               </div>
-            </div>
+
+              <div className="w-full [&>div]:items-stretch pt-1">
+                <FormSubmitButton
+                  isSubmitting={paymentFormHook.isSubmitting || upgrading}
+                  isSlow={paymentFormHook.isSlow}
+                  label={`Confirm & Submit Payment Code (KES ${priceKes.toLocaleString()})`}
+                  loadingLabel="Submitting..."
+                  icon={<Zap className="w-4 h-4" />}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow-xs min-h-[44px]"
+                />
+              </div>
+            </form>
           )}
 
           {/* Actions: Upgrade button & Contact Administrator */}
           <div className="space-y-2 pt-1">
             {/* Upgrade Button (Requirement: Upgrade button) */}
-            <button
-              onClick={handleInstantUpgrade}
-              disabled={upgrading}
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 min-h-[44px]"
-            >
-              <Zap className="w-4 h-4" />
-              <span>
-                {upgrading
-                  ? 'Submitting to Super Admin...'
-                  : showPaymentForm
-                  ? `Confirm & Submit Payment Code (KES ${priceKes.toLocaleString()})`
-                  : `Pay & Request Upgrade to ${targetPlan.toUpperCase()} (KES ${priceKes.toLocaleString()}/mo)`}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {!showPaymentForm && (
+              <button
+                type="button"
+                onClick={() => handleInstantUpgrade()}
+                disabled={upgrading}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer disabled:opacity-50 min-h-[44px]"
+              >
+                <Zap className="w-4 h-4" />
+                <span>{`Pay & Request Upgrade to ${targetPlan.toUpperCase()} (KES ${priceKes.toLocaleString()}/mo)`}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               {/* Contact Administrator Button (Requirement: Contact administrator) */}

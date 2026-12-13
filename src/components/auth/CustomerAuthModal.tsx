@@ -26,6 +26,18 @@ import {
 import { UserSession } from '../../types';
 import { PrivacyPolicyModal, TermsOfServiceModal } from '../common/LegalModals';
 import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
+import {
+  useCreateForm,
+  emitAppToast,
+  checkProfileDuplicatesInSupabase,
+  sanitizeFriendlyErrorMessage,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
@@ -87,13 +99,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [showTermsModal, setShowTermsModal] = useState(false);
 
   // Status & errors
-  const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [detectedFacilityAccount, setDetectedFacilityAccount] = useState<{ identifier: string; message: string } | null>(null);
   const [detectedExistingPatient, setDetectedExistingPatient] = useState<string | null>(null);
   const [testModeAllowed, setTestModeAllowed] = useState<boolean>(() => isTestModeAllowed());
 
+  const authForm = useCreateForm<
+    'fullName' | 'phone' | 'email' | 'password' | 'confirmPassword' | 'otpCode' | 'guardianName' | 'guardianPhone' | 'consents'
+  >();
+  const loading = authForm.isSubmitting;
   const botDefense = useBotDefense(false);
 
   const computedAgeYears = React.useMemo(() => {
@@ -134,6 +149,8 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       setGuardianPhone('');
       setGuardianIdLast4('');
       setEscalateClinicalLegalReview(false);
+      setShowPrivacyModal(false);
+      authForm.resetFormState();
       void botDefense.refreshChallenge();
       void hydrateSupabaseFromServerConfig().then((status) => {
         setTestModeAllowed(status.testModeAllowed);
@@ -152,8 +169,9 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   if (!isOpen) return null;
 
   const showError = (msg: string | null) => {
-    setErrorMessage(msg);
-    if (msg) {
+    const clean = msg ? sanitizeFriendlyErrorMessage(msg) : null;
+    setErrorMessage(clean);
+    if (clean) {
       setSuccessNotice(null);
     }
   };
@@ -162,6 +180,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     setSuccessNotice(msg);
     if (msg) {
       setErrorMessage(null);
+      authForm.clearAllErrors();
       setDetectedFacilityAccount(null);
       setDetectedExistingPatient(null);
     }
@@ -179,34 +198,26 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     return compact;
   };
 
-  const handleSendOtp = async (purpose: 'registration' | 'login' | 'recovery') => {
+  const sendOtpInternal = async (purpose: 'registration' | 'login' | 'recovery') => {
     const identifier = getIdentifier();
-    if (method === 'phone') {
-      if (!identifier || identifier.replace(/\D/g, '').length < 9) {
-        showError('Please enter a valid Kenyan phone number (e.g. +254712345678)');
-        return;
-      }
-    } else {
-      if (!identifier || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
-        showError('Please enter a valid email address');
-        return;
-      }
-    }
-
     const optPhone = getOptionalPhoneNormalized();
     const optEmail = email.trim().toLowerCase();
+
+    const rules: any[] = [
+      method === 'phone'
+        ? { field: 'phone', value: phone === '+254 7' ? '' : phone, required: true, type: 'phone' }
+        : { field: 'email', value: email, required: true, type: 'email' },
+    ];
     if (purpose === 'registration') {
-      if (method === 'email' && optPhone && optPhone.replace(/\D/g, '').length < 9) {
-        showError('Please enter a complete Kenyan mobile phone number (e.g. +254712345678) or leave the optional phone field blank.');
-        return;
+      if (method === 'email' && optPhone) {
+        rules.push({ field: 'phone', value: optPhone, type: 'phone' });
       }
-      if (method === 'phone' && optEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optEmail)) {
-        showError('Please enter a valid email address or leave the optional email field blank.');
-        return;
+      if (method === 'phone' && optEmail) {
+        rules.push({ field: 'email', value: optEmail, type: 'email' });
       }
     }
+    if (!authForm.validateFields(rules)) return;
 
-    setLoading(true);
     showError(null);
     setDetectedFacilityAccount(null);
     setDetectedExistingPatient(null);
@@ -243,120 +254,129 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
         setDetectedFacilityAccount({
           identifier,
-          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
+          message: sanitizeFriendlyErrorMessage(err.message) || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Please sign in through the Facility / Pharmacy Portal.',
         });
         showError(null);
       } else if (err.account_type === 'patient') {
         setDetectedExistingPatient(
-          err.message || 'An account with these credentials already exists. Please sign in to your existing customer account.'
+          sanitizeFriendlyErrorMessage(err.message) || 'An account with these credentials already exists. Please sign in to your existing customer account.'
         );
         showError(null);
       } else {
-        showError(err.message || 'Failed to dispatch verification code');
+        const msg = sanitizeFriendlyErrorMessage(err?.message);
+        showError(msg);
+        emitAppToast(msg, 'error');
       }
-    } finally {
-      setLoading(false);
     }
+  };
+
+  const handleSendOtp = async (purpose: 'registration' | 'login' | 'recovery') => {
+    await authForm.runSubmit(async () => {
+      await sendOtpInternal(purpose);
+    });
   };
 
   const handleLoginWithPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const identifier = getIdentifier();
-    if (!identifier || !password) {
-      showError('Please enter your email or phone number and password');
-      return;
-    }
+    const isValid = authForm.validateFields([
+      method === 'phone'
+        ? { field: 'phone', value: phone === '+254 7' ? '' : phone, required: true, type: 'phone' }
+        : { field: 'email', value: email, required: true, type: 'email' },
+      { field: 'password', value: password, required: true },
+    ]);
+    if (!isValid) return;
 
-    setLoading(true);
+    const identifier = getIdentifier();
     showError(null);
     setDetectedFacilityAccount(null);
-    try {
-      await hydrateSupabaseFromServerConfig();
-      if (!supabase) {
-        throw new Error('Supabase Auth is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+
+    await authForm.runSubmit(
+      async () => {
+        await hydrateSupabaseFromServerConfig();
+        if (!supabase) {
+          throw new Error('Authentication service is currently unavailable. Please try again shortly.');
+        }
+
+        const useEmail = method === 'email' || identifier.includes('@');
+        const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
+          useEmail
+            ? { email: identifier.trim().toLowerCase(), password }
+            : { phone: identifier.trim(), password }
+        );
+
+        if (authError) {
+          if (/invalid login credentials/i.test(authError.message || '')) {
+            throw new Error('Invalid email/phone or password. Please check your details and try again.');
+          }
+          throw new Error(sanitizeFriendlyErrorMessage(authError.message));
+        }
+
+        if (!authData?.session || !authData?.user) {
+          throw new Error('Sign in could not be completed. Please try again.');
+        }
+
+        const { data: profileRow, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authData.user.id)
+          .single();
+
+        if (profileError) {
+          await supabase.auth.signOut().catch(() => {});
+          throw new Error(sanitizeFriendlyErrorMessage(profileError.message));
+        }
+
+        const profileType = String(profileRow?.profile_type || '').trim().toLowerCase();
+        if (profileType !== 'patient') {
+          await supabase.auth.signOut().catch(() => {});
+          throw new Error('This account is not a Patient account');
+        }
+
+        const resolvedFullName =
+          [profileRow?.first_name, profileRow?.last_name].filter(Boolean).join(' ').trim() ||
+          String(profileRow?.full_name || '').trim() ||
+          String(authData.user.user_metadata?.full_name || '').trim() ||
+          [authData.user.user_metadata?.first_name, authData.user.user_metadata?.last_name]
+            .filter(Boolean)
+            .join(' ')
+            .trim() ||
+          (authData.user.email ? authData.user.email.split('@')[0] : 'AfyaConnect Patient');
+
+        const userSession: UserSession = {
+          id: authData.user.id,
+          pharmacy_id: profileRow?.facility_id || 'all',
+          name: resolvedFullName,
+          email: profileRow?.email || authData.user.email || (useEmail ? identifier.trim().toLowerCase() : ''),
+          role: 'patient',
+          phone: profileRow?.phone || authData.user.phone || authData.user.user_metadata?.phone || '',
+          status: 'active',
+          mfa_enabled: false,
+          last_login: new Date().toISOString(),
+          associated_patient_id: authData.user.id,
+          created_at: profileRow?.created_at || authData.user.created_at || new Date().toISOString(),
+        };
+
+        setSession(userSession, true, authData.session.access_token, authData.session.access_token);
+        await api
+          .ensureCustomerPatientRecord(
+            {
+              id: userSession.id,
+              email: userSession.email,
+              phone: userSession.phone,
+              full_name: userSession.name,
+              facility_id: userSession.pharmacy_id !== 'all' ? userSession.pharmacy_id : undefined,
+            },
+            authData.session.access_token
+          )
+          .catch(() => {});
+        onSuccess(userSession);
+      },
+      {
+        onError: (mapped) => {
+          showError(mapped.message);
+        },
       }
-
-      // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
-      const useEmail = method === 'email' || identifier.includes('@');
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
-        useEmail
-          ? { email: identifier.trim().toLowerCase(), password }
-          : { phone: identifier.trim(), password }
-      );
-
-      if (authError) {
-        showError(authError.message);
-        return;
-      }
-
-      if (!authData?.session || !authData?.user) {
-        showError('Authentication failed: no active session returned.');
-        return;
-      }
-
-      // 2. AFTER successful auth, fetch public.profiles WHERE id = auth.uid()
-      const { data: profileRow, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authData.user.id)
-        .single();
-
-      if (profileError) {
-        await supabase.auth.signOut().catch(() => {});
-        showError(profileError.message);
-        return;
-      }
-
-      const profileType = String(profileRow?.profile_type || '').trim().toLowerCase();
-      if (profileType !== 'patient') {
-        await supabase.auth.signOut().catch(() => {});
-        showError('This account is not a Patient account');
-        return;
-      }
-
-      const fullName =
-        [profileRow?.first_name, profileRow?.last_name].filter(Boolean).join(' ').trim() ||
-        String(profileRow?.full_name || '').trim() ||
-        String(authData.user.user_metadata?.full_name || '').trim() ||
-        [authData.user.user_metadata?.first_name, authData.user.user_metadata?.last_name]
-          .filter(Boolean)
-          .join(' ')
-          .trim() ||
-        (authData.user.email ? authData.user.email.split('@')[0] : 'AfyaConnect Patient');
-
-      const userSession: UserSession = {
-        id: authData.user.id,
-        pharmacy_id: profileRow?.facility_id || 'all',
-        name: fullName,
-        email: profileRow?.email || authData.user.email || (useEmail ? identifier.trim().toLowerCase() : ''),
-        role: 'patient',
-        phone: profileRow?.phone || authData.user.phone || authData.user.user_metadata?.phone || '',
-        status: 'active',
-        mfa_enabled: false,
-        last_login: new Date().toISOString(),
-        associated_patient_id: authData.user.id,
-        created_at: profileRow?.created_at || authData.user.created_at || new Date().toISOString(),
-      };
-
-      setSession(userSession, true, authData.session.access_token, authData.session.access_token);
-      await api
-        .ensureCustomerPatientRecord(
-          {
-            id: userSession.id,
-            email: userSession.email,
-            phone: userSession.phone,
-            full_name: userSession.name,
-            facility_id: userSession.pharmacy_id !== 'all' ? userSession.pharmacy_id : undefined,
-          },
-          authData.session.access_token
-        )
-        .catch(() => {});
-      onSuccess(userSession);
-    } catch (err: any) {
-      showError(err?.message || 'Sign in failed.');
-    } finally {
-      setLoading(false);
-    }
+    );
   };
 
   const handleLoginWithOtp = async (e: React.FormEvent) => {
@@ -367,242 +387,276 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       return;
     }
 
-    if (!otpCode || otpCode.length < 6) {
-      showError(
-        testModeAllowed
-          ? 'Please enter the 6-digit verification code (e.g. 123456)'
-          : 'Please enter the 6-digit verification code sent to you'
-      );
-      return;
-    }
+    const isValid = authForm.validateFields([
+      {
+        field: 'otpCode',
+        value: otpCode,
+        required: true,
+        custom: (v) =>
+          String(v || '').trim().length < 6
+            ? testModeAllowed
+              ? 'Please enter the 6-digit verification code (e.g. 123456)'
+              : 'Please enter the 6-digit verification code sent to you'
+            : null,
+      },
+    ]);
+    if (!isValid) return;
 
-    setLoading(true);
     showError(null);
     setDetectedFacilityAccount(null);
-    try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const response = await api.loginCustomerWithOtp(identifier, otpCode, bot_defense);
-      onSuccess(response.user);
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
-        setOtpSent(false);
-        setOtpCode('');
-        setSuccessNotice(null);
-        setDetectedFacilityAccount({
-          identifier,
-          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
-        });
-        showError(null);
-      } else {
-        showError(err.message || 'Invalid or expired verification code');
+    await authForm.runSubmit(
+      async () => {
+        try {
+          const bot_defense = await botDefense.consumeAndRefreshPayload();
+          const response = await api.loginCustomerWithOtp(identifier, otpCode, bot_defense);
+          onSuccess(response.user);
+        } catch (err: any) {
+          botDefense.handleAuthError(err);
+          if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
+            setOtpSent(false);
+            setOtpCode('');
+            setSuccessNotice(null);
+            setDetectedFacilityAccount({
+              identifier,
+              message: sanitizeFriendlyErrorMessage(err.message) || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Please sign in through the Facility / Pharmacy Portal.',
+            });
+            showError(null);
+            return;
+          }
+          throw err;
+        }
+      },
+      {
+        onError: (mapped) => {
+          showError(mapped.message);
+        },
       }
-    } finally {
-      setLoading(false);
-    }
+    );
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     const identifier = getIdentifier();
-    const sbStatus = await hydrateSupabaseFromServerConfig();
-    setTestModeAllowed(sbStatus.testModeAllowed);
-    const supabaseConnected = sbStatus.configured;
+    const optPhone = getOptionalPhoneNormalized();
+    const optEmail = email.trim().toLowerCase();
 
-    if (!otpSent || supabaseConnected) {
-      if (method === 'email') {
-        if (!identifier || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
-          showError('Please enter a valid personal email address');
-          return;
+    if (!otpSent) {
+      const regRules: any[] = [
+        { field: 'fullName', value: fullName, required: true },
+        method === 'email'
+          ? { field: 'email', value: email, required: true, type: 'email' }
+          : { field: 'phone', value: phone === '+254 7' ? '' : phone, required: true, type: 'phone' },
+      ];
+      if (method === 'email' && optPhone) {
+        regRules.push({ field: 'phone', value: optPhone, type: 'phone' });
+      }
+      if (method === 'phone') {
+        regRules.push({
+          field: 'email',
+          value: email,
+          required: !testModeAllowed,
+          type: 'email',
+        });
+      }
+      regRules.push(
+        { field: 'password', value: password, required: true, type: 'password', minLength: 6 },
+        {
+          field: 'confirmPassword',
+          value: confirmPassword,
+          required: true,
+          custom: (val: string) => (val !== password ? 'Passwords do not match' : null),
+        },
+        {
+          field: 'consents',
+          value: termsAccepted && accountPrivacyAccepted && healthProcessingAccepted ? 'yes' : '',
+          required: true,
+          requiredMessage:
+            'Please accept the Terms of Service, Account & Platform Privacy Notice, and Healthcare Data Processing Notice to continue.',
         }
-      } else {
-        if (!identifier || identifier.replace(/\D/g, '').length < 9) {
-          showError('Please enter a valid Kenyan mobile phone number (e.g. +254712345678)');
-          return;
-        }
-        if (supabaseConnected) {
-          const cleanEmail = email.trim().toLowerCase();
-          if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-            showError('A valid email address is required to create your Supabase patient account.');
-            return;
-          }
-        }
-      }
-
-      const resolvedName =
-        fullName.trim() ||
-        (identifier.includes('@')
-          ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-          : 'AfyaConnect Customer');
-      if (!fullName.trim()) {
-        setFullName(resolvedName);
-      }
-      if (!password || password.length < 6) {
-        showError('Please choose a secure password (minimum 6 characters)');
-        return;
-      }
-      if (password !== confirmPassword) {
-        showError('Passwords do not match');
-        return;
-      }
-      if (!termsAccepted || !accountPrivacyAccepted || !healthProcessingAccepted) {
-        showError(
-          'Please accept the Terms of Service, Account & Platform Privacy Notice, and Healthcare Data Processing Notice to continue.'
+      );
+      if (isMinorApplicant && !escalateClinicalLegalReview) {
+        regRules.push(
+          { field: 'guardianName', value: guardianName, required: true },
+          { field: 'guardianPhone', value: guardianPhone, required: true, type: 'phone' }
         );
-        return;
       }
-      if (isMinorApplicant && !escalateClinicalLegalReview && (!guardianName.trim() || !guardianPhone.trim())) {
-        showError(
-          'For patients under 18, please enter Parent/Legal Guardian details or tick Escalate for Clinical & Legal Review.'
-        );
-        return;
-      }
-      if (!supabaseConnected) {
-        await handleSendOtp('registration');
-        return;
-      }
+      if (!authForm.validateFields(regRules)) return;
     }
 
-    if (!supabaseConnected && (!otpCode || otpCode.length < 6)) {
-      showError('Please enter the 6-digit verification code (e.g. 123456)');
-      return;
-    }
-
-    setLoading(true);
     showError(null);
     setDetectedFacilityAccount(null);
     setDetectedExistingPatient(null);
-    try {
-      const resolvedName =
-        fullName.trim() ||
-        (identifier.includes('@')
-          ? identifier.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-          : 'AfyaConnect Customer');
-      const optPhone = getOptionalPhoneNormalized();
-      const regPhone = method === 'phone' ? identifier : optPhone;
-      const regEmail =
-        method === 'email'
-          ? identifier
-          : email.trim().includes('@')
-            ? email.trim().toLowerCase()
-            : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`;
 
-      const { first_name, last_name } = splitFullName(resolvedName);
-      let supabaseUserId: string | undefined;
-      let supabaseAccessToken: string | undefined;
+    await authForm.runSubmit(
+      async () => {
+        const sbStatus = await hydrateSupabaseFromServerConfig();
+        setTestModeAllowed(sbStatus.testModeAllowed);
+        const supabaseConnected = sbStatus.configured;
 
-      if (supabaseConnected && supabase) {
-        const { data: authData, error: authError } = await supabase.auth.signUp({
-          email: regEmail,
-          password,
-          options: {
-            data: {
-              profile_type: 'patient',
-              role: 'patient',
-              first_name,
-              last_name,
-              phone: regPhone || '',
-              full_name: resolvedName,
-            },
-          },
+        if (!otpSent && !supabaseConnected) {
+          await sendOtpInternal('registration');
+          return;
+        }
+
+        if (!supabaseConnected && (!otpCode || otpCode.length < 6)) {
+          authForm.failField('otpCode', 'Please enter the 6-digit verification code (e.g. 123456)');
+          return;
+        }
+
+        const resolvedName = fullName.trim();
+        const regPhone = method === 'phone' ? identifier : optPhone;
+        const regEmail =
+          method === 'email'
+            ? identifier
+            : email.trim().includes('@')
+              ? email.trim().toLowerCase()
+              : `${regPhone.replace(/[^0-9]/g, '')}@patient.afyaconnect.co.ke`;
+
+        // Pre-submit duplicate check against Supabase profiles before creating auth user
+        const dup = await checkProfileDuplicatesInSupabase({
+          phone: regPhone || undefined,
+          email: regEmail || undefined,
+          roleFilter: 'any',
         });
-        if (authError) {
-          throw new Error(authError.message);
+        if (dup.duplicateField) {
+          authForm.failField(dup.duplicateField, dup.message || FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+          setDetectedExistingPatient(dup.message || null);
+          return;
         }
-        if (
-          !authData?.user?.id ||
-          (Array.isArray(authData.user.identities) && authData.user.identities.length === 0)
-        ) {
-          throw new Error(
-            'Account could not be created in Supabase Authentication (this email may already be registered).'
-          );
-        }
-        supabaseUserId = authData.user.id;
-        supabaseAccessToken = authData.session?.access_token;
 
-        if (supabaseAccessToken) {
-          const { data: profileRow, error: profileErr } = await supabase
-            .from('profiles')
-            .select('id, profile_type, role')
-            .eq('id', supabaseUserId)
-            .maybeSingle();
-          if (profileErr && !/permission denied/i.test(profileErr.message || '')) {
-            console.warn('[CustomerAuth] Client profile verification check:', profileErr.message);
-          } else if (profileRow) {
-            console.info('[CustomerAuth] Verified public.profiles row created by handle_new_user:', profileRow.id);
+        const { first_name, last_name } = splitFullName(resolvedName);
+        let supabaseUserId: string | undefined;
+        let supabaseAccessToken: string | undefined;
+
+        if (supabaseConnected && supabase) {
+          const { data: authData, error: authError } = await supabase.auth.signUp({
+            email: regEmail,
+            password,
+            options: {
+              data: {
+                profile_type: 'patient',
+                role: 'patient',
+                first_name,
+                last_name,
+                phone: regPhone || '',
+                full_name: resolvedName,
+              },
+            },
+          });
+          if (authError) {
+            if (/already registered|already exists/i.test(authError.message || '')) {
+              authForm.failField('email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+              return;
+            }
+            throw new Error(sanitizeFriendlyErrorMessage(authError.message));
+          }
+          if (
+            !authData?.user?.id ||
+            (Array.isArray(authData.user.identities) && authData.user.identities.length === 0)
+          ) {
+            authForm.failField('email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+            return;
+          }
+          supabaseUserId = authData.user.id;
+          supabaseAccessToken = authData.session?.access_token;
+
+          if (supabaseAccessToken) {
+            const { data: profileRow, error: profileErr } = await supabase
+              .from('profiles')
+              .select('id, profile_type, role')
+              .eq('id', supabaseUserId)
+              .maybeSingle();
+            if (profileErr && !/permission denied/i.test(profileErr.message || '')) {
+              console.warn('[CustomerAuth] Client profile verification check:', profileErr.message);
+            } else if (profileRow) {
+              console.info('[CustomerAuth] Verified public.profiles row created by handle_new_user:', profileRow.id);
+            }
           }
         }
-      }
 
-      const anyMarketing = marketingChannels.sms || marketingChannels.email || marketingChannels.whatsapp;
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const response = await api.registerCustomer({
-        name: resolvedName,
-        fullName: resolvedName,
-        first_name,
-        last_name,
-        identifier,
-        ...(supabaseConnected ? {} : { otpCode }),
-        password: password || 'Afya#2026',
-        ...(regPhone ? { phone: regPhone } : {}),
-        email: regEmail,
-        county: county || 'Nairobi County',
-        town_estate: town || 'Nairobi Central',
-        town: town || 'Nairobi Central',
-        dob: dob || '1990-01-01',
-        gender: gender || 'male',
-        nationalId: nationalId.trim() || undefined,
-        terms_accepted: termsAccepted,
-        privacy_accepted: accountPrivacyAccepted && healthProcessingAccepted,
-        account_privacy_accepted: accountPrivacyAccepted,
-        health_processing_accepted: healthProcessingAccepted,
-        marketing_consent: anyMarketing,
-        marketing_channels: marketingChannels,
-        research_consent: researchConsent,
-        research_scope: researchConsent ? researchScope : 'none',
-        ...(isMinorApplicant
-          ? {
-              guardian_name: guardianName.trim() || undefined,
-              guardian_relationship: guardianRelationship.trim() || 'Parent',
-              guardian_phone: guardianPhone.trim() || undefined,
-              guardian_id_number_last4: guardianIdLast4.trim() || undefined,
-              escalate_clinical_legal_review: escalateClinicalLegalReview,
-            }
-          : {}),
-        consent_version: '1.1',
-        consent_timestamp: new Date().toISOString(),
-        ...(supabaseUserId ? { supabase_user_id: supabaseUserId } : {}),
-        ...(supabaseAccessToken ? { supabase_access_token: supabaseAccessToken } : {}),
-        bot_defense,
-      });
-      onSuccess(response.user);
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
-        setOtpSent(false);
-        setOtpCode('');
-        setSuccessNotice(null);
-        setDetectedFacilityAccount({
-          identifier,
-          message:
-            err.message ||
-            'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
-        });
-        showError(null);
-      } else if (err.account_type === 'patient' || err.status === 409) {
-        setOtpSent(false);
-        setOtpCode('');
-        setSuccessNotice(null);
-        setDetectedExistingPatient(
-          err.message || 'An account with these credentials already exists. Please sign in to your existing customer account.'
-        );
-        showError(null);
-      } else {
-        showError(err.message || 'Registration failed. Please verify your details and try again.');
+        const anyMarketing = marketingChannels.sms || marketingChannels.email || marketingChannels.whatsapp;
+        const bot_defense = await botDefense.consumeAndRefreshPayload();
+        try {
+          const response = await api.registerCustomer({
+            name: resolvedName,
+            fullName: resolvedName,
+            first_name,
+            last_name,
+            identifier,
+            ...(supabaseConnected ? {} : { otpCode }),
+            password: password || 'Afya#2026',
+            ...(regPhone ? { phone: regPhone } : {}),
+            email: regEmail,
+            county: county || 'Nairobi County',
+            town_estate: town || 'Nairobi Central',
+            town: town || 'Nairobi Central',
+            dob: dob || '1990-01-01',
+            gender: gender || 'male',
+            nationalId: nationalId.trim() || undefined,
+            terms_accepted: termsAccepted,
+            privacy_accepted: accountPrivacyAccepted && healthProcessingAccepted,
+            account_privacy_accepted: accountPrivacyAccepted,
+            health_processing_accepted: healthProcessingAccepted,
+            marketing_consent: anyMarketing,
+            marketing_channels: marketingChannels,
+            research_consent: researchConsent,
+            research_scope: researchConsent ? researchScope : 'none',
+            ...(isMinorApplicant
+              ? {
+                  guardian_name: guardianName.trim() || undefined,
+                  guardian_relationship: guardianRelationship.trim() || 'Parent',
+                  guardian_phone: guardianPhone.trim() || undefined,
+                  guardian_id_number_last4: guardianIdLast4.trim() || undefined,
+                  escalate_clinical_legal_review: escalateClinicalLegalReview,
+                }
+              : {}),
+            consent_version: '1.1',
+            consent_timestamp: new Date().toISOString(),
+            ...(supabaseUserId ? { supabase_user_id: supabaseUserId } : {}),
+            ...(supabaseAccessToken ? { supabase_access_token: supabaseAccessToken } : {}),
+            bot_defense,
+          });
+          emitAppToast(`Patient ${resolvedName} created successfully`, 'success');
+          onSuccess(response.user);
+        } catch (err: any) {
+          botDefense.handleAuthError(err);
+          if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
+            setOtpSent(false);
+            setOtpCode('');
+            setSuccessNotice(null);
+            setDetectedFacilityAccount({
+              identifier,
+              message:
+                sanitizeFriendlyErrorMessage(err.message) ||
+                'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Please sign in through the Facility / Pharmacy Portal.',
+            });
+            showError(null);
+            return;
+          }
+          if (err.account_type === 'patient' || err.status === 409) {
+            setOtpSent(false);
+            setOtpCode('');
+            setSuccessNotice(null);
+            setDetectedExistingPatient(
+              sanitizeFriendlyErrorMessage(err.message) || 'An account with these credentials already exists. Please sign in to your existing customer account.'
+            );
+            showError(null);
+            return;
+          }
+          throw err;
+        }
+      },
+      {
+        onError: (mapped) => {
+          if (mapped.field === 'phone' || mapped.field === 'email') {
+            authForm.setFieldError(mapped.field as any, mapped.message);
+            authForm.focusField(mapped.field);
+          } else {
+            showError(mapped.message);
+          }
+        },
       }
-    } finally {
-      setLoading(false);
-    }
+    );
   };
 
   const handleRecoverPassword = async (e: React.FormEvent) => {
@@ -614,49 +668,58 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
       return;
     }
 
-    if (!otpCode || otpCode.length < 6) {
-      showError('Please enter the 6-digit verification code');
-      return;
-    }
+    const isValid = authForm.validateFields([
+      {
+        field: 'otpCode',
+        value: otpCode,
+        required: true,
+        custom: (v) => (String(v || '').trim().length < 6 ? 'Please enter the 6-digit verification code' : null),
+      },
+      { field: 'password', value: password, required: true, type: 'password', minLength: 6 },
+      {
+        field: 'confirmPassword',
+        value: confirmPassword,
+        required: true,
+        custom: (v) => (v !== password ? 'Passwords do not match' : null),
+      },
+    ]);
+    if (!isValid) return;
 
-    if (!password || password.length < 6) {
-      showError('Please provide a new password (min 6 characters)');
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      showError('Passwords do not match');
-      return;
-    }
-
-    setLoading(true);
     showError(null);
-    try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const response = await api.recoverCustomerPassword(identifier, otpCode, password, bot_defense);
-      if (response.user) {
-        onSuccess(response.user);
-      } else {
-        showSuccess('Password reset successfully. You can now log in.');
-        setMode('login-password');
+    await authForm.runSubmit(
+      async () => {
+        try {
+          const bot_defense = await botDefense.consumeAndRefreshPayload();
+          const response = await api.recoverCustomerPassword(identifier, otpCode, password, bot_defense);
+          emitAppToast('Password reset successfully', 'success');
+          if (response.user) {
+            onSuccess(response.user);
+          } else {
+            showSuccess('Password reset successfully. You can now log in.');
+            setMode('login-password');
+          }
+        } catch (err: any) {
+          botDefense.handleAuthError(err);
+          if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
+            setOtpSent(false);
+            setOtpCode('');
+            setSuccessNotice(null);
+            setDetectedFacilityAccount({
+              identifier,
+              message: sanitizeFriendlyErrorMessage(err.message) || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Please sign in through the Facility / Pharmacy Portal.',
+            });
+            showError(null);
+            return;
+          }
+          throw err;
+        }
+      },
+      {
+        onError: (mapped) => {
+          showError(mapped.message);
+        },
       }
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      if (err.recommended_portal === 'facility' || err.account_type === 'staff' || err.account_type === 'facility') {
-        setOtpSent(false);
-        setOtpCode('');
-        setSuccessNotice(null);
-        setDetectedFacilityAccount({
-          identifier,
-          message: err.message || 'Access Restricted: This account belongs to an authorized Pharmacy / Facility Staff account. Facility credentials cannot be used on the Customer Portal. Please sign in through the Facility / Pharmacy Portal.',
-        });
-        showError(null);
-      } else {
-        showError(err.message || 'Password reset failed');
-      }
-    } finally {
-      setLoading(false);
-    }
+    );
   };
 
   return (
@@ -895,7 +958,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
           {/* MODE: LOGIN WITH PASSWORD */}
           {mode === 'login-password' && (
-            <form onSubmit={handleLoginWithPassword} className="space-y-4">
+            <form ref={authForm.formRef} noValidate onSubmit={handleLoginWithPassword} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {method === 'phone' ? 'Mobile Phone Number (+254)' : 'Email Address'}
@@ -909,25 +972,40 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   {method === 'phone' ? (
                     <input
                       type="tel"
+                      name="phone"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        authForm.clearFieldError('phone');
+                      }}
                       placeholder="+254 712 345 678"
-                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none"
-                      required
+                      className={getInputErrorClass(
+                        authForm.fieldErrors.phone,
+                        'w-full pl-10 pr-3.5 py-2.5 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
                       autoComplete="tel"
                     />
                   ) : (
                     <input
                       type="email"
+                      name="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        authForm.clearFieldError('email');
+                      }}
                       placeholder="you@domain.co.ke"
-                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none"
-                      required
+                      className={getInputErrorClass(
+                        authForm.fieldErrors.email,
+                        'w-full pl-10 pr-3.5 py-2.5 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
                       autoComplete="email"
                     />
                   )}
                 </div>
+                <FormFieldError message={method === 'phone' ? authForm.fieldErrors.phone : authForm.fieldErrors.email} />
               </div>
 
               <div>
@@ -938,6 +1016,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     onClick={() => {
                       setMode('forgot-password');
                       setErrorMessage(null);
+                      authForm.resetFormState();
                       setOtpSent(false);
                     }}
                     className="text-xs text-emerald-700 hover:underline cursor-pointer"
@@ -949,11 +1028,18 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      authForm.clearFieldError('password');
+                    }}
                     placeholder="Enter customer password"
-                    className="w-full pl-10 pr-10 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none"
-                    required
+                    className={getInputErrorClass(
+                      authForm.fieldErrors.password,
+                      'w-full pl-10 pr-10 py-2.5 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                     autoComplete="current-password"
                   />
                   <button
@@ -966,19 +1052,23 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                <FormFieldError message={authForm.fieldErrors.password} />
               </div>
 
               <HoneypotFields controller={botDefense} />
               <BotDefenseGuard controller={botDefense} />
 
-              <button
-                type="submit"
-                disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
-              >
-                <span>{loading ? 'Signing In...' : 'Sign In as Customer'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="[&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={authForm.isSubmitting}
+                  isSlow={authForm.isSlow}
+                  disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                  label="Sign In as Customer"
+                  loadingLabel="Signing In..."
+                  icon={<ArrowRight className="w-4 h-4" />}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                />
+              </div>
 
               <div className="pt-2 text-center">
                 <button
@@ -986,6 +1076,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   onClick={() => {
                     setMode('login-otp');
                     setErrorMessage(null);
+                    authForm.resetFormState();
                     setOtpSent(false);
                   }}
                   className="text-xs text-slate-600 hover:text-emerald-700 font-medium hover:underline cursor-pointer"
@@ -998,7 +1089,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
           {/* MODE: LOGIN WITH OTP */}
           {mode === 'login-otp' && (
-            <form onSubmit={handleLoginWithOtp} className="space-y-4">
+            <form ref={authForm.formRef} noValidate onSubmit={handleLoginWithOtp} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {method === 'phone' ? 'Mobile Phone Number' : 'Email Address'}
@@ -1012,25 +1103,40 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   {method === 'phone' ? (
                     <input
                       type="tel"
+                      name="phone"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        authForm.clearFieldError('phone');
+                      }}
                       placeholder="+254 712 345 678"
                       disabled={otpSent}
-                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none disabled:bg-slate-50"
-                      required
+                      className={getInputErrorClass(
+                        authForm.fieldErrors.phone,
+                        'w-full pl-10 pr-3.5 py-2.5 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none disabled:bg-slate-50',
+                        'border-slate-300 bg-white'
+                      )}
                     />
                   ) : (
                     <input
                       type="email"
+                      name="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        authForm.clearFieldError('email');
+                      }}
                       placeholder="you@domain.co.ke"
                       disabled={otpSent}
-                      className="w-full pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none disabled:bg-slate-50"
-                      required
+                      className={getInputErrorClass(
+                        authForm.fieldErrors.email,
+                        'w-full pl-10 pr-3.5 py-2.5 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 focus:outline-none disabled:bg-slate-50',
+                        'border-slate-300 bg-white'
+                      )}
                     />
                   )}
                 </div>
+                <FormFieldError message={method === 'phone' ? authForm.fieldErrors.phone : authForm.fieldErrors.email} />
               </div>
 
               {otpSent && (
@@ -1092,19 +1198,25 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               <HoneypotFields controller={botDefense} />
               <BotDefenseGuard controller={botDefense} />
 
-              <button
-                type="submit"
-                disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
-              >
-                <span>{loading ? 'Verifying...' : otpSent ? 'Verify & Sign In' : 'Send Verification Code'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="[&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={authForm.isSubmitting}
+                  isSlow={authForm.isSlow}
+                  disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                  label={otpSent ? 'Verify & Sign In' : 'Send Verification Code'}
+                  loadingLabel="Verifying..."
+                  icon={<ArrowRight className="w-4 h-4" />}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                />
+              </div>
 
               <div className="text-center">
                 <button
                   type="button"
-                  onClick={() => setMode('login-password')}
+                  onClick={() => {
+                    setMode('login-password');
+                    authForm.resetFormState();
+                  }}
                   className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
                 >
                   ← Back to Password Login
@@ -1115,7 +1227,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
           {/* MODE: REGISTER NEW CUSTOMER ACCOUNT */}
           {mode === 'register' && (
-            <form onSubmit={handleRegister} className="space-y-3.5">
+            <form ref={authForm.formRef} noValidate onSubmit={handleRegister} className="space-y-3.5">
               {!otpSent ? (
                 <>
                   <div>
@@ -1126,13 +1238,21 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                       <input
                         type="text"
+                        name="fullName"
                         value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
+                        onChange={(e) => {
+                          setFullName(e.target.value);
+                          authForm.clearFieldError('fullName');
+                        }}
                         placeholder="e.g. Wanjiku Mwangi"
-                        className="w-full pl-10 pr-3.5 py-2 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:outline-none"
-                        required
+                        className={getInputErrorClass(
+                          authForm.fieldErrors.fullName,
+                          'w-full pl-10 pr-3.5 py-2 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:outline-none',
+                          'border-slate-300 bg-white'
+                        )}
                       />
                     </div>
+                    <FormFieldError message={authForm.fieldErrors.fullName} />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1144,12 +1264,20 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           </label>
                           <input
                             type="email"
+                            name="email"
                             value={email}
-                            onChange={(e) => setEmail(e.target.value)}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              authForm.clearFieldError('email');
+                            }}
                             placeholder="wanjiku@domain.co.ke"
-                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
-                            required
+                            className={getInputErrorClass(
+                              authForm.fieldErrors.email,
+                              'w-full min-h-[44px] px-3 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none',
+                              'border-slate-300 bg-white'
+                            )}
                           />
+                          <FormFieldError message={authForm.fieldErrors.email} />
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1157,11 +1285,20 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           </label>
                           <input
                             type="tel"
+                            name="phone"
                             value={phone.trim() === '+254 7' ? '' : phone}
-                            onChange={(e) => setPhone(e.target.value)}
+                            onChange={(e) => {
+                              setPhone(e.target.value);
+                              authForm.clearFieldError('phone');
+                            }}
                             placeholder="+254 712 345 678"
-                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
+                            className={getInputErrorClass(
+                              authForm.fieldErrors.phone,
+                              'w-full min-h-[44px] px-3 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono',
+                              'border-slate-300 bg-white'
+                            )}
                           />
+                          <FormFieldError message={authForm.fieldErrors.phone} />
                         </div>
                       </>
                     ) : (
@@ -1172,12 +1309,20 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           </label>
                           <input
                             type="tel"
+                            name="phone"
                             value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
+                            onChange={(e) => {
+                              setPhone(e.target.value);
+                              authForm.clearFieldError('phone');
+                            }}
                             placeholder="+254 712 345 678"
-                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono"
-                            required
+                            className={getInputErrorClass(
+                              authForm.fieldErrors.phone,
+                              'w-full min-h-[44px] px-3 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none font-mono',
+                              'border-slate-300 bg-white'
+                            )}
                           />
+                          <FormFieldError message={authForm.fieldErrors.phone} />
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1185,12 +1330,20 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           </label>
                           <input
                             type="email"
+                            name="email"
                             value={email}
-                            onChange={(e) => setEmail(e.target.value)}
+                            onChange={(e) => {
+                              setEmail(e.target.value);
+                              authForm.clearFieldError('email');
+                            }}
                             placeholder="wanjiku@domain.co.ke"
-                            required={!testModeAllowed}
-                            className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                            className={getInputErrorClass(
+                              authForm.fieldErrors.email,
+                              'w-full min-h-[44px] px-3 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none',
+                              'border-slate-300 bg-white'
+                            )}
                           />
+                          <FormFieldError message={authForm.fieldErrors.email} />
                         </div>
                       </>
                     )}
@@ -1249,12 +1402,19 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       <div className="relative">
                         <input
                           type={showPassword ? 'text' : 'password'}
+                          name="password"
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            authForm.clearFieldError('password');
+                          }}
                           placeholder="••••••••"
-                          className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                          className={getInputErrorClass(
+                            authForm.fieldErrors.password,
+                            'w-full min-h-[44px] pl-3 pr-10 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none',
+                            'border-slate-300 bg-white'
+                          )}
                           autoComplete="new-password"
-                          required
                         />
                         <button
                           type="button"
@@ -1266,18 +1426,26 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
+                      <FormFieldError message={authForm.fieldErrors.password} />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
                       <div className="relative">
                         <input
                           type={showConfirmPassword ? 'text' : 'password'}
+                          name="confirmPassword"
                           value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          onChange={(e) => {
+                            setConfirmPassword(e.target.value);
+                            authForm.clearFieldError('confirmPassword');
+                          }}
                           placeholder="••••••••"
-                          className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                          className={getInputErrorClass(
+                            authForm.fieldErrors.confirmPassword,
+                            'w-full min-h-[44px] pl-3 pr-10 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none',
+                            'border-slate-300 bg-white'
+                          )}
                           autoComplete="new-password"
-                          required
                         />
                         <button
                           type="button"
@@ -1289,6 +1457,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
+                      <FormFieldError message={authForm.fieldErrors.confirmPassword} />
                     </div>
                   </div>
 
@@ -1542,27 +1711,22 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </div>
                   </div>
 
+                  <FormFieldError message={authForm.fieldErrors.consents} />
+
                   <div className="pt-2 space-y-3">
                     <HoneypotFields controller={botDefense} />
                     <BotDefenseGuard controller={botDefense} />
-                    <button
-                      type="submit"
-                      disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                      className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
-                    >
-                      <span>
-                        {!testModeAllowed
-                          ? loading
-                            ? 'Creating Account...'
-                            : 'Create Patient Account'
-                          : loading
-                            ? 'Checking & Sending OTP...'
-                            : method === 'email'
-                              ? 'Verify Email & Continue'
-                              : 'Verify Mobile & Continue'}
-                      </span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <div className="[&>div]:items-stretch">
+                      <FormSubmitButton
+                        isSubmitting={authForm.isSubmitting}
+                        isSlow={authForm.isSlow}
+                        disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                        label={!testModeAllowed ? 'Create Patient Account' : method === 'email' ? 'Verify Email & Continue' : 'Verify Mobile & Continue'}
+                        loadingLabel={!testModeAllowed ? 'Creating Account...' : 'Checking & Sending OTP...'}
+                        icon={<ArrowRight className="w-4 h-4" />}
+                        className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                      />
+                    </div>
                   </div>
                 </>
               ) : (
@@ -1631,14 +1795,17 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                   <HoneypotFields controller={botDefense} />
                   <BotDefenseGuard controller={botDefense} />
 
-                  <button
-                    type="submit"
-                    disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                    className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
-                  >
-                    <span>{loading ? 'Creating Account...' : 'Verify & Launch Customer Dashboard'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <div className="[&>div]:items-stretch">
+                    <FormSubmitButton
+                      isSubmitting={authForm.isSubmitting}
+                      isSlow={authForm.isSlow}
+                      disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                      label="Verify & Launch Customer Dashboard"
+                      loadingLabel="Creating Account..."
+                      icon={<ArrowRight className="w-4 h-4" />}
+                      className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                    />
+                  </div>
 
                   <div className="text-center">
                     <button
@@ -1660,20 +1827,33 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
 
           {/* MODE: FORGOT PASSWORD RECOVERY */}
           {mode === 'forgot-password' && (
-            <form onSubmit={handleRecoverPassword} className="space-y-4">
+            <form ref={authForm.formRef} noValidate onSubmit={handleRecoverPassword} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   {method === 'phone' ? 'Registered Phone Number' : 'Registered Email Address'}
                 </label>
                 <input
                   type={method === 'phone' ? 'tel' : 'email'}
+                  name={method === 'phone' ? 'phone' : 'email'}
                   value={method === 'phone' ? phone : email}
-                  onChange={(e) => (method === 'phone' ? setPhone(e.target.value) : setEmail(e.target.value))}
+                  onChange={(e) => {
+                    if (method === 'phone') {
+                      setPhone(e.target.value);
+                      authForm.clearFieldError('phone');
+                    } else {
+                      setEmail(e.target.value);
+                      authForm.clearFieldError('email');
+                    }
+                  }}
                   placeholder={method === 'phone' ? '+254 712 345 678' : 'you@domain.co.ke'}
                   disabled={otpSent}
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:outline-none disabled:bg-slate-50"
-                  required
+                  className={getInputErrorClass(
+                    method === 'phone' ? authForm.fieldErrors.phone : authForm.fieldErrors.email,
+                    'w-full px-3 py-2.5 border rounded-lg text-slate-900 text-sm focus:border-emerald-600 focus:outline-none disabled:bg-slate-50',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={method === 'phone' ? authForm.fieldErrors.phone : authForm.fieldErrors.email} />
               </div>
 
               {otpSent && (
@@ -1717,16 +1897,22 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     </div>
                     <input
                       type="text"
+                      name="otpCode"
                       maxLength={6}
                       value={otpCode}
                       onChange={(e) => {
                         setOtpCode(e.target.value.replace(/\D/g, ''));
+                        authForm.clearFieldError('otpCode');
                         showError(null);
                       }}
                       placeholder={testModeAllowed ? '123456' : '••••••'}
-                      className="w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border border-emerald-400 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                      required
+                      className={getInputErrorClass(
+                        authForm.fieldErrors.otpCode,
+                        'w-full text-center tracking-[0.5em] font-mono text-xl py-2.5 border rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none',
+                        'border-emerald-400 bg-white'
+                      )}
                     />
+                    <FormFieldError message={authForm.fieldErrors.otpCode} />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1735,12 +1921,19 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                       <div className="relative">
                         <input
                           type={showPassword ? 'text' : 'password'}
+                          name="password"
                           value={password}
-                          onChange={(e) => setPassword(e.target.value)}
+                          onChange={(e) => {
+                            setPassword(e.target.value);
+                            authForm.clearFieldError('password');
+                          }}
                           placeholder="••••••••"
-                          className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                          className={getInputErrorClass(
+                            authForm.fieldErrors.password,
+                            'w-full min-h-[44px] pl-3 pr-10 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none',
+                            'border-slate-300 bg-white'
+                          )}
                           autoComplete="new-password"
-                          required
                         />
                         <button
                           type="button"
@@ -1752,18 +1945,26 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
+                      <FormFieldError message={authForm.fieldErrors.password} />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm New Password</label>
                       <div className="relative">
                         <input
                           type={showConfirmPassword ? 'text' : 'password'}
+                          name="confirmPassword"
                           value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          onChange={(e) => {
+                            setConfirmPassword(e.target.value);
+                            authForm.clearFieldError('confirmPassword');
+                          }}
                           placeholder="••••••••"
-                          className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none"
+                          className={getInputErrorClass(
+                            authForm.fieldErrors.confirmPassword,
+                            'w-full min-h-[44px] pl-3 pr-10 py-2 border rounded-lg text-slate-900 text-xs focus:border-emerald-600 focus:outline-none',
+                            'border-slate-300 bg-white'
+                          )}
                           autoComplete="new-password"
-                          required
                         />
                         <button
                           type="button"
@@ -1775,6 +1976,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                           {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
+                      <FormFieldError message={authForm.fieldErrors.confirmPassword} />
                     </div>
                   </div>
                 </>
@@ -1783,19 +1985,25 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
               <HoneypotFields controller={botDefense} />
               <BotDefenseGuard controller={botDefense} />
 
-              <button
-                type="submit"
-                disabled={loading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-sm shadow-xs"
-              >
-                <span>{loading ? 'Processing...' : otpSent ? 'Update Password & Sign In' : 'Send Reset Code'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="[&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={authForm.isSubmitting}
+                  isSlow={authForm.isSlow}
+                  disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                  label={otpSent ? 'Update Password & Sign In' : 'Send Reset Code'}
+                  loadingLabel="Processing..."
+                  icon={<ArrowRight className="w-4 h-4" />}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                />
+              </div>
 
               <div className="text-center">
                 <button
                   type="button"
-                  onClick={() => setMode('login-password')}
+                  onClick={() => {
+                    setMode('login-password');
+                    authForm.resetFormState();
+                  }}
                   className="text-xs text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
                 >
                   ← Back to Sign In

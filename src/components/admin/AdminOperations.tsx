@@ -95,6 +95,18 @@ import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicke
 import { DeliveryPricingSettings } from './DeliveryPricingSettings';
 import { PharmacyComplianceAndReturns } from '../pharmacy/PharmacyComplianceAndReturns';
 import { FleetManagementView } from '../superadmin/FleetManagementView';
+import {
+  emitAppToast,
+  isValidKenyanPhone,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface AdminOperationsProps {
   patients: PatientRecord[];
@@ -167,8 +179,10 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'pending' | 'out_for_delivery' | 'delivered'>('all');
   const [otpVerifyModalTask, setOtpVerifyModalTask] = useState<DeliveryTask | null>(null);
   const [otpVerifyCodeInput, setOtpVerifyCodeInput] = useState('');
-  const [otpVerifyLoading, setOtpVerifyLoading] = useState(false);
-  const [otpVerifyError, setOtpVerifyError] = useState<string | null>(null);
+  const dispatchForm = useCreateForm<
+    'patient_id' | 'medication_summary' | 'delivery_address' | 'contact_phone' | 'courier_id'
+  >();
+  const otpVerifyForm = useCreateForm<'otp_code'>();
   const [courierSearchQuery, setCourierSearchQuery] = useState('');
   const [courierTypeFilter, setCourierTypeFilter] = useState<string>('all');
   const [courierStatusFilter, setCourierStatusFilter] = useState<string>('all');
@@ -249,7 +263,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         setSelectedPoForView(updatedOrder);
       }
     } catch (err: any) {
-      setPoError(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      setPoError(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -387,9 +401,12 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       const res = await api.generateDeliveryPickupOtp(task.id);
       setDeliveryTasks((prev) => prev.map((t) => (t.id === task.id ? res.task : t)));
       setDeliverySuccessMsg(res.message);
+      emitAppToast(res.message || 'Rider handover OTP generated.', 'success');
       setTimeout(() => setDeliverySuccessMsg(null), 5000);
     } catch (err: any) {
-      setCourierFeedback({ type: 'error', message: err.message || 'Failed to generate Rider Handover OTP.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setCourierFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       setTimeout(() => setCourierFeedback(null), 4000);
     }
   };
@@ -397,20 +414,24 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
   const handleValidateTaskPickupOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otpVerifyModalTask) return;
-    setOtpVerifyLoading(true);
-    setOtpVerifyError(null);
-    try {
-      const res = await api.validateDeliveryPickupOtp(otpVerifyModalTask.id, otpVerifyCodeInput.trim());
+    const ok = otpVerifyForm.validateFields([
+      { field: 'otp_code', value: otpVerifyCodeInput, required: true },
+    ]);
+    if (!ok) return;
+
+    await otpVerifyForm.runSubmit(async () => {
+      const res = await api.validateDeliveryPickupOtp(
+        otpVerifyModalTask.id,
+        otpVerifyCodeInput.trim()
+      );
       setDeliveryTasks((prev) => prev.map((t) => (t.id === otpVerifyModalTask.id ? res.task : t)));
       setOtpVerifyModalTask(null);
       setOtpVerifyCodeInput('');
+      otpVerifyForm.resetFormState();
       setDeliverySuccessMsg(res.message);
+      emitAppToast(res.message || 'Rider dispatch validated.', 'success');
       setTimeout(() => setDeliverySuccessMsg(null), 5000);
-    } catch (err: any) {
-      setOtpVerifyError(err.message || 'Invalid Rider Dispatch OTP code.');
-    } finally {
-      setOtpVerifyLoading(false);
-    }
+    });
   };
 
   const handleUpdateDeliveryStatus = async (id: string, newStatus: DeliveryTask['status']) => {
@@ -423,32 +444,61 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         const updatedCouriers = await api.getCouriers(activePharmId).catch(() => []);
         setCouriers(updatedCouriers);
       }
-      setDeliverySuccessMsg(`Delivery task status updated to ${newStatus.replace('_', ' ')}.`);
+      const msg = `Delivery task status updated to ${newStatus.replace('_', ' ')}.`;
+      setDeliverySuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setDeliverySuccessMsg(null), 3500);
     } catch (e: any) {
-      setCourierFeedback({
-        type: 'error',
-        message: e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
-      });
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      setCourierFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleScheduleDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
+    const ok = dispatchForm.validateFields([
+      { field: 'patient_id', value: newDeliveryForm.patient_id, required: true },
+      { field: 'medication_summary', value: newDeliveryForm.medication_summary, required: true },
+      { field: 'delivery_address', value: newDeliveryForm.delivery_address, required: true },
+      {
+        field: 'contact_phone',
+        value: newDeliveryForm.contact_phone,
+        required: true,
+        custom: (val) =>
+          !isValidKenyanPhone(String(val || ''))
+            ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678'
+            : null,
+      },
+      {
+        field: 'courier_id',
+        value: newDeliveryForm.courier_id,
+        custom: (val) => {
+          const matched =
+            couriers.find((c) => c.id === val) || couriers.find((c) => c.status === 'active');
+          return matched
+            ? null
+            : 'Please register and activate a courier partner before scheduling a dispatch.';
+        },
+      },
+    ]);
+    if (!ok) return;
+
     const targetPt = patients.find((p) => p.id === newDeliveryForm.patient_id);
     const pharmacyId = activePharmacy?.id || activeUser?.pharmacy_id || '';
-
     if (!pharmacyId || !targetPt) {
-      setCourierFeedback({ type: 'error', message: 'Please select a registered patient before dispatching.' });
+      dispatchForm.failField('patient_id', 'Please select a registered patient before dispatching.');
       return;
     }
 
     const assignedCourier =
       couriers.find((c) => c.id === newDeliveryForm.courier_id) ||
       couriers.find((c) => c.status === 'active');
-
     if (!assignedCourier) {
-      setCourierFeedback({ type: 'error', message: 'Please register and activate a courier partner before scheduling a dispatch.' });
+      dispatchForm.failField(
+        'courier_id',
+        'Please register and activate a courier partner before scheduling a dispatch.'
+      );
       return;
     }
 
@@ -480,7 +530,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       doorstep_instructions: 'Contactless handover. Verify patient identification before unsealing.',
     };
 
-    try {
+    await dispatchForm.runSubmit(async () => {
       const res = await api.createDeliveryTask(newTaskPayload);
       if (!res.success || !res.task) {
         throw new Error((res as { message?: string }).message || 'Unable to schedule delivery task.');
@@ -496,14 +546,12 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         courier_id: '',
         notes: '',
       });
-      setDeliverySuccessMsg(`Delivery task scheduled and assigned to ${assignedCourier.name}.`);
+      dispatchForm.resetFormState();
+      const msg = `Delivery task scheduled and assigned to ${assignedCourier.name}.`;
+      setDeliverySuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setDeliverySuccessMsg(null), 3500);
-    } catch (err: any) {
-      setCourierFeedback({
-        type: 'error',
-        message: err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
-      });
-    }
+    });
   };
 
   const handleOpenCourierModal = (courierToEdit?: CourierPartner) => {
@@ -550,10 +598,9 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
         throw new Error(res.message || 'Status update failed');
       }
     } catch (err: any) {
-      setCourierFeedback({
-        type: 'error',
-        message: err.message || 'Failed to update courier operational status.',
-      });
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setCourierFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       setTimeout(() => setCourierFeedback(null), 5000);
     } finally {
       setIsProcessingCourierStatus(false);
@@ -572,51 +619,44 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
       const res = await api.deleteCourier(pharmacyId, courier.id);
       if (res.success) {
         setCouriers((prev) => prev.filter((c) => c.id !== courier.id));
-        setCourierFeedback({
-          type: 'success',
-          message: `Courier ${courier.name} has been removed from your fleet directory.`,
-        });
+        const msg = `Courier ${courier.name} has been removed from your fleet directory.`;
+        setCourierFeedback({ type: 'success', message: msg });
+        emitAppToast(msg, 'success');
         setTimeout(() => setCourierFeedback(null), 4000);
       } else {
         throw new Error(res.message || 'Failed to remove courier');
       }
     } catch (err: any) {
-      setCourierFeedback({
-        type: 'error',
-        message: err.message || 'Could not delete courier partner.',
-      });
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setCourierFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       setTimeout(() => setCourierFeedback(null), 5000);
     }
   };
 
   const handleToggleUserStatus = async (user: UserSession) => {
     if (user.id === activeUser?.id) {
-      setStaffFeedback({
-        type: 'error',
-        message: 'Security Policy: Pharmacy Administrators cannot suspend or deactivate their own active account.',
-      });
+      const msg = 'Security Policy: Pharmacy Administrators cannot suspend or deactivate their own active account.';
+      setStaffFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       setTimeout(() => setStaffFeedback(null), 5000);
       return;
     }
 
     if (user.status === 'active') {
-      // Require explicit confirmation before deactivation
       setDeactivateConfirmUser(user);
     } else {
-      // Activate suspended account
       try {
         await api.setUserStatus(user.id, 'active');
         await loadAdminData();
-        setStaffFeedback({
-          type: 'success',
-          message: `Staff account for ${user.name} has been successfully activated.`,
-        });
+        const msg = `Staff account for ${user.name} has been successfully activated.`;
+        setStaffFeedback({ type: 'success', message: msg });
+        emitAppToast(msg, 'success');
         setTimeout(() => setStaffFeedback(null), 4000);
       } catch (e: any) {
-        setStaffFeedback({
-          type: 'error',
-          message: e.message || 'Failed to activate staff account.',
-        });
+        const msg = sanitizeFriendlyErrorMessage(e?.message);
+        setStaffFeedback({ type: 'error', message: msg });
+        emitAppToast(msg, 'error');
         setTimeout(() => setStaffFeedback(null), 5000);
       }
     }
@@ -628,17 +668,15 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
     try {
       await api.setUserStatus(deactivateConfirmUser.id, 'suspended');
       await loadAdminData();
-      setStaffFeedback({
-        type: 'success',
-        message: `Staff account for ${deactivateConfirmUser.name} has been suspended. Operational access revoked.`,
-      });
+      const msg = `Staff account for ${deactivateConfirmUser.name} has been suspended. Operational access revoked.`;
+      setStaffFeedback({ type: 'success', message: msg });
+      emitAppToast(msg, 'success');
       setDeactivateConfirmUser(null);
       setTimeout(() => setStaffFeedback(null), 4000);
     } catch (e: any) {
-      setStaffFeedback({
-        type: 'error',
-        message: e.message || 'Failed to suspend staff account.',
-      });
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      setStaffFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       setTimeout(() => setStaffFeedback(null), 5000);
     } finally {
       setIsDeactivating(false);
@@ -2520,7 +2558,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                                         onClick={() => {
                                           setOtpVerifyModalTask(task);
                                           setOtpVerifyCodeInput('');
-                                          setOtpVerifyError(null);
+                                          otpVerifyForm.resetFormState();
                                         }}
                                         className="text-[10px] font-semibold text-emerald-700 hover:underline cursor-pointer"
                                       >
@@ -2559,7 +2597,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                                     onClick={() => {
                                       setOtpVerifyModalTask(task);
                                       setOtpVerifyCodeInput('');
-                                      setOtpVerifyError(null);
+                                      otpVerifyForm.resetFormState();
                                     }}
                                     className="px-2.5 py-1 text-[11px] font-semibold bg-slate-900 text-white rounded hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1"
                                   >
@@ -3045,7 +3083,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               </div>
               <button
                 onClick={() => {
-                  alert('Facility configuration saved successfully.');
+                  emitAppToast('Facility configuration saved successfully.', 'success');
                 }}
                 className="px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors cursor-pointer shadow-xs whitespace-nowrap"
               >
@@ -3394,18 +3432,23 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </h3>
               </div>
               <button
-                onClick={() => setShowScheduleDeliveryModal(false)}
+                onClick={() => {
+                  dispatchForm.resetFormState();
+                  setShowScheduleDeliveryModal(false);
+                }}
                 className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
               >
                 &times;
               </button>
             </div>
 
-            <form onSubmit={handleScheduleDelivery} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <form ref={dispatchForm.formRef} onSubmit={handleScheduleDelivery} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <FormBannerError message={dispatchForm.fieldErrors.form} />
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Target Patient</label>
                 <select
+                  name="patient_id"
                   value={newDeliveryForm.patient_id}
                   onChange={(e) => {
                     const sel = patients.find((p) => p.id === e.target.value);
@@ -3415,9 +3458,13 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                       delivery_address: sel?.address || newDeliveryForm.delivery_address,
                       contact_phone: sel?.phone || newDeliveryForm.contact_phone,
                     });
+                    dispatchForm.clearFieldError('patient_id');
                   }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  required
+                  className={getInputErrorClass(
+                    dispatchForm.fieldErrors.patient_id,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="">Select a registered patient...</option>
                   {patients.map((p) => (
@@ -3426,6 +3473,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={dispatchForm.fieldErrors.patient_id} />
               </div>
 
               <div>
@@ -3434,14 +3482,16 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </label>
                 <input
                   type="text"
+                  name="medication_summary"
                   placeholder="e.g. Co-Diovan 160/12.5mg + Glucophage 500mg (30-day supply)"
                   value={newDeliveryForm.medication_summary}
-                  onChange={(e) =>
-                    setNewDeliveryForm({ ...newDeliveryForm, medication_summary: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  required
+                  onChange={(e) => {
+                    setNewDeliveryForm({ ...newDeliveryForm, medication_summary: e.target.value });
+                    dispatchForm.clearFieldError('medication_summary');
+                  }}
+                  className={getInputErrorClass(dispatchForm.fieldErrors.medication_summary)}
                 />
+                <FormFieldError message={dispatchForm.fieldErrors.medication_summary} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3449,28 +3499,36 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                   <label className="block text-slate-700 font-semibold mb-1">Delivery Address</label>
                   <input
                     type="text"
+                    name="delivery_address"
                     placeholder="House / Estate / Street"
                     value={newDeliveryForm.delivery_address}
-                    onChange={(e) =>
-                      setNewDeliveryForm({ ...newDeliveryForm, delivery_address: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    required
+                    onChange={(e) => {
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_address: e.target.value });
+                      dispatchForm.clearFieldError('delivery_address');
+                    }}
+                    className={getInputErrorClass(dispatchForm.fieldErrors.delivery_address)}
                   />
+                  <FormFieldError message={dispatchForm.fieldErrors.delivery_address} />
                 </div>
 
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Recipient Phone</label>
                   <input
                     type="text"
+                    name="contact_phone"
                     placeholder="+254 712 345 678"
                     value={newDeliveryForm.contact_phone}
-                    onChange={(e) =>
-                      setNewDeliveryForm({ ...newDeliveryForm, contact_phone: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                    required
+                    onChange={(e) => {
+                      setNewDeliveryForm({ ...newDeliveryForm, contact_phone: e.target.value });
+                      dispatchForm.clearFieldError('contact_phone');
+                    }}
+                    className={getInputErrorClass(
+                      dispatchForm.fieldErrors.contact_phone,
+                      'w-full px-3 py-2 text-xs border rounded-lg font-mono focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   />
+                  <FormFieldError message={dispatchForm.fieldErrors.contact_phone} />
                 </div>
               </div>
 
@@ -3494,11 +3552,17 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Assigned Courier Partner</label>
                   <select
+                    name="courier_id"
                     value={newDeliveryForm.courier_id}
-                    onChange={(e) =>
-                      setNewDeliveryForm({ ...newDeliveryForm, courier_id: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    onChange={(e) => {
+                      setNewDeliveryForm({ ...newDeliveryForm, courier_id: e.target.value });
+                      dispatchForm.clearFieldError('courier_id');
+                    }}
+                    className={getInputErrorClass(
+                      dispatchForm.fieldErrors.courier_id,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   >
                     <option value="">Select an active fleet courier...</option>
                     {couriers.map((c) => (
@@ -3507,6 +3571,7 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                       </option>
                     ))}
                   </select>
+                  <FormFieldError message={dispatchForm.fieldErrors.courier_id} />
                 </div>
               </div>
 
@@ -3530,18 +3595,22 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs">
                 <button
                   type="button"
-                  onClick={() => setShowScheduleDeliveryModal(false)}
+                  onClick={() => {
+                    dispatchForm.resetFormState();
+                    setShowScheduleDeliveryModal(false);
+                  }}
                   className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 transition-colors shadow-sm cursor-pointer flex items-center gap-2 text-xs"
-                >
-                  <Truck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Dispatch Delivery Task &rarr;</span>
-                </button>
+                <FormSubmitButton
+                  isSubmitting={dispatchForm.isSubmitting}
+                  isSlow={dispatchForm.isSlow}
+                  label="Dispatch Delivery Task →"
+                  loadingLabel="Dispatching..."
+                  icon={<Truck className="w-3.5 h-3.5 text-emerald-400" />}
+                  className="px-5 py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 shadow-sm text-xs"
+                />
               </div>
             </form>
           </div>
@@ -3751,7 +3820,10 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               </h3>
               <button
                 type="button"
-                onClick={() => setOtpVerifyModalTask(null)}
+                onClick={() => {
+                  otpVerifyForm.resetFormState();
+                  setOtpVerifyModalTask(null);
+                }}
                 className="text-slate-400 hover:text-slate-700 font-bold text-xs cursor-pointer"
               >
                 ✕
@@ -3769,26 +3841,30 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
               </p>
             </div>
 
-            {otpVerifyError && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
-                {otpVerifyError}
-              </div>
-            )}
+            <FormBannerError message={otpVerifyForm.fieldErrors.form} />
 
-            <form onSubmit={handleValidateTaskPickupOtp} className="space-y-3 text-xs">
+            <form ref={otpVerifyForm.formRef} onSubmit={handleValidateTaskPickupOtp} noValidate className="space-y-3 text-xs">
               <div>
                 <label className="text-slate-700 font-semibold block mb-1">
                   Enter 4-Digit Handover OTP Confirmed With Rider *
                 </label>
                 <input
                   type="text"
-                  required
+                  name="otp_code"
                   maxLength={6}
                   value={otpVerifyCodeInput}
-                  onChange={(e) => setOtpVerifyCodeInput(e.target.value)}
+                  onChange={(e) => {
+                    setOtpVerifyCodeInput(e.target.value);
+                    otpVerifyForm.clearFieldError('otp_code');
+                  }}
                   placeholder="Enter 4-digit OTP"
-                  className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
+                  className={getInputErrorClass(
+                    otpVerifyForm.fieldErrors.otp_code,
+                    'w-full p-3 border rounded-xl text-center font-mono text-lg tracking-widest text-slate-900 focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={otpVerifyForm.fieldErrors.otp_code} />
               </div>
 
               <div className="flex items-center gap-2 pt-2">
@@ -3801,18 +3877,23 @@ export const AdminOperations: React.FC<AdminOperationsProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOtpVerifyModalTask(null)}
+                  onClick={() => {
+                    otpVerifyForm.resetFormState();
+                    setOtpVerifyModalTask(null);
+                  }}
                   className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={otpVerifyLoading}
-                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {otpVerifyLoading ? 'Validating...' : 'Validate & Dispatch'}
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={otpVerifyForm.isSubmitting}
+                    isSlow={otpVerifyForm.isSlow}
+                    label="Validate & Dispatch"
+                    loadingLabel="Validating..."
+                    className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs"
+                  />
+                </div>
               </div>
             </form>
           </div>

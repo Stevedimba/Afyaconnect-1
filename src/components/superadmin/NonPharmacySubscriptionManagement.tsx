@@ -30,6 +30,17 @@ import {
   SubscriptionAuditLog,
   SubscriptionChangeRequest,
 } from '../../types';
+import {
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface NonPharmacySubscriptionManagementProps {
   onRefreshParent?: () => void;
@@ -124,8 +135,16 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
     vat_inclusive: true,
   });
 
+  const planForm = useCreateForm<'code' | 'name'>();
+  const addonForm = useCreateForm<'unit_price_kes' | 'unit_label'>();
+  const trialForm = useCreateForm<'plan_code' | 'trial_days'>();
+  const migrateForm = useCreateForm<'plan_code' | 'grace_period_days'>();
+  const suspendForm = useCreateForm<'suspendReason'>();
+  const feeEditForm = useCreateForm<'platform_sourced_fee_pct' | 'independent_booking_fee_pct'>();
+
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 5000);
   };
 
@@ -160,7 +179,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
         });
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load non-pharmacy subscription overview.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -240,9 +261,14 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
 
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    const ok = planForm.validateFields([
+      ...(creatingPlan ? [{ field: 'code' as const, value: planDraft.code, required: true }] : []),
+      { field: 'name', value: planDraft.name, required: true },
+    ]);
+    if (!ok) return;
+
     setErrorMsg(null);
-    try {
+    await planForm.runSubmit(async () => {
       if (creatingPlan) {
         await api.createNonPharmacyPlan({
           ...planDraft,
@@ -256,13 +282,10 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       }
       setCreatingPlan(false);
       setEditingPlan(null);
+      planForm.resetFormState();
       await loadData();
       onRefreshParent?.();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleToggleFeatureFlag = async (feat: NonPharmacyFeatureDefinition) => {
@@ -273,7 +296,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       notify(`Feature "${feat.name}" is now ${!feat.is_active ? 'enabled' : 'disabled'} globally.`);
       await loadData();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -282,9 +307,14 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
   const handleSaveAddon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAddon) return;
-    setSaving(true);
+    const ok = addonForm.validateFields([
+      { field: 'unit_price_kes', value: addonDraft.unit_price_kes, required: true },
+      { field: 'unit_label', value: addonDraft.unit_label, required: true },
+    ]);
+    if (!ok) return;
+
     setErrorMsg(null);
-    try {
+    await addonForm.runSubmit(async () => {
       await api.updateNonPharmacyAddon(editingAddon.id, {
         unit_price_kes: Math.max(0, Number(addonDraft.unit_price_kes) || 0),
         unit_label: addonDraft.unit_label.trim(),
@@ -293,12 +323,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       });
       notify(`Updated add-on "${editingAddon.name}".`);
       setEditingAddon(null);
+      addonForm.resetFormState();
       await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleVerifyPayment = async (action: 'approve' | 'reject') => {
@@ -316,7 +343,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       await loadData();
       onRefreshParent?.();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -325,29 +354,41 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
   const handleGrantTrial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!trialTarget) return;
-    setSaving(true);
+    const ok = trialForm.validateFields([
+      { field: 'plan_code', value: trialDraft.plan_code, required: true },
+      {
+        field: 'trial_days',
+        value: trialDraft.trial_days,
+        required: true,
+        custom: (v) => (Number(v) < 1 || Number(v) > 90 ? 'Enter between 1 and 90 days' : null),
+      },
+    ]);
+    if (!ok) return;
+
     setErrorMsg(null);
-    try {
+    await trialForm.runSubmit(async () => {
       await api.grantNonPharmacyTrial(trialTarget.facility_id, {
         plan_code: trialDraft.plan_code,
         trial_days: Math.max(1, Number(trialDraft.trial_days) || 14),
       });
       notify(`Started ${trialDraft.trial_days}-day trial for ${trialTarget.facility_name}.`);
       setTrialTarget(null);
+      trialForm.resetFormState();
       await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleMigrateFacility = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!migrateTarget) return;
-    setSaving(true);
+    const ok = migrateForm.validateFields([
+      { field: 'plan_code', value: migrateDraft.plan_code, required: true },
+      { field: 'grace_period_days', value: migrateDraft.grace_period_days, required: true },
+    ]);
+    if (!ok) return;
+
     setErrorMsg(null);
-    try {
+    await migrateForm.runSubmit(async () => {
       await api.migrateNonPharmacySubscription(migrateTarget.facility_id, {
         plan_code: migrateDraft.plan_code,
         custom_practitioner_limit:
@@ -359,20 +400,21 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       });
       notify(`Updated subscription configuration for ${migrateTarget.facility_name}.`);
       setMigrateTarget(null);
+      migrateForm.resetFormState();
       await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleSuspendFacility = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!suspendTarget) return;
-    setSaving(true);
+    const ok = suspendForm.validateFields([
+      { field: 'suspendReason', value: suspendReason, required: true },
+    ]);
+    if (!ok) return;
+
     setErrorMsg(null);
-    try {
+    await suspendForm.runSubmit(async () => {
       await api.suspendNonPharmacySubscription(
         suspendTarget.facility_id,
         suspendReason.trim() || 'Administrative suspension'
@@ -380,12 +422,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       notify(`Suspended ${suspendTarget.facility_name}. Marketplace listing paused.`);
       setSuspendTarget(null);
       setSuspendReason('');
+      suspendForm.resetFormState();
       await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleReactivateFacility = async (sub: FacilitySubscription) => {
@@ -396,7 +435,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       notify(`Reactivated ${sub.facility_name} for 30 days.`);
       await loadData();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -404,9 +445,24 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
 
   const handleSaveMarketplaceFees = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    const ok = feeEditForm.validateFields([
+      {
+        field: 'platform_sourced_fee_pct',
+        value: feeForm.platform_sourced_fee_pct,
+        required: true,
+        custom: (v) => (Number(v) < 0 || Number(v) > 25 ? 'Enter a fee between 0% and 25%' : null),
+      },
+      {
+        field: 'independent_booking_fee_pct',
+        value: feeForm.independent_booking_fee_pct,
+        required: true,
+        custom: (v) => (Number(v) < 0 || Number(v) > 25 ? 'Enter a fee between 0% and 25%' : null),
+      },
+    ]);
+    if (!ok) return;
+
     setErrorMsg(null);
-    try {
+    await feeEditForm.runSubmit(async () => {
       await api.updateMarketplaceFeePolicy({
         platform_sourced_fee_pct: Number(feeForm.platform_sourced_fee_pct),
         independent_booking_fee_pct: Number(feeForm.independent_booking_fee_pct),
@@ -415,11 +471,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       });
       notify('Updated AfyaConnect Marketplace Booking Fee policy.');
       await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleDownloadCsvReport = () => {
@@ -1217,7 +1269,9 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
       {activeTab === 'marketplace_fees' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <form
+            ref={feeEditForm.formRef}
             onSubmit={handleSaveMarketplaceFees}
+            noValidate
             className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs self-start"
           >
             <div>
@@ -1226,19 +1280,29 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                 Configure commission on AfyaConnect marketplace consultation bookings (3%–5% recommended) versus 0% independent bookings.
               </p>
             </div>
+            <FormBannerError message={feeEditForm.fieldErrors.form} />
             <div>
               <label className="block font-semibold text-slate-800 mb-1">
                 AfyaConnect Marketplace Booking Fee (%)
               </label>
               <input
                 type="number"
+                name="platform_sourced_fee_pct"
                 step="0.1"
                 min="0"
                 max="25"
                 value={feeForm.platform_sourced_fee_pct}
-                onChange={(e) => setFeeForm({ ...feeForm, platform_sourced_fee_pct: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                onChange={(e) => {
+                  setFeeForm({ ...feeForm, platform_sourced_fee_pct: e.target.value });
+                  feeEditForm.clearFieldError('platform_sourced_fee_pct');
+                }}
+                className={getInputErrorClass(
+                  feeEditForm.fieldErrors.platform_sourced_fee_pct,
+                  'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               />
+              <FormFieldError message={feeEditForm.fieldErrors.platform_sourced_fee_pct} />
             </div>
             <div>
               <label className="block font-semibold text-slate-800 mb-1">
@@ -1246,13 +1310,22 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               </label>
               <input
                 type="number"
+                name="independent_booking_fee_pct"
                 step="0.1"
                 min="0"
                 max="25"
                 value={feeForm.independent_booking_fee_pct}
-                onChange={(e) => setFeeForm({ ...feeForm, independent_booking_fee_pct: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                onChange={(e) => {
+                  setFeeForm({ ...feeForm, independent_booking_fee_pct: e.target.value });
+                  feeEditForm.clearFieldError('independent_booking_fee_pct');
+                }}
+                className={getInputErrorClass(
+                  feeEditForm.fieldErrors.independent_booking_fee_pct,
+                  'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               />
+              <FormFieldError message={feeEditForm.fieldErrors.independent_booking_fee_pct} />
             </div>
             <div>
               <label className="block font-semibold text-slate-800 mb-1">Gateway Processing Note</label>
@@ -1271,13 +1344,15 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               />
               <span>Fee is VAT-inclusive</span>
             </label>
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer"
-            >
-              {saving ? 'Saving...' : 'Save Marketplace Fee Policy'}
-            </button>
+            <div className="w-full [&>div]:items-stretch">
+              <FormSubmitButton
+                isSubmitting={feeEditForm.isSubmitting}
+                isSlow={feeEditForm.isSlow}
+                label="Save Marketplace Fee Policy"
+                loadingLabel="Saving..."
+                className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+              />
+            </div>
             {feeConfig?.updated_at && (
               <p className="text-[11px] text-slate-400">
                 Last updated {feeConfig.updated_at.slice(0, 16).replace('T', ' ')} by {feeConfig.updated_by_name || 'SuperAdmin'}
@@ -1347,6 +1422,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <button
                 type="button"
                 onClick={() => {
+                  planForm.resetFormState();
                   setCreatingPlan(false);
                   setEditingPlan(null);
                 }}
@@ -1355,27 +1431,40 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                 Close
               </button>
             </div>
-            <form onSubmit={handleSavePlan} className="space-y-4">
+            <form ref={planForm.formRef} onSubmit={handleSavePlan} noValidate className="space-y-4">
+              <FormBannerError message={planForm.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Package Code *</label>
                   <input
-                    required
+                    name="code"
                     disabled={!creatingPlan}
                     value={planDraft.code || ''}
-                    onChange={(e) => setPlanDraft({ ...planDraft, code: e.target.value })}
+                    onChange={(e) => {
+                      setPlanDraft({ ...planDraft, code: e.target.value });
+                      planForm.clearFieldError('code');
+                    }}
                     placeholder="e.g. wellness_enterprise"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono disabled:bg-slate-100"
+                    className={getInputErrorClass(
+                      planForm.fieldErrors.code,
+                      'w-full px-3 py-2 border rounded-lg font-mono disabled:bg-slate-100 focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   />
+                  <FormFieldError message={planForm.fieldErrors.code} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Package Name *</label>
                   <input
-                    required
+                    name="name"
                     value={planDraft.name || ''}
-                    onChange={(e) => setPlanDraft({ ...planDraft, name: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setPlanDraft({ ...planDraft, name: e.target.value });
+                      planForm.clearFieldError('name');
+                    }}
+                    className={getInputErrorClass(planForm.fieldErrors.name)}
                   />
+                  <FormFieldError message={planForm.fieldErrors.name} />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold mb-1">Tagline</label>
@@ -1570,6 +1659,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                 <button
                   type="button"
                   onClick={() => {
+                    planForm.resetFormState();
                     setCreatingPlan(false);
                     setEditingPlan(null);
                   }}
@@ -1577,13 +1667,13 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  {saving ? 'Saving...' : creatingPlan ? 'Create Package' : 'Save Changes'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={planForm.isSubmitting}
+                  isSlow={planForm.isSlow}
+                  label={creatingPlan ? 'Create Package' : 'Save Changes'}
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1596,28 +1686,50 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Edit Add-On · {editingAddon.name}</h3>
-              <button type="button" onClick={() => setEditingAddon(null)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  addonForm.resetFormState();
+                  setEditingAddon(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
-            <form onSubmit={handleSaveAddon} className="space-y-3">
+            <form ref={addonForm.formRef} onSubmit={handleSaveAddon} noValidate className="space-y-3">
+              <FormBannerError message={addonForm.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Unit Price (KES)</label>
                 <input
                   type="number"
+                  name="unit_price_kes"
                   min="0"
                   value={addonDraft.unit_price_kes}
-                  onChange={(e) => setAddonDraft({ ...addonDraft, unit_price_kes: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                  onChange={(e) => {
+                    setAddonDraft({ ...addonDraft, unit_price_kes: e.target.value });
+                    addonForm.clearFieldError('unit_price_kes');
+                  }}
+                  className={getInputErrorClass(
+                    addonForm.fieldErrors.unit_price_kes,
+                    'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={addonForm.fieldErrors.unit_price_kes} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Unit Label</label>
                 <input
+                  name="unit_label"
                   value={addonDraft.unit_label}
-                  onChange={(e) => setAddonDraft({ ...addonDraft, unit_label: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setAddonDraft({ ...addonDraft, unit_label: e.target.value });
+                    addonForm.clearFieldError('unit_label');
+                  }}
+                  className={getInputErrorClass(addonForm.fieldErrors.unit_label)}
                 />
+                <FormFieldError message={addonForm.fieldErrors.unit_label} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Description</label>
@@ -1639,18 +1751,21 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setEditingAddon(null)}
+                  onClick={() => {
+                    addonForm.resetFormState();
+                    setEditingAddon(null);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Save Add-On
-                </button>
+                <FormSubmitButton
+                  isSubmitting={addonForm.isSubmitting}
+                  isSlow={addonForm.isSlow}
+                  label="Save Add-On"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1719,17 +1834,33 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-bold text-slate-900">Start Free Trial · {trialTarget.facility_name}</h3>
-              <button type="button" onClick={() => setTrialTarget(null)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  trialForm.resetFormState();
+                  setTrialTarget(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
-            <form onSubmit={handleGrantTrial} className="space-y-3">
+            <form ref={trialForm.formRef} onSubmit={handleGrantTrial} noValidate className="space-y-3">
+              <FormBannerError message={trialForm.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Trial Package</label>
                 <select
+                  name="plan_code"
                   value={trialDraft.plan_code}
-                  onChange={(e) => setTrialDraft({ ...trialDraft, plan_code: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setTrialDraft({ ...trialDraft, plan_code: e.target.value });
+                    trialForm.clearFieldError('plan_code');
+                  }}
+                  className={getInputErrorClass(
+                    trialForm.fieldErrors.plan_code,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   {plans
                     .filter((p) => p.code === 'individual_professional')
@@ -1739,6 +1870,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                       </option>
                     ))}
                 </select>
+                <FormFieldError message={trialForm.fieldErrors.plan_code} />
                 <p className="text-[10px] text-slate-500 mt-1">
                   Free trial applies exclusively to the Individual Professional plan.
                 </p>
@@ -1747,28 +1879,40 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                 <label className="block font-semibold mb-1">Trial Duration (Days)</label>
                 <input
                   type="number"
+                  name="trial_days"
                   min="1"
                   max="90"
                   value={trialDraft.trial_days}
-                  onChange={(e) => setTrialDraft({ ...trialDraft, trial_days: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                  onChange={(e) => {
+                    setTrialDraft({ ...trialDraft, trial_days: e.target.value });
+                    trialForm.clearFieldError('trial_days');
+                  }}
+                  className={getInputErrorClass(
+                    trialForm.fieldErrors.trial_days,
+                    'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={trialForm.fieldErrors.trial_days} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setTrialTarget(null)}
+                  onClick={() => {
+                    trialForm.resetFormState();
+                    setTrialTarget(null);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Activate Trial
-                </button>
+                <FormSubmitButton
+                  isSubmitting={trialForm.isSubmitting}
+                  isSlow={trialForm.isSlow}
+                  label="Activate Trial"
+                  loadingLabel="Activating..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1783,17 +1927,33 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <h3 className="text-base font-bold text-slate-900">
                 Configure Subscription · {migrateTarget.facility_name}
               </h3>
-              <button type="button" onClick={() => setMigrateTarget(null)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  migrateForm.resetFormState();
+                  setMigrateTarget(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
-            <form onSubmit={handleMigrateFacility} className="space-y-3">
+            <form ref={migrateForm.formRef} onSubmit={handleMigrateFacility} noValidate className="space-y-3">
+              <FormBannerError message={migrateForm.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Assigned Package</label>
                 <select
+                  name="plan_code"
                   value={migrateDraft.plan_code}
-                  onChange={(e) => setMigrateDraft({ ...migrateDraft, plan_code: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setMigrateDraft({ ...migrateDraft, plan_code: e.target.value });
+                    migrateForm.clearFieldError('plan_code');
+                  }}
+                  className={getInputErrorClass(
+                    migrateForm.fieldErrors.plan_code,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   {plans.map((p) => (
                     <option key={p.code} value={p.code}>
@@ -1801,6 +1961,7 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={migrateForm.fieldErrors.plan_code} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1832,11 +1993,20 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
                 <label className="block font-semibold mb-1">Grace Period (Days)</label>
                 <input
                   type="number"
+                  name="grace_period_days"
                   min="0"
                   value={migrateDraft.grace_period_days}
-                  onChange={(e) => setMigrateDraft({ ...migrateDraft, grace_period_days: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                  onChange={(e) => {
+                    setMigrateDraft({ ...migrateDraft, grace_period_days: e.target.value });
+                    migrateForm.clearFieldError('grace_period_days');
+                  }}
+                  className={getInputErrorClass(
+                    migrateForm.fieldErrors.grace_period_days,
+                    'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={migrateForm.fieldErrors.grace_period_days} />
               </div>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -1849,18 +2019,21 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setMigrateTarget(null)}
+                  onClick={() => {
+                    migrateForm.resetFormState();
+                    setMigrateTarget(null);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Save Configuration
-                </button>
+                <FormSubmitButton
+                  isSubmitting={migrateForm.isSubmitting}
+                  isSlow={migrateForm.isSlow}
+                  label="Save Configuration"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1875,11 +2048,19 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <h3 className="text-base font-bold text-slate-900">
                 Suspend Subscription · {suspendTarget.facility_name}
               </h3>
-              <button type="button" onClick={() => setSuspendTarget(null)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  suspendForm.resetFormState();
+                  setSuspendTarget(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
-            <form onSubmit={handleSuspendFacility} className="space-y-3">
+            <form ref={suspendForm.formRef} onSubmit={handleSuspendFacility} noValidate className="space-y-3">
+              <FormBannerError message={suspendForm.fieldErrors.form} />
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
@@ -1889,29 +2070,36 @@ export const NonPharmacySubscriptionManagement: React.FC<NonPharmacySubscription
               <div>
                 <label className="block font-semibold mb-1">Suspension Reason *</label>
                 <textarea
-                  required
+                  name="suspendReason"
                   rows={2}
                   value={suspendReason}
-                  onChange={(e) => setSuspendReason(e.target.value)}
+                  onChange={(e) => {
+                    setSuspendReason(e.target.value);
+                    suspendForm.clearFieldError('suspendReason');
+                  }}
                   placeholder="e.g. Overdue balance after grace window / regulatory review..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(suspendForm.fieldErrors.suspendReason)}
                 />
+                <FormFieldError message={suspendForm.fieldErrors.suspendReason} />
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setSuspendTarget(null)}
+                  onClick={() => {
+                    suspendForm.resetFormState();
+                    setSuspendTarget(null);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Confirm Suspension
-                </button>
+                <FormSubmitButton
+                  isSubmitting={suspendForm.isSubmitting}
+                  isSlow={suspendForm.isSlow}
+                  label="Confirm Suspension"
+                  loadingLabel="Suspending..."
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>

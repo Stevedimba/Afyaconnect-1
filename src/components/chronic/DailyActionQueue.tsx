@@ -13,6 +13,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 export interface DailyActionItem {
   id: string;
@@ -75,10 +76,13 @@ export const DailyActionQueue: React.FC<DailyActionQueueProps> = ({ onRefresh, o
   };
 
   const [filterPriority, setFilterPriority] = useState<string>('all');
+  const [executingId, setExecutingId] = useState<string | null>(null);
 
   const handleExecuteAction = async (item: DailyActionItem) => {
+    if (executingId) return;
     if (item.suggested_channel === 'call') {
       if (confirm(`Bridge clinical consultation call to ${item.patient_name} (${item.patient_phone}) via RP Digital Phone?`)) {
+        setExecutingId(item.id);
         try {
           await api.initiateClickToCall({
             patient_id: item.patient_id,
@@ -87,13 +91,16 @@ export const DailyActionQueue: React.FC<DailyActionQueueProps> = ({ onRefresh, o
           setActions((prev) =>
             prev.map((a) => (a.id === item.id ? { ...a, status: 'resolved' } : a))
           );
-          alert('Call bridged via RP Digital Phone! Recording reference logged.');
+          emitAppToast('Call bridged via RP Digital Phone. Recording reference logged.', 'success');
           onRefresh();
         } catch (e: any) {
-          alert(`Call error: ${e.message}`);
+          emitAppToast(sanitizeFriendlyErrorMessage(e?.message) || 'Could not bridge call. Please try again.', 'error');
+        } finally {
+          setExecutingId(null);
         }
       }
     } else if (item.suggested_channel === 'whatsapp' || item.suggested_channel === 'sms') {
+      setExecutingId(item.id);
       try {
         await api.sendPatientMessage({
           patient_id: item.patient_id,
@@ -103,10 +110,12 @@ export const DailyActionQueue: React.FC<DailyActionQueueProps> = ({ onRefresh, o
         setActions((prev) =>
           prev.map((a) => (a.id === item.id ? { ...a, status: 'resolved' } : a))
         );
-        alert(`Dispatched automated ${item.suggested_channel.toUpperCase()} message via RP Digital.`);
+        emitAppToast(`Dispatched automated ${item.suggested_channel.toUpperCase()} message via RP Digital.`, 'success');
         onRefresh();
       } catch (e: any) {
-        alert(`Failed to send message: ${e.message}`);
+        emitAppToast(sanitizeFriendlyErrorMessage(e?.message) || 'Could not send message. Please try again.', 'error');
+      } finally {
+        setExecutingId(null);
       }
     } else {
       // Clinical review / escalation: opens Patient 360
@@ -236,7 +245,8 @@ export const DailyActionQueue: React.FC<DailyActionQueueProps> = ({ onRefresh, o
                   ) : (
                     <button
                       onClick={() => handleExecuteAction(item)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors cursor-pointer shadow-xs inline-flex items-center gap-1.5 ${
+                      disabled={executingId === item.id}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-colors cursor-pointer shadow-xs inline-flex items-center gap-1.5 disabled:opacity-50 ${
                         item.suggested_channel === 'call'
                           ? 'bg-emerald-700 hover:bg-emerald-800'
                           : item.suggested_channel === 'whatsapp' || item.suggested_channel === 'sms'
@@ -248,7 +258,9 @@ export const DailyActionQueue: React.FC<DailyActionQueueProps> = ({ onRefresh, o
                       {item.suggested_channel === 'whatsapp' && <Send className="w-3 h-3" />}
                       {item.suggested_channel === 'clinical_review' && <ShieldAlert className="w-3 h-3" />}
                       <span>
-                        {item.suggested_channel === 'call'
+                        {executingId === item.id
+                          ? 'Working...'
+                          : item.suggested_channel === 'call'
                           ? 'Call Patient'
                           : item.suggested_channel === 'whatsapp'
                           ? 'Send WhatsApp'

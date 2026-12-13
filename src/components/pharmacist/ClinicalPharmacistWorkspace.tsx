@@ -59,6 +59,17 @@ import { RoleReportsView } from '../reports/RoleReportsView';
 import { PrescriptionTicketManagement } from '../prescriptions/PrescriptionTicketManagement';
 import { DeliveryReportView } from '../delivery/DeliveryReportView';
 import { PharmacyComplianceAndReturns } from '../pharmacy/PharmacyComplianceAndReturns';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface ClinicalPharmacistWorkspaceProps {
   patients: PatientRecord[];
@@ -176,8 +187,6 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [clinicalToast, setClinicalToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [taskOtpModalTask, setTaskOtpModalTask] = useState<DeliveryTask | null>(null);
   const [taskOtpInput, setTaskOtpInput] = useState('');
-  const [taskOtpError, setTaskOtpError] = useState<string | null>(null);
-  const [taskOtpLoading, setTaskOtpLoading] = useState(false);
 
   // OTC Order Dispatch & OTP controls
   const [orderCourierModalOrder, setOrderCourierModalOrder] = useState<any | null>(null);
@@ -187,10 +196,14 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const [orderOtpModalOrder, setOrderOtpModalOrder] = useState<any | null>(null);
   const [orderOtpInput, setOrderOtpInput] = useState('');
   const [orderIdDocInput, setOrderIdDocInput] = useState('');
-  const [orderOtpError, setOrderOtpError] = useState<string | null>(null);
-  const [orderOtpLoading, setOrderOtpLoading] = useState(false);
   const [orderFeedback, setOrderFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [verifyingOrderPaymentId, setVerifyingOrderPaymentId] = useState<string | null>(null);
+
+  const scheduleDeliveryForm = useCreateForm<
+    'patient_id' | 'medication_summary' | 'delivery_address' | 'contact_phone' | 'tamper_seal_number'
+  >();
+  const taskOtpForm = useCreateForm<'pickup_otp'>();
+  const orderOtpForm = useCreateForm<'order_otp'>();
 
   // New Delivery Schedule Form
   const [newDeliveryForm, setNewDeliveryForm] = useState({
@@ -296,7 +309,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       }
       setTimeout(() => setDeliveryFeedback(null), 3500);
     } catch (err: any) {
-      setDeliveryFeedback({ type: 'error', message: err.message || 'Failed to update delivery status' });
+      setDeliveryFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(err?.message) });
       setTimeout(() => setDeliveryFeedback(null), 3500);
     }
   };
@@ -308,7 +321,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setDeliveryFeedback({ type: 'success', message: res.message });
       setTimeout(() => setDeliveryFeedback(null), 5000);
     } catch (err: any) {
-      setDeliveryFeedback({ type: 'error', message: err.message || 'Failed to generate Rider Handover OTP.' });
+      setDeliveryFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(err?.message) });
       setTimeout(() => setDeliveryFeedback(null), 4000);
     }
   };
@@ -316,20 +329,26 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const handleValidateDeliveryPickupOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskOtpModalTask) return;
-    setTaskOtpLoading(true);
-    setTaskOtpError(null);
-    try {
+    const isValid = taskOtpForm.validateFields([
+      {
+        field: 'pickup_otp',
+        value: taskOtpInput,
+        required: true,
+        custom: (v) => (String(v || '').trim().length < 4 ? 'Enter a valid Rider OTP' : null),
+      },
+    ]);
+    if (!isValid) return;
+
+    await taskOtpForm.runSubmit(async () => {
       const res = await api.validateDeliveryPickupOtp(taskOtpModalTask.id, taskOtpInput.trim());
       setDeliveryTasks((prev) => prev.map((t) => (t.id === taskOtpModalTask.id ? res.task : t)));
       setTaskOtpModalTask(null);
       setTaskOtpInput('');
+      taskOtpForm.resetFormState();
+      emitAppToast(res.message || 'Rider handover verified successfully', 'success');
       setDeliveryFeedback({ type: 'success', message: res.message });
       setTimeout(() => setDeliveryFeedback(null), 5000);
-    } catch (err: any) {
-      setTaskOtpError(err.message || 'Invalid Rider Handover OTP.');
-    } finally {
-      setTaskOtpLoading(false);
-    }
+    });
   };
 
   const handleOpenOrderCourierModal = async (ord: any) => {
@@ -339,7 +358,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     try {
       const res = await api.getAvailableCouriers(ord.pharmacy_id || currentUser.pharmacy_id);
       if (res && res.success === false && res.error) {
-        setOrderFeedback({ type: 'error', message: res.error });
+        setOrderFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(res.error) });
         setTimeout(() => setOrderFeedback(null), 4500);
       }
       const list = res?.couriers || [];
@@ -348,13 +367,13 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
     } catch (err: any) {
       setAvailableOrderCouriers([]);
       setSelectedOrderCourierId('');
-      setOrderFeedback({ type: 'error', message: err?.message || 'Unable to load available couriers.' });
+      setOrderFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(err?.message) });
       setTimeout(() => setOrderFeedback(null), 4500);
     }
   };
 
   const handleConfirmAttachOrderCourier = async () => {
-    if (!orderCourierModalOrder || !selectedOrderCourierId) return;
+    if (!orderCourierModalOrder || !selectedOrderCourierId || isAttachingOrderCourier) return;
     setIsAttachingOrderCourier(true);
     try {
       const matched = availableOrderCouriers.find((c) => c.id === selectedOrderCourierId);
@@ -371,10 +390,13 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
         setDeliveryTasks((prev) => [res.delivery_task, ...prev.filter((t) => t.id !== res.delivery_task.id)]);
       }
       setOrderCourierModalOrder(null);
+      emitAppToast(res.message || 'Courier assigned successfully', 'success');
       setOrderFeedback({ type: 'success', message: res.message });
       setTimeout(() => setOrderFeedback(null), 5000);
     } catch (err: any) {
-      setOrderFeedback({ type: 'error', message: err.message || 'Failed to attach courier.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      emitAppToast(msg, 'error');
+      setOrderFeedback({ type: 'error', message: msg });
       setTimeout(() => setOrderFeedback(null), 4500);
     } finally {
       setIsAttachingOrderCourier(false);
@@ -388,7 +410,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setOrderFeedback({ type: 'success', message: res.message });
       setTimeout(() => setOrderFeedback(null), 5000);
     } catch (err: any) {
-      setOrderFeedback({ type: 'error', message: err.message || 'Failed to generate OTP.' });
+      setOrderFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(err?.message) });
       setTimeout(() => setOrderFeedback(null), 4000);
     }
   };
@@ -405,7 +427,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setOrderFeedback({ type: 'success', message: res.message });
       setTimeout(() => setOrderFeedback(null), 5000);
     } catch (err: any) {
-      setOrderFeedback({ type: 'error', message: err.message || 'Failed to verify manual payment.' });
+      setOrderFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(err?.message) });
       setTimeout(() => setOrderFeedback(null), 5000);
     } finally {
       setVerifyingOrderPaymentId(null);
@@ -415,9 +437,17 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
   const handleValidateOrderOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderOtpModalOrder) return;
-    setOrderOtpLoading(true);
-    setOrderOtpError(null);
-    try {
+    const isValid = orderOtpForm.validateFields([
+      {
+        field: 'order_otp',
+        value: orderOtpInput,
+        required: true,
+        custom: (v) => (String(v || '').trim().length < 4 ? 'Enter a valid OTP code' : null),
+      },
+    ]);
+    if (!isValid) return;
+
+    await orderOtpForm.runSubmit(async () => {
       const res = await api.validateOrderPickupOtp(orderOtpModalOrder.id, {
         pickup_code: orderOtpInput.trim(),
         id_document_number: orderIdDocInput.trim() || undefined,
@@ -427,17 +457,24 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       setOrderOtpModalOrder(null);
       setOrderOtpInput('');
       setOrderIdDocInput('');
+      orderOtpForm.resetFormState();
+      emitAppToast(res.message || 'OTP validated successfully', 'success');
       setOrderFeedback({ type: 'success', message: res.message });
       setTimeout(() => setOrderFeedback(null), 5000);
-    } catch (err: any) {
-      setOrderOtpError(err.message || 'Invalid OTP code.');
-    } finally {
-      setOrderOtpLoading(false);
-    }
+    });
   };
 
   const handleScheduleDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
+    const isValid = scheduleDeliveryForm.validateFields([
+      { field: 'patient_id', value: newDeliveryForm.patient_id, required: true },
+      { field: 'medication_summary', value: newDeliveryForm.medication_summary, required: true },
+      { field: 'delivery_address', value: newDeliveryForm.delivery_address, required: true },
+      { field: 'contact_phone', value: newDeliveryForm.contact_phone, required: true, type: 'phone' },
+      { field: 'tamper_seal_number', value: newDeliveryForm.tamper_seal_number, required: true },
+    ]);
+    if (!isValid) return;
+
     const assignedCourier = couriers.find((c) => c.id === newDeliveryForm.courier_id);
     const selectedPatientRec = patients.find((p) => p.id === newDeliveryForm.patient_id);
 
@@ -465,40 +502,31 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
       status: 'pending',
     };
 
-    try {
+    await scheduleDeliveryForm.runSubmit(async () => {
       const res = await api.createDeliveryTask(payload);
-      if (res && res.success && res.task) {
-        setDeliveryTasks([res.task, ...deliveryTasks]);
-        setShowScheduleDeliveryModal(false);
-        setNewDeliveryForm({
-          patient_id: '',
-          medication_summary: '',
-          delivery_address: '',
-          delivery_window: 'Morning (08:00 AM - 11:00 AM)',
-          contact_phone: '',
-          courier_id: '',
-          delivery_fee_kes: 150,
-          cold_chain_required: false,
-          tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
-          notes: '',
-        });
-        setDeliveryFeedback({
-          type: 'success',
-          message: `Delivery scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'fleet courier'}.`,
-        });
-        setTimeout(() => setDeliveryFeedback(null), 4000);
-      } else {
-        setDeliveryFeedback({
-          type: 'error',
-          message: 'Unable to persist delivery task. Please try again.',
-        });
+      if (!res || !res.success || !res.task) {
+        throw new Error((res as any)?.message || 'Could not save delivery task.');
       }
-    } catch (err: any) {
-      setDeliveryFeedback({
-        type: 'error',
-        message: err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.',
+      setDeliveryTasks([res.task, ...deliveryTasks]);
+      setShowScheduleDeliveryModal(false);
+      scheduleDeliveryForm.resetFormState();
+      setNewDeliveryForm({
+        patient_id: '',
+        medication_summary: '',
+        delivery_address: '',
+        delivery_window: 'Morning (08:00 AM - 11:00 AM)',
+        contact_phone: '',
+        courier_id: '',
+        delivery_fee_kes: 150,
+        cold_chain_required: false,
+        tamper_seal_number: `SEAL-${Math.floor(100000 + Math.random() * 900000)}`,
+        notes: '',
       });
-    }
+      const successMsg = `Delivery scheduled and assigned to ${assignedCourier ? assignedCourier.name : 'fleet courier'}.`;
+      emitAppToast(successMsg, 'success');
+      setDeliveryFeedback({ type: 'success', message: successMsg });
+      setTimeout(() => setDeliveryFeedback(null), 4000);
+    });
   };
 
   useEffect(() => {
@@ -1376,10 +1404,10 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                               <button
                                 type="button"
                                 onClick={() => {
+                                  orderOtpForm.resetFormState();
                                   setOrderOtpModalOrder(ord);
                                   setOrderOtpInput('');
                                   setOrderIdDocInput('');
-                                  setOrderOtpError(null);
                                 }}
                                 className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg text-[11px] cursor-pointer flex items-center gap-1"
                               >
@@ -1440,7 +1468,10 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 <Clock className="w-4 h-4" />
               </button>
               <button
-                onClick={() => setShowScheduleDeliveryModal(true)}
+                onClick={() => {
+                  scheduleDeliveryForm.resetFormState();
+                  setShowScheduleDeliveryModal(true);
+                }}
                 className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
               >
                 <Plus className="w-4 h-4" />
@@ -1736,9 +1767,9 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    taskOtpForm.resetFormState();
                                     setTaskOtpModalTask(task);
                                     setTaskOtpInput('');
-                                    setTaskOtpError(null);
                                   }}
                                   className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer shadow-xs transition-colors"
                                 >
@@ -1884,7 +1915,10 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               currentUserId={currentUser.id}
               currentUserName={currentUser.name}
               pharmacyName={activePharmacy?.name}
-              onScheduleNew={() => setShowScheduleDeliveryModal(true)}
+              onScheduleNew={() => {
+                scheduleDeliveryForm.resetFormState();
+                setShowScheduleDeliveryModal(true);
+              }}
             />
           )}
         </div>
@@ -2412,11 +2446,13 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               </button>
             </div>
 
-            <form onSubmit={handleScheduleDelivery} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <form ref={scheduleDeliveryForm.formRef} noValidate onSubmit={handleScheduleDelivery} className="flex-1 flex flex-col min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <FormBannerError message={scheduleDeliveryForm.fieldErrors.form} />
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Target Patient</label>
                 <select
+                  name="patient_id"
                   value={newDeliveryForm.patient_id}
                   onChange={(e) => {
                     const sel = patients.find((p) => p.id === e.target.value);
@@ -2426,9 +2462,9 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                       delivery_address: sel?.address || newDeliveryForm.delivery_address,
                       contact_phone: sel?.phone || newDeliveryForm.contact_phone,
                     });
+                    scheduleDeliveryForm.clearFieldError('patient_id');
                   }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                  required
+                  className={getInputErrorClass(scheduleDeliveryForm.fieldErrors.patient_id, 'w-full px-3 py-2 border rounded-lg focus:outline-none', 'border-slate-300 bg-white')}
                 >
                   <option value="">Select a registered dispensary patient...</option>
                   {patients.map((p) => (
@@ -2437,6 +2473,7 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={scheduleDeliveryForm.fieldErrors.patient_id} />
               </div>
 
               <div>
@@ -2445,14 +2482,16 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 </label>
                 <input
                   type="text"
+                  name="medication_summary"
                   placeholder="e.g. Co-Diovan 160/12.5mg + Glucophage 500mg (30-day supply)"
                   value={newDeliveryForm.medication_summary}
-                  onChange={(e) =>
-                    setNewDeliveryForm({ ...newDeliveryForm, medication_summary: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  required
+                  onChange={(e) => {
+                    setNewDeliveryForm({ ...newDeliveryForm, medication_summary: e.target.value });
+                    scheduleDeliveryForm.clearFieldError('medication_summary');
+                  }}
+                  className={getInputErrorClass(scheduleDeliveryForm.fieldErrors.medication_summary, 'w-full px-3 py-2 border rounded-lg focus:outline-none', 'border-slate-300 bg-white')}
                 />
+                <FormFieldError message={scheduleDeliveryForm.fieldErrors.medication_summary} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2460,28 +2499,32 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                   <label className="block text-slate-700 font-semibold mb-1">Delivery Destination</label>
                   <input
                     type="text"
+                    name="delivery_address"
                     placeholder="House / Estate / Street"
                     value={newDeliveryForm.delivery_address}
-                    onChange={(e) =>
-                      setNewDeliveryForm({ ...newDeliveryForm, delivery_address: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                    required
+                    onChange={(e) => {
+                      setNewDeliveryForm({ ...newDeliveryForm, delivery_address: e.target.value });
+                      scheduleDeliveryForm.clearFieldError('delivery_address');
+                    }}
+                    className={getInputErrorClass(scheduleDeliveryForm.fieldErrors.delivery_address, 'w-full px-3 py-2 border rounded-lg focus:outline-none', 'border-slate-300 bg-white')}
                   />
+                  <FormFieldError message={scheduleDeliveryForm.fieldErrors.delivery_address} />
                 </div>
 
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Recipient Phone</label>
                   <input
                     type="text"
+                    name="contact_phone"
                     placeholder="+254 712 345 678"
                     value={newDeliveryForm.contact_phone}
-                    onChange={(e) =>
-                      setNewDeliveryForm({ ...newDeliveryForm, contact_phone: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                    required
+                    onChange={(e) => {
+                      setNewDeliveryForm({ ...newDeliveryForm, contact_phone: e.target.value });
+                      scheduleDeliveryForm.clearFieldError('contact_phone');
+                    }}
+                    className={getInputErrorClass(scheduleDeliveryForm.fieldErrors.contact_phone, 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none', 'border-slate-300 bg-white')}
                   />
+                  <FormFieldError message={scheduleDeliveryForm.fieldErrors.contact_phone} />
                 </div>
               </div>
 
@@ -2529,13 +2572,15 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                   <label className="block text-slate-700 font-semibold mb-1">Tamper-Evident Seal #</label>
                   <input
                     type="text"
+                    name="tamper_seal_number"
                     value={newDeliveryForm.tamper_seal_number}
-                    onChange={(e) =>
-                      setNewDeliveryForm({ ...newDeliveryForm, tamper_seal_number: e.target.value })
-                    }
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                    required
+                    onChange={(e) => {
+                      setNewDeliveryForm({ ...newDeliveryForm, tamper_seal_number: e.target.value });
+                      scheduleDeliveryForm.clearFieldError('tamper_seal_number');
+                    }}
+                    className={getInputErrorClass(scheduleDeliveryForm.fieldErrors.tamper_seal_number, 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none', 'border-slate-300 bg-white')}
                   />
+                  <FormFieldError message={scheduleDeliveryForm.fieldErrors.tamper_seal_number} />
                 </div>
 
                 <div>
@@ -2586,18 +2631,20 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               <div className="shrink-0 flex items-center justify-between px-5 py-3 border-t border-slate-200 bg-slate-50/95 backdrop-blur-xs">
                 <button
                   type="button"
+                  disabled={scheduleDeliveryForm.isSubmitting}
                   onClick={() => setShowScheduleDeliveryModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 transition-colors shadow-sm cursor-pointer flex items-center gap-2 text-xs"
-                >
-                  <Truck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Dispatch Delivery Task &rarr;</span>
-                </button>
+                <FormSubmitButton
+                  isSubmitting={scheduleDeliveryForm.isSubmitting}
+                  isSlow={scheduleDeliveryForm.isSlow}
+                  label="Dispatch Delivery Task →"
+                  loadingLabel="Scheduling..."
+                  icon={<Truck className="w-3.5 h-3.5 text-emerald-400" />}
+                  className="px-5 py-2 bg-slate-900 text-white font-bold rounded-lg hover:bg-slate-800 shadow-sm text-xs"
+                />
               </div>
             </form>
           </div>
@@ -2648,43 +2695,53 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 </span>
               </p>
             </div>
-            {taskOtpError && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
-                {taskOtpError}
+            <FormBannerError message={taskOtpForm.fieldErrors.form} />
+            <form ref={taskOtpForm.formRef} noValidate onSubmit={handleValidateDeliveryPickupOtp} className="space-y-3 text-xs">
+              <div>
+                <input
+                  type="text"
+                  name="pickup_otp"
+                  maxLength={6}
+                  value={taskOtpInput}
+                  onChange={(e) => {
+                    setTaskOtpInput(e.target.value.replace(/[^0-9]/g, ''));
+                    taskOtpForm.clearFieldError('pickup_otp');
+                  }}
+                  placeholder="Enter 4-digit Rider OTP"
+                  className={getInputErrorClass(
+                    taskOtpForm.fieldErrors.pickup_otp,
+                    'w-full p-3 border rounded-xl text-center font-mono text-lg tracking-widest text-slate-900 focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={taskOtpForm.fieldErrors.pickup_otp} />
               </div>
-            )}
-            <form onSubmit={handleValidateDeliveryPickupOtp} className="space-y-3 text-xs">
-              <input
-                type="text"
-                required
-                maxLength={6}
-                value={taskOtpInput}
-                onChange={(e) => setTaskOtpInput(e.target.value.replace(/[^0-9]/g, ''))}
-                placeholder="Enter 4-digit Rider OTP"
-                className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
-              />
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={taskOtpForm.isSubmitting}
                   onClick={() => handleGenerateDeliveryPickupOtp(taskOtpModalTask.id)}
-                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer"
+                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {taskOtpModalTask.pickup_code ? 'Regenerate' : 'Generate'}
                 </button>
                 <button
                   type="button"
+                  disabled={taskOtpForm.isSubmitting}
                   onClick={() => setTaskOtpModalTask(null)}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer"
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={taskOtpLoading}
-                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
-                >
-                  {taskOtpLoading ? 'Validating...' : 'Validate & Release'}
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={taskOtpForm.isSubmitting}
+                    isSlow={taskOtpForm.isSlow}
+                    label="Validate & Release"
+                    loadingLabel="Validating..."
+                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl"
+                  />
+                </div>
               </div>
             </form>
           </div>
@@ -2786,25 +2843,29 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
                 </span>
               </p>
             </div>
-            {orderOtpError && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
-                {orderOtpError}
-              </div>
-            )}
-            <form onSubmit={handleValidateOrderOtp} className="space-y-3 text-xs">
+            <FormBannerError message={orderOtpForm.fieldErrors.form} />
+            <form ref={orderOtpForm.formRef} noValidate onSubmit={handleValidateOrderOtp} className="space-y-3 text-xs">
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">
                   Enter {orderOtpModalOrder.delivery_type === 'delivery' ? '4-Digit Rider OTP' : '6-Digit Customer Pickup PIN'} *
                 </label>
                 <input
                   type="text"
-                  required
+                  name="order_otp"
                   maxLength={6}
                   value={orderOtpInput}
-                  onChange={(e) => setOrderOtpInput(e.target.value.replace(/[^0-9]/g, ''))}
+                  onChange={(e) => {
+                    setOrderOtpInput(e.target.value.replace(/[^0-9]/g, ''));
+                    orderOtpForm.clearFieldError('order_otp');
+                  }}
                   placeholder="Enter OTP code"
-                  className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
+                  className={getInputErrorClass(
+                    orderOtpForm.fieldErrors.order_otp,
+                    'w-full p-3 border rounded-xl text-center font-mono text-lg tracking-widest text-slate-900 focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={orderOtpForm.fieldErrors.order_otp} />
               </div>
               {orderOtpModalOrder.delivery_type !== 'delivery' && (
                 <div>
@@ -2823,25 +2884,29 @@ export const ClinicalPharmacistWorkspace: React.FC<ClinicalPharmacistWorkspacePr
               <div className="flex items-center gap-2 pt-1">
                 <button
                   type="button"
+                  disabled={orderOtpForm.isSubmitting}
                   onClick={() => handleGenerateOrderOtp(orderOtpModalOrder.id)}
-                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer"
+                  className="px-3 py-2 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Generate / Regen
                 </button>
                 <button
                   type="button"
+                  disabled={orderOtpForm.isSubmitting}
                   onClick={() => setOrderOtpModalOrder(null)}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer"
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={orderOtpLoading}
-                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
-                >
-                  {orderOtpLoading ? 'Validating...' : 'Confirm Validation'}
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={orderOtpForm.isSubmitting}
+                    isSlow={orderOtpForm.isSlow}
+                    label="Confirm Validation"
+                    loadingLabel="Validating..."
+                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl"
+                  />
+                </div>
               </div>
             </form>
           </div>

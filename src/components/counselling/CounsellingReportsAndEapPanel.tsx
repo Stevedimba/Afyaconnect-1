@@ -8,6 +8,17 @@ import {
 } from 'lucide-react';
 import { CorporateClient, CounsellingEapPackage } from '../../types';
 import { api } from '../../services/api';
+import {
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CounsellingReportsAndEapPanelProps {
   facilityId: string;
@@ -33,46 +44,70 @@ export const CounsellingReportsAndEapPanel: React.FC<CounsellingReportsAndEapPan
     unit_price_kes: '3500',
     billing_arrangement: 'Monthly corporate invoice',
   });
-  const [busy, setBusy] = useState(false);
+  const [usagePkgId, setUsagePkgId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  const pkgFormHook = useCreateForm<
+    'corporate_client_id' | 'package_name' | 'total_sessions_purchased' | 'unit_price_kes'
+  >();
+
   const handleCreatePackage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pkgForm.corporate_client_id) return;
-    setBusy(true);
     setErrorMsg(null);
-    try {
+    const valid = pkgFormHook.validateFields([
+      { field: 'corporate_client_id', value: pkgForm.corporate_client_id, required: true },
+      { field: 'package_name', value: pkgForm.package_name, required: true },
+      {
+        field: 'total_sessions_purchased',
+        value: pkgForm.total_sessions_purchased,
+        required: true,
+        custom: (v) => (Number(v) < 1 || Number.isNaN(Number(v)) ? 'Enter at least 1 session' : null),
+      },
+      {
+        field: 'unit_price_kes',
+        value: pkgForm.unit_price_kes,
+        required: true,
+        custom: (v) => (Number(v) < 0 || Number.isNaN(Number(v)) ? 'Enter a valid KES rate' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    await pkgFormHook.runSubmit(async () => {
       await api.createCounsellingEapPackage(facilityId, {
         corporate_client_id: pkgForm.corporate_client_id,
-        package_name: pkgForm.package_name || 'Corporate EAP Session Block',
+        package_name: pkgForm.package_name.trim(),
         total_sessions_purchased: Number(pkgForm.total_sessions_purchased),
         unit_price_kes: Number(pkgForm.unit_price_kes),
         billing_arrangement: pkgForm.billing_arrangement,
       });
-      setSuccessMsg('Corporate EAP session block package created.');
+      const msg = 'Corporate EAP session block package created.';
+      setSuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setSuccessMsg(null), 4000);
       setPkgForm((p) => ({ ...p, package_name: '' }));
+      pkgFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to create EAP package.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleRecordUsage = async (packageId: string) => {
-    setBusy(true);
+    if (usagePkgId) return;
+    setUsagePkgId(packageId);
     setErrorMsg(null);
     try {
       await api.recordCounsellingEapUsage(facilityId, packageId, { sessions_count: 1, service_category: 'individual' });
-      setSuccessMsg('Recorded 1 aggregate EAP session usage.');
+      const msg = 'Recorded 1 aggregate EAP session usage.';
+      setSuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setSuccessMsg(null), 3500);
       onRefresh();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to record session usage.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
-      setBusy(false);
+      setUsagePkgId(null);
     }
   };
 
@@ -80,7 +115,7 @@ export const CounsellingReportsAndEapPanel: React.FC<CounsellingReportsAndEapPan
 
   return (
     <div className="space-y-6 text-xs">
-      {errorMsg && <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800">{errorMsg}</div>}
+      <FormBannerError message={errorMsg} onDismiss={() => setErrorMsg(null)} />
       {successMsg && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2 font-medium">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -228,11 +263,11 @@ export const CounsellingReportsAndEapPanel: React.FC<CounsellingReportsAndEapPan
                   {canManageEap && pkg.sessions_remaining > 0 && (
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={usagePkgId === pkg.id}
                       onClick={() => handleRecordUsage(pkg.id)}
-                      className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                     >
-                      + Log Session Usage
+                      {usagePkgId === pkg.id ? 'Recording...' : '+ Log Session Usage'}
                     </button>
                   )}
                 </div>
@@ -242,18 +277,33 @@ export const CounsellingReportsAndEapPanel: React.FC<CounsellingReportsAndEapPan
         </div>
 
         {canManageEap && (
-          <form onSubmit={handleCreatePackage} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <form
+            ref={pkgFormHook.formRef}
+            noValidate
+            onSubmit={handleCreatePackage}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+          >
             <h4 className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
               <Plus className="w-4 h-4 text-emerald-600" />
               <span>Create Corporate EAP Block</span>
             </h4>
+            <FormBannerError
+              message={pkgFormHook.fieldErrors.form}
+              onDismiss={() => pkgFormHook.clearFieldError('form')}
+            />
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Corporate Client</label>
               <select
+                name="corporate_client_id"
                 value={pkgForm.corporate_client_id}
-                onChange={(e) => setPkgForm((p) => ({ ...p, corporate_client_id: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                required
+                onChange={(e) => {
+                  setPkgForm((p) => ({ ...p, corporate_client_id: e.target.value }));
+                  pkgFormHook.clearFieldError('corporate_client_id');
+                }}
+                className={getInputErrorClass(
+                  Boolean(pkgFormHook.fieldErrors.corporate_client_id),
+                  'w-full px-3 py-2 border rounded-lg bg-white'
+                )}
               >
                 <option value="">Select corporate client...</option>
                 {corporateClients.map((c) => (
@@ -262,45 +312,73 @@ export const CounsellingReportsAndEapPanel: React.FC<CounsellingReportsAndEapPan
                   </option>
                 ))}
               </select>
+              <FormFieldError message={pkgFormHook.fieldErrors.corporate_client_id} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Package Title</label>
               <input
                 type="text"
+                name="package_name"
                 value={pkgForm.package_name}
-                onChange={(e) => setPkgForm((p) => ({ ...p, package_name: e.target.value }))}
+                onChange={(e) => {
+                  setPkgForm((p) => ({ ...p, package_name: e.target.value }));
+                  pkgFormHook.clearFieldError('package_name');
+                }}
                 placeholder="e.g. Q4 Employee Wellness 50-Session Block"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
+                className={getInputErrorClass(
+                  Boolean(pkgFormHook.fieldErrors.package_name),
+                  'w-full px-3 py-2 border rounded-lg'
+                )}
               />
+              <FormFieldError message={pkgFormHook.fieldErrors.package_name} />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Total Sessions</label>
                 <input
                   type="number"
+                  name="total_sessions_purchased"
                   min={1}
                   value={pkgForm.total_sessions_purchased}
-                  onChange={(e) => setPkgForm((p) => ({ ...p, total_sessions_purchased: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  required
+                  onChange={(e) => {
+                    setPkgForm((p) => ({ ...p, total_sessions_purchased: e.target.value }));
+                    pkgFormHook.clearFieldError('total_sessions_purchased');
+                  }}
+                  className={getInputErrorClass(
+                    Boolean(pkgFormHook.fieldErrors.total_sessions_purchased),
+                    'w-full px-3 py-2 border rounded-lg font-mono'
+                  )}
                 />
+                <FormFieldError message={pkgFormHook.fieldErrors.total_sessions_purchased} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Rate / Session (KES)</label>
                 <input
                   type="number"
+                  name="unit_price_kes"
                   min={0}
                   value={pkgForm.unit_price_kes}
-                  onChange={(e) => setPkgForm((p) => ({ ...p, unit_price_kes: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  required
+                  onChange={(e) => {
+                    setPkgForm((p) => ({ ...p, unit_price_kes: e.target.value }));
+                    pkgFormHook.clearFieldError('unit_price_kes');
+                  }}
+                  className={getInputErrorClass(
+                    Boolean(pkgFormHook.fieldErrors.unit_price_kes),
+                    'w-full px-3 py-2 border rounded-lg font-mono'
+                  )}
                 />
+                <FormFieldError message={pkgFormHook.fieldErrors.unit_price_kes} />
               </div>
             </div>
-            <button type="submit" disabled={busy} className="w-full py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-              Create EAP Block Package
-            </button>
+            <div className="w-full [&>div]:items-stretch">
+              <FormSubmitButton
+                isSubmitting={pkgFormHook.isSubmitting}
+                isSlow={pkgFormHook.isSlow}
+                label="Create EAP Block Package"
+                loadingLabel="Creating..."
+                className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center justify-center gap-2 disabled:opacity-60"
+              />
+            </div>
           </form>
         )}
       </div>

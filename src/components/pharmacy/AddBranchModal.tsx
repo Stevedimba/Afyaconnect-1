@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   X,
   Plus,
-  ShieldCheck,
   AlertTriangle,
   Lock,
   ArrowRight,
@@ -13,11 +12,21 @@ import {
   UserCheck,
   FileCheck,
   Zap,
-  CheckCircle2,
 } from 'lucide-react';
 import { PharmacyTenant, PharmacyBranch, PharmacyQuotaStatus, SubscriptionTier } from '../../types';
 import { api } from '../../services/api';
 import { KENYA_COUNTIES } from '../../data/kenyaLocations';
+import {
+  useCreateForm,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface AddBranchModalProps {
   isOpen: boolean;
@@ -27,6 +36,15 @@ interface AddBranchModalProps {
   quotaStatus?: PharmacyQuotaStatus | null;
   onOpenUpgradeModal?: () => void;
 }
+
+type BranchField =
+  | 'name'
+  | 'branch_code'
+  | 'premise_license_number'
+  | 'supervising_pharmacist_name'
+  | 'address'
+  | 'phone'
+  | 'email';
 
 export const AddBranchModal: React.FC<AddBranchModalProps> = ({
   isOpen,
@@ -52,62 +70,111 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
     branch_code: nextBranchCode,
     premise_license_number: '',
     supervising_pharmacist_name: '',
-    phone: pharmacy?.phone || '+254 ',
+    phone: pharmacy?.phone || '',
     email: '',
     address: '',
     county: pharmacy?.county || 'Nairobi County',
   });
 
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const form = useCreateForm<BranchField>({
+    identifierLabel: 'Branch Code / Licence',
+  });
+
+  useEffect(() => {
+    if (isOpen && pharmacy) {
+      setFormData({
+        name: '',
+        branch_code: `BR-0${(pharmacy?.branches?.length || 1) + 1}`,
+        premise_license_number: '',
+        supervising_pharmacist_name: '',
+        phone: pharmacy.phone || '',
+        email: '',
+        address: '',
+        county: pharmacy.county || 'Nairobi County',
+      });
+      form.resetFormState();
+    }
+  }, [isOpen, pharmacy?.id, form.resetFormState]);
 
   if (!isOpen || !pharmacy) return null;
 
+  const handleClose = () => {
+    if (form.isSubmitting) return;
+    form.resetFormState();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.isSubmitting) return;
+
     if (!isPremium) {
-      setErrorMsg('AfyaCare Premium is required to establish multiple pharmacy branches.');
+      const msg = 'AfyaCare Premium is required to establish multiple pharmacy branches.';
+      form.setFieldError('form', msg);
+      emitAppToast(msg, 'error');
       return;
     }
 
     if (isCapReached) {
-      setErrorMsg(`Branch ceiling reached (${currentBranchesCount}/${maxBranchesLimit}). Please contact platform support.`);
+      const msg = `Branch ceiling reached (${currentBranchesCount}/${maxBranchesLimit}). Please contact platform support.`;
+      form.setFieldError('form', msg);
+      emitAppToast(msg, 'error');
       return;
     }
 
-    if (!formData.name.trim() || !formData.premise_license_number.trim() || !formData.supervising_pharmacist_name.trim()) {
-      setErrorMsg('Please complete all mandatory regulatory fields (Branch Name, PPB License, Supervising Pharmacist).');
+    const cleanName = formData.name.trim();
+    const cleanCode = formData.branch_code.trim();
+    const cleanLicense = formData.premise_license_number.trim();
+    const cleanPharmacist = formData.supervising_pharmacist_name.trim();
+    const cleanAddress = formData.address.trim();
+    const cleanPhone = formData.phone.trim();
+    const cleanEmail = formData.email.trim().toLowerCase();
+
+    const valid = form.validateFields([
+      { field: 'name', value: cleanName, required: true },
+      { field: 'premise_license_number', value: cleanLicense, required: true },
+      { field: 'supervising_pharmacist_name', value: cleanPharmacist, required: true },
+      { field: 'address', value: cleanAddress, required: true },
+      { field: 'phone', value: cleanPhone, required: true, type: 'phone' },
+      ...(cleanEmail ? [{ field: 'email' as const, value: cleanEmail, type: 'email' as const }] : []),
+    ]);
+    if (!valid) return;
+
+    // Local duplicate check against existing branches
+    const existingBranches = pharmacy.branches || [];
+    if (
+      cleanCode &&
+      existingBranches.some((b) => (b.branch_code || '').trim().toLowerCase() === cleanCode.toLowerCase())
+    ) {
+      form.failField('branch_code', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Branch Code'));
+      return;
+    }
+    if (
+      existingBranches.some(
+        (b) => (b.premise_license_number || '').trim().toLowerCase() === cleanLicense.toLowerCase()
+      )
+    ) {
+      form.failField('premise_license_number', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Licence Number'));
       return;
     }
 
-    try {
-      setSubmitting(true);
-      setErrorMsg(null);
-
+    await form.runSubmit(async () => {
       const res = await api.addPharmacyBranch(pharmacy.id, {
-        name: formData.name.trim(),
-        branch_code: formData.branch_code.trim() || nextBranchCode,
-        premise_license_number: formData.premise_license_number.trim(),
-        supervising_pharmacist_name: formData.supervising_pharmacist_name.trim(),
-        phone: formData.phone.trim(),
-        email: formData.email.trim() || pharmacy.email,
-        address: formData.address.trim() || pharmacy.address,
+        name: cleanName,
+        branch_code: cleanCode || nextBranchCode,
+        premise_license_number: cleanLicense,
+        supervising_pharmacist_name: cleanPharmacist,
+        phone: cleanPhone,
+        email: cleanEmail || pharmacy.email,
+        address: cleanAddress || pharmacy.address,
         county: formData.county,
       });
 
-      setSuccessMsg(`Branch "${res.branch.name}" successfully provisioned.`);
+      emitAppToast(`Branch ${res.branch.name} created successfully`, 'success');
       onBranchAdded(res.branch, res.branches);
-
-      setTimeout(() => {
-        setSuccessMsg(null);
-        onClose();
-      }, 1200);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to add branch. Please check inputs and cap limits.');
-    } finally {
-      setSubmitting(false);
-    }
+      form.resetFormState();
+      onClose();
+    });
   };
 
   return (
@@ -117,8 +184,10 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
         {/* Header */}
         <div className="bg-slate-900 text-white p-5 sm:p-6 relative">
           <button
-            onClick={onClose}
-            className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            type="button"
+            onClick={handleClose}
+            disabled={form.isSubmitting}
+            className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Close branch modal"
           >
             <X className="w-5 h-5" />
@@ -184,7 +253,7 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-amber-200">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-700 hover:bg-white cursor-pointer"
                 >
                   Cancel
@@ -193,7 +262,7 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      onClose();
+                      handleClose();
                       onOpenUpgradeModal();
                     }}
                     className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
@@ -225,7 +294,7 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
               <div className="flex justify-end pt-2 border-t border-rose-200">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
                 >
                   Close
@@ -234,20 +303,8 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
             </div>
           ) : (
             /* Active Form for Premium Admin */
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {errorMsg && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {successMsg && (
-                <div className="p-3 bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-xl text-xs flex items-center gap-2 font-bold">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{successMsg}</span>
-                </div>
-              )}
+            <form ref={form.formRef} onSubmit={handleSubmit} noValidate className="space-y-4">
+              <FormBannerError message={form.fieldErrors.form} />
 
               {/* Branch Name & Code */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -255,16 +312,21 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Branch Name <span className="text-rose-500">*</span>
                   </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. AfyaCare Chemist - Westlands Satellite"
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
-                    />
-                  </div>
+                  <input
+                    name="name"
+                    type="text"
+                    placeholder="e.g. AfyaCare Chemist - Westlands Satellite"
+                    value={formData.name}
+                    onChange={(e) => {
+                      setFormData({ ...formData, name: e.target.value });
+                      form.clearFieldError('name');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.name,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
+                  />
+                  <FormFieldError message={form.fieldErrors.name} />
                 </div>
 
                 <div>
@@ -272,12 +334,20 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                     Branch Code
                   </label>
                   <input
+                    name="branch_code"
                     type="text"
                     placeholder="e.g. BR-02"
                     value={formData.branch_code}
-                    onChange={(e) => setFormData({ ...formData, branch_code: e.target.value })}
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
+                    onChange={(e) => {
+                      setFormData({ ...formData, branch_code: e.target.value });
+                      form.clearFieldError('branch_code');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.branch_code,
+                      'w-full px-3 py-2 text-xs font-mono border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.branch_code} />
                 </div>
               </div>
 
@@ -289,13 +359,20 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                     <span>PPB Premise License # <span className="text-rose-500">*</span></span>
                   </label>
                   <input
+                    name="premise_license_number"
                     type="text"
-                    required
                     placeholder="PPB/PREM/2026/XXXX"
                     value={formData.premise_license_number}
-                    onChange={(e) => setFormData({ ...formData, premise_license_number: e.target.value })}
-                    className="w-full px-3 py-2 text-xs font-mono uppercase border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
+                    onChange={(e) => {
+                      setFormData({ ...formData, premise_license_number: e.target.value });
+                      form.clearFieldError('premise_license_number');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.premise_license_number,
+                      'w-full px-3 py-2 text-xs font-mono uppercase border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.premise_license_number} />
                 </div>
 
                 <div>
@@ -304,13 +381,20 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                     <span>Supervising Pharmacist <span className="text-rose-500">*</span></span>
                   </label>
                   <input
+                    name="supervising_pharmacist_name"
                     type="text"
-                    required
                     placeholder="Dr. / Pharm. Full Name"
                     value={formData.supervising_pharmacist_name}
-                    onChange={(e) => setFormData({ ...formData, supervising_pharmacist_name: e.target.value })}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
+                    onChange={(e) => {
+                      setFormData({ ...formData, supervising_pharmacist_name: e.target.value });
+                      form.clearFieldError('supervising_pharmacist_name');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.supervising_pharmacist_name,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.supervising_pharmacist_name} />
                 </div>
               </div>
 
@@ -336,16 +420,23 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Physical Address &amp; Street</span>
+                    <span>Physical Address &amp; Street <span className="text-rose-500">*</span></span>
                   </label>
                   <input
+                    name="address"
                     type="text"
-                    required
                     placeholder="Building, Street, Landmark"
                     value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
+                    onChange={(e) => {
+                      setFormData({ ...formData, address: e.target.value });
+                      form.clearFieldError('address');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.address,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.address} />
                 </div>
               </div>
 
@@ -354,16 +445,23 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Branch Phone</span>
+                    <span>Branch Phone <span className="text-rose-500">*</span></span>
                   </label>
                   <input
+                    name="phone"
                     type="tel"
-                    required
-                    placeholder="+254 700 000 000"
+                    placeholder="0712 345 678 or +254712345678"
                     value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
+                    onChange={(e) => {
+                      setFormData({ ...formData, phone: e.target.value });
+                      form.clearFieldError('phone');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.phone,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.phone} />
                 </div>
 
                 <div>
@@ -372,12 +470,20 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
                     <span>Branch Email</span>
                   </label>
                   <input
+                    name="email"
                     type="email"
                     placeholder="branch@pharmacy.co.ke"
                     value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 transition-colors"
+                    onChange={(e) => {
+                      setFormData({ ...formData, email: e.target.value });
+                      form.clearFieldError('email');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.email,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none transition-colors'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.email} />
                 </div>
               </div>
 
@@ -390,19 +496,21 @@ export const AddBranchModal: React.FC<AddBranchModalProps> = ({
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                  onClick={handleClose}
+                  disabled={form.isSubmitting}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting || isCapReached}
-                  className="px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{submitting ? 'Registering Branch...' : 'Provision Branch Facility'}</span>
-                </button>
+                <FormSubmitButton
+                  isSubmitting={form.isSubmitting}
+                  isSlow={form.isSlow}
+                  disabled={isCapReached}
+                  label="Provision Branch Facility"
+                  loadingLabel="Creating..."
+                  icon={<Plus className="w-4 h-4" />}
+                  className="px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs"
+                />
               </div>
             </form>
           )}

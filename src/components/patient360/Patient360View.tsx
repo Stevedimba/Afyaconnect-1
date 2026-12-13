@@ -43,6 +43,17 @@ import {
   PatientCommunicationPreferences,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  getInputErrorClass,
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+} from '../common/FormError';
 import { PatientCallManagerModal } from '../telephony/PatientCallManagerModal';
 import { UpgradePromptModal } from '../subscription/UpgradePromptModal';
 import { PatientFormModal } from '../patient/PatientFormModal';
@@ -100,7 +111,6 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
     share_with_care_team?: boolean;
     consultation_discipline?: 'medical' | 'counselling';
   } | null>(null);
-  const [isSubmittingNote, setIsSubmittingNote] = useState(false);
   const [showAddNoteModal, setShowAddNoteModal] = useState(false);
 
   // Follow-up scheduling
@@ -108,6 +118,17 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
   const [followUpDate, setFollowUpDate] = useState('2026-10-15');
   const [followUpTitle, setFollowUpTitle] = useState('Routine 30-Day Refill & BP Review');
   const [followUpReason, setFollowUpReason] = useState('Monitor antihypertensive compliance and fasting sugar trends');
+
+  // Rx verification / completion modal
+  const [rxActionModal, setRxActionModal] = useState<{ rx: Prescription; mode: 'verify' | 'complete' } | null>(null);
+  const [rxActionNote, setRxActionNote] = useState('');
+  const [busyRxId, setBusyRxId] = useState<string | null>(null);
+  const [busyRenewalId, setBusyRenewalId] = useState<string | null>(null);
+
+  const soapFormHook = useCreateForm<'subject' | 'content'>();
+  const followUpFormHook = useCreateForm<'followUpDate' | 'followUpTitle'>();
+  const rxActionFormHook = useCreateForm<'note'>();
+  const commPrefsFormHook = useCreateForm<never>();
 
   // Patient Communication Preferences State (Rule 20 & 24)
   const [commPrefs, setCommPrefs] = useState<PatientCommunicationPreferences>({
@@ -129,23 +150,22 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
     opt_out_status: false,
   });
   const [showPrefsEditor, setShowPrefsEditor] = useState(false);
-  const [savingPrefs, setSavingPrefs] = useState(false);
   const [showVoiceUpgradeModal, setShowVoiceUpgradeModal] = useState(false);
   const [showEditPatientModal, setShowEditPatientModal] = useState(false);
   const [showCareTeamAssignModal, setShowCareTeamAssignModal] = useState(false);
   const [showCallModal, setShowCallModal] = useState(false);
 
   const handleSaveCommPrefs = async (newPrefs: PatientCommunicationPreferences) => {
-    try {
-      setSavingPrefs(true);
-      await api.updatePatientCommunicationPreferences(patient.id, newPrefs);
-      setCommPrefs(newPrefs);
-      alert('Patient communication consent & channel preferences updated.');
-    } catch (e: any) {
-      alert(`Preferences update failed: ${e.message}`);
-    } finally {
-      setSavingPrefs(false);
-    }
+    await commPrefsFormHook.runSubmit(
+      async () => {
+        await api.updatePatientCommunicationPreferences(patient.id, newPrefs);
+        setCommPrefs(newPrefs);
+        emitAppToast('Patient communication consent & channel preferences updated.', 'success');
+      },
+      {
+        fallbackMessage: 'Could not update communication preferences. Please try again.',
+      }
+    );
   };
 
   // RP Digital Telephony Call Patient
@@ -153,44 +173,92 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
     setShowCallModal(true);
   };
 
-  const handleAddClinicalNote = async () => {
-    if (!newNoteSubject.trim() || !newNoteContent.trim()) return;
-    setIsSubmittingNote(true);
-    try {
-      await api.addClinicalNote(patient.id, {
-        subject: newNoteSubject,
-        content: newNoteContent,
-        plan: newNotePlan.trim() || undefined,
-        note_type: newNoteType,
-        ...(newNoteAudioMeta || {}),
-      });
-      setNewNoteSubject('');
-      setNewNoteContent('');
-      setNewNotePlan('');
-      setNewNoteAudioMeta(null);
-      setShowAddNoteModal(false);
-      onRefresh();
-      alert('Clinical consultation note saved to patient record and permanently audited.');
-    } catch (e: any) {
-      alert(`Error saving note: ${e.message}`);
-    } finally {
-      setIsSubmittingNote(false);
-    }
+  const handleAddClinicalNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !soapFormHook.validateFields([
+        { field: 'subject', value: newNoteSubject, required: true },
+        { field: 'content', value: newNoteContent, required: true },
+      ])
+    )
+      return;
+
+    await soapFormHook.runSubmit(
+      async () => {
+        await api.addClinicalNote(patient.id, {
+          subject: newNoteSubject.trim(),
+          content: newNoteContent.trim(),
+          plan: newNotePlan.trim() || undefined,
+          note_type: newNoteType,
+          ...(newNoteAudioMeta || {}),
+        });
+        setNewNoteSubject('');
+        setNewNoteContent('');
+        setNewNotePlan('');
+        setNewNoteAudioMeta(null);
+        setShowAddNoteModal(false);
+        soapFormHook.resetFormState();
+        onRefresh();
+        emitAppToast('Clinical consultation note saved to patient record.', 'success');
+      },
+      {
+        fallbackMessage: 'Could not save clinical note. Please try again.',
+      }
+    );
   };
 
-  const handleAddFollowUp = async () => {
-    try {
-      await api.addFollowUp(patient.id, {
-        scheduled_date: followUpDate,
-        title: followUpTitle,
-        reason: followUpReason,
-      });
-      setShowFollowUpModal(false);
-      onRefresh();
-      alert('Follow-up scheduled in chronic care queue!');
-    } catch (e: any) {
-      alert(`Error scheduling follow-up: ${e.message}`);
-    }
+  const handleAddFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      !followUpFormHook.validateFields([
+        { field: 'followUpDate', value: followUpDate, required: true },
+        { field: 'followUpTitle', value: followUpTitle, required: true },
+      ])
+    )
+      return;
+
+    await followUpFormHook.runSubmit(
+      async () => {
+        await api.addFollowUp(patient.id, {
+          scheduled_date: followUpDate,
+          title: followUpTitle.trim(),
+          reason: followUpReason.trim(),
+        });
+        setShowFollowUpModal(false);
+        followUpFormHook.resetFormState();
+        onRefresh();
+        emitAppToast('Follow-up scheduled in chronic care queue.', 'success');
+      },
+      {
+        fallbackMessage: 'Could not schedule follow-up. Please try again.',
+      }
+    );
+  };
+
+  const handleSubmitRxAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rxActionModal) return;
+
+    if (!rxActionFormHook.validateFields([{ field: 'note', value: rxActionNote, required: true }])) return;
+
+    await rxActionFormHook.runSubmit(
+      async () => {
+        if (rxActionModal.mode === 'verify') {
+          await api.verifyPrescription(rxActionModal.rx.id, rxActionNote.trim());
+          emitAppToast('Prescription verified clinically.', 'success');
+        } else {
+          await api.completePrescription(rxActionModal.rx.id, rxActionNote.trim());
+          emitAppToast('Prescription lifecycle completed and archived.', 'success');
+        }
+        setRxActionModal(null);
+        setRxActionNote('');
+        rxActionFormHook.resetFormState();
+        onRefresh();
+      },
+      {
+        fallbackMessage: 'Could not update prescription status. Please try again.',
+      }
+    );
   };
 
   const patientAuditEvents = auditLogs.filter(
@@ -956,30 +1024,35 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                   <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                     {rx.status === 'created' && (
                       <button
+                        disabled={busyRxId === rx.id}
                         onClick={async () => {
-                          await api.submitPrescriptionForVerification(rx.id);
-                          onRefresh();
-                          alert('Prescription submitted for Clinical Pharmacist verification.');
+                          if (busyRxId) return;
+                          setBusyRxId(rx.id);
+                          try {
+                            await api.submitPrescriptionForVerification(rx.id);
+                            onRefresh();
+                            emitAppToast('Prescription submitted for Clinical Pharmacist verification.', 'success');
+                          } catch (e: any) {
+                            emitAppToast(sanitizeFriendlyErrorMessage(e?.message) || 'Could not submit prescription for verification.', 'error');
+                          } finally {
+                            setBusyRxId(null);
+                          }
                         }}
-                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg cursor-pointer"
+                        className="px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg cursor-pointer disabled:opacity-50"
                       >
-                        Submit for Clinical Verification
+                        {busyRxId === rx.id ? 'Submitting...' : 'Submit for Clinical Verification'}
                       </button>
                     )}
                     {rx.status === 'pending_verification' && (
                       <button
                         onClick={() => {
                           if (currentUser.role === 'assistant') {
-                            alert('Regulatory restriction: Assistants cannot clinically verify prescriptions.');
+                            emitAppToast('Regulatory restriction: Assistants cannot clinically verify prescriptions.', 'error');
                             return;
                           }
-                          const note = prompt('Enter Pharmacist Clinical Verification note:', 'Dosage safety, organ function and interaction profile evaluated and approved.');
-                          if (note) {
-                            api.verifyPrescription(rx.id, note).then(() => {
-                              onRefresh();
-                              alert('Prescription verified clinically!');
-                            });
-                          }
+                          rxActionFormHook.resetFormState();
+                          setRxActionNote('Dosage safety, organ function and interaction profile evaluated and approved.');
+                          setRxActionModal({ rx, mode: 'verify' });
                         }}
                         className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
                       >
@@ -996,13 +1069,10 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                     )}
                     {rx.status === 'dispensed' && (
                       <button
-                        onClick={async () => {
-                          const note = prompt('Enter completion / patient counseling note:', 'Medication dispensed and patient counselled on daily morning administration.');
-                          if (note) {
-                            await api.completePrescription(rx.id, note);
-                            onRefresh();
-                            alert('Prescription lifecycle completed and archived.');
-                          }
+                        onClick={() => {
+                          rxActionFormHook.resetFormState();
+                          setRxActionNote('Medication dispensed and patient counselled on daily morning administration.');
+                          setRxActionModal({ rx, mode: 'complete' });
                         }}
                         className="px-3.5 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer"
                       >
@@ -1109,24 +1179,42 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                     </div>
                     <div className="flex items-center gap-2">
                       <button
+                        disabled={busyRenewalId === `${rAlert.id}-sms`}
                         onClick={async () => {
-                          await api.triggerRenewalAlert(rAlert.id, 'sms');
-                          alert('Automated SMS dispatched via RP Digital');
-                          onRefresh();
+                          if (busyRenewalId) return;
+                          setBusyRenewalId(`${rAlert.id}-sms`);
+                          try {
+                            await api.triggerRenewalAlert(rAlert.id, 'sms');
+                            emitAppToast('Automated SMS dispatched via RP Digital.', 'success');
+                            onRefresh();
+                          } catch (e: any) {
+                            emitAppToast(sanitizeFriendlyErrorMessage(e?.message) || 'Could not dispatch SMS alert.', 'error');
+                          } finally {
+                            setBusyRenewalId(null);
+                          }
                         }}
-                        className="px-2.5 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer disabled:opacity-50"
                       >
-                        Send SMS Alert
+                        {busyRenewalId === `${rAlert.id}-sms` ? 'Sending...' : 'Send SMS Alert'}
                       </button>
                       <button
+                        disabled={busyRenewalId === `${rAlert.id}-whatsapp`}
                         onClick={async () => {
-                          await api.triggerRenewalAlert(rAlert.id, 'whatsapp');
-                          alert('Automated WhatsApp dispatched via RP Digital');
-                          onRefresh();
+                          if (busyRenewalId) return;
+                          setBusyRenewalId(`${rAlert.id}-whatsapp`);
+                          try {
+                            await api.triggerRenewalAlert(rAlert.id, 'whatsapp');
+                            emitAppToast('Automated WhatsApp dispatched via RP Digital.', 'success');
+                            onRefresh();
+                          } catch (e: any) {
+                            emitAppToast(sanitizeFriendlyErrorMessage(e?.message) || 'Could not dispatch WhatsApp alert.', 'error');
+                          } finally {
+                            setBusyRenewalId(null);
+                          }
                         }}
-                        className="px-2.5 py-1.5 text-xs text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md cursor-pointer font-medium"
+                        className="px-2.5 py-1.5 text-xs text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-md cursor-pointer font-medium disabled:opacity-50"
                       >
-                        Send WhatsApp
+                        {busyRenewalId === `${rAlert.id}-whatsapp` ? 'Sending...' : 'Send WhatsApp'}
                       </button>
                     </div>
                   </div>
@@ -1292,15 +1380,18 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                   </div>
                 </div>
 
+                <FormBannerError message={commPrefsFormHook.fieldErrors.form} />
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200 text-[11px] text-slate-500">
                   <span>Consent Source: <strong>{commPrefs.consent_source}</strong> · Timestamp: {new Date(commPrefs.consent_timestamp).toLocaleDateString()}</span>
-                  <button
+                  <FormSubmitButton
+                    type="button"
                     onClick={() => handleSaveCommPrefs(commPrefs)}
-                    disabled={savingPrefs}
+                    isSubmitting={commPrefsFormHook.isSubmitting}
+                    isSlow={commPrefsFormHook.isSlow}
+                    label="Save Patient Consent"
+                    loadingLabel="Saving..."
                     className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-50"
-                  >
-                    {savingPrefs ? 'Saving...' : 'Save Patient Consent'}
-                  </button>
+                  />
                 </div>
               </div>
             )}
@@ -1381,7 +1472,7 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Clinical Documents, Slips & Prescriptions</h3>
               <button
-                onClick={() => alert('Document upload simulated.')}
+                onClick={() => emitAppToast('Document upload started.', 'success')}
                 className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
               >
                 Upload Document
@@ -1473,7 +1564,12 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
       {/* Add SOAP Note Modal */}
       {showAddNoteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-2xl w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto">
+          <form
+            ref={soapFormHook.formRef}
+            noValidate
+            onSubmit={handleAddClinicalNote}
+            className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-2xl w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto"
+          >
             <h3 className="text-sm font-bold text-slate-900">Add Clinical Consultation Note (SOAP)</h3>
             <ConsultationAudioScribePanel
               consultationType={newNoteType === 'adherence_counseling' ? 'counselling' : 'medical'}
@@ -1487,6 +1583,8 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                 setNewNoteSubject(draft.subjectOrTheme || draft.chiefComplaint || 'Clinical Consultation');
                 setNewNoteContent(draft.summaryNotes);
                 setNewNotePlan(draft.treatmentOrActionPlan || '');
+                soapFormHook.clearFieldError('subject');
+                soapFormHook.clearFieldError('content');
                 setNewNoteAudioMeta({
                   audio_transcript: draft.transcript,
                   ai_generated_summary: draft.aiGeneratedSummary,
@@ -1504,9 +1602,11 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                 setNewNotePlan('');
                 setNewNoteAudioMeta(null);
                 setShowAddNoteModal(false);
+                soapFormHook.resetFormState();
                 onRefresh();
               }}
             />
+            <FormBannerError message={soapFormHook.fieldErrors.form} />
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-600 mb-1 font-medium">Consultation Type</label>
@@ -1523,24 +1623,46 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-600 mb-1 font-medium">Subject / Header</label>
+                <label className="block text-slate-600 mb-1 font-medium">
+                  Subject / Header <span className="text-rose-600">*</span>
+                </label>
                 <input
                   type="text"
+                  name="subject"
                   value={newNoteSubject}
-                  onChange={(e) => setNewNoteSubject(e.target.value)}
+                  onChange={(e) => {
+                    setNewNoteSubject(e.target.value);
+                    soapFormHook.clearFieldError('subject');
+                  }}
                   placeholder="e.g. 30-Day Hypertension & Glycemic Review"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg min-h-[42px]"
+                  className={getInputErrorClass(
+                    !!soapFormHook.fieldErrors.subject,
+                    'w-full px-3 py-2 border rounded-lg min-h-[42px] outline-none',
+                    'border-slate-300'
+                  )}
                 />
+                <FormFieldError message={soapFormHook.fieldErrors.subject} />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1 font-medium">Clinical Notes (Subjective, Objective, Assessment, Plan)</label>
+                <label className="block text-slate-600 mb-1 font-medium">
+                  Clinical Notes (Subjective, Objective, Assessment, Plan) <span className="text-rose-600">*</span>
+                </label>
                 <textarea
                   rows={4}
+                  name="content"
                   value={newNoteContent}
-                  onChange={(e) => setNewNoteContent(e.target.value)}
+                  onChange={(e) => {
+                    setNewNoteContent(e.target.value);
+                    soapFormHook.clearFieldError('content');
+                  }}
                   placeholder="Subjective: Patient reports good adherence... Objective: BP 130/82 mmHg..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs min-h-[80px]"
+                  className={getInputErrorClass(
+                    !!soapFormHook.fieldErrors.content,
+                    'w-full px-3 py-2 border rounded-lg text-xs min-h-[80px] outline-none',
+                    'border-slate-300'
+                  )}
                 />
+                <FormFieldError message={soapFormHook.fieldErrors.content} />
               </div>
               <div>
                 <label className="block text-slate-600 mb-1 font-medium">Clinical Plan / Follow-Up (Optional)</label>
@@ -1555,49 +1677,82 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
             </div>
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
+                type="button"
                 onClick={() => {
                   setShowAddNoteModal(false);
                   setNewNoteAudioMeta(null);
+                  soapFormHook.resetFormState();
                 }}
                 className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg min-h-[42px] sm:min-h-0 text-center cursor-pointer"
               >
                 Cancel
               </button>
-              <button
-                onClick={handleAddClinicalNote}
-                disabled={isSubmittingNote || !newNoteSubject.trim() || !newNoteContent.trim()}
-                className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-40 min-h-[44px] sm:min-h-0 text-center cursor-pointer shadow-xs"
-              >
-                Save SOAP Note
-              </button>
+              <div className="w-full sm:w-auto [&>div]:items-stretch sm:[&>div]:items-end">
+                <FormSubmitButton
+                  type="submit"
+                  isSubmitting={soapFormHook.isSubmitting}
+                  isSlow={soapFormHook.isSlow}
+                  label="Save SOAP Note"
+                  loadingLabel="Saving..."
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50 min-h-[44px] sm:min-h-0 text-center cursor-pointer shadow-xs"
+                />
+              </div>
             </div>
-          </div>
+          </form>
         </div>
       )}
 
       {/* Schedule Follow-up Modal */}
       {showFollowUpModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-md w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto">
+          <form
+            ref={followUpFormHook.formRef}
+            noValidate
+            onSubmit={handleAddFollowUp}
+            className="bg-white rounded-2xl shadow-2xl max-w-full sm:max-w-md w-full p-4 sm:p-5 space-y-4 border border-slate-200 max-h-[96vh] overflow-y-auto my-auto"
+          >
             <h3 className="text-sm font-bold text-slate-900">Schedule Chronic Follow-Up Date</h3>
+            <FormBannerError message={followUpFormHook.fieldErrors.form} />
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-600 mb-1 font-medium">Scheduled Date</label>
+                <label className="block text-slate-600 mb-1 font-medium">
+                  Scheduled Date <span className="text-rose-600">*</span>
+                </label>
                 <input
                   type="date"
+                  name="followUpDate"
                   value={followUpDate}
-                  onChange={(e) => setFollowUpDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono min-h-[42px] bg-white"
+                  onChange={(e) => {
+                    setFollowUpDate(e.target.value);
+                    followUpFormHook.clearFieldError('followUpDate');
+                  }}
+                  className={getInputErrorClass(
+                    !!followUpFormHook.fieldErrors.followUpDate,
+                    'w-full px-3 py-2 border rounded-lg font-mono min-h-[42px] bg-white outline-none',
+                    'border-slate-300'
+                  )}
                 />
+                <FormFieldError message={followUpFormHook.fieldErrors.followUpDate} />
               </div>
               <div>
-                <label className="block text-slate-600 mb-1 font-medium">Follow-up Title</label>
+                <label className="block text-slate-600 mb-1 font-medium">
+                  Follow-up Title <span className="text-rose-600">*</span>
+                </label>
                 <input
                   type="text"
+                  name="followUpTitle"
                   value={followUpTitle}
-                  onChange={(e) => setFollowUpTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg min-h-[42px]"
+                  onChange={(e) => {
+                    setFollowUpTitle(e.target.value);
+                    followUpFormHook.clearFieldError('followUpTitle');
+                  }}
+                  className={getInputErrorClass(
+                    !!followUpFormHook.fieldErrors.followUpTitle,
+                    'w-full px-3 py-2 border rounded-lg min-h-[42px] outline-none',
+                    'border-slate-300'
+                  )}
                 />
+                <FormFieldError message={followUpFormHook.fieldErrors.followUpTitle} />
               </div>
               <div>
                 <label className="block text-slate-600 mb-1 font-medium">Clinical Reason & Objectives</label>
@@ -1611,19 +1766,90 @@ export const Patient360View: React.FC<Patient360ViewProps> = ({
             </div>
             <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
-                onClick={() => setShowFollowUpModal(false)}
+                type="button"
+                onClick={() => {
+                  setShowFollowUpModal(false);
+                  followUpFormHook.resetFormState();
+                }}
                 className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg min-h-[42px] sm:min-h-0 text-center cursor-pointer"
               >
                 Cancel
               </button>
-              <button
-                onClick={handleAddFollowUp}
-                className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg min-h-[44px] sm:min-h-0 text-center cursor-pointer shadow-xs"
-              >
-                Schedule Follow-Up
-              </button>
+              <div className="w-full sm:w-auto [&>div]:items-stretch sm:[&>div]:items-end">
+                <FormSubmitButton
+                  type="submit"
+                  isSubmitting={followUpFormHook.isSubmitting}
+                  isSlow={followUpFormHook.isSlow}
+                  label="Schedule Follow-Up"
+                  loadingLabel="Scheduling..."
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg min-h-[44px] sm:min-h-0 text-center cursor-pointer shadow-xs"
+                />
+              </div>
             </div>
-          </div>
+          </form>
+        </div>
+      )}
+
+      {/* Prescription Verification / Completion Note Modal */}
+      {rxActionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3">
+          <form
+            ref={rxActionFormHook.formRef}
+            noValidate
+            onSubmit={handleSubmitRxAction}
+            className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-slate-200"
+          >
+            <h3 className="text-sm font-bold text-slate-900">
+              {rxActionModal.mode === 'verify'
+                ? 'Pharmacist Clinical Verification Note'
+                : 'Prescription Completion & Counselling Note'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Prescription <span className="font-mono font-semibold text-slate-800">{rxActionModal.rx.prescription_code}</span>
+            </p>
+            <FormBannerError message={rxActionFormHook.fieldErrors.form} />
+            <div className="text-xs">
+              <label className="block text-slate-600 mb-1 font-medium">
+                {rxActionModal.mode === 'verify' ? 'Clinical Verification Note' : 'Patient Counselling Note'}{' '}
+                <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                name="note"
+                value={rxActionNote}
+                onChange={(e) => {
+                  setRxActionNote(e.target.value);
+                  rxActionFormHook.clearFieldError('note');
+                }}
+                className={getInputErrorClass(
+                  !!rxActionFormHook.fieldErrors.note,
+                  'w-full px-3 py-2 border rounded-lg text-xs outline-none',
+                  'border-slate-300'
+                )}
+              />
+              <FormFieldError message={rxActionFormHook.fieldErrors.note} />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setRxActionModal(null);
+                  rxActionFormHook.resetFormState();
+                }}
+                className="px-4 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <FormSubmitButton
+                type="submit"
+                isSubmitting={rxActionFormHook.isSubmitting}
+                isSlow={rxActionFormHook.isSlow}
+                label={rxActionModal.mode === 'verify' ? 'Confirm Verification' : 'Complete Prescription'}
+                loadingLabel="Saving..."
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+              />
+            </div>
+          </form>
         </div>
       )}
 

@@ -31,6 +31,19 @@ import {
 import { api } from '../../services/api';
 import { ClientIntakeFormModal } from './ClientIntakeFormModal';
 import { ContextualPrivacyNoticeCard } from '../customer/ContextualPrivacyNoticeCard';
+import {
+  emitAppToast,
+  isValidEmail,
+  isValidKenyanPhone,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PublicFacilityOption {
   id: string;
@@ -125,8 +138,6 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
   const [safeguardingConcern, setSafeguardingConcern] = useState(false);
   const [safeguardingNote, setSafeguardingNote] = useState('');
 
-  const [submittingBooking, setSubmittingBooking] = useState(false);
-  const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
 
   // My Cases state
@@ -156,12 +167,34 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
   const [revokeReason, setRevokeReason] = useState('');
   const [intakeModalCase, setIntakeModalCase] = useState<CounsellingBookingCase | null>(null);
   const [caseFeedback, setCaseFeedback] = useState<string | null>(null);
+  const [caseError, setCaseError] = useState<string | null>(null);
   const [payModalCase, setPayModalCase] = useState<CounsellingBookingCase | null>(null);
   const [payModalChannel, setPayModalChannel] = useState<'mpesa_paybill' | 'bank_transfer'>('mpesa_paybill');
   const [payModalRef, setPayModalRef] = useState('');
   const [payModalPhone, setPayModalPhone] = useState(customer?.phone || currentUser.phone || '');
-  const [payModalBusy, setPayModalBusy] = useState(false);
-  const [payModalError, setPayModalError] = useState<string | null>(null);
+
+  const bookingFormHook = useCreateForm<
+    | 'client_name'
+    | 'client_dob'
+    | 'client_phone'
+    | 'client_email'
+    | 'relationship_to_client'
+    | 'guardian_name'
+    | 'guardian_phone'
+    | 'guardian_relationship'
+    | 'emergency_name'
+    | 'emergency_phone'
+    | 'therapy_signature'
+    | 'requested_date'
+    | 'requested_time'
+    | 'payment_phone'
+  >();
+  const consentFormHook = useCreateForm<
+    'roi_recipient_name' | 'roi_scope' | 'roi_purpose' | 'consent_signature'
+  >();
+  const payModalFormHook = useCreateForm<'payment_reference' | 'payment_phone'>();
+  const [verifyingAdult, setVerifyingAdult] = useState(false);
+  const [revokingConsent, setRevokingConsent] = useState(false);
 
   const copyText = (value: string, key: string) => {
     try {
@@ -243,12 +276,12 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
     setPaymentChannel('mpesa_paybill');
     setPaymentRef('');
     setPaymentPhone(customer?.phone || currentUser.phone || '');
-    setBookingError(null);
+    bookingFormHook.resetFormState();
   };
 
   const handleRecipientChange = (nextType: CounsellingRecipientType) => {
     setRecipientType(nextType);
-    setBookingError(null);
+    bookingFormHook.clearAllErrors();
     if (nextType === 'self') {
       setClientName(customer?.full_name || currentUser.name || '');
       setClientPhone(customer?.phone || currentUser.phone || '');
@@ -279,32 +312,83 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
   const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingService || !activeFacilityId) return;
-    setBookingError(null);
+
+    const rules: Parameters<typeof bookingFormHook.validateFields>[0] = [
+      { field: 'client_name', value: clientName, required: true },
+    ];
 
     if (recipientType === 'minor') {
-      if (!clientDob || minorComputedAge === undefined) {
-        setBookingError('Please enter the minor client date of birth.');
-        return;
-      }
-      if (minorComputedAge >= 18) {
-        setBookingError(
-          `Calculated age is ${minorComputedAge} years. Clients 18 years or older must book under "Myself" or "Another Adult".`
-        );
-        return;
-      }
-      if (!guardianName.trim() || !guardianPhone.trim() || !emergencyName.trim() || !emergencyPhone.trim()) {
-        setBookingError('Parent/Guardian details and emergency contact are required for minor bookings.');
-        return;
-      }
+      rules.push(
+        {
+          field: 'client_dob',
+          value: clientDob,
+          required: true,
+          custom: () => {
+            if (minorComputedAge === undefined) return 'Enter a valid date of birth';
+            if (minorComputedAge >= 18) {
+              return `Age is ${minorComputedAge}. Clients 18+ must book under "Myself" or "Another Adult".`;
+            }
+            return null;
+          },
+        },
+        { field: 'guardian_name', value: guardianName, required: true },
+        {
+          field: 'guardian_phone',
+          value: guardianPhone,
+          required: true,
+          custom: (v) => (!isValidKenyanPhone(v) ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678' : null),
+        },
+        { field: 'guardian_relationship', value: guardianRelationship, required: true },
+        { field: 'emergency_name', value: emergencyName, required: true },
+        {
+          field: 'emergency_phone',
+          value: emergencyPhone,
+          required: true,
+          custom: (v) => (!isValidKenyanPhone(v) ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678' : null),
+        }
+      );
+    } else {
+      rules.push(
+        {
+          field: 'client_phone',
+          value: clientPhone,
+          required: true,
+          custom: (v) => (!isValidKenyanPhone(v) ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678' : null),
+        },
+        {
+          field: 'client_email',
+          value: clientEmail,
+          custom: (v) => (v.trim() && !isValidEmail(v) ? 'Enter a valid email address' : null),
+        }
+      );
     }
 
-    if (recipientType === 'self' && therapyConsentAck && !therapySignature.trim()) {
-      setBookingError('Enter your digital signature to execute Therapy Consent v1.0.');
-      return;
+    if (recipientType === 'another_adult') {
+      rules.push({ field: 'relationship_to_client', value: relationshipToClient, required: true });
     }
 
-    setSubmittingBooking(true);
-    try {
+    if (recipientType === 'self' && therapyConsentAck) {
+      rules.push({
+        field: 'therapy_signature',
+        value: therapySignature,
+        required: true,
+        custom: (v) => (!v.trim() ? 'Enter your digital signature to execute Therapy Consent v1.0.' : null),
+      });
+    }
+
+    rules.push(
+      { field: 'requested_date', value: requestedDate, required: true },
+      { field: 'requested_time', value: requestedTime, required: true },
+      {
+        field: 'payment_phone',
+        value: paymentPhone,
+        custom: (v) => (v.trim() && !isValidKenyanPhone(v) ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678' : null),
+      }
+    );
+
+    if (!bookingFormHook.validateFields(rules)) return;
+
+    await bookingFormHook.runSubmit(async () => {
       const payload: any = {
         facility_id: activeFacilityId,
         rate_card_entry_id: bookingService.id,
@@ -356,38 +440,55 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
         res.client_profile?.adult_verification?.verification_token
           ? ` Adult Client Verification Code: ${res.client_profile.adult_verification.verification_token} (share directly with the adult client so they can verify & sign consent independently).`
           : '';
-      setBookingSuccess(
-        `Counselling Request ${res.booking.booking_reference} logged for ${res.booking.service_name} (Locked Total: KES ${res.booking.locked_total_kes.toLocaleString()}). Status: ${res.booking.workflow_status}.${adultTokenNote}`
-      );
+      const msg = `Counselling Request ${res.booking.booking_reference} logged for ${res.booking.service_name} (Locked Total: KES ${res.booking.locked_total_kes.toLocaleString()}). Status: ${res.booking.workflow_status}.${adultTokenNote}`;
+      setBookingSuccess(msg);
+      emitAppToast(`Counselling booking ${res.booking.booking_reference} created successfully`, 'success');
       setBookingService(null);
+      bookingFormHook.resetFormState();
       if (onBookingCreated) onBookingCreated();
-    } catch (err: any) {
-      setBookingError(err.message || 'Could not submit counselling booking.');
-    } finally {
-      setSubmittingBooking(false);
-    }
+    });
   };
 
   const handleVerifyAdult = async (bookingId: string) => {
+    if (verifyingAdult) return;
+    setVerifyingAdult(true);
+    setCaseError(null);
     try {
       await api.verifyAdultCounsellingClient(
         bookingId,
         { verification_token: verifyToken.trim() || undefined, confirm_participation: true },
         currentUser.id
       );
-      setCaseFeedback('Adult client verification completed. You may now review and sign your Therapy Consent.');
+      const msg = 'Adult client verification completed. You may now review and sign your Therapy Consent.';
+      setCaseFeedback(msg);
+      emitAppToast(msg, 'success');
       setVerifyTarget(null);
       setVerifyToken('');
       loadMyCases();
     } catch (err: any) {
-      setCaseFeedback(err.message || 'Verification failed.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setCaseError(friendly);
+      emitAppToast(friendly, 'error');
+    } finally {
+      setVerifyingAdult(false);
     }
   };
 
   const handleSignConsent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consentTarget || !consentSigInput.trim()) return;
-    try {
+    if (!consentTarget) return;
+    const rules: Parameters<typeof consentFormHook.validateFields>[0] =
+      consentTarget.type === 'release_of_information'
+        ? [
+            { field: 'roi_recipient_name', value: roiRecipientName, required: true },
+            { field: 'roi_scope', value: roiScope, required: true },
+            { field: 'roi_purpose', value: roiPurpose, required: true },
+            { field: 'consent_signature', value: consentSigInput, required: true },
+          ]
+        : [{ field: 'consent_signature', value: consentSigInput, required: true }];
+    if (!consentFormHook.validateFields(rules)) return;
+
+    await consentFormHook.runSubmit(async () => {
       await api.signCounsellingConsent(
         consentTarget.bookingId,
         {
@@ -409,25 +510,40 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
         },
         currentUser.id
       );
-      setCaseFeedback(`${consentTarget.label} signed and recorded.`);
+      const msg = `${consentTarget.label} signed and recorded.`;
+      setCaseFeedback(msg);
+      emitAppToast(msg, 'success');
       setConsentTarget(null);
       setConsentSigInput('');
+      consentFormHook.resetFormState();
       loadMyCases();
-    } catch (err: any) {
-      setCaseFeedback(err.message || 'Unable to sign consent.');
-    }
+    });
   };
 
   const handleRevokeConsent = async () => {
-    if (!revokeTarget || !revokeReason.trim()) return;
+    if (!revokeTarget || revokingConsent) return;
+    if (!revokeReason.trim()) {
+      const msg = 'Please enter a reason for withdrawing consent.';
+      setCaseError(msg);
+      emitAppToast(msg, 'error');
+      return;
+    }
+    setRevokingConsent(true);
+    setCaseError(null);
     try {
       await api.revokeCounsellingConsent(revokeTarget.id, revokeReason.trim(), currentUser.id);
-      setCaseFeedback('Consent withdrawn per Kenya Data Protection Act, 2019.');
+      const msg = 'Consent withdrawn per Kenya Data Protection Act, 2019.';
+      setCaseFeedback(msg);
+      emitAppToast(msg, 'success');
       setRevokeTarget(null);
       setRevokeReason('');
       loadMyCases();
     } catch (err: any) {
-      setCaseFeedback(err.message || 'Could not revoke consent.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setCaseError(friendly);
+      emitAppToast(friendly, 'error');
+    } finally {
+      setRevokingConsent(false);
     }
   };
 
@@ -581,7 +697,16 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                 </button>
               </div>
 
-              <form onSubmit={handleSubmitBooking} className="space-y-4 text-xs">
+              <form
+                ref={bookingFormHook.formRef}
+                noValidate
+                onSubmit={handleSubmitBooking}
+                className="space-y-4 text-xs"
+              >
+                <FormBannerError
+                  message={bookingFormHook.fieldErrors.form}
+                  onDismiss={() => bookingFormHook.clearFieldError('form')}
+                />
                 {/* MANDATORY 3-WAY CLASSIFICATION */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
                   <label className="block font-bold text-slate-900">
@@ -618,11 +743,18 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                     </label>
                     <input
                       type="text"
-                      required
+                      name="client_name"
                       value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setClientName(e.target.value);
+                        bookingFormHook.clearFieldError('client_name');
+                      }}
+                      className={getInputErrorClass(
+                        Boolean(bookingFormHook.fieldErrors.client_name),
+                        'w-full px-3 py-2 border rounded-lg'
+                      )}
                     />
+                    <FormFieldError message={bookingFormHook.fieldErrors.client_name} />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
@@ -630,11 +762,18 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                     </label>
                     <input
                       type="date"
-                      required={recipientType === 'minor'}
+                      name="client_dob"
                       value={clientDob}
-                      onChange={(e) => setClientDob(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setClientDob(e.target.value);
+                        bookingFormHook.clearFieldError('client_dob');
+                      }}
+                      className={getInputErrorClass(
+                        Boolean(bookingFormHook.fieldErrors.client_dob),
+                        'w-full px-3 py-2 border rounded-lg'
+                      )}
                     />
+                    <FormFieldError message={bookingFormHook.fieldErrors.client_dob} />
                     {recipientType === 'minor' && minorComputedAge !== undefined && (
                       <div
                         className={`text-[11px] mt-1 font-semibold ${
@@ -653,21 +792,36 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                         <label className="block font-semibold text-slate-700 mb-1">Client Phone *</label>
                         <input
                           type="text"
-                          required
+                          name="client_phone"
                           value={clientPhone}
-                          onChange={(e) => setClientPhone(e.target.value)}
-                          placeholder="+2547..."
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                          onChange={(e) => {
+                            setClientPhone(e.target.value);
+                            bookingFormHook.clearFieldError('client_phone');
+                          }}
+                          placeholder="0712 345 678 or +2547..."
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.client_phone),
+                            'w-full px-3 py-2 border rounded-lg'
+                          )}
                         />
+                        <FormFieldError message={bookingFormHook.fieldErrors.client_phone} />
                       </div>
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Client Email</label>
                         <input
                           type="email"
+                          name="client_email"
                           value={clientEmail}
-                          onChange={(e) => setClientEmail(e.target.value)}
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                          onChange={(e) => {
+                            setClientEmail(e.target.value);
+                            bookingFormHook.clearFieldError('client_email');
+                          }}
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.client_email),
+                            'w-full px-3 py-2 border rounded-lg'
+                          )}
                         />
+                        <FormFieldError message={bookingFormHook.fieldErrors.client_email} />
                       </div>
                     </>
                   )}
@@ -679,12 +833,19 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                       </label>
                       <input
                         type="text"
-                        required
+                        name="relationship_to_client"
                         value={relationshipToClient}
-                        onChange={(e) => setRelationshipToClient(e.target.value)}
+                        onChange={(e) => {
+                          setRelationshipToClient(e.target.value);
+                          bookingFormHook.clearFieldError('relationship_to_client');
+                        }}
                         placeholder="e.g. Spouse, Sibling, HR Sponsor, Friend"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                        className={getInputErrorClass(
+                          Boolean(bookingFormHook.fieldErrors.relationship_to_client),
+                          'w-full px-3 py-2 border rounded-lg'
+                        )}
                       />
+                      <FormFieldError message={bookingFormHook.fieldErrors.relationship_to_client} />
                     </div>
                   )}
 
@@ -729,53 +890,98 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                     <div className="font-bold text-slate-900">Parent / Legal Guardian &amp; Emergency Contact</div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input
-                        type="text"
-                        required
-                        placeholder="Guardian Full Name *"
-                        value={guardianName}
-                        onChange={(e) => setGuardianName(e.target.value)}
-                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                      />
-                      <input
-                        type="text"
-                        required
-                        placeholder="Guardian Phone *"
-                        value={guardianPhone}
-                        onChange={(e) => setGuardianPhone(e.target.value)}
-                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                      />
-                      <input
-                        type="text"
-                        required
-                        placeholder="Relationship to Minor (e.g. Mother, Legal Guardian) *"
-                        value={guardianRelationship}
-                        onChange={(e) => setGuardianRelationship(e.target.value)}
-                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                      />
+                      <div>
+                        <input
+                          type="text"
+                          name="guardian_name"
+                          placeholder="Guardian Full Name *"
+                          value={guardianName}
+                          onChange={(e) => {
+                            setGuardianName(e.target.value);
+                            bookingFormHook.clearFieldError('guardian_name');
+                          }}
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.guardian_name),
+                            'w-full px-3 py-2 bg-white border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={bookingFormHook.fieldErrors.guardian_name} />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          name="guardian_phone"
+                          placeholder="Guardian Phone (07... or +254...) *"
+                          value={guardianPhone}
+                          onChange={(e) => {
+                            setGuardianPhone(e.target.value);
+                            bookingFormHook.clearFieldError('guardian_phone');
+                          }}
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.guardian_phone),
+                            'w-full px-3 py-2 bg-white border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={bookingFormHook.fieldErrors.guardian_phone} />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          name="guardian_relationship"
+                          placeholder="Relationship to Minor (e.g. Mother, Legal Guardian) *"
+                          value={guardianRelationship}
+                          onChange={(e) => {
+                            setGuardianRelationship(e.target.value);
+                            bookingFormHook.clearFieldError('guardian_relationship');
+                          }}
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.guardian_relationship),
+                            'w-full px-3 py-2 bg-white border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={bookingFormHook.fieldErrors.guardian_relationship} />
+                      </div>
                       <input
                         type="text"
                         placeholder="Minor School (if applicable)"
                         value={clientSchool}
                         onChange={(e) => setClientSchool(e.target.value)}
-                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg h-fit"
                       />
-                      <input
-                        type="text"
-                        required
-                        placeholder="Emergency Contact Name *"
-                        value={emergencyName}
-                        onChange={(e) => setEmergencyName(e.target.value)}
-                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                      />
-                      <input
-                        type="text"
-                        required
-                        placeholder="Emergency Contact Phone *"
-                        value={emergencyPhone}
-                        onChange={(e) => setEmergencyPhone(e.target.value)}
-                        className="px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                      />
+                      <div>
+                        <input
+                          type="text"
+                          name="emergency_name"
+                          placeholder="Emergency Contact Name *"
+                          value={emergencyName}
+                          onChange={(e) => {
+                            setEmergencyName(e.target.value);
+                            bookingFormHook.clearFieldError('emergency_name');
+                          }}
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.emergency_name),
+                            'w-full px-3 py-2 bg-white border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={bookingFormHook.fieldErrors.emergency_name} />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          name="emergency_phone"
+                          placeholder="Emergency Contact Phone *"
+                          value={emergencyPhone}
+                          onChange={(e) => {
+                            setEmergencyPhone(e.target.value);
+                            bookingFormHook.clearFieldError('emergency_phone');
+                          }}
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.emergency_phone),
+                            'w-full px-3 py-2 bg-white border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={bookingFormHook.fieldErrors.emergency_phone} />
+                      </div>
                     </div>
 
                     <div className="pt-2 border-t border-slate-200 space-y-2">
@@ -864,13 +1070,23 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                       <span>I have read and agree to all Therapy Consent v1.0 confidentiality, legal exceptions, and cancellation terms.</span>
                     </label>
                     {therapyConsentAck && (
-                      <input
-                        type="text"
-                        value={therapySignature}
-                        onChange={(e) => setTherapySignature(e.target.value)}
-                        placeholder="Type your full name as Digital Signature *"
-                        className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg"
-                      />
+                      <div>
+                        <input
+                          type="text"
+                          name="therapy_signature"
+                          value={therapySignature}
+                          onChange={(e) => {
+                            setTherapySignature(e.target.value);
+                            bookingFormHook.clearFieldError('therapy_signature');
+                          }}
+                          placeholder="Type your full name as Digital Signature *"
+                          className={getInputErrorClass(
+                            Boolean(bookingFormHook.fieldErrors.therapy_signature),
+                            'w-full px-3 py-2 bg-white border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={bookingFormHook.fieldErrors.therapy_signature} />
+                      </div>
                     )}
                   </div>
                 )}
@@ -894,22 +1110,36 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                     <label className="block font-semibold text-slate-700 mb-1">Preferred Date *</label>
                     <input
                       type="date"
-                      required
+                      name="requested_date"
                       min={new Date().toISOString().slice(0, 10)}
                       value={requestedDate}
-                      onChange={(e) => setRequestedDate(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setRequestedDate(e.target.value);
+                        bookingFormHook.clearFieldError('requested_date');
+                      }}
+                      className={getInputErrorClass(
+                        Boolean(bookingFormHook.fieldErrors.requested_date),
+                        'w-full px-3 py-2 border rounded-lg'
+                      )}
                     />
+                    <FormFieldError message={bookingFormHook.fieldErrors.requested_date} />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Preferred Time *</label>
                     <input
                       type="time"
-                      required
+                      name="requested_time"
                       value={requestedTime}
-                      onChange={(e) => setRequestedTime(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setRequestedTime(e.target.value);
+                        bookingFormHook.clearFieldError('requested_time');
+                      }}
+                      className={getInputErrorClass(
+                        Boolean(bookingFormHook.fieldErrors.requested_time),
+                        'w-full px-3 py-2 border rounded-lg'
+                      )}
                     />
+                    <FormFieldError message={bookingFormHook.fieldErrors.requested_time} />
                   </div>
                 </div>
 
@@ -1019,21 +1249,22 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                       </label>
                       <input
                         type="text"
+                        name="payment_phone"
                         value={paymentPhone}
-                        onChange={(e) => setPaymentPhone(e.target.value)}
-                        placeholder="+2547..."
-                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                        onChange={(e) => {
+                          setPaymentPhone(e.target.value);
+                          bookingFormHook.clearFieldError('payment_phone');
+                        }}
+                        placeholder="0712 345 678 or +2547..."
+                        className={getInputErrorClass(
+                          Boolean(bookingFormHook.fieldErrors.payment_phone),
+                          'w-full px-3 py-2 bg-white border rounded-lg'
+                        )}
                       />
+                      <FormFieldError message={bookingFormHook.fieldErrors.payment_phone} />
                     </div>
                   </div>
                 </div>
-
-                {bookingError && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>{bookingError}</span>
-                  </div>
-                )}
 
                 <div className="flex justify-end gap-2 pt-2">
                   <button
@@ -1043,13 +1274,13 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={submittingBooking}
-                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
-                  >
-                    {submittingBooking ? 'Submitting...' : 'Submit Counselling Booking'}
-                  </button>
+                  <FormSubmitButton
+                    isSubmitting={bookingFormHook.isSubmitting}
+                    isSlow={bookingFormHook.isSlow}
+                    label="Submit Counselling Booking"
+                    loadingLabel="Submitting..."
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2"
+                  />
                 </div>
               </form>
             </div>
@@ -1076,6 +1307,7 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
         </div>
       </div>
 
+      <FormBannerError message={caseError} onDismiss={() => setCaseError(null)} />
       {caseFeedback && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-950 flex items-center justify-between">
           <span>{caseFeedback}</span>
@@ -1164,7 +1396,7 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                           setPayModalChannel('mpesa_paybill');
                           setPayModalRef('');
                           setPayModalPhone(customer?.phone || currentUser.phone || '');
-                          setPayModalError(null);
+                          payModalFormHook.resetFormState();
                         }}
                         className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
@@ -1318,10 +1550,11 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
               </button>
               <button
                 type="button"
+                disabled={verifyingAdult}
                 onClick={() => handleVerifyAdult(verifyTarget)}
-                className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer"
+                className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
               >
-                Confirm Participation
+                {verifyingAdult ? 'Confirming...' : 'Confirm Participation'}
               </button>
             </div>
           </div>
@@ -1331,23 +1564,41 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
       {/* SIGN CONSENT / ROI MODAL */}
       {consentTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-          <form onSubmit={handleSignConsent} className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-3">
+          <form
+            ref={consentFormHook.formRef}
+            noValidate
+            onSubmit={handleSignConsent}
+            className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-3"
+          >
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-slate-900">{consentTarget.label}</h4>
               <button type="button" onClick={() => setConsentTarget(null)} className="text-slate-400 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <FormBannerError
+              message={consentFormHook.fieldErrors.form}
+              onDismiss={() => consentFormHook.clearFieldError('form')}
+            />
             {consentTarget.type === 'release_of_information' ? (
               <div className="space-y-2">
-                <input
-                  type="text"
-                  required
-                  value={roiRecipientName}
-                  onChange={(e) => setRoiRecipientName(e.target.value)}
-                  placeholder="Authorized Recipient Name *"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+                <div>
+                  <input
+                    type="text"
+                    name="roi_recipient_name"
+                    value={roiRecipientName}
+                    onChange={(e) => {
+                      setRoiRecipientName(e.target.value);
+                      consentFormHook.clearFieldError('roi_recipient_name');
+                    }}
+                    placeholder="Authorized Recipient Name *"
+                    className={getInputErrorClass(
+                      Boolean(consentFormHook.fieldErrors.roi_recipient_name),
+                      'w-full px-3 py-2 border rounded-lg'
+                    )}
+                  />
+                  <FormFieldError message={consentFormHook.fieldErrors.roi_recipient_name} />
+                </div>
                 <input
                   type="text"
                   value={roiRecipientOrg}
@@ -1355,22 +1606,40 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                   placeholder="Organization / Facility (optional)"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
-                <input
-                  type="text"
-                  required
-                  value={roiScope}
-                  onChange={(e) => setRoiScope(e.target.value)}
-                  placeholder="Information Scope *"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-                <input
-                  type="text"
-                  required
-                  value={roiPurpose}
-                  onChange={(e) => setRoiPurpose(e.target.value)}
-                  placeholder="Purpose of Release *"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+                <div>
+                  <input
+                    type="text"
+                    name="roi_scope"
+                    value={roiScope}
+                    onChange={(e) => {
+                      setRoiScope(e.target.value);
+                      consentFormHook.clearFieldError('roi_scope');
+                    }}
+                    placeholder="Information Scope *"
+                    className={getInputErrorClass(
+                      Boolean(consentFormHook.fieldErrors.roi_scope),
+                      'w-full px-3 py-2 border rounded-lg'
+                    )}
+                  />
+                  <FormFieldError message={consentFormHook.fieldErrors.roi_scope} />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    name="roi_purpose"
+                    value={roiPurpose}
+                    onChange={(e) => {
+                      setRoiPurpose(e.target.value);
+                      consentFormHook.clearFieldError('roi_purpose');
+                    }}
+                    placeholder="Purpose of Release *"
+                    className={getInputErrorClass(
+                      Boolean(consentFormHook.fieldErrors.roi_purpose),
+                      'w-full px-3 py-2 border rounded-lg'
+                    )}
+                  />
+                  <FormFieldError message={consentFormHook.fieldErrors.roi_purpose} />
+                </div>
               </div>
             ) : (
               <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
@@ -1379,21 +1648,34 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                 ))}
               </ul>
             )}
-            <input
-              type="text"
-              required
-              value={consentSigInput}
-              onChange={(e) => setConsentSigInput(e.target.value)}
-              placeholder="Digital Signature (Full Legal Name) *"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
+            <div>
+              <input
+                type="text"
+                name="consent_signature"
+                value={consentSigInput}
+                onChange={(e) => {
+                  setConsentSigInput(e.target.value);
+                  consentFormHook.clearFieldError('consent_signature');
+                }}
+                placeholder="Digital Signature (Full Legal Name) *"
+                className={getInputErrorClass(
+                  Boolean(consentFormHook.fieldErrors.consent_signature),
+                  'w-full px-3 py-2 border rounded-lg'
+                )}
+              />
+              <FormFieldError message={consentFormHook.fieldErrors.consent_signature} />
+            </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setConsentTarget(null)} className="px-3 py-1.5 border border-slate-300 rounded-lg">
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
-                Sign &amp; Record
-              </button>
+              <FormSubmitButton
+                isSubmitting={consentFormHook.isSubmitting}
+                isSlow={consentFormHook.isSlow}
+                label="Sign & Record"
+                loadingLabel="Signing..."
+                className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           </form>
         </div>
@@ -1420,11 +1702,11 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
               </button>
               <button
                 type="button"
-                disabled={!revokeReason.trim()}
+                disabled={revokingConsent}
                 onClick={handleRevokeConsent}
                 className="px-4 py-1.5 bg-rose-600 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
               >
-                Confirm Revocation
+                {revokingConsent ? 'Revoking...' : 'Confirm Revocation'}
               </button>
             </div>
           </div>
@@ -1451,19 +1733,30 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
       {payModalCase && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
           <form
+            ref={payModalFormHook.formRef}
+            noValidate
             onSubmit={async (e) => {
               e.preventDefault();
-              setPayModalError(null);
-              if (!payModalRef.trim() || payModalRef.trim().length < 6) {
-                setPayModalError('Enter a valid transaction reference (min 6 characters).');
-                return;
-              }
-              if (payModalChannel === 'mpesa_paybill' && !payModalPhone.trim()) {
-                setPayModalError('Enter the M-Pesa phone number used for payment.');
-                return;
-              }
-              setPayModalBusy(true);
-              try {
+              const valid = payModalFormHook.validateFields([
+                {
+                  field: 'payment_reference',
+                  value: payModalRef,
+                  required: true,
+                  custom: (v) => (v.trim().length < 6 ? 'Enter a valid transaction reference (min 6 characters).' : null),
+                },
+                {
+                  field: 'payment_phone',
+                  value: payModalPhone,
+                  required: payModalChannel === 'mpesa_paybill',
+                  custom: (v) =>
+                    (v.trim() || payModalChannel === 'mpesa_paybill') && !isValidKenyanPhone(v)
+                      ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678'
+                      : null,
+                },
+              ]);
+              if (!valid) return;
+
+              await payModalFormHook.runSubmit(async () => {
                 const res = await api.submitCounsellingBookingPayment(
                   payModalCase.id,
                   {
@@ -1477,13 +1770,11 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                   currentUser.id
                 );
                 setCaseFeedback(res.message);
+                emitAppToast(res.message || 'Payment reference submitted.', 'success');
                 setPayModalCase(null);
+                payModalFormHook.resetFormState();
                 await loadMyCases();
-              } catch (err: any) {
-                setPayModalError(err.message || 'Failed to submit payment reference.');
-              } finally {
-                setPayModalBusy(false);
-              }
+              });
             }}
             className="bg-white rounded-xl border border-slate-200 max-w-md w-full p-5 space-y-3 text-xs"
           >
@@ -1495,6 +1786,10 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <FormBannerError
+              message={payModalFormHook.fieldErrors.form}
+              onDismiss={() => payModalFormHook.clearFieldError('form')}
+            />
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between font-bold text-slate-900">
               <span>Amount Due:</span>
@@ -1555,32 +1850,49 @@ export const CustomerCounsellingPortalPanel: React.FC<CustomerCounsellingPortalP
               <label className="block font-semibold text-slate-700 mb-1">Transaction Code *</label>
               <input
                 type="text"
-                required
+                name="payment_reference"
                 value={payModalRef}
-                onChange={(e) => setPayModalRef(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setPayModalRef(e.target.value.toUpperCase());
+                  payModalFormHook.clearFieldError('payment_reference');
+                }}
                 placeholder={payModalChannel === 'mpesa_paybill' ? 'e.g. UCD78KLM90' : 'e.g. DTB99281022'}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                className={getInputErrorClass(
+                  Boolean(payModalFormHook.fieldErrors.payment_reference),
+                  'w-full px-3 py-2 border rounded-lg font-mono'
+                )}
               />
+              <FormFieldError message={payModalFormHook.fieldErrors.payment_reference} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">M-Pesa / Contact Phone *</label>
               <input
                 type="text"
-                required={payModalChannel === 'mpesa_paybill'}
+                name="payment_phone"
                 value={payModalPhone}
-                onChange={(e) => setPayModalPhone(e.target.value)}
-                placeholder="+2547..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  setPayModalPhone(e.target.value);
+                  payModalFormHook.clearFieldError('payment_phone');
+                }}
+                placeholder="0712 345 678 or +2547..."
+                className={getInputErrorClass(
+                  Boolean(payModalFormHook.fieldErrors.payment_phone),
+                  'w-full px-3 py-2 border rounded-lg'
+                )}
               />
+              <FormFieldError message={payModalFormHook.fieldErrors.payment_phone} />
             </div>
-            {payModalError && <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{payModalError}</div>}
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setPayModalCase(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={payModalBusy} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer">
-                {payModalBusy ? 'Submitting...' : 'Submit Payment Reference'}
-              </button>
+              <FormSubmitButton
+                isSubmitting={payModalFormHook.isSubmitting}
+                isSlow={payModalFormHook.isSlow}
+                label="Submit Payment Reference"
+                loadingLabel="Submitting..."
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2"
+              />
             </div>
           </form>
         </div>

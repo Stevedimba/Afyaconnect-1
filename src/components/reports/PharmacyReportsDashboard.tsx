@@ -50,6 +50,17 @@ import {
   PosSale,
 } from '../../types';
 import { api, getSession } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PharmacyReportsDashboardProps {
   pharmacy?: PharmacyTenant | null;
@@ -98,7 +109,7 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
   const [newExpenseAmount, setNewExpenseAmount] = useState<string>('');
   const [newExpenseDate, setNewExpenseDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [newExpenseReceipt, setNewExpenseReceipt] = useState<string>('');
-  const [savingExpense, setSavingExpense] = useState<boolean>(false);
+  const expenseFormHook = useCreateForm<'description' | 'amount_kes' | 'date'>();
 
   // Scheduled Reports state
   const [scheduledList, setScheduledList] = useState<ScheduledReportConfig[]>([]);
@@ -138,7 +149,7 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
       setScheduledList(schedList);
     } catch (err: any) {
       console.error('Failed to load reports:', err);
-      setError(err.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -165,18 +176,23 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
   // Add Operating Expense
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amt = parseFloat(newExpenseAmount);
-    if (!amt || amt <= 0) {
-      setError('Please enter a valid positive expense amount.');
-      return;
-    }
-    if (!newExpenseDesc.trim()) {
-      setError('Please enter a clear expense description.');
-      return;
-    }
+    const ok = expenseFormHook.validateFields([
+      { field: 'description', value: newExpenseDesc, required: true },
+      {
+        field: 'amount_kes',
+        value: newExpenseAmount,
+        required: true,
+        custom: (v) => {
+          const parsed = parseFloat(String(v || ''));
+          return !parsed || parsed <= 0 ? 'Enter a valid positive expense amount.' : null;
+        },
+      },
+      { field: 'date', value: newExpenseDate, required: true },
+    ]);
+    if (!ok) return;
 
-    setSavingExpense(true);
-    try {
+    const amt = parseFloat(newExpenseAmount);
+    await expenseFormHook.runSubmit(async () => {
       await api.createOperatingExpense({
         category: newExpenseCategory,
         description: newExpenseDesc.trim(),
@@ -185,16 +201,14 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
         reference_receipt_no: newExpenseReceipt.trim() || undefined,
       });
       setIsExpenseModalOpen(false);
+      expenseFormHook.resetFormState();
       setNewExpenseDesc('');
       setNewExpenseAmount('');
       setNewExpenseReceipt('');
+      emitAppToast('Operating expense recorded successfully', 'success');
       loadReportsData();
       if (onRefresh) onRefresh();
-    } catch (err: any) {
-      setError(err.message || 'Failed to record expense.');
-    } finally {
-      setSavingExpense(false);
-    }
+    });
   };
 
   // Delete Operating Expense
@@ -202,9 +216,12 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
     if (!window.confirm('Are you sure you want to delete this recorded expense?')) return;
     try {
       await api.deleteOperatingExpense(id);
+      emitAppToast('Expense record deleted', 'success');
       loadReportsData();
     } catch (err: any) {
-      setError(err.message || 'Failed to remove expense record.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -215,7 +232,9 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
       const updated = await api.toggleScheduledReport(id);
       setScheduledList((prev) => prev.map((s) => (s.id === id ? updated : s)));
     } catch (err: any) {
-      setError(err.message || 'Failed to update schedule status.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setTogglingScheduleId(null);
     }
@@ -984,8 +1003,12 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
               </div>
 
               <button
-                onClick={() => setIsExpenseModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-800 text-white rounded-lg text-xs font-semibold hover:bg-emerald-900 shadow-sm"
+                type="button"
+                onClick={() => {
+                  expenseFormHook.resetFormState();
+                  setIsExpenseModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-800 text-white rounded-lg text-xs font-semibold hover:bg-emerald-900 shadow-sm cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Record Operating Expense
@@ -1456,7 +1479,8 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
               </button>
             </div>
 
-            <form onSubmit={handleAddExpense} className="space-y-4 text-xs">
+            <form ref={expenseFormHook.formRef} onSubmit={handleAddExpense} noValidate className="space-y-4 text-xs">
+              <FormBannerError message={expenseFormHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Expense Category *</label>
                 <select
@@ -1478,38 +1502,59 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Description *</label>
                 <input
+                  name="description"
                   type="text"
                   placeholder="e.g. Kenya Power monthly dispensary electricity bill"
                   value={newExpenseDesc}
-                  onChange={(e) => setNewExpenseDesc(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-700"
+                  onChange={(e) => {
+                    expenseFormHook.clearFieldError('description');
+                    setNewExpenseDesc(e.target.value);
+                  }}
+                  className={getInputErrorClass(
+                    expenseFormHook.fieldErrors.description,
+                    'w-full px-3 py-2 border rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-700'
+                  )}
                 />
+                <FormFieldError message={expenseFormHook.fieldErrors.description} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Amount (KES) *</label>
                   <input
+                    name="amount_kes"
                     type="number"
                     min="1"
                     step="0.01"
                     placeholder="e.g. 12500"
                     value={newExpenseAmount}
-                    onChange={(e) => setNewExpenseAmount(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 font-mono font-medium focus:outline-none focus:ring-1 focus:ring-emerald-700"
+                    onChange={(e) => {
+                      expenseFormHook.clearFieldError('amount_kes');
+                      setNewExpenseAmount(e.target.value);
+                    }}
+                    className={getInputErrorClass(
+                      expenseFormHook.fieldErrors.amount_kes,
+                      'w-full px-3 py-2 border rounded-lg text-xs text-slate-800 font-mono font-medium focus:outline-none focus:ring-1 focus:ring-emerald-700'
+                    )}
                   />
+                  <FormFieldError message={expenseFormHook.fieldErrors.amount_kes} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Expense Date *</label>
                   <input
+                    name="date"
                     type="date"
                     value={newExpenseDate}
-                    onChange={(e) => setNewExpenseDate(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-700"
+                    onChange={(e) => {
+                      expenseFormHook.clearFieldError('date');
+                      setNewExpenseDate(e.target.value);
+                    }}
+                    className={getInputErrorClass(
+                      expenseFormHook.fieldErrors.date,
+                      'w-full px-3 py-2 border rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-700'
+                    )}
                   />
+                  <FormFieldError message={expenseFormHook.fieldErrors.date} />
                 </div>
               </div>
 
@@ -1528,17 +1573,17 @@ export const PharmacyReportsDashboard: React.FC<PharmacyReportsDashboardProps> =
                 <button
                   type="button"
                   onClick={() => setIsExpenseModalOpen(false)}
-                  className="px-3 py-2 border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50"
+                  className="px-3 py-2 border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={savingExpense}
-                  className="px-4 py-2 bg-emerald-800 text-white rounded-lg font-semibold hover:bg-emerald-900 disabled:opacity-50"
-                >
-                  {savingExpense ? 'Saving...' : 'Record Expense'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={expenseFormHook.isSubmitting}
+                  isSlow={expenseFormHook.isSlow}
+                  label="Record Expense"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-emerald-800 text-white rounded-lg font-semibold hover:bg-emerald-900"
+                />
               </div>
             </form>
           </div>

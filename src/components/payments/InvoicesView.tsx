@@ -26,6 +26,13 @@ import {
 import { PharmacyInvoice, PharmacyTenant, UserSession, PatientRecord } from '../../types';
 import { api } from '../../services/api';
 import { SasaPayCheckoutModal } from './SasaPayCheckoutModal';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface InvoicesViewProps {
   currentUser: UserSession;
@@ -64,8 +71,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
   >([
     { description: 'Prescription Dispensing Consultation', quantity: 1, unit_price_kes: 1500 },
   ]);
-  const [isSubmittingInvoice, setIsSubmittingInvoice] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const form = useCreateForm<'customer_name' | 'customer_phone' | 'line_items'>();
 
   useEffect(() => {
     loadInvoices();
@@ -119,16 +125,19 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
 
   const handleAddLineItem = () => {
     setLineItems((prev) => [...prev, { description: '', quantity: 1, unit_price_kes: 500 }]);
+    form.clearFieldError('line_items');
   };
 
   const handleRemoveLineItem = (index: number) => {
     setLineItems((prev) => prev.filter((_, i) => i !== index));
+    form.clearFieldError('line_items');
   };
 
   const handleLineItemChange = (index: number, field: string, value: any) => {
     setLineItems((prev) =>
       prev.map((item, i) => (i === index ? { ...item, [field]: value } : item))
     );
+    form.clearFieldError('line_items');
   };
 
   // Quick select existing patient
@@ -138,41 +147,41 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
       setCustomerName(pt.name);
       setCustomerPhone(pt.phone);
       if (pt.email) setCustomerEmail(pt.email);
+      form.clearFieldError('customer_name');
+      form.clearFieldError('customer_phone');
     }
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreateError(null);
+    const valid = form.validateFields([
+      { field: 'customer_name', value: customerName, required: true },
+      { field: 'customer_phone', value: customerPhone, required: true, type: 'phone' },
+      {
+        field: 'line_items',
+        value: lineItems,
+        custom: () =>
+          lineItems.length === 0 || !lineItems.some((it) => it.description.trim())
+            ? 'Please enter at least one line item with description.'
+            : null,
+      },
+    ]);
+    if (!valid) return;
 
-    if (!customerName.trim()) {
-      setCreateError('Customer Name is required.');
-      return;
-    }
-    if (!customerPhone.trim() || customerPhone.length < 9) {
-      setCreateError('A valid customer phone number is required.');
-      return;
-    }
-    if (lineItems.length === 0 || !lineItems.some((it) => it.description.trim())) {
-      setCreateError('Please enter at least one line item with description.');
-      return;
-    }
-
-    setIsSubmittingInvoice(true);
-    try {
+    await form.runSubmit(async () => {
       const res = await api.createInvoice({
         pharmacy_id: activePharmacy?.id,
-        customer_name: customerName,
-        customer_phone: customerPhone,
-        customer_email: customerEmail || undefined,
+        customer_name: customerName.trim(),
+        customer_phone: customerPhone.trim(),
+        customer_email: customerEmail.trim() || undefined,
         items: lineItems.map((it) => ({
           id: `item-${Date.now()}`,
-          description: it.description,
+          description: it.description.trim(),
           quantity: it.quantity,
           unit_price_kes: it.unit_price_kes,
           total_kes: it.quantity * it.unit_price_kes,
         })),
-        notes: notes || undefined,
+        notes: notes.trim() || undefined,
         due_date: dueDate || undefined,
         status: 'ISSUED',
       });
@@ -184,12 +193,10 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
       setCustomerEmail('');
       setNotes('');
       setLineItems([{ description: 'Pharmaceutical Dispensing & Consultation', quantity: 1, unit_price_kes: 1500 }]);
+      form.resetFormState();
+      emitAppToast(`Invoice ${res.invoice.invoice_number} created successfully`, 'success');
       onRefreshParent?.();
-    } catch (err: any) {
-      setCreateError(err.message || 'Failed to create invoice.');
-    } finally {
-      setIsSubmittingInvoice(false);
-    }
+    });
   };
 
   return (
@@ -223,7 +230,10 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
           {currentUser.role !== 'patient' && (
             <button
               type="button"
-              onClick={() => setIsCreateOpen(true)}
+              onClick={() => {
+                form.resetFormState();
+                setIsCreateOpen(true);
+              }}
               className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-colors cursor-pointer flex items-center gap-2 text-xs shadow-xs"
             >
               <Plus className="w-4 h-4" />
@@ -581,13 +591,8 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
-              {createError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{createError}</span>
-                </div>
-              )}
+            <form ref={form.formRef} onSubmit={handleCreateSubmit} noValidate className="p-6 overflow-y-auto space-y-4 text-xs">
+              <FormBannerError message={form.fieldErrors.form} />
 
               {/* Quick Patient Select */}
               {patients.length > 0 && (
@@ -615,31 +620,45 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                     Customer Name <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="customer_name"
                     type="text"
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      form.clearFieldError('customer_name');
+                    }}
                     placeholder="e.g. Amina Hassan"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                    required
+                    className={getInputErrorClass(
+                      form.fieldErrors.customer_name,
+                      'w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.customer_name} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Mobile Phone <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="customer_phone"
                     type="text"
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerPhone(e.target.value);
+                      form.clearFieldError('customer_phone');
+                    }}
                     placeholder="+254 7XX XXX XXX"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900"
-                    required
+                    className={getInputErrorClass(
+                      form.fieldErrors.customer_phone,
+                      'w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.customer_phone} />
                 </div>
               </div>
 
               {/* Line Items */}
-              <div>
+              <div data-field="line_items">
                 <div className="flex items-center justify-between mb-2">
                   <label className="font-semibold text-slate-800">Invoice Line Items</label>
                   <button
@@ -700,6 +719,7 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                     </div>
                   ))}
                 </div>
+                <FormFieldError message={form.fieldErrors.line_items} />
               </div>
 
               {/* Total Calculation Note */}
@@ -728,24 +748,18 @@ export const InvoicesView: React.FC<InvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCreateOpen(false)}
-                  className="py-2 px-4 border border-slate-300 rounded-lg text-slate-700 font-semibold cursor-pointer"
+                  disabled={form.isSubmitting}
+                  className="py-2 px-4 border border-slate-300 rounded-lg text-slate-700 font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingInvoice}
-                  className="py-2 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs"
-                >
-                  {isSubmittingInvoice ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <span>Create &amp; Issue Invoice</span>
-                  )}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={form.isSubmitting}
+                  isSlow={form.isSlow}
+                  label="Create & Issue Invoice"
+                  loadingLabel="Saving..."
+                  className="py-2 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-xs"
+                />
               </div>
             </form>
           </div>

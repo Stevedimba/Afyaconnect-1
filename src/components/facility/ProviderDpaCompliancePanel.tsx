@@ -16,6 +16,17 @@ import {
   UserSession,
 } from '../../types';
 import { api, getSession } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface ProviderDpaCompliancePanelProps {
   facilityId: string;
@@ -31,8 +42,8 @@ export const ProviderDpaCompliancePanel: React.FC<ProviderDpaCompliancePanelProp
   onUpdated,
 }) => {
   const currentUser = propUser || getSession();
+  const dpaHook = useCreateForm<'legal_name' | 'rep_name' | 'rep_designation' | 'signature' | 'clauses_ack'>();
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [dpa, setDpa] = useState<ProviderDPAAgreement | null>(null);
   const [clauses, setClauses] = useState<Array<{ number: string; title: string; content: string }>>([]);
   const [subProcessors, setSubProcessors] = useState<SubProcessorRecord[]>([]);
@@ -60,7 +71,7 @@ export const ProviderDpaCompliancePanel: React.FC<ProviderDpaCompliancePanelProp
       if (res.dpa?.provider_kra_pin) setKraPin(res.dpa.provider_kra_pin);
       if (res.dpa?.provider_odpc_registration) setOdpcReg(res.dpa.provider_odpc_registration);
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Failed to load Provider DPA details.' });
+      setFeedback({ type: 'error', message: sanitizeFriendlyErrorMessage(err?.message) });
     } finally {
       setLoading(false);
     }
@@ -90,19 +101,30 @@ export const ProviderDpaCompliancePanel: React.FC<ProviderDpaCompliancePanelProp
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'PDF download failed.' });
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setFeedback({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleSignDpa = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clausesAck || !repName.trim() || !signature.trim()) {
-      setFeedback({ type: 'error', message: 'Complete all signature fields and confirm DPA clause acceptance.' });
-      return;
-    }
-    setSaving(true);
+    const ok = dpaHook.validateFields([
+      { field: 'legal_name', value: legalName, required: true },
+      { field: 'rep_name', value: repName, required: true },
+      { field: 'rep_designation', value: repDesignation, required: true },
+      { field: 'signature', value: signature, required: true },
+      {
+        field: 'clauses_ack',
+        value: clausesAck ? 'yes' : '',
+        required: true,
+        requiredMessage: 'Please confirm acceptance of the Provider DPA clauses.',
+      },
+    ]);
+    if (!ok) return;
+
     setFeedback(null);
-    try {
+    await dpaHook.runSubmit(async () => {
       const res = await api.acceptFacilityDpa(facilityId, {
         provider_legal_name: legalName.trim() || facilityName,
         provider_kra_pin: kraPin.trim() || undefined,
@@ -113,13 +135,11 @@ export const ProviderDpaCompliancePanel: React.FC<ProviderDpaCompliancePanelProp
         clauses_acknowledged: clausesAck,
       });
       setDpa(res.dpa);
+      dpaHook.resetFormState();
       setFeedback({ type: 'success', message: 'Provider Data Processing Agreement signed and activated.' });
+      emitAppToast('Provider Data Processing Agreement signed and activated.', 'success');
       if (onUpdated) onUpdated();
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Failed to execute Provider DPA.' });
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   if (loading) {
@@ -240,20 +260,25 @@ export const ProviderDpaCompliancePanel: React.FC<ProviderDpaCompliancePanelProp
 
       {/* Electronic Signing Form (shown if not active or superseded pending reacceptance) */}
       {requiresExecution && (
-        <form onSubmit={handleSignDpa} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <form ref={dpaHook.formRef} onSubmit={handleSignDpa} noValidate className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <h4 className="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">
             Execute Provider Data Processing Agreement
           </h4>
+          <FormBannerError message={dpaHook.fieldErrors.form} />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Provider Legal Business Name *</label>
               <input
                 type="text"
-                required
+                name="legal_name"
                 value={legalName}
-                onChange={(e) => setLegalName(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  dpaHook.clearFieldError('legal_name');
+                  setLegalName(e.target.value);
+                }}
+                className={getInputErrorClass(dpaHook.fieldErrors.legal_name, 'w-full px-3 py-2 border rounded-lg')}
               />
+              <FormFieldError message={dpaHook.fieldErrors.legal_name} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">KRA PIN</label>
@@ -279,56 +304,78 @@ export const ProviderDpaCompliancePanel: React.FC<ProviderDpaCompliancePanelProp
               <label className="block font-semibold text-slate-700 mb-1">Authorised Representative Name *</label>
               <input
                 type="text"
-                required
+                name="rep_name"
                 value={repName}
-                onChange={(e) => setRepName(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  dpaHook.clearFieldError('rep_name');
+                  setRepName(e.target.value);
+                }}
+                className={getInputErrorClass(dpaHook.fieldErrors.rep_name, 'w-full px-3 py-2 border rounded-lg')}
               />
+              <FormFieldError message={dpaHook.fieldErrors.rep_name} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Designation *</label>
               <input
                 type="text"
-                required
+                name="rep_designation"
                 value={repDesignation}
-                onChange={(e) => setRepDesignation(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  dpaHook.clearFieldError('rep_designation');
+                  setRepDesignation(e.target.value);
+                }}
+                className={getInputErrorClass(dpaHook.fieldErrors.rep_designation, 'w-full px-3 py-2 border rounded-lg')}
               />
+              <FormFieldError message={dpaHook.fieldErrors.rep_designation} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Electronic Signature (Full Legal Name) *</label>
               <input
                 type="text"
-                required
+                name="signature"
                 value={signature}
-                onChange={(e) => setSignature(e.target.value)}
+                onChange={(e) => {
+                  dpaHook.clearFieldError('signature');
+                  setSignature(e.target.value);
+                }}
                 placeholder="Type full name to sign"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                className={getInputErrorClass(dpaHook.fieldErrors.signature, 'w-full px-3 py-2 border rounded-lg font-mono')}
               />
+              <FormFieldError message={dpaHook.fieldErrors.signature} />
             </div>
           </div>
 
-          <label className="flex items-start gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
-            <input
-              type="checkbox"
-              checked={clausesAck}
-              onChange={(e) => setClausesAck(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600"
-              required
-            />
-            <span className="leading-relaxed text-slate-700">
-              I confirm that I am duly authorised by the Healthcare Provider to execute the 22-Clause <strong>AfyaConnect Provider Data Processing Agreement (v1.0)</strong> and acknowledge Schedule 1 Authorised Sub-processors on behalf of the Provider.
-            </span>
-          </label>
+          <div>
+            <label
+              className={`flex items-start gap-2.5 p-3 border rounded-lg cursor-pointer ${
+                dpaHook.fieldErrors.clauses_ack ? 'bg-rose-50 border-rose-400' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <input
+                type="checkbox"
+                name="clauses_ack"
+                checked={clausesAck}
+                onChange={(e) => {
+                  dpaHook.clearFieldError('clauses_ack');
+                  setClausesAck(e.target.checked);
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600"
+              />
+              <span className="leading-relaxed text-slate-700">
+                I confirm that I am duly authorised by the Healthcare Provider to execute the 22-Clause <strong>AfyaConnect Provider Data Processing Agreement (v1.0)</strong> and acknowledge Schedule 1 Authorised Sub-processors on behalf of the Provider.
+              </span>
+            </label>
+            <FormFieldError message={dpaHook.fieldErrors.clauses_ack} />
+          </div>
 
           <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-bold cursor-pointer"
-            >
-              {saving ? 'Activating DPA...' : 'Sign & Activate Provider DPA'}
-            </button>
+            <FormSubmitButton
+              isSubmitting={dpaHook.isSubmitting}
+              isSlow={dpaHook.isSlow}
+              label="Sign & Activate Provider DPA"
+              loadingLabel="Saving..."
+              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold cursor-pointer"
+            />
           </div>
         </form>
       )}

@@ -1,22 +1,43 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Building2,
   Stethoscope,
   UserCheck,
-  AlertTriangle,
   CheckCircle2,
   PlusCircle,
 } from 'lucide-react';
 import { PharmacyTenant, SubscriptionPlan } from '../../types';
 import { api } from '../../services/api';
 import { KENYA_COUNTIES } from '../../data/kenyaLocations';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CreateFacilityModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (facility: PharmacyTenant) => void;
 }
+
+type FacilityFormField =
+  | 'name'
+  | 'registration_number'
+  | 'phone'
+  | 'email'
+  | 'admin_name'
+  | 'admin_email'
+  | 'admin_phone'
+  | 'admin_password';
 
 export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
   isOpen,
@@ -30,7 +51,7 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
   const [registrationNumber, setRegistrationNumber] = useState('');
   const [county, setCounty] = useState('Nairobi County');
   const [address, setAddress] = useState('');
-  const [phone, setPhone] = useState('+254 7');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [subscriptionPlan, setSubscriptionPlan] = useState<SubscriptionPlan>('standard');
   const [initialStatus, setInitialStatus] = useState<'active' | 'pending_approval'>('active');
@@ -38,13 +59,12 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
   // Facility Administrator details
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
-  const [adminPhone, setAdminPhone] = useState('+254 7');
+  const [adminPhone, setAdminPhone] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
 
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  if (!isOpen) return null;
+  const form = useCreateForm<FacilityFormField>({
+    identifierLabel: 'Registration / Licence Number',
+  });
 
   const resetForm = () => {
     setFacilityType('pharmacy');
@@ -54,15 +74,29 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
     setRegistrationNumber('');
     setCounty('Nairobi County');
     setAddress('');
-    setPhone('+254 7');
+    setPhone('');
     setEmail('');
     setSubscriptionPlan('standard');
     setInitialStatus('active');
     setAdminName('');
     setAdminEmail('');
-    setAdminPhone('+254 7');
+    setAdminPhone('');
     setAdminPassword('');
-    setErrorMessage(null);
+    form.resetFormState();
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      form.resetFormState();
+    }
+  }, [isOpen, form.resetFormState]);
+
+  if (!isOpen) return null;
+
+  const handleClose = () => {
+    if (form.isSubmitting) return;
+    resetForm();
+    onClose();
   };
 
   const handleTypeSwitch = (nextType: 'pharmacy' | 'professional_centre') => {
@@ -72,78 +106,92 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (form.isSubmitting) return;
+
     const trimmedName = name.trim();
     const trimmedPhone = phone.trim();
+    const trimmedFacilityEmail = email.trim().toLowerCase();
     const trimmedAdminName = adminName.trim();
     const trimmedAdminEmail = adminEmail.trim().toLowerCase();
+    const trimmedAdminPhone = adminPhone.trim();
+    const trimmedAdminPassword = adminPassword.trim();
 
-    if (trimmedName.length < 2) {
-      setErrorMessage('Facility name is required (at least 2 characters).');
-      return;
-    }
-    if (trimmedPhone.length < 7) {
-      setErrorMessage('Valid facility contact phone is required.');
-      return;
-    }
-    if (trimmedAdminName.length < 2) {
-      setErrorMessage('Facility administrator full name is required.');
-      return;
-    }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedAdminEmail)) {
-        setErrorMessage('A valid facility administrator email address is required.');
-        return;
+    const valid = form.validateFields([
+      { field: 'name', value: trimmedName, required: true },
+      { field: 'phone', value: trimmedPhone, required: true, type: 'phone' },
+      ...(trimmedFacilityEmail
+        ? [{ field: 'email' as const, value: trimmedFacilityEmail, type: 'email' as const }]
+        : []),
+      { field: 'admin_name', value: trimmedAdminName, required: true },
+      { field: 'admin_email', value: trimmedAdminEmail, required: true, type: 'email' },
+      ...(trimmedAdminPhone
+        ? [{ field: 'admin_phone' as const, value: trimmedAdminPhone, type: 'phone' as const }]
+        : []),
+      ...(trimmedAdminPassword
+        ? [
+            {
+              field: 'admin_password' as const,
+              value: trimmedAdminPassword,
+              type: 'password' as const,
+              minLength: 6,
+            },
+          ]
+        : []),
+    ]);
+    if (!valid) return;
+
+    await form.runSubmit(async () => {
+      const dup = await checkProfileDuplicatesInSupabase({
+        phone: trimmedAdminPhone || trimmedPhone,
+        email: trimmedAdminEmail,
+        roleFilter: 'any',
+      });
+      if (dup.duplicateField) {
+        const targetField: FacilityFormField =
+          dup.duplicateField === 'email'
+            ? 'admin_email'
+            : trimmedAdminPhone
+            ? 'admin_phone'
+            : 'phone';
+        const dupErr: any = new Error(dup.message || FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+        dupErr.field = targetField;
+        dupErr.code = dup.duplicateField === 'phone' ? 'DUPLICATE_PHONE' : 'DUPLICATE_EMAIL';
+        throw dupErr;
       }
-      if (adminPassword.trim() && adminPassword.trim().length < 6) {
-        setErrorMessage('Administrator password must be at least 6 characters (or leave blank to auto-assign).');
-        return;
-      }
 
-      setSaving(true);
-      setErrorMessage(null);
+      const cleanFacilityEmail =
+        trimmedFacilityEmail ||
+        `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'facility'}.co.ke`;
+      const trimmedReg =
+        registrationNumber.trim() ||
+        `${facilityType === 'professional_centre' ? 'CENTRE' : 'PPB/RET'}/2026/${Math.floor(1000 + Math.random() * 9000)}`;
+      const resolvedAdminPhone = trimmedAdminPhone || trimmedPhone;
+      const resolvedAdminPassword = trimmedAdminPassword || 'Afya#2026';
 
-      try {
-        const cleanFacilityEmail =
-          email.trim().toLowerCase() ||
-          `contact@${trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'facility'}.co.ke`;
-        const trimmedReg =
-          registrationNumber.trim() ||
-          `${facilityType === 'professional_centre' ? 'CENTRE' : 'PPB/RET'}/2026/${Math.floor(1000 + Math.random() * 9000)}`;
-        const trimmedAdminPhone = adminPhone.trim() && adminPhone.trim().length >= 7 ? adminPhone.trim() : trimmedPhone;
-        const resolvedAdminPassword = adminPassword.trim() || 'Afya#2026';
+      const res = await api.onboardPharmacy({
+        _idempotency_key: `create-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        facility_type: facilityType,
+        practice_mode: facilityType === 'professional_centre' ? practiceMode : undefined,
+        licensing_body: licensingBody,
+        status: initialStatus,
+        name: trimmedName,
+        registration_number: trimmedReg,
+        phone: trimmedPhone,
+        email: cleanFacilityEmail,
+        address: address.trim() || 'Nairobi Central Business District',
+        county,
+        subscription_plan: subscriptionPlan,
+        admin_name: trimmedAdminName,
+        admin_email: trimmedAdminEmail,
+        admin_phone: resolvedAdminPhone,
+        admin_password: resolvedAdminPassword,
+      });
 
-        // Call server onboarding endpoint which runs:
-        // 1) public.facilities + public.facility_users uniqueness check
-        // 2) Supabase Admin API auth.admin.createUser (app_metadata: role='facility', pharmacy_id) + profiles verification
-        // 3) public.facilities insert
-        // 4) public.profiles.facility_id update linking admin profile to new facility
-        const res = await api.onboardPharmacy({
-          _idempotency_key: `create-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          facility_type: facilityType,
-          practice_mode: facilityType === 'professional_centre' ? practiceMode : undefined,
-          licensing_body: licensingBody,
-          status: initialStatus,
-          name: trimmedName,
-          registration_number: trimmedReg,
-          phone: trimmedPhone,
-          email: cleanFacilityEmail,
-          address: address.trim() || 'Nairobi Central Business District',
-          county,
-          subscription_plan: subscriptionPlan,
-          admin_name: trimmedAdminName,
-          admin_email: trimmedAdminEmail,
-          admin_phone: trimmedAdminPhone,
-          admin_password: resolvedAdminPassword,
-        });
-
-        resetForm();
-        onSuccess(res.pharmacy);
-        onClose();
-    } catch (err: any) {
-      console.error('[CreateFacility] Failed:', err);
-      setErrorMessage(err?.message || 'Unable to create facility.');
-    } finally {
-      setSaving(false);
-    }
+      emitAppToast(`Facility ${res.pharmacy.name} created successfully`, 'success');
+      resetForm();
+      onSuccess(res.pharmacy);
+      onClose();
+    });
   };
 
   return (
@@ -164,21 +212,17 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            onClick={handleClose}
+            disabled={form.isSubmitting}
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleCreate} className="p-5 overflow-y-auto space-y-5 text-xs flex-1">
-          {errorMessage && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+        <form ref={form.formRef} onSubmit={handleCreate} noValidate className="p-5 overflow-y-auto space-y-5 text-xs flex-1">
+          <FormBannerError message={form.fieldErrors.form} />
 
           {/* Facility Type Switcher */}
           <div className="space-y-2">
@@ -227,28 +271,43 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Facility Legal Name *
+                  Facility Legal Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="name"
                   type="text"
-                  required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    form.clearFieldError('name');
+                  }}
                   placeholder={facilityType === 'pharmacy' ? 'e.g. Kilimani Care Pharmacy' : 'e.g. Afya Specialist Clinic'}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500"
+                  className={getInputErrorClass(
+                    form.fieldErrors.name,
+                    'w-full px-3 py-2 border rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.name} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   {facilityType === 'pharmacy' ? 'PPB Retention / Premise License #' : 'Facility Practice License #'}
                 </label>
                 <input
+                  name="registration_number"
                   type="text"
                   value={registrationNumber}
-                  onChange={(e) => setRegistrationNumber(e.target.value)}
+                  onChange={(e) => {
+                    setRegistrationNumber(e.target.value);
+                    form.clearFieldError('registration_number');
+                  }}
                   placeholder={facilityType === 'pharmacy' ? 'PPB/PREM/2026/...' : 'KMPDC/FAC/2026/...'}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono focus:ring-1 focus:ring-emerald-500"
+                  className={getInputErrorClass(
+                    form.fieldErrors.registration_number,
+                    'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:ring-1 focus:ring-emerald-500 focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.registration_number} />
               </div>
 
               {facilityType === 'professional_centre' && (
@@ -314,28 +373,43 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Official Contact Phone *
+                  Official Contact Phone <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="phone"
                   type="text"
-                  required
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+254 712 345 678"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    form.clearFieldError('phone');
+                  }}
+                  placeholder="0712 345 678 or +254712345678"
+                  className={getInputErrorClass(
+                    form.fieldErrors.phone,
+                    'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.phone} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Official Facility Email
                 </label>
                 <input
+                  name="email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    form.clearFieldError('email');
+                  }}
                   placeholder="info@facility.co.ke"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                  className={getInputErrorClass(
+                    form.fieldErrors.email,
+                    'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.email} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -377,53 +451,83 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Admin Full Name *
+                  Admin Full Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="admin_name"
                   type="text"
-                  required
                   value={adminName}
-                  onChange={(e) => setAdminName(e.target.value)}
+                  onChange={(e) => {
+                    setAdminName(e.target.value);
+                    form.clearFieldError('admin_name');
+                  }}
                   placeholder="Dr. Jane Wanjiku"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+                  className={getInputErrorClass(
+                    form.fieldErrors.admin_name,
+                    'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.admin_name} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Admin Login Email *
+                  Admin Login Email <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="admin_email"
                   type="email"
-                  required
                   value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
+                  onChange={(e) => {
+                    setAdminEmail(e.target.value);
+                    form.clearFieldError('admin_email');
+                  }}
                   placeholder="admin@facility.co.ke"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                  className={getInputErrorClass(
+                    form.fieldErrors.admin_email,
+                    'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.admin_email} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Admin Phone
                 </label>
                 <input
+                  name="admin_phone"
                   type="text"
                   value={adminPhone}
-                  onChange={(e) => setAdminPhone(e.target.value)}
-                  placeholder="+254 7..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                  onChange={(e) => {
+                    setAdminPhone(e.target.value);
+                    form.clearFieldError('admin_phone');
+                  }}
+                  placeholder="0712 345 678 (optional, defaults to facility phone)"
+                  className={getInputErrorClass(
+                    form.fieldErrors.admin_phone,
+                    'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.admin_phone} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Initial Password (optional)
                 </label>
                 <input
+                  name="admin_password"
                   type="password"
                   value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
+                  onChange={(e) => {
+                    setAdminPassword(e.target.value);
+                    form.clearFieldError('admin_password');
+                  }}
                   placeholder="Min 6 chars (defaults to Afya#2026)"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                  className={getInputErrorClass(
+                    form.fieldErrors.admin_password,
+                    'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.admin_password} />
               </div>
             </div>
           </div>
@@ -432,20 +536,20 @@ export const CreateFacilityModal: React.FC<CreateFacilityModalProps> = ({
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
             <button
               type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+              onClick={handleClose}
+              disabled={form.isSubmitting}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{saving ? 'Creating Facility...' : 'Create Facility'}</span>
-            </button>
+            <FormSubmitButton
+              isSubmitting={form.isSubmitting}
+              isSlow={form.isSlow}
+              label="Create Facility"
+              loadingLabel="Creating..."
+              icon={<CheckCircle2 className="w-4 h-4" />}
+              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs"
+            />
           </div>
         </form>
       </div>

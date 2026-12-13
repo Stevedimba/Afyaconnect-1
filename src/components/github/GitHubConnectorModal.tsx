@@ -13,6 +13,17 @@ import {
   Loader2,
   RefreshCw,
 } from 'lucide-react';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  getInputErrorClass,
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+} from '../common/FormError';
 
 interface GitStatus {
   connected: boolean;
@@ -34,12 +45,12 @@ export const GitHubConnectorModal: React.FC<{
 }> = ({ isOpen, onClose }) => {
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [token, setToken] = useState<string>('');
-  const [pushing, setPushing] = useState<boolean>(false);
   const [pushResult, setPushResult] = useState<{ success: boolean; message: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [oauthConnecting, setOauthConnecting] = useState<boolean>(false);
   const [oauthError, setOauthError] = useState<string | null>(null);
+  const pushFormHook = useCreateForm<'token'>();
 
   const fetchStatus = async () => {
     try {
@@ -61,6 +72,7 @@ export const GitHubConnectorModal: React.FC<{
       fetchStatus();
       setPushResult(null);
       setOauthError(null);
+      pushFormHook.resetFormState();
     }
   }, [isOpen]);
 
@@ -89,7 +101,7 @@ export const GitHubConnectorModal: React.FC<{
 
       if (!data.configured) {
         setOauthConnecting(false);
-        setOauthError(data.message || 'GITHUB_CLIENT_ID environment variable is required.');
+        setOauthError(sanitizeFriendlyErrorMessage(data.message) || 'GitHub OAuth is not configured on this server.');
         return;
       }
 
@@ -102,37 +114,45 @@ export const GitHubConnectorModal: React.FC<{
 
       if (!authWindow) {
         setOauthConnecting(false);
-        alert('Please allow popups to connect with GitHub.');
+        const msg = 'Please allow popups to connect with GitHub.';
+        setOauthError(msg);
+        emitAppToast(msg, 'error');
       }
     } catch (err: any) {
       setOauthConnecting(false);
-      setOauthError(err.message || 'Failed to initiate GitHub OAuth');
+      setOauthError(sanitizeFriendlyErrorMessage(err?.message) || 'Could not initiate GitHub OAuth.');
     }
   };
 
-  const handlePush = async () => {
-    if (!token.trim()) return;
-    setPushing(true);
+  const handlePush = async (e: React.FormEvent) => {
+    e.preventDefault();
     setPushResult(null);
-    try {
-      const res = await fetch('/api/git/push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: token.trim() }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setPushResult({ success: true, message: data.message });
-        fetchStatus();
-        setToken('');
-      } else {
-        setPushResult({ success: false, message: data.error || 'Push failed' });
+
+    if (!pushFormHook.validateFields([{ field: 'token', value: token, required: true }])) return;
+
+    await pushFormHook.runSubmit(
+      async () => {
+        const res = await fetch('/api/git/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: token.trim() }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        const data = contentType.includes('application/json') ? await res.json() : null;
+        if (res.ok && data?.success) {
+          setPushResult({ success: true, message: data.message || 'Codebase pushed successfully.' });
+          emitAppToast('Codebase pushed to GitHub successfully', 'success');
+          fetchStatus();
+          setToken('');
+          pushFormHook.resetFormState();
+        } else {
+          throw new Error(sanitizeFriendlyErrorMessage(data?.error || data?.message, res.status) || 'Push failed. Please check your token.');
+        }
+      },
+      {
+        fallbackMessage: 'Could not push to GitHub. Please check your token and try again.',
       }
-    } catch (err: any) {
-      setPushResult({ success: false, message: err.message });
-    } finally {
-      setPushing(false);
-    }
+    );
   };
 
   const copyText = (text: string, id: string) => {
@@ -273,35 +293,40 @@ export const GitHubConnectorModal: React.FC<{
                   Enter your GitHub Personal Access Token (classic token with <code className="font-mono bg-emerald-100/70 px-1 py-0.2 rounded text-[11px]">repo</code> scope or fine-grained token with Contents write access) to push your commits directly to GitHub:
                 </p>
 
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Key className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                    <input
-                      type="password"
-                      placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                      className="w-full pl-9 pr-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 bg-white"
+                <FormBannerError message={pushFormHook.fieldErrors.form} />
+
+                <form ref={pushFormHook.formRef} noValidate onSubmit={handlePush} className="space-y-1.5">
+                  <div className="flex gap-2 items-start">
+                    <div className="relative flex-1">
+                      <Key className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        type="password"
+                        name="token"
+                        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                        value={token}
+                        onChange={(e) => {
+                          setToken(e.target.value);
+                          pushFormHook.clearFieldError('token');
+                        }}
+                        className={getInputErrorClass(
+                          !!pushFormHook.fieldErrors.token,
+                          'w-full pl-9 pr-3 py-1.5 text-xs font-mono border rounded-lg focus:outline-none bg-white',
+                          'border-slate-300 focus:ring-1 focus:ring-slate-900'
+                        )}
+                      />
+                    </div>
+                    <FormSubmitButton
+                      type="submit"
+                      isSubmitting={pushFormHook.isSubmitting}
+                      isSlow={pushFormHook.isSlow}
+                      label="Push to GitHub"
+                      loadingLabel="Pushing..."
+                      icon={<UploadCloud className="w-3.5 h-3.5" />}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
                     />
                   </div>
-                  <button
-                    onClick={handlePush}
-                    disabled={pushing || !token.trim()}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
-                  >
-                    {pushing ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        Pushing...
-                      </>
-                    ) : (
-                      <>
-                        <UploadCloud className="w-3.5 h-3.5" />
-                        Push to GitHub
-                      </>
-                    )}
-                  </button>
-                </div>
+                  <FormFieldError message={pushFormHook.fieldErrors.token} />
+                </form>
 
                 {pushResult && (
                   <div

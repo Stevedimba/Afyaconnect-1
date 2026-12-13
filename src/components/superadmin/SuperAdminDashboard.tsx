@@ -91,6 +91,13 @@ import { SuperAdminFinanceHub } from '../finance/SuperAdminFinanceHub';
 import { KlinikStaffDepartmentsAdminView } from '../klinik/KlinikStaffDepartmentsAdminView';
 import { StockIntelligenceGovernanceView } from './StockIntelligenceGovernanceView';
 import { NotificationCentreView } from './NotificationCentreView';
+import { useCreateForm, emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface SuperAdminDashboardProps {
   pharmacies: PharmacyTenant[];
@@ -176,6 +183,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
   const [newServiceCatName, setNewServiceCatName] = useState('');
   const [newServiceCatDesc, setNewServiceCatDesc] = useState('');
+  const catForm = useCreateForm<'name' | 'body'>({ identifierLabel: 'Category' });
+  const serviceCatForm = useCreateForm<'name' | 'desc'>({ identifierLabel: 'Service Category' });
   const [saCorporateOverview, setSaCorporateOverview] = useState<{
     totals: any;
     clients: CorporateClient[];
@@ -238,14 +247,14 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       });
       if (error) {
         setDirectoryError(
-          `Supabase facilities load error (${error.code || 'ERROR'}): ${error.message}`
+          sanitizeFriendlyErrorMessage(error.message) || 'Could not load facilities. Please refresh and try again.'
         );
         return;
       }
       setDirectoryError(null);
       setDirectoryFacilities((data || []).map((row) => mapFacilityRowToTenant(row)));
     } catch (err: any) {
-      setDirectoryError(err?.message || 'Failed to load facilities from Supabase.');
+      setDirectoryError(sanitizeFriendlyErrorMessage(err?.message) || 'Could not load facilities. Please refresh and try again.');
     }
   }, []);
 
@@ -1125,7 +1134,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                     );
                                     setSaReviewActionMsg(`Practitioner ${prof.full_name} suspended.`);
                                   } catch (err: any) {
-                                    setSaReviewActionMsg(err?.message || 'Failed to suspend practitioner.');
+                                    setSaReviewActionMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not suspend practitioner.');
                                   }
                                 }}
                                 className="px-3.5 py-2 border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
@@ -1158,7 +1167,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                   );
                                   setSaReviewActionMsg(`Practitioner ${prof.full_name} reactivated.`);
                                 } catch (err: any) {
-                                  setSaReviewActionMsg(err?.message || 'Failed to reactivate practitioner.');
+                                  setSaReviewActionMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not reactivate practitioner.');
                                 }
                               }}
                               className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
@@ -1191,7 +1200,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                     );
                                     setSaReviewActionMsg(`Practitioner ${prof.full_name} approved.`);
                                   } catch (err: any) {
-                                    setSaReviewActionMsg(err?.message || 'Failed to approve practitioner.');
+                                    setSaReviewActionMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not approve practitioner.');
                                   }
                                 }}
                                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
@@ -1212,7 +1221,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                     );
                                     setSaReviewActionMsg(`Requested additional info from ${prof.full_name}.`);
                                   } catch (err: any) {
-                                    setSaReviewActionMsg(err?.message || 'Failed to request info.');
+                                    setSaReviewActionMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not request info.');
                                   }
                                 }}
                                 className="px-3 py-1.5 border border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
@@ -1233,7 +1242,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                                     );
                                     setSaReviewActionMsg(`Practitioner ${prof.full_name} rejected.`);
                                   } catch (err: any) {
-                                    setSaReviewActionMsg(err?.message || 'Failed to reject practitioner.');
+                                    setSaReviewActionMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Could not reject practitioner.');
                                   }
                                 }}
                                 className="px-3 py-1.5 border border-rose-300 text-rose-700 hover:bg-rose-50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap shrink-0"
@@ -1347,45 +1356,73 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
 
             <form
+              ref={catForm.formRef}
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!newCategoryName.trim()) return;
-                const res = await api.createSuperAdminProfessionalCategory({
-                  name: newCategoryName.trim(),
-                  licensing_body: newCategoryBody.trim() || 'Regulatory Council',
-                  description: newCategoryDesc.trim(),
+                const ok = catForm.validateFields([
+                  { field: 'name', value: newCategoryName, required: true },
+                ]);
+                if (!ok) return;
+                await catForm.runSubmit(async () => {
+                  const createdName = newCategoryName.trim();
+                  const res = await api.createSuperAdminProfessionalCategory({
+                    name: createdName,
+                    licensing_body: newCategoryBody.trim() || 'Regulatory Council',
+                    description: newCategoryDesc.trim(),
+                  });
+                  setSaCategories((prev) => ({
+                    ...prev,
+                    professional_categories: [...prev.professional_categories, res.category],
+                  }));
+                  setNewCategoryName('');
+                  setNewCategoryBody('');
+                  setNewCategoryDesc('');
+                  catForm.resetFormState();
+                  emitAppToast(`Category ${createdName} created successfully`, 'success');
                 });
-                setSaCategories((prev) => ({
-                  ...prev,
-                  professional_categories: [...prev.professional_categories, res.category],
-                }));
-                setNewCategoryName('');
-                setNewCategoryBody('');
-                setNewCategoryDesc('');
               }}
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs p-3 bg-slate-50 rounded-lg border border-slate-200"
+              className="space-y-2 text-xs p-3 bg-slate-50 rounded-lg border border-slate-200"
             >
-              <input
-                type="text"
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="Category Name (e.g. Physiotherapist)"
-                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
-                required
-              />
-              <input
-                type="text"
-                value={newCategoryBody}
-                onChange={(e) => setNewCategoryBody(e.target.value)}
-                placeholder="Licensing Body"
-                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
-              />
-              <button
-                type="submit"
-                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
-              >
-                Add Category
-              </button>
+              <FormBannerError message={catForm.fieldErrors.form} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-start">
+                <div>
+                  <input
+                    name="name"
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => {
+                      setNewCategoryName(e.target.value);
+                      catForm.clearFieldError('name');
+                    }}
+                    placeholder="Category Name (e.g. Physiotherapist)"
+                    className={getInputErrorClass(catForm.fieldErrors.name, 'w-full px-2.5 py-1.5 rounded-lg text-xs border focus:outline-none', 'border-slate-300 bg-white')}
+                  />
+                  <FormFieldError message={catForm.fieldErrors.name} />
+                </div>
+                <div>
+                  <input
+                    name="body"
+                    type="text"
+                    value={newCategoryBody}
+                    onChange={(e) => {
+                      setNewCategoryBody(e.target.value);
+                      catForm.clearFieldError('body');
+                    }}
+                    placeholder="Licensing Body"
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={catForm.isSubmitting}
+                    isSlow={catForm.isSlow}
+                    label="Add Category"
+                    loadingLabel="Adding..."
+                    className="w-full px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs"
+                  />
+                </div>
+              </div>
             </form>
 
             <div className="divide-y divide-slate-100">
@@ -1400,15 +1437,23 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await api.updateSuperAdminProfessionalCategory(cat.id, {
-                        is_active: !cat.is_active,
-                      });
-                      setSaCategories((prev) => ({
-                        ...prev,
-                        professional_categories: prev.professional_categories.map((c) =>
-                          c.id === cat.id ? res.category : c
-                        ),
-                      }));
+                      try {
+                        const res = await api.updateSuperAdminProfessionalCategory(cat.id, {
+                          is_active: !cat.is_active,
+                        });
+                        setSaCategories((prev) => ({
+                          ...prev,
+                          professional_categories: prev.professional_categories.map((c) =>
+                            c.id === cat.id ? res.category : c
+                          ),
+                        }));
+                        emitAppToast(
+                          `${cat.name} ${res.category.is_active ? 'activated' : 'disabled'}`,
+                          'success'
+                        );
+                      } catch (err: any) {
+                        emitAppToast(sanitizeFriendlyErrorMessage(err?.message, err?.status), 'error');
+                      }
                     }}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
                       cat.is_active
@@ -1432,44 +1477,72 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
 
             <form
+              ref={serviceCatForm.formRef}
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!newServiceCatName.trim()) return;
-                const res = await api.createSuperAdminServiceCategory({
-                  name: newServiceCatName.trim(),
-                  description: newServiceCatDesc.trim(),
-                  applicable_facility_types: ['pharmacy', 'professional_centre'],
+                const ok = serviceCatForm.validateFields([
+                  { field: 'name', value: newServiceCatName, required: true },
+                ]);
+                if (!ok) return;
+                await serviceCatForm.runSubmit(async () => {
+                  const createdName = newServiceCatName.trim();
+                  const res = await api.createSuperAdminServiceCategory({
+                    name: createdName,
+                    description: newServiceCatDesc.trim(),
+                    applicable_facility_types: ['pharmacy', 'professional_centre'],
+                  });
+                  setSaCategories((prev) => ({
+                    ...prev,
+                    service_categories: [...prev.service_categories, res.service_category],
+                  }));
+                  setNewServiceCatName('');
+                  setNewServiceCatDesc('');
+                  serviceCatForm.resetFormState();
+                  emitAppToast(`Service category ${createdName} created successfully`, 'success');
                 });
-                setSaCategories((prev) => ({
-                  ...prev,
-                  service_categories: [...prev.service_categories, res.service_category],
-                }));
-                setNewServiceCatName('');
-                setNewServiceCatDesc('');
               }}
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs p-3 bg-slate-50 rounded-lg border border-slate-200"
+              className="space-y-2 text-xs p-3 bg-slate-50 rounded-lg border border-slate-200"
             >
-              <input
-                type="text"
-                value={newServiceCatName}
-                onChange={(e) => setNewServiceCatName(e.target.value)}
-                placeholder="Service Category Name"
-                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
-                required
-              />
-              <input
-                type="text"
-                value={newServiceCatDesc}
-                onChange={(e) => setNewServiceCatDesc(e.target.value)}
-                placeholder="Description"
-                className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
-              />
-              <button
-                type="submit"
-                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
-              >
-                Add Service Category
-              </button>
+              <FormBannerError message={serviceCatForm.fieldErrors.form} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-start">
+                <div>
+                  <input
+                    name="name"
+                    type="text"
+                    value={newServiceCatName}
+                    onChange={(e) => {
+                      setNewServiceCatName(e.target.value);
+                      serviceCatForm.clearFieldError('name');
+                    }}
+                    placeholder="Service Category Name"
+                    className={getInputErrorClass(serviceCatForm.fieldErrors.name, 'w-full px-2.5 py-1.5 rounded-lg text-xs border focus:outline-none', 'border-slate-300 bg-white')}
+                  />
+                  <FormFieldError message={serviceCatForm.fieldErrors.name} />
+                </div>
+                <div>
+                  <input
+                    name="desc"
+                    type="text"
+                    value={newServiceCatDesc}
+                    onChange={(e) => {
+                      setNewServiceCatDesc(e.target.value);
+                      serviceCatForm.clearFieldError('desc');
+                    }}
+                    placeholder="Description"
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={serviceCatForm.isSubmitting}
+                    isSlow={serviceCatForm.isSlow}
+                    label="Add Service Category"
+                    loadingLabel="Adding..."
+                    className="w-full px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs"
+                  />
+                </div>
+              </div>
             </form>
 
             <div className="divide-y divide-slate-100">

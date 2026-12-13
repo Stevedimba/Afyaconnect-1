@@ -41,6 +41,18 @@ import {
   PosSalePayload,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  isValidKenyanPhone,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  getInputErrorClass,
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+} from '../common/FormError';
 
 interface PharmacyPosViewProps {
   currentUser: UserSession;
@@ -94,7 +106,7 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
   // Receipt Modal State
   const [completedSale, setCompletedSale] = useState<PosSale | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState<boolean>(false);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const posFormHook = useCreateForm<'mpesaPhone' | 'cashTendered'>();
 
   // Sales History State
   const [salesHistory, setSalesHistory] = useState<PosSale[]>([]);
@@ -201,7 +213,9 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
       const existing = prevCart.find((ci) => ci.inventory_id === item.id);
       if (existing) {
         if (existing.quantity >= item.current_stock) {
-          alert(`Maximum dispensary available stock for ${item.brand_name} is ${item.current_stock} units.`);
+          const msg = `Maximum dispensary available stock for ${item.brand_name} is ${item.current_stock} units.`;
+          setPosNotice({ type: 'error', message: msg });
+          emitAppToast(msg, 'error');
           return prevCart;
         }
         return prevCart.map((ci) =>
@@ -242,7 +256,9 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
             const nextQty = ci.quantity + delta;
             if (nextQty <= 0) return null;
             if (invItem && nextQty > invItem.current_stock) {
-              alert(`Maximum stock reached (${invItem.current_stock} units).`);
+              const msg = `Maximum stock reached (${invItem.current_stock} units).`;
+              setPosNotice({ type: 'error', message: msg });
+              emitAppToast(msg, 'error');
               return ci;
             }
             return {
@@ -283,7 +299,9 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
   const handleSaveItemPrice = (inventoryId: string) => {
     const parsed = parseFloat(customPriceInput);
     if (isNaN(parsed) || parsed < 0) {
-      alert('Please enter a valid positive price.');
+      const msg = 'Please enter a valid positive price.';
+      setPosNotice({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       return;
     }
 
@@ -312,80 +330,100 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
   const changeDueKes = Math.max(0, tenderedNum - grandTotalKes);
 
   // Complete POS Sale
-  const handleCompleteSale = async () => {
+  const handleCompleteSale = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setPosNotice(null);
+
     if (cart.length === 0) {
-      alert('Cart is empty. Please add items before checking out.');
+      const msg = 'Cart is empty. Please add items before checking out.';
+      setPosNotice({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       return;
     }
 
-    if (paymentMethod === 'cash' && tenderedNum > 0 && tenderedNum < grandTotalKes) {
-      alert(`Insufficient cash tendered. Total is KES ${grandTotalKes.toLocaleString()}, received KES ${tenderedNum.toLocaleString()}.`);
+    if (
+      !posFormHook.validateFields([
+        {
+          field: 'mpesaPhone',
+          value: mpesaPhone,
+          custom: (v) =>
+            paymentMethod === 'mpesa' && String(v || '').trim() && !isValidKenyanPhone(String(v))
+              ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678'
+              : null,
+        },
+        {
+          field: 'cashTendered',
+          value: cashTendered,
+          custom: () =>
+            paymentMethod === 'cash' && tenderedNum > 0 && tenderedNum < grandTotalKes
+              ? `Insufficient cash tendered. Total is KES ${grandTotalKes.toLocaleString()}.`
+              : null,
+        },
+      ])
+    )
       return;
-    }
 
-    setIsSubmitting(true);
-    try {
-      const payload: PosSalePayload = {
-        pharmacy_id: activePharmacy?.id || currentUser.pharmacy_id || '',
-        pharmacy_name: activePharmacy?.name || 'Registered Dispensary',
-        cashier_id: currentUser.id,
-        cashier_name: currentUser.name,
-        customer_type: customerType,
-        patient_id: customerType === 'registered_patient' ? selectedPatientId : undefined,
-        patient_name:
-          customerType === 'registered_patient'
-            ? selectedPatient?.name
-            : walkInName.trim() || 'Walk-In Customer',
-        patient_phone:
-          customerType === 'registered_patient'
-            ? selectedPatient?.phone
-            : walkInPhone.trim() || undefined,
-        items: cart,
-        subtotal_kes: subtotalKes,
-        discount_kes: discountKes,
-        tax_kes: taxAmountKes,
-        total_kes: grandTotalKes,
-        payment_method: paymentMethod,
-        payment_status: 'completed',
-        mpesa_reference:
-          paymentMethod === 'mpesa'
-            ? mpesaRef.trim() || `MP${Date.now().toString().slice(-8).toUpperCase()}`
-            : undefined,
-        mpesa_phone: paymentMethod === 'mpesa' ? mpesaPhone.trim() || undefined : undefined,
-        cash_tendered_kes: paymentMethod === 'cash' ? tenderedNum : undefined,
-        change_returned_kes: paymentMethod === 'cash' ? changeDueKes : undefined,
-        insurance_provider: paymentMethod === 'insurance' ? insuranceProvider : undefined,
-        insurance_member_no: paymentMethod === 'insurance' ? insuranceMemberNo : undefined,
-        notes: saleNotes.trim() || undefined,
-      };
+    await posFormHook.runSubmit(
+      async () => {
+        const payload: PosSalePayload = {
+          pharmacy_id: activePharmacy?.id || currentUser.pharmacy_id || '',
+          pharmacy_name: activePharmacy?.name || 'Registered Dispensary',
+          cashier_id: currentUser.id,
+          cashier_name: currentUser.name,
+          customer_type: customerType,
+          patient_id: customerType === 'registered_patient' ? selectedPatientId : undefined,
+          patient_name:
+            customerType === 'registered_patient'
+              ? selectedPatient?.name
+              : walkInName.trim() || 'Walk-In Customer',
+          patient_phone:
+            customerType === 'registered_patient'
+              ? selectedPatient?.phone
+              : walkInPhone.trim() || undefined,
+          items: cart,
+          subtotal_kes: subtotalKes,
+          discount_kes: discountKes,
+          tax_kes: taxAmountKes,
+          total_kes: grandTotalKes,
+          payment_method: paymentMethod,
+          payment_status: 'completed',
+          mpesa_reference:
+            paymentMethod === 'mpesa'
+              ? mpesaRef.trim() || `MP${Date.now().toString().slice(-8).toUpperCase()}`
+              : undefined,
+          mpesa_phone: paymentMethod === 'mpesa' ? mpesaPhone.trim() || undefined : undefined,
+          cash_tendered_kes: paymentMethod === 'cash' ? tenderedNum : undefined,
+          change_returned_kes: paymentMethod === 'cash' ? changeDueKes : undefined,
+          insurance_provider: paymentMethod === 'insurance' ? insuranceProvider : undefined,
+          insurance_member_no: paymentMethod === 'insurance' ? insuranceMemberNo : undefined,
+          notes: saleNotes.trim() || undefined,
+        };
 
-      const recordedSale = await api.createPosSale(payload);
+        const recordedSale = await api.createPosSale(payload);
 
-      // Successfully processed
-      setCompletedSale(recordedSale);
-      setShowReceiptModal(true);
+        setCompletedSale(recordedSale);
+        setShowReceiptModal(true);
+        emitAppToast(`Sale ${recordedSale.receipt_number || ''} completed successfully`, 'success');
 
-      // Reset cart
-      setCart([]);
-      setDiscountKes(0);
-      setSaleNotes('');
-      setCashTendered('');
-      setMpesaRef('');
-      if (customerType === 'walk_in') {
-        setWalkInName('');
-        setWalkInPhone('');
+        setCart([]);
+        setDiscountKes(0);
+        setSaleNotes('');
+        setCashTendered('');
+        setMpesaRef('');
+        if (customerType === 'walk_in') {
+          setWalkInName('');
+          setWalkInPhone('');
+        }
+        posFormHook.resetFormState();
+
+        loadInventoryData();
+        loadSalesHistory();
+        onRefresh();
+      },
+      {
+        fallbackMessage: 'Could not complete sale. Please try again.',
       }
-
-      // Refresh inventory & sales lists
-      loadInventoryData();
-      loadSalesHistory();
-      onRefresh();
-    } catch (err: any) {
-      console.error('POS Checkout failed:', err);
-      alert(`Sale completion failed: ${err.message || 'Please try again'}`);
-    } finally {
-      setIsSubmitting(false);
-    }
+    );
   };
 
   // Filtered catalog items
@@ -1028,14 +1066,19 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
 
               {/* Payment Tender Section */}
               {cart.length > 0 && (
-                <div className="p-3 border-t border-slate-200 bg-white space-y-3">
+                <form ref={posFormHook.formRef} noValidate onSubmit={handleCompleteSale} className="p-3 border-t border-slate-200 bg-white space-y-3">
                   <div className="text-xs font-bold text-slate-700">Payment Tender:</div>
+
+                  <FormBannerError message={posFormHook.fieldErrors.form} />
 
                   {/* Payment Method Tabs */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-1">
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('mpesa')}
+                      onClick={() => {
+                        setPaymentMethod('mpesa');
+                        posFormHook.resetFormState();
+                      }}
                       className={`p-2 min-h-[44px] rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                         paymentMethod === 'mpesa'
                           ? 'bg-emerald-50 text-emerald-900 border-emerald-500 shadow-xs'
@@ -1048,7 +1091,10 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('cash')}
+                      onClick={() => {
+                        setPaymentMethod('cash');
+                        posFormHook.resetFormState();
+                      }}
                       className={`p-2 min-h-[44px] rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                         paymentMethod === 'cash'
                           ? 'bg-amber-50 text-amber-900 border-amber-500 shadow-xs'
@@ -1061,7 +1107,10 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('card')}
+                      onClick={() => {
+                        setPaymentMethod('card');
+                        posFormHook.resetFormState();
+                      }}
                       className={`p-2 min-h-[44px] rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                         paymentMethod === 'card'
                           ? 'bg-blue-50 text-blue-900 border-blue-500 shadow-xs'
@@ -1074,7 +1123,10 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('insurance')}
+                      onClick={() => {
+                        setPaymentMethod('insurance');
+                        posFormHook.resetFormState();
+                      }}
                       className={`p-2 min-h-[44px] rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                         paymentMethod === 'insurance'
                           ? 'bg-purple-50 text-purple-900 border-purple-500 shadow-xs'
@@ -1098,11 +1150,20 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
                           <label className="text-[10px] text-slate-500 block mb-0.5">Phone Number</label>
                           <input
                             type="text"
+                            name="mpesaPhone"
                             placeholder="07XX XXX XXX"
                             value={mpesaPhone}
-                            onChange={(e) => setMpesaPhone(e.target.value)}
-                            className="w-full px-2 py-1.5 border border-slate-300 rounded bg-white text-xs font-mono"
+                            onChange={(e) => {
+                              setMpesaPhone(e.target.value);
+                              posFormHook.clearFieldError('mpesaPhone');
+                            }}
+                            className={getInputErrorClass(
+                              !!posFormHook.fieldErrors.mpesaPhone,
+                              'w-full px-2 py-1.5 border rounded bg-white text-xs font-mono outline-none',
+                              'border-slate-300'
+                            )}
                           />
+                          <FormFieldError message={posFormHook.fieldErrors.mpesaPhone} />
                         </div>
                         <div>
                           <label className="text-[10px] text-slate-500 block mb-0.5">M-Pesa Ref (Optional)</label>
@@ -1127,18 +1188,30 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
                         <label className="text-[10px] text-slate-500 block mb-0.5">Cash Tendered (KES)</label>
                         <input
                           type="number"
+                          name="cashTendered"
                           placeholder={`Enter amount e.g. ${grandTotalKes}`}
                           value={cashTendered}
-                          onChange={(e) => setCashTendered(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-sm font-mono font-bold"
+                          onChange={(e) => {
+                            setCashTendered(e.target.value);
+                            posFormHook.clearFieldError('cashTendered');
+                          }}
+                          className={getInputErrorClass(
+                            !!posFormHook.fieldErrors.cashTendered,
+                            'w-full px-2.5 py-1.5 border rounded bg-white text-sm font-mono font-bold outline-none',
+                            'border-slate-300'
+                          )}
                         />
+                        <FormFieldError message={posFormHook.fieldErrors.cashTendered} />
                       </div>
 
                       {/* Quick preset cash buttons */}
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <button
                           type="button"
-                          onClick={() => setCashTendered(grandTotalKes.toString())}
+                          onClick={() => {
+                            setCashTendered(grandTotalKes.toString());
+                            posFormHook.clearFieldError('cashTendered');
+                          }}
                           className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-mono cursor-pointer"
                         >
                           Exact (KES {grandTotalKes})
@@ -1148,7 +1221,10 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
                             <button
                               key={amt}
                               type="button"
-                              onClick={() => setCashTendered(amt.toString())}
+                              onClick={() => {
+                                setCashTendered(amt.toString());
+                                posFormHook.clearFieldError('cashTendered');
+                              }}
                               className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-mono cursor-pointer"
                             >
                               KES {amt}
@@ -1218,25 +1294,18 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
                   )}
 
                   {/* Checkout Submit Button */}
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={handleCompleteSale}
-                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Processing Sale & Deducting Stock...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Printer className="w-4 h-4" />
-                        <span>Complete Sale & Print Receipt (KES {grandTotalKes.toLocaleString()})</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                  <div className="w-full [&>div]:items-stretch">
+                    <FormSubmitButton
+                      type="submit"
+                      isSubmitting={posFormHook.isSubmitting}
+                      isSlow={posFormHook.isSlow}
+                      label={`Complete Sale & Print Receipt (KES ${grandTotalKes.toLocaleString()})`}
+                      loadingLabel="Processing Sale & Deducting Stock..."
+                      icon={<Printer className="w-4 h-4" />}
+                      className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    />
+                  </div>
+                </form>
               )}
             </div>
           </div>
@@ -1439,7 +1508,10 @@ export const PharmacyPosView: React.FC<PharmacyPosViewProps> = ({
                                     loadSalesHistory();
                                     onRefresh();
                                   } catch (err: any) {
-                                    setPosNotice({ type: 'error', message: err.message || 'Could not reverse sale.' });
+                                    setPosNotice({
+                                      type: 'error',
+                                      message: sanitizeFriendlyErrorMessage(err?.message) || 'Could not reverse sale. Please try again.',
+                                    });
                                   }
                                 }}
                                 className="px-2 py-1 text-[10px] font-semibold text-rose-700 hover:bg-rose-50 rounded border border-rose-200 transition-colors cursor-pointer"

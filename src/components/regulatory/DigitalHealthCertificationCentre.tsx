@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Eye,
 } from 'lucide-react';
+import { emitAppToast } from '../../hooks/useCreateForm';
 
 export const DigitalHealthCertificationCentre: React.FC = () => {
   const [activeSection, setActiveSection] = useState<'attestation' | 'requirements' | 'architecture' | 'odpc' | 'risk'>('attestation');
@@ -35,7 +36,7 @@ export const DigitalHealthCertificationCentre: React.FC = () => {
             Status: Pilot Certified (Level 1)
           </span>
           <button
-            onClick={() => alert('Exporting full regulatory certification binder PDF...')}
+            onClick={() => emitAppToast('Exporting full regulatory certification binder PDF...', 'success')}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />

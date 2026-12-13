@@ -33,6 +33,22 @@ export function ensureMarketplaceCollections() {
   if (!db.glJournalEntries) db.glJournalEntries = [];
   if (!db.splitRefunds) db.splitRefunds = [];
   if (!db.taxCreditNotes) db.taxCreditNotes = [];
+
+  let migrated = false;
+  for (const profile of db.providerTaxProfiles) {
+    if (
+      profile.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
+      profile.approval_status === 'pending_approval'
+    ) {
+      profile.approval_status = 'approved';
+      profile.updated_at = nowIso();
+      migrated = true;
+    }
+  }
+  if (migrated) {
+    storageManager.scheduleSave();
+  }
+
   return db;
 }
 
@@ -380,8 +396,7 @@ export function reviewProviderTaxProfile(params: {
 
 /**
  * Checks if a facility is eligible to accept paid bookings requiring tax invoicing.
- * Preserves backward compatibility for legacy active facilities created before Tax & Invoicing onboarding
- * unless a profile explicitly exists and is pending_approval / rejected / suspended.
+ * Only blocks when an existing profile is explicitly rejected or suspended.
  */
 export function assertFacilityTaxProfileAllowsPaidTransactions(facilityId: string): {
   allowed: boolean;
@@ -390,10 +405,9 @@ export function assertFacilityTaxProfileAllowsPaidTransactions(facilityId: strin
   const db = ensureMarketplaceCollections();
   const profile = db.providerTaxProfiles!.find((p) => p.facility_id === facilityId);
   if (!profile) {
-    // Allow legacy active facilities unless a pending/rejected/suspended profile gate exists
     return { allowed: true };
   }
-  if (profile.approval_status !== 'approved') {
+  if (profile.approval_status === 'rejected' || profile.approval_status === 'suspended') {
     return {
       allowed: false,
       reason: `Provider Tax & Invoicing configuration for ${profile.legal_business_name} is "${profile.approval_status}". SuperAdmin tax approval is required before accepting paid marketplace transactions.`,

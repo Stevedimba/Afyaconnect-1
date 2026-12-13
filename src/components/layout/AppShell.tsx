@@ -72,6 +72,7 @@ import { RoleNotificationBanner } from './RoleNotificationBanner';
 import { HelpGuideModal } from './HelpGuideModal';
 import { PackageComparisonModal } from '../subscription/PackageComparisonModal';
 import { api } from '../../services/api';
+import { sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 interface AppShellProps {
   currentRole: Role;
@@ -400,7 +401,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               'Access Denied (403): You are not authorized to access this notification or its target record.'
             );
           } else {
-            setAccessDeniedBanner(err?.message || 'Unable to open notification target.');
+            setAccessDeniedBanner(sanitizeFriendlyErrorMessage(err?.message) || 'Unable to open notification target.');
           }
         });
     } catch {
@@ -1203,7 +1204,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                                   onPharmacyChange(res.facility.id);
                                 }
                               } catch (err: any) {
-                                setFacilitySwitchError(err.message || 'Unable to switch facility.');
+                                setFacilitySwitchError(sanitizeFriendlyErrorMessage(err?.message) || 'Unable to switch facility.');
                               }
                             }}
                             className={`w-full text-left px-3 py-2 flex flex-col hover:bg-slate-50 cursor-pointer ${
@@ -1289,7 +1290,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             {/* Middle: Role-Scoped Global Search Bar (Requirement 16) */}
             <div className="hidden md:flex flex-1 max-w-md mx-2">
-              <form onSubmit={handleSearchSubmit} className="relative w-full">
+              <form onSubmit={handleSearchSubmit} noValidate className="relative w-full">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
@@ -1627,6 +1628,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     handleSearchSubmit(e);
                     setMobileSidebarOpen(false);
                   }}
+                  noValidate
                   className="relative md:hidden"
                 >
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />

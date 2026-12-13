@@ -53,6 +53,17 @@ import { PatientRecord, DeliveryTask, VitalSign, Role, PharmacyTenant, UserSessi
 import { api, getSession } from '../../services/api';
 import { RoleReportsView } from '../reports/RoleReportsView';
 import { StockIntelligenceWorkspace } from '../inventory/StockIntelligenceWorkspace';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface AssistantWorkspaceProps {
   patients: PatientRecord[];
@@ -175,8 +186,8 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
   const [isMaskedPhone, setIsMaskedPhone] = useState(true);
   const [otpModalTask, setOtpModalTask] = useState<DeliveryTask | null>(null);
   const [otpCodeInput, setOtpCodeInput] = useState('');
-  const [otpError, setOtpError] = useState<string | null>(null);
-  const [otpLoading, setOtpLoading] = useState(false);
+  const otpFormHook = useCreateForm<'otpCode'>();
+  const vitalsModalHook = useCreateForm<'systolic_bp' | 'diastolic_bp' | 'pulse_bpm' | 'spo2_percent' | 'blood_glucose_mg_dl'>();
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
 
   // Modals & Panels
@@ -237,7 +248,9 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       setTimeout(() => setVitalsEntrySuccess(null), 4000);
       onRefresh();
     } catch (e: any) {
-      showFeedback(e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      showFeedback(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -281,27 +294,38 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       const res = await api.generateDeliveryPickupOtp(taskId);
       setTasks((prev) => prev.map((t) => (t.id === taskId ? res.task : t)));
       showFeedback(res.message);
+      emitAppToast(res.message || 'Rider Handover OTP generated.', 'success');
     } catch (err: any) {
-      showFeedback(err.message || 'Failed to generate Rider Handover OTP.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      showFeedback(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleValidateAssistantPickupOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!otpModalTask) return;
-    setOtpLoading(true);
-    setOtpError(null);
-    try {
+    const ok = otpFormHook.validateFields([
+      {
+        field: 'otpCode',
+        value: otpCodeInput,
+        required: true,
+        requiredMessage: 'This field is required',
+        custom: (val) =>
+          String(val || '').trim().length < 4 ? 'Enter a valid 4- to 6-digit Rider OTP' : null,
+      },
+    ]);
+    if (!ok) return;
+
+    await otpFormHook.runSubmit(async () => {
       const res = await api.validateDeliveryPickupOtp(otpModalTask.id, otpCodeInput.trim());
       setTasks((prev) => prev.map((t) => (t.id === otpModalTask.id ? res.task : t)));
       setOtpModalTask(null);
       setOtpCodeInput('');
+      otpFormHook.resetFormState();
       showFeedback(res.message);
-    } catch (err: any) {
-      setOtpError(err.message || 'Invalid Rider Handover OTP.');
-    } finally {
-      setOtpLoading(false);
-    }
+      emitAppToast(res.message || 'Rider handover OTP validated.', 'success');
+    });
   };
 
   // Determine active task & selected patient
@@ -416,7 +440,9 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       showFeedback(`Delivery #${activeTask?.task_code || taskId} dispatched! Status: Out for Delivery.`);
       onRefresh();
     } catch (e: any) {
-      showFeedback(e?.message || 'Unable to update delivery status. Please check your connection and try again.');
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      showFeedback(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -433,28 +459,77 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       showFeedback(`Handover completed! ${activeTask?.patient_name || 'Patient'} delivery confirmed.`);
       onRefresh();
     } catch (e: any) {
-      showFeedback(e?.message || 'Unable to confirm delivery handover. Please check your connection and try again.');
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      showFeedback(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
-  const handleSavePermittedVitals = async () => {
+  const handleSavePermittedVitals = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!selectedPatient) return;
-    try {
+    const ok = vitalsModalHook.validateFields([
+      {
+        field: 'systolic_bp',
+        value: vitalForm.systolic_bp,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 60 || Number(val) > 260
+            ? 'Enter a valid systolic BP (60–260 mmHg)'
+            : null,
+      },
+      {
+        field: 'diastolic_bp',
+        value: vitalForm.diastolic_bp,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 40 || Number(val) > 160
+            ? 'Enter a valid diastolic BP (40–160 mmHg)'
+            : null,
+      },
+      {
+        field: 'pulse_bpm',
+        value: vitalForm.pulse_bpm,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 35 || Number(val) > 220
+            ? 'Enter a valid pulse (35–220 bpm)'
+            : null,
+      },
+      {
+        field: 'spo2_percent',
+        value: vitalForm.spo2_percent,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 70 || Number(val) > 100
+            ? 'Enter a valid SpO2 (70–100%)'
+            : null,
+      },
+      {
+        field: 'blood_glucose_mg_dl',
+        value: vitalForm.blood_glucose_mg_dl,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 30 || Number(val) > 600
+            ? 'Enter a valid glucose reading (30–600 mg/dL)'
+            : null,
+      },
+    ]);
+    if (!ok) return;
+
+    await vitalsModalHook.runSubmit(async () => {
       await api.addVital(selectedPatient.id, vitalForm);
       setShowRecordVitalsModal(false);
+      vitalsModalHook.resetFormState();
       onRefresh();
 
       const isAbnormal = vitalForm.systolic_bp > 140 || vitalForm.diastolic_bp > 90 || vitalForm.spo2_percent < 94;
-      if (isAbnormal) {
-        showFeedback(
-          `Vitals recorded with assistant provenance. Elevated reading flagged and sent to Pharmacist Escalation Queue!`
-        );
-      } else {
-        showFeedback('Permitted vitals recorded successfully with assistant provenance tag.');
-      }
-    } catch (e: any) {
-      showFeedback(e?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
-    }
+      const msg = isAbnormal
+        ? 'Vitals recorded with assistant provenance. Elevated reading flagged and sent to Pharmacist Escalation Queue!'
+        : 'Permitted vitals recorded successfully with assistant provenance tag.';
+      showFeedback(msg);
+      emitAppToast(msg, 'success');
+    });
   };
 
   const startReminderCall = () => {
@@ -480,7 +555,9 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
       });
       showFeedback(`Reminder call logged to operational history (duration: ${callDuration}s).`);
     } catch (e: any) {
-      showFeedback(e?.message || 'Failed to log reminder call.');
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      showFeedback(msg);
+      emitAppToast(msg, 'error');
     }
     setTimeout(() => {
       setShowReminderCallModal(false);
@@ -1921,7 +1998,7 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                       onClick={() => {
                         setOtpModalTask(activeTask);
                         setOtpCodeInput('');
-                        setOtpError(null);
+                        otpFormHook.resetFormState();
                       }}
                       className="flex-1 py-1.5 px-2.5 text-[11px] font-bold text-white bg-cyan-700 hover:bg-cyan-800 rounded-lg cursor-pointer"
                     >
@@ -2447,29 +2524,40 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
               supervising pharmacist.
             </div>
 
-            <div className="space-y-3 text-xs">
+            <form ref={vitalsModalHook.formRef} onSubmit={handleSavePermittedVitals} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={vitalsModalHook.fieldErrors.form} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Systolic BP (mmHg)
                   </label>
                   <input
+                    name="systolic_bp"
                     type="number"
                     value={vitalForm.systolic_bp}
-                    onChange={(e) => setVitalForm({ ...vitalForm, systolic_bp: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                    onChange={(e) => {
+                      setVitalForm({ ...vitalForm, systolic_bp: Number(e.target.value) });
+                      vitalsModalHook.clearFieldError('systolic_bp');
+                    }}
+                    className={getInputErrorClass(vitalsModalHook.fieldErrors.systolic_bp, 'w-full px-3 py-1.5 border rounded font-mono')}
                   />
+                  <FormFieldError message={vitalsModalHook.fieldErrors.systolic_bp} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Diastolic BP (mmHg)
                   </label>
                   <input
+                    name="diastolic_bp"
                     type="number"
                     value={vitalForm.diastolic_bp}
-                    onChange={(e) => setVitalForm({ ...vitalForm, diastolic_bp: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                    onChange={(e) => {
+                      setVitalForm({ ...vitalForm, diastolic_bp: Number(e.target.value) });
+                      vitalsModalHook.clearFieldError('diastolic_bp');
+                    }}
+                    className={getInputErrorClass(vitalsModalHook.fieldErrors.diastolic_bp, 'w-full px-3 py-1.5 border rounded font-mono')}
                   />
+                  <FormFieldError message={vitalsModalHook.fieldErrors.diastolic_bp} />
                 </div>
               </div>
 
@@ -2477,20 +2565,30 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Pulse (bpm)</label>
                   <input
+                    name="pulse_bpm"
                     type="number"
                     value={vitalForm.pulse_bpm}
-                    onChange={(e) => setVitalForm({ ...vitalForm, pulse_bpm: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                    onChange={(e) => {
+                      setVitalForm({ ...vitalForm, pulse_bpm: Number(e.target.value) });
+                      vitalsModalHook.clearFieldError('pulse_bpm');
+                    }}
+                    className={getInputErrorClass(vitalsModalHook.fieldErrors.pulse_bpm, 'w-full px-3 py-1.5 border rounded font-mono')}
                   />
+                  <FormFieldError message={vitalsModalHook.fieldErrors.pulse_bpm} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">SpO2 (%)</label>
                   <input
+                    name="spo2_percent"
                     type="number"
                     value={vitalForm.spo2_percent}
-                    onChange={(e) => setVitalForm({ ...vitalForm, spo2_percent: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                    onChange={(e) => {
+                      setVitalForm({ ...vitalForm, spo2_percent: Number(e.target.value) });
+                      vitalsModalHook.clearFieldError('spo2_percent');
+                    }}
+                    className={getInputErrorClass(vitalsModalHook.fieldErrors.spo2_percent, 'w-full px-3 py-1.5 border rounded font-mono')}
                   />
+                  <FormFieldError message={vitalsModalHook.fieldErrors.spo2_percent} />
                 </div>
               </div>
 
@@ -2499,13 +2597,16 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                   Random Blood Glucose (mg/dL)
                 </label>
                 <input
+                  name="blood_glucose_mg_dl"
                   type="number"
                   value={vitalForm.blood_glucose_mg_dl}
-                  onChange={(e) =>
-                    setVitalForm({ ...vitalForm, blood_glucose_mg_dl: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded font-mono"
+                  onChange={(e) => {
+                    setVitalForm({ ...vitalForm, blood_glucose_mg_dl: Number(e.target.value) });
+                    vitalsModalHook.clearFieldError('blood_glucose_mg_dl');
+                  }}
+                  className={getInputErrorClass(vitalsModalHook.fieldErrors.blood_glucose_mg_dl, 'w-full px-3 py-1.5 border rounded font-mono')}
                 />
+                <FormFieldError message={vitalsModalHook.fieldErrors.blood_glucose_mg_dl} />
               </div>
 
               <div>
@@ -2517,22 +2618,27 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                   className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs"
                 />
               </div>
-            </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                onClick={() => setShowRecordVitalsModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSavePermittedVitals}
-                className="px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-              >
-                Save Vitals with Provenance
-              </button>
-            </div>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRecordVitalsModal(false);
+                    vitalsModalHook.resetFormState();
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <FormSubmitButton
+                  isSubmitting={vitalsModalHook.isSubmitting}
+                  isSlow={vitalsModalHook.isSlow}
+                  label="Save Vitals with Provenance"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -2653,21 +2759,27 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 </span>
               </p>
             </div>
-            {otpError && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
-                {otpError}
+            <FormBannerError message={otpFormHook.fieldErrors.form} />
+            <form ref={otpFormHook.formRef} onSubmit={handleValidateAssistantPickupOtp} noValidate className="space-y-3 text-xs">
+              <div>
+                <input
+                  name="otpCode"
+                  type="text"
+                  maxLength={6}
+                  value={otpCodeInput}
+                  onChange={(e) => {
+                    setOtpCodeInput(e.target.value.replace(/[^0-9]/g, ''));
+                    otpFormHook.clearFieldError('otpCode');
+                  }}
+                  placeholder="Enter 4-digit Rider OTP"
+                  className={getInputErrorClass(
+                    otpFormHook.fieldErrors.otpCode,
+                    'w-full p-3 border rounded-xl text-center font-mono text-lg tracking-widest text-slate-900 focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={otpFormHook.fieldErrors.otpCode} />
               </div>
-            )}
-            <form onSubmit={handleValidateAssistantPickupOtp} className="space-y-3 text-xs">
-              <input
-                type="text"
-                required
-                maxLength={6}
-                value={otpCodeInput}
-                onChange={(e) => setOtpCodeInput(e.target.value.replace(/[^0-9]/g, ''))}
-                placeholder="Enter 4-digit Rider OTP"
-                className="w-full p-3 border border-slate-300 rounded-xl text-center font-mono text-lg tracking-widest text-slate-900"
-              />
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -2678,18 +2790,23 @@ export const AssistantWorkspace: React.FC<AssistantWorkspaceProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOtpModalTask(null)}
+                  onClick={() => {
+                    setOtpModalTask(null);
+                    otpFormHook.resetFormState();
+                  }}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={otpLoading}
-                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
-                >
-                  {otpLoading ? 'Validating...' : 'Validate & Dispatch'}
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={otpFormHook.isSubmitting}
+                    isSlow={otpFormHook.isSlow}
+                    label="Validate & Dispatch"
+                    loadingLabel="Validating..."
+                    className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl"
+                  />
+                </div>
               </div>
             </form>
           </div>

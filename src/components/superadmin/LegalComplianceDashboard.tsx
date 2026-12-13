@@ -48,6 +48,18 @@ import {
   RetentionHoldsAndCertificatesPanel,
   DataBreachRegisterTab,
 } from './RetentionBreachComplianceTabs';
+import {
+  emitAppToast,
+  isValidEmail,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 type ComplianceSectionId =
   | 'overview'
@@ -146,8 +158,19 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
   const [settings, setSettings] = useState<ComplianceSettings>(DEFAULT_COMPLIANCE_SETTINGS);
   const [saving, setSaving] = useState(false);
 
+  const policyForm = useCreateForm<
+    'draftTitle' | 'draftVersion' | 'draftEffectiveDate' | 'draftChangeSummary'
+  >();
+  const incidentForm = useCreateForm<'incidentOutcome' | 'incidentResolution'>();
+  const settingsForm = useCreateForm<
+    'registered_legal_entity' | 'registered_office_address' | 'dpo_name_or_title' | 'dpo_email'
+  >();
+  const payoutForm = useCreateForm<'payoutTxRef'>();
+
   const showToast = (type: 'success' | 'error', message: string) => {
-    setFeedback({ type, message });
+    const clean = type === 'error' ? sanitizeFriendlyErrorMessage(message) : message;
+    setFeedback({ type, message: clean });
+    emitAppToast(clean, type);
     setTimeout(() => setFeedback(null), 5000);
   };
 
@@ -234,8 +257,15 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
 
   const handleSavePolicyDraft = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
-    try {
+    const ok = policyForm.validateFields([
+      { field: 'draftTitle', value: draftTitle, required: true },
+      { field: 'draftVersion', value: draftVersion, required: true },
+      { field: 'draftEffectiveDate', value: draftEffectiveDate, required: true },
+      { field: 'draftChangeSummary', value: draftChangeSummary, required: true },
+    ]);
+    if (!ok) return;
+
+    await policyForm.runSubmit(async () => {
       const res = await api.saveCompliancePolicyDraft(selectedSlug, {
         document_title: draftTitle,
         version: draftVersion,
@@ -247,11 +277,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       });
       showToast('success', `Saved draft ${res.version.document_title} v${res.version.version}. Public live policy remains unchanged until published.`);
       await loadAll();
-    } catch (err: any) {
-      showToast('error', err.message || 'Failed to save draft');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handlePublishPolicy = async (ver: LegalDocumentVersion) => {
@@ -265,7 +291,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       );
       await loadAll();
     } catch (err: any) {
-      showToast('error', err.message || 'Publish failed');
+      showToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSaving(false);
     }
@@ -281,7 +307,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       showToast('success', `${ver.document_title} v${ver.version} moved to ${nextStatus}.`);
       await loadAll();
     } catch (err: any) {
-      showToast('error', err.message || 'Workflow transition failed');
+      showToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSaving(false);
     }
@@ -303,7 +329,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       await loadAll();
       if (onRefreshParent) onRefreshParent();
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to verify pharmacy compliance');
+      showToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSaving(false);
     }
@@ -312,8 +338,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
   const handleUpdateIncident = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedIncident) return;
-    setSaving(true);
-    try {
+    await incidentForm.runSubmit(async () => {
       await api.updateDeliveryIncident(selectedIncident.id, {
         status: incidentStatus,
         responsible_party: incidentParty,
@@ -322,12 +347,9 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       });
       showToast('success', `Incident ${selectedIncident.incident_code} updated.`);
       setSelectedIncident(null);
+      incidentForm.resetFormState();
       await loadAll();
-    } catch (err: any) {
-      showToast('error', err.message || 'Failed to update delivery incident');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleUpdateDsr = async (verifyIdentityOnly?: boolean) => {
@@ -344,7 +366,7 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       setSelectedDsr(null);
       await loadAll();
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to update privacy request');
+      showToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSaving(false);
     }
@@ -353,8 +375,12 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
   const handleConfirmPayout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!confirmPayoutRefund) return;
-    setSaving(true);
-    try {
+    const ok = payoutForm.validateFields([
+      { field: 'payoutTxRef', value: payoutTxRef, required: true },
+    ]);
+    if (!ok) return;
+
+    await payoutForm.runSubmit(async () => {
       await api.confirmRefundPayment(confirmPayoutRefund.id, {
         refund_tx_ref: payoutTxRef.trim(),
         notes: payoutNotes.trim() || undefined,
@@ -363,26 +389,31 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       setConfirmPayoutRefund(null);
       setPayoutTxRef('');
       setPayoutNotes('');
+      payoutForm.resetFormState();
       await loadAll();
-    } catch (err: any) {
-      showToast('error', err.message || 'Failed to confirm refund payout');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
-    try {
+    const ok = settingsForm.validateFields([
+      { field: 'registered_legal_entity', value: settings.registered_legal_entity, required: true },
+      { field: 'registered_office_address', value: settings.registered_office_address, required: true },
+      { field: 'dpo_name_or_title', value: settings.dpo_name_or_title, required: true },
+      {
+        field: 'dpo_email',
+        value: settings.dpo_email,
+        required: true,
+        custom: (v) => (!isValidEmail(String(v || '')) ? 'Enter a valid email address' : null),
+      },
+    ]);
+    if (!ok) return;
+
+    await settingsForm.runSubmit(async () => {
       const res = await api.updateComplianceSettings(settings);
       setSettings(res.settings);
       showToast('success', 'Compliance entity, DPO & regulatory placeholder settings updated.');
-    } catch (err: any) {
-      showToast('error', err.message || 'Failed to save compliance settings');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const filteredConsents = consents.filter((c) => {
@@ -660,7 +691,9 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
 
           {/* Right: Draft Editor */}
           <form
+            ref={policyForm.formRef}
             onSubmit={handleSavePolicyDraft}
+            noValidate
             className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
@@ -684,48 +717,74 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
               )}
             </div>
 
+            <FormBannerError message={policyForm.fieldErrors.form} />
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="sm:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">Document Title</label>
                 <input
                   type="text"
+                  name="draftTitle"
                   value={draftTitle}
-                  onChange={(e) => setDraftTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  required
+                  onChange={(e) => {
+                    setDraftTitle(e.target.value);
+                    policyForm.clearFieldError('draftTitle');
+                  }}
+                  className={getInputErrorClass(policyForm.fieldErrors.draftTitle)}
                 />
+                <FormFieldError message={policyForm.fieldErrors.draftTitle} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">New Version</label>
                 <input
                   type="text"
+                  name="draftVersion"
                   value={draftVersion}
-                  onChange={(e) => setDraftVersion(e.target.value)}
+                  onChange={(e) => {
+                    setDraftVersion(e.target.value);
+                    policyForm.clearFieldError('draftVersion');
+                  }}
                   placeholder="1.1"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  required
+                  className={getInputErrorClass(
+                    policyForm.fieldErrors.draftVersion,
+                    'w-full px-3 py-2 text-xs border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={policyForm.fieldErrors.draftVersion} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Effective Date</label>
                 <input
                   type="date"
+                  name="draftEffectiveDate"
                   value={draftEffectiveDate}
-                  onChange={(e) => setDraftEffectiveDate(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                  required
+                  onChange={(e) => {
+                    setDraftEffectiveDate(e.target.value);
+                    policyForm.clearFieldError('draftEffectiveDate');
+                  }}
+                  className={getInputErrorClass(
+                    policyForm.fieldErrors.draftEffectiveDate,
+                    'w-full px-3 py-2 text-xs border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={policyForm.fieldErrors.draftEffectiveDate} />
               </div>
               <div className="sm:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">Change Summary</label>
                 <input
                   type="text"
+                  name="draftChangeSummary"
                   value={draftChangeSummary}
-                  onChange={(e) => setDraftChangeSummary(e.target.value)}
+                  onChange={(e) => {
+                    setDraftChangeSummary(e.target.value);
+                    policyForm.clearFieldError('draftChangeSummary');
+                  }}
                   placeholder="Describe legal or operational updates in this version"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  required
+                  className={getInputErrorClass(policyForm.fieldErrors.draftChangeSummary)}
                 />
+                <FormFieldError message={policyForm.fieldErrors.draftChangeSummary} />
               </div>
             </div>
 
@@ -785,14 +844,14 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
             </div>
 
             <div className="flex justify-end pt-2 border-t border-slate-200">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{saving ? 'Saving Draft...' : 'Save Policy Draft'}</span>
-              </button>
+              <FormSubmitButton
+                isSubmitting={policyForm.isSubmitting}
+                isSlow={policyForm.isSlow}
+                label="Save Policy Draft"
+                loadingLabel="Saving Draft..."
+                icon={<Save className="w-3.5 h-3.5" />}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs whitespace-nowrap"
+              />
             </div>
           </form>
         </div>
@@ -1143,12 +1202,15 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
 
           {selectedIncident && (
             <form
+              ref={incidentForm.formRef}
               onSubmit={handleUpdateIncident}
+              noValidate
               className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3 text-xs"
             >
               <div className="font-bold text-slate-900">
                 Investigate {selectedIncident.incident_code} — {selectedIncident.description}
               </div>
+              <FormBannerError message={incidentForm.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Status</label>
@@ -1199,18 +1261,21 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedIncident(null)}
+                  onClick={() => {
+                    incidentForm.resetFormState();
+                    setSelectedIncident(null);
+                  }}
                   className="px-3 py-1.5 text-slate-600 hover:bg-slate-200 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-1.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  Save Incident Outcome
-                </button>
+                <FormSubmitButton
+                  isSubmitting={incidentForm.isSubmitting}
+                  isSlow={incidentForm.isSlow}
+                  label="Save Incident Outcome"
+                  loadingLabel="Saving..."
+                  className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg"
+                />
               </div>
             </form>
           )}
@@ -1502,9 +1567,14 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
                           type="button"
                           onClick={async () => {
                             if (!returnReplyMsg.trim()) return;
-                            await api.replyToReturnRequest(ret.id, returnReplyMsg.trim());
-                            setReturnReplyMsg('');
-                            await loadAll();
+                            try {
+                              await api.replyToReturnRequest(ret.id, returnReplyMsg.trim());
+                              setReturnReplyMsg('');
+                              showToast('success', 'Compliance note posted to return thread.');
+                              await loadAll();
+                            } catch (err: any) {
+                              showToast('error', sanitizeFriendlyErrorMessage(err?.message));
+                            }
                           }}
                           className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
                         >
@@ -1670,7 +1740,9 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       {/* ================================================================ */}
       {activeSubTab === 'settings' && (
         <form
+          ref={settingsForm.formRef}
           onSubmit={handleSaveSettings}
+          noValidate
           className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
         >
           <div>
@@ -1682,46 +1754,64 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
             </p>
           </div>
 
+          <FormBannerError message={settingsForm.fieldErrors.form} />
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Registered Legal Entity</label>
               <input
                 type="text"
+                name="registered_legal_entity"
                 value={settings.registered_legal_entity}
-                onChange={(e) => setSettings({ ...settings, registered_legal_entity: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
+                onChange={(e) => {
+                  setSettings({ ...settings, registered_legal_entity: e.target.value });
+                  settingsForm.clearFieldError('registered_legal_entity');
+                }}
+                className={getInputErrorClass(settingsForm.fieldErrors.registered_legal_entity)}
               />
+              <FormFieldError message={settingsForm.fieldErrors.registered_legal_entity} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Registered Office Address</label>
               <input
                 type="text"
+                name="registered_office_address"
                 value={settings.registered_office_address}
-                onChange={(e) => setSettings({ ...settings, registered_office_address: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
+                onChange={(e) => {
+                  setSettings({ ...settings, registered_office_address: e.target.value });
+                  settingsForm.clearFieldError('registered_office_address');
+                }}
+                className={getInputErrorClass(settingsForm.fieldErrors.registered_office_address)}
               />
+              <FormFieldError message={settingsForm.fieldErrors.registered_office_address} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Data Protection Officer Name / Title</label>
               <input
                 type="text"
+                name="dpo_name_or_title"
                 value={settings.dpo_name_or_title}
-                onChange={(e) => setSettings({ ...settings, dpo_name_or_title: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
+                onChange={(e) => {
+                  setSettings({ ...settings, dpo_name_or_title: e.target.value });
+                  settingsForm.clearFieldError('dpo_name_or_title');
+                }}
+                className={getInputErrorClass(settingsForm.fieldErrors.dpo_name_or_title)}
               />
+              <FormFieldError message={settingsForm.fieldErrors.dpo_name_or_title} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">DPO Email</label>
               <input
-                type="text"
+                type="email"
+                name="dpo_email"
                 value={settings.dpo_email}
-                onChange={(e) => setSettings({ ...settings, dpo_email: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
+                onChange={(e) => {
+                  setSettings({ ...settings, dpo_email: e.target.value });
+                  settingsForm.clearFieldError('dpo_email');
+                }}
+                className={getInputErrorClass(settingsForm.fieldErrors.dpo_email)}
               />
+              <FormFieldError message={settingsForm.fieldErrors.dpo_email} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">DPO Phone</label>
@@ -1798,14 +1888,14 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
           </div>
 
           <div className="flex justify-end pt-3 border-t border-slate-200">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Saving...' : 'Save Verified Compliance Details'}</span>
-            </button>
+            <FormSubmitButton
+              isSubmitting={settingsForm.isSubmitting}
+              isSlow={settingsForm.isSlow}
+              label="Save Verified Compliance Details"
+              loadingLabel="Saving..."
+              icon={<Save className="w-3.5 h-3.5" />}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs whitespace-nowrap"
+            />
           </div>
         </form>
       )}
@@ -1857,12 +1947,15 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
       {confirmPayoutRefund && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
           <form
+            ref={payoutForm.formRef}
             onSubmit={handleConfirmPayout}
+            noValidate
             className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 space-y-4 text-xs"
           >
             <h3 className="text-sm font-bold text-slate-900">
               Confirm Refund Payout Completion
             </h3>
+            <FormBannerError message={payoutForm.fieldErrors.form} />
             <p className="text-slate-600">
               Enter the verified M-Pesa / Bank / SasaPay refund transaction reference for{' '}
               <strong>KES {confirmPayoutRefund.refund_amount_kes.toLocaleString()}</strong> ({confirmPayoutRefund.payment_recipient_type}).
@@ -1873,12 +1966,20 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
               </label>
               <input
                 type="text"
+                name="payoutTxRef"
                 value={payoutTxRef}
-                onChange={(e) => setPayoutTxRef(e.target.value)}
+                onChange={(e) => {
+                  setPayoutTxRef(e.target.value);
+                  payoutForm.clearFieldError('payoutTxRef');
+                }}
                 placeholder="e.g. UKE9283741 or BNK-REV-4821"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
-                required
+                className={getInputErrorClass(
+                  payoutForm.fieldErrors.payoutTxRef,
+                  'w-full px-3 py-2 text-xs border rounded-lg font-mono uppercase focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               />
+              <FormFieldError message={payoutForm.fieldErrors.payoutTxRef} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Settlement Notes</label>
@@ -1892,18 +1993,21 @@ export const LegalComplianceDashboard: React.FC<{ onRefreshParent?: () => void }
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmPayoutRefund(null)}
+                onClick={() => {
+                  payoutForm.resetFormState();
+                  setConfirmPayoutRefund(null);
+                }}
                 className="px-3.5 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 cursor-pointer"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={saving || !payoutTxRef.trim()}
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Complete Refund
-              </button>
+              <FormSubmitButton
+                isSubmitting={payoutForm.isSubmitting}
+                isSlow={payoutForm.isSlow}
+                label="Complete Refund"
+                loadingLabel="Completing..."
+                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold"
+              />
             </div>
           </form>
         </div>

@@ -18,6 +18,13 @@ import { FeatureId, SubscriptionTier } from '../../types';
 import { PackageComparisonModal } from './PackageComparisonModal';
 import { UpgradePromptModal } from './UpgradePromptModal';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface FeatureGatedCardProps {
   featureId: FeatureId;
@@ -47,6 +54,7 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
     `Hello Administrator, I would like to request an upgrade to AfyaCare ${requiredPlan.toUpperCase()} so we can use ${featureName} in our daily operations.`
   );
   const [contactSent, setContactSent] = useState(false);
+  const contactFormHook = useCreateForm<'contactMessage'>();
 
   const [packagePrices, setPackagePrices] = useState<Record<string, number>>({ basic: 1500, standard: 3500, premium: 7500 });
 
@@ -147,13 +155,24 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
           'Complies with Kenya ODPC and Pharmacy and Poisons Board standards',
         ];
 
-  const handleSendContactAdmin = (e: React.FormEvent) => {
+  const handleSendContactAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setContactSent(true);
-    setTimeout(() => {
-      setShowContactModal(false);
-      setContactSent(false);
-    }, 2000);
+    if (
+      !contactFormHook.validateFields([
+        { field: 'contactMessage', value: contactMessage, required: true },
+      ])
+    ) {
+      return;
+    }
+    await contactFormHook.runSubmit(async () => {
+      setContactSent(true);
+      emitAppToast('Upgrade request sent to administrator', 'success');
+      setTimeout(() => {
+        setShowContactModal(false);
+        setContactSent(false);
+        contactFormHook.resetFormState();
+      }, 2000);
+    });
   };
 
   return (
@@ -309,7 +328,8 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSendContactAdmin} className="space-y-3 text-xs">
+              <form ref={contactFormHook.formRef} noValidate onSubmit={handleSendContactAdmin} className="space-y-3 text-xs">
+                <FormBannerError message={contactFormHook.fieldErrors.form} />
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-600 text-[11px] space-y-1">
                   <div>
                     <strong>Facility:</strong> {pharmacyId}
@@ -327,12 +347,20 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
                     Message to Administrator
                   </label>
                   <textarea
+                    name="contactMessage"
                     rows={3}
                     value={contactMessage}
-                    onChange={(e) => setContactMessage(e.target.value)}
-                    className="w-full p-2.5 border border-slate-300 rounded-lg text-xs font-sans focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    required
+                    onChange={(e) => {
+                      setContactMessage(e.target.value);
+                      contactFormHook.clearFieldError('contactMessage');
+                    }}
+                    className={getInputErrorClass(
+                      contactFormHook.fieldErrors.contactMessage,
+                      'w-full p-2.5 border rounded-lg text-xs font-sans focus:outline-none focus:ring-1',
+                      'border-slate-300 focus:ring-emerald-500'
+                    )}
                   />
+                  <FormFieldError message={contactFormHook.fieldErrors.contactMessage} />
                 </div>
 
                 <div className="text-[11px] text-slate-500 space-y-0.5">
@@ -343,18 +371,22 @@ export const FeatureGatedCard: React.FC<FeatureGatedCardProps> = ({
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <button
                     type="button"
-                    onClick={() => setShowContactModal(false)}
+                    onClick={() => {
+                      contactFormHook.resetFormState();
+                      setShowContactModal(false);
+                    }}
                     className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Send Upgrade Request</span>
-                  </button>
+                  <FormSubmitButton
+                    isSubmitting={contactFormHook.isSubmitting}
+                    isSlow={contactFormHook.isSlow}
+                    label="Send Upgrade Request"
+                    loadingLabel="Sending..."
+                    icon={<Send className="w-3.5 h-3.5" />}
+                    className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors"
+                  />
                 </div>
               </form>
             )}

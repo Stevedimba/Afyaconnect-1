@@ -21,6 +21,17 @@ import {
 } from 'lucide-react';
 import { PatientRecord, TelephonyCallRecord, PharmacyTelephonyConfig, UserSession } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  getInputErrorClass,
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+} from '../common/FormError';
 
 interface PatientCallManagerModalProps {
   isOpen: boolean;
@@ -43,7 +54,6 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
   const [config, setConfig] = useState<PharmacyTelephonyConfig | null>(null);
   const [patientCalls, setPatientCalls] = useState<TelephonyCallRecord[]>([]);
   const [loading, setLoading] = useState(false);
-  const [callInProgress, setCallInProgress] = useState(false);
   const [callFeedback, setCallFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Form states for Click-to-Call
@@ -62,7 +72,9 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
   const [selectedCallForNote, setSelectedCallForNote] = useState<TelephonyCallRecord | null>(null);
   const [newNoteText, setNewNoteText] = useState('');
   const [newNextAction, setNewNextAction] = useState('');
-  const [savingNote, setSavingNote] = useState(false);
+
+  const bridgeFormHook = useCreateForm<'agentPhone' | 'patientPhone'>();
+  const noteFormHook = useCreateForm<'newNoteText'>();
 
   // Audio playback state
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
@@ -74,6 +86,9 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
       setPatientPhone(patient.phone || '');
       setAgentPhone(currentUser.phone || '+254 700 000 000');
       setConsultationNotes(`Clinical consultation with ${patient.name}`);
+      bridgeFormHook.resetFormState();
+      noteFormHook.resetFormState();
+      setCallFeedback(null);
       loadTelephonyContext();
     }
   }, [isOpen, patient]);
@@ -100,45 +115,45 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
   };
 
   // Handle Two-Stage Click-to-Call
-  const handleInitiateClickToCall = async () => {
-    if (!patientPhone.trim()) {
-      setCallFeedback({ type: 'error', message: 'Valid patient phone number is required.' });
+  const handleInitiateClickToCall = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCallFeedback(null);
+
+    if (
+      !bridgeFormHook.validateFields([
+        { field: 'agentPhone', value: agentPhone, required: true, type: 'phone' },
+        { field: 'patientPhone', value: patientPhone, required: true, type: 'phone' },
+      ])
+    )
       return;
-    }
-    if (!agentPhone.trim()) {
-      setCallFeedback({ type: 'error', message: 'Agent/staff phone number is required to receive stage 1 call.' });
-      return;
-    }
 
-    try {
-      setCallInProgress(true);
-      setCallFeedback(null);
+    await bridgeFormHook.runSubmit(
+      async () => {
+        const targetPh = pharmacyId || currentUser.pharmacy_id;
+        await api.triggerClickToCall({
+          pharmacy_id: targetPh,
+          patient_id: patient.id,
+          patient_phone: patientPhone.trim(),
+          agent_phone: agentPhone.trim(),
+          deskphone: config?.deskphone,
+          wait_time_seconds: waitTimeSeconds,
+          call_limit_seconds: callLimitSeconds,
+          notes: consultationNotes.trim(),
+        });
 
-      const targetPh = pharmacyId || currentUser.pharmacy_id;
-      const res = await api.triggerClickToCall({
-        pharmacy_id: targetPh,
-        patient_id: patient.id,
-        patient_phone: patientPhone.trim(),
-        agent_phone: agentPhone.trim(),
-        deskphone: config?.deskphone,
-        wait_time_seconds: waitTimeSeconds,
-        call_limit_seconds: callLimitSeconds,
-        notes: consultationNotes.trim(),
-      });
+        setCallFeedback({
+          type: 'success',
+          message: `Call bridge initiated via DID ${config?.deskphone || '+254 20 790 0000'}. Your phone (${agentPhone}) will ring first.`,
+        });
+        emitAppToast(`Call bridge initiated to ${patient.name}`, 'success');
 
-      setCallFeedback({
-        type: 'success',
-        message: `Call bridge initiated via DID ${config?.deskphone || '+254 20 790 0000'}! Your phone (${agentPhone}) will ring first. Once answered, ${patient.name} will be connected.`,
-      });
-
-      // Refresh patient calls
-      await loadTelephonyContext();
-      if (onCallLogged) onCallLogged();
-    } catch (err: any) {
-      setCallFeedback({ type: 'error', message: err.message || 'Failed to initiate Click-to-Call' });
-    } finally {
-      setCallInProgress(false);
-    }
+        await loadTelephonyContext();
+        if (onCallLogged) onCallLogged();
+      },
+      {
+        fallbackMessage: 'Could not initiate call bridge. Please try again.',
+      }
+    );
   };
 
   // Handle Browser Phone Generation & Launch
@@ -170,7 +185,10 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
         }
       }
     } catch (err: any) {
-      setCallFeedback({ type: 'error', message: err.message || 'Failed to generate browser phone URL' });
+      setCallFeedback({
+        type: 'error',
+        message: sanitizeFriendlyErrorMessage(err?.message) || 'Could not generate browser phone URL. Please try again.',
+      });
     } finally {
       setLaunchingBrowser(false);
     }
@@ -184,25 +202,31 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
     }
   };
 
-  const handleSaveFollowUpNote = async () => {
-    if (!selectedCallForNote || !newNoteText.trim()) return;
-    try {
-      setSavingNote(true);
-      await api.updateCallFollowUp(selectedCallForNote.id, {
-        notes: newNoteText.trim(),
-        next_action: newNextAction.trim(),
-        patient_id: patient.id,
-      });
-      setSelectedCallForNote(null);
-      setNewNoteText('');
-      setNewNextAction('');
-      await loadTelephonyContext();
-      if (onCallLogged) onCallLogged();
-    } catch (err: any) {
-      alert(`Failed to save note: ${err.message}`);
-    } finally {
-      setSavingNote(false);
-    }
+  const handleSaveFollowUpNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCallForNote) return;
+
+    if (!noteFormHook.validateFields([{ field: 'newNoteText', value: newNoteText, required: true }])) return;
+
+    await noteFormHook.runSubmit(
+      async () => {
+        await api.updateCallFollowUp(selectedCallForNote.id, {
+          notes: newNoteText.trim(),
+          next_action: newNextAction.trim(),
+          patient_id: patient.id,
+        });
+        setSelectedCallForNote(null);
+        setNewNoteText('');
+        setNewNextAction('');
+        noteFormHook.resetFormState();
+        emitAppToast('Follow-up note saved successfully', 'success');
+        await loadTelephonyContext();
+        if (onCallLogged) onCallLogged();
+      },
+      {
+        fallbackMessage: 'Could not save follow-up note. Please try again.',
+      }
+    );
   };
 
   const handlePlayAudio = (url: string) => {
@@ -330,7 +354,7 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
         <div className="p-6 overflow-y-auto flex-1">
           {/* TAB 1: Click-to-Call Bridge */}
           {activeTab === 'bridge' && (
-            <div className="space-y-5">
+            <form ref={bridgeFormHook.formRef} noValidate onSubmit={handleInitiateClickToCall} className="space-y-5">
               <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-3">
                 <div className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center flex-shrink-0 text-[10px] font-bold mt-0.5">
                   RP
@@ -343,6 +367,8 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
                 </div>
               </div>
 
+              <FormBannerError message={bridgeFormHook.fieldErrors.form} />
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Agent Phone */}
                 <div>
@@ -353,12 +379,21 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
                     <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                     <input
                       type="text"
+                      name="agentPhone"
                       value={agentPhone}
-                      onChange={(e) => setAgentPhone(e.target.value)}
+                      onChange={(e) => {
+                        setAgentPhone(e.target.value);
+                        bridgeFormHook.clearFieldError('agentPhone');
+                      }}
                       placeholder="+254 700 000 000"
-                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                      className={getInputErrorClass(
+                        !!bridgeFormHook.fieldErrors.agentPhone,
+                        'w-full pl-9 pr-3 py-2 border rounded-lg text-xs font-mono outline-none',
+                        'border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+                      )}
                     />
                   </div>
+                  <FormFieldError message={bridgeFormHook.fieldErrors.agentPhone} />
                   <p className="text-[10px] text-slate-500 mt-1">This phone rings first. Answer to connect to patient.</p>
                 </div>
 
@@ -371,12 +406,21 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                     <input
                       type="text"
+                      name="patientPhone"
                       value={patientPhone}
-                      onChange={(e) => setPatientPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPatientPhone(e.target.value);
+                        bridgeFormHook.clearFieldError('patientPhone');
+                      }}
                       placeholder="+254 712 345 678"
-                      className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                      className={getInputErrorClass(
+                        !!bridgeFormHook.fieldErrors.patientPhone,
+                        'w-full pl-9 pr-3 py-2 border rounded-lg text-xs font-mono outline-none',
+                        'border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+                      )}
                     />
                   </div>
+                  <FormFieldError message={bridgeFormHook.fieldErrors.patientPhone} />
                   <p className="text-[10px] text-slate-500 mt-1">E.164 verified mobile for {patient.name}.</p>
                 </div>
               </div>
@@ -436,30 +480,23 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
                 />
               </div>
 
-              <div className="pt-3 flex items-center justify-between border-t border-slate-200">
+              <div className="pt-3 flex items-center justify-between gap-3 border-t border-slate-200">
                 <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Call is isolated to this pharmacy tenant & logged in patient chart.</span>
                 </div>
-                <button
-                  onClick={handleInitiateClickToCall}
-                  disabled={callInProgress || !config?.enabled}
+                <FormSubmitButton
+                  type="submit"
+                  isSubmitting={bridgeFormHook.isSubmitting}
+                  isSlow={bridgeFormHook.isSlow}
+                  disabled={!config?.enabled}
+                  label="Initiate Click-to-Call"
+                  loadingLabel="Initiating Two-Stage Call..."
+                  icon={<PhoneCall className="w-4 h-4" />}
                   className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold text-xs shadow-md hover:from-blue-700 hover:to-indigo-700 active:scale-[0.99] transition-all flex items-center gap-2 disabled:opacity-50"
-                >
-                  {callInProgress ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Initiating Two-Stage Call...</span>
-                    </>
-                  ) : (
-                    <>
-                      <PhoneCall className="w-4 h-4" />
-                      <span>Initiate Click-to-Call</span>
-                    </>
-                  )}
-                </button>
+                />
               </div>
-            </div>
+            </form>
           )}
 
           {/* TAB 2: Browser Web Phone */}
@@ -656,16 +693,27 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
         {/* Follow-up Note Modal Overlay */}
         {selectedCallForNote && (
           <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/40 p-4">
-            <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4">
+            <form
+              ref={noteFormHook.formRef}
+              noValidate
+              onSubmit={handleSaveFollowUpNote}
+              className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4"
+            >
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-bold text-slate-900">Clinical Consultation Follow-up</h4>
                 <button
-                  onClick={() => setSelectedCallForNote(null)}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCallForNote(null);
+                    noteFormHook.resetFormState();
+                  }}
                   className="text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
+
+              <FormBannerError message={noteFormHook.fieldErrors.form} />
 
               <div className="space-y-3">
                 <div>
@@ -674,11 +722,20 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
                   </label>
                   <textarea
                     rows={3}
+                    name="newNoteText"
                     value={newNoteText}
-                    onChange={(e) => setNewNoteText(e.target.value)}
+                    onChange={(e) => {
+                      setNewNoteText(e.target.value);
+                      noteFormHook.clearFieldError('newNoteText');
+                    }}
                     placeholder="Patient confirmed taking morning dose, reports slight dizziness, recommended reviewing hydration..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                    className={getInputErrorClass(
+                      !!noteFormHook.fieldErrors.newNoteText,
+                      'w-full px-3 py-2 border rounded-lg text-xs outline-none',
+                      'border-slate-300 focus:ring-2 focus:ring-blue-500'
+                    )}
                   />
+                  <FormFieldError message={noteFormHook.fieldErrors.newNoteText} />
                 </div>
 
                 <div>
@@ -697,20 +754,25 @@ export const PatientCallManagerModal: React.FC<PatientCallManagerModalProps> = (
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
-                  onClick={() => setSelectedCallForNote(null)}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCallForNote(null);
+                    noteFormHook.resetFormState();
+                  }}
                   className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Cancel
                 </button>
-                <button
-                  onClick={handleSaveFollowUpNote}
-                  disabled={savingNote || !newNoteText.trim()}
+                <FormSubmitButton
+                  type="submit"
+                  isSubmitting={noteFormHook.isSubmitting}
+                  isSlow={noteFormHook.isSlow}
+                  label="Save Follow-up Note"
+                  loadingLabel="Saving..."
                   className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {savingNote ? 'Saving...' : 'Save Follow-up Note'}
-                </button>
+                />
               </div>
-            </div>
+            </form>
           </div>
         )}
 

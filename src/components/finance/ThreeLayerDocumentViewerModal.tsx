@@ -13,6 +13,17 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface ThreeLayerDocumentViewerModalProps {
   bookingOrReceiptId: string | null;
@@ -48,6 +59,7 @@ export const ThreeLayerDocumentViewerModal: React.FC<ThreeLayerDocumentViewerMod
     file_name: 'provider-tax-invoice.pdf',
   });
   const [submittingAction, setSubmittingAction] = useState(false);
+  const manualFormHook = useCreateForm<'external_invoice_number' | 'control_unit_number'>();
 
   const loadBundle = async () => {
     if (!bookingOrReceiptId) return;
@@ -71,7 +83,7 @@ export const ThreeLayerDocumentViewerModal: React.FC<ThreeLayerDocumentViewerMod
         setKlinikQrUrl(null);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to load three-layer billing documents.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -91,22 +103,29 @@ export const ThreeLayerDocumentViewerModal: React.FC<ThreeLayerDocumentViewerMod
   const handleManualUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!provInv || !facilityId) return;
-    setSubmittingAction(true);
+    if (
+      !manualFormHook.validateFields([
+        { field: 'external_invoice_number', value: manualForm.external_invoice_number, required: true },
+        { field: 'control_unit_number', value: manualForm.control_unit_number, required: true },
+      ])
+    ) {
+      return;
+    }
+
     setError(null);
-    try {
+    await manualFormHook.runSubmit(async () => {
       await api.submitManualProviderInvoiceUpload(facilityId, provInv.id, {
-        external_invoice_number: manualForm.external_invoice_number,
-        control_unit_number: manualForm.control_unit_number,
-        qr_payload: manualForm.qr_payload || undefined,
+        external_invoice_number: manualForm.external_invoice_number.trim(),
+        control_unit_number: manualForm.control_unit_number.trim(),
+        qr_payload: manualForm.qr_payload.trim() || undefined,
         file_name: manualForm.file_name,
       });
-      setNotice('External eTIMS tax invoice submitted for SuperAdmin verification.');
+      const msg = 'External eTIMS tax invoice submitted for SuperAdmin verification.';
+      setNotice(msg);
+      emitAppToast(msg, 'success');
+      manualFormHook.resetFormState();
       await loadBundle();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSubmittingAction(false);
-    }
+    });
   };
 
   const handleRetryEtims = async (invoiceId: string, issuerType: 'provider' | 'platform') => {
@@ -118,10 +137,14 @@ export const ThreeLayerDocumentViewerModal: React.FC<ThreeLayerDocumentViewerMod
       } else {
         await api.retrySuperAdminEtimsInvoice(invoiceId);
       }
-      setNotice('eTIMS dispatch attempted.');
+      const msg = 'eTIMS dispatch attempted.';
+      setNotice(msg);
+      emitAppToast(msg, 'success');
       await loadBundle();
     } catch (err: any) {
-      setError(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setError(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setSubmittingAction(false);
     }
@@ -291,38 +314,63 @@ export const ThreeLayerDocumentViewerModal: React.FC<ThreeLayerDocumentViewerMod
               </div>
 
               {viewerRole === 'provider' && facilityId && (
-                <form onSubmit={handleManualUpload} className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Provider Tax Invoice No"
-                    value={manualForm.external_invoice_number}
-                    onChange={(e) => setManualForm({ ...manualForm, external_invoice_number: e.target.value })}
-                    className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="eTIMS Control Unit (CU)"
-                    value={manualForm.control_unit_number}
-                    onChange={(e) => setManualForm({ ...manualForm, control_unit_number: e.target.value })}
-                    className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                  <input
-                    type="text"
-                    placeholder="QR Payload (optional)"
-                    value={manualForm.qr_payload}
-                    onChange={(e) => setManualForm({ ...manualForm, qr_payload: e.target.value })}
-                    className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                  <button
-                    type="submit"
-                    disabled={submittingAction}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Submit Manual Invoice
-                  </button>
+                <form ref={manualFormHook.formRef} noValidate onSubmit={handleManualUpload} className="space-y-2 pt-2 border-t border-slate-100">
+                  <FormBannerError message={manualFormHook.fieldErrors.form} />
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-start">
+                    <div>
+                      <input
+                        name="external_invoice_number"
+                        type="text"
+                        placeholder="Provider Tax Invoice No"
+                        value={manualForm.external_invoice_number}
+                        onChange={(e) => {
+                          setManualForm({ ...manualForm, external_invoice_number: e.target.value });
+                          manualFormHook.clearFieldError('external_invoice_number');
+                        }}
+                        className={getInputErrorClass(
+                          manualFormHook.fieldErrors.external_invoice_number,
+                          'w-full px-2.5 py-1.5 text-xs border rounded-lg focus:outline-none',
+                          'border-slate-300 bg-white'
+                        )}
+                      />
+                      <FormFieldError message={manualFormHook.fieldErrors.external_invoice_number} />
+                    </div>
+                    <div>
+                      <input
+                        name="control_unit_number"
+                        type="text"
+                        placeholder="eTIMS Control Unit (CU)"
+                        value={manualForm.control_unit_number}
+                        onChange={(e) => {
+                          setManualForm({ ...manualForm, control_unit_number: e.target.value });
+                          manualFormHook.clearFieldError('control_unit_number');
+                        }}
+                        className={getInputErrorClass(
+                          manualFormHook.fieldErrors.control_unit_number,
+                          'w-full px-2.5 py-1.5 text-xs border rounded-lg focus:outline-none',
+                          'border-slate-300 bg-white'
+                        )}
+                      />
+                      <FormFieldError message={manualFormHook.fieldErrors.control_unit_number} />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="QR Payload (optional)"
+                      value={manualForm.qr_payload}
+                      onChange={(e) => setManualForm({ ...manualForm, qr_payload: e.target.value })}
+                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                    />
+                    <div className="w-full [&>div]:items-stretch">
+                      <FormSubmitButton
+                        isSubmitting={manualFormHook.isSubmitting}
+                        isSlow={manualFormHook.isSlow}
+                        label="Submit Manual Invoice"
+                        loadingLabel="Submitting..."
+                        icon={<Upload className="w-3.5 h-3.5" />}
+                        className="w-full px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white whitespace-nowrap"
+                      />
+                    </div>
+                  </div>
                 </form>
               )}
             </div>

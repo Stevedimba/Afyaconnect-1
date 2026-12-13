@@ -41,6 +41,14 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { Participant360Drawer } from './Participant360Drawer';
+import {
+  emitAppToast,
+  isValidEmail,
+  isValidKenyanPhone,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 export type GrowthSubView =
   | 'executive'
@@ -161,6 +169,10 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
   const [editingTemplate, setEditingTemplate] = useState<GrowthCommunicationTemplate | null>(null);
   const [configTypeFilter, setConfigTypeFilter] = useState<GrowthParticipantType>('customer');
 
+  const taskForm = useCreateForm<'newTaskParticipant' | 'newTaskTitle'>();
+  const feedbackForm = useCreateForm<'fbTarget' | 'fbComment'>();
+  const referralForm = useCreateForm<'refSource' | 'refName' | 'refContact'>();
+
   const loadData = async () => {
     try {
       setLoading(true);
@@ -211,7 +223,7 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
         setAuditLogs(aRes.logs);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to load AfyaConnect Growth & Success Centre data.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -224,11 +236,16 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
   const handleSyncNow = async () => {
     try {
       setSyncing(true);
+      setError(null);
       const res = await api.syncGrowthCentre();
-      setNotice(`Synchronized ${res.synced_count} live participant CRM records, milestones, tasks & health scores.`);
+      const msg = `Synchronized ${res.synced_count} live participant CRM records, milestones, tasks & health scores.`;
+      setNotice(msg);
+      emitAppToast(msg, 'success');
       await loadData();
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setSyncing(false);
     }
@@ -261,10 +278,14 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
         });
       } else {
         triggerCsvDownload(res.filename, res.csv);
-        setNotice(`Downloaded ${res.filename} (${res.row_count} rows).`);
+        const msg = `Downloaded ${res.filename} (${res.row_count} rows).`;
+        setNotice(msg);
+        emitAppToast(msg, 'success');
       }
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -981,61 +1002,99 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
       {activeSubView === 'tasks' && (
         <div className="space-y-4">
           <form
+            ref={taskForm.formRef}
+            noValidate
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!newTaskParticipant || !newTaskTitle.trim()) return;
-              const [pType, pId] = newTaskParticipant.split('::');
-              await api.createGrowthTask({
-                participant_type: pType as GrowthParticipantType,
-                participant_id: pId,
-                title: newTaskTitle.trim(),
-                assigned_team: newTaskTeam,
-                priority: newTaskPriority,
+              const ok = taskForm.validateFields([
+                { field: 'newTaskParticipant', value: newTaskParticipant, required: true },
+                { field: 'newTaskTitle', value: newTaskTitle, required: true },
+              ]);
+              if (!ok) return;
+              await taskForm.runSubmit(async () => {
+                const [pType, pId] = newTaskParticipant.split('::');
+                await api.createGrowthTask({
+                  participant_type: pType as GrowthParticipantType,
+                  participant_id: pId,
+                  title: newTaskTitle.trim(),
+                  assigned_team: newTaskTeam,
+                  priority: newTaskPriority,
+                });
+                setNewTaskTitle('');
+                taskForm.resetFormState();
+                const msg = 'Onboarding follow-up task created.';
+                setNotice(msg);
+                emitAppToast(msg, 'success');
+                await loadData();
               });
-              setNewTaskTitle('');
-              setNotice('Onboarding follow-up task created.');
-              await loadData();
             }}
-            className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs"
+            className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs"
           >
-            <select
-              value={newTaskParticipant}
-              onChange={(e) => setNewTaskParticipant(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg"
-            >
-              <option value="">Select participant...</option>
-              {participants.map((p) => (
-                <option key={`${p.participant_type}::${p.participant_id}`} value={`${p.participant_type}::${p.participant_id}`}>
-                  [{p.participant_type}] {p.display_name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={newTaskTitle}
-              onChange={(e) => setNewTaskTitle(e.target.value)}
-              placeholder="Task description..."
-              className="sm:col-span-2 px-2.5 py-2 border border-slate-300 rounded-lg"
-            />
-            <select
-              value={newTaskTeam}
-              onChange={(e) => setNewTaskTeam(e.target.value as GrowthOwnerTeam)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg"
-            >
-              {OWNER_TEAMS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <button
-              type="submit"
-              disabled={!newTaskParticipant || !newTaskTitle.trim()}
-              className="px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Task</span>
-            </button>
+            <FormBannerError message={taskForm.fieldErrors.form} />
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-start">
+              <div>
+                <select
+                  name="newTaskParticipant"
+                  value={newTaskParticipant}
+                  onChange={(e) => {
+                    taskForm.clearFieldError('newTaskParticipant');
+                    setNewTaskParticipant(e.target.value);
+                  }}
+                  className={getInputErrorClass(
+                    taskForm.fieldErrors.newTaskParticipant,
+                    'w-full px-2.5 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                >
+                  <option value="">Select participant...</option>
+                  {participants.map((p) => (
+                    <option key={`${p.participant_type}::${p.participant_id}`} value={`${p.participant_type}::${p.participant_id}`}>
+                      [{p.participant_type}] {p.display_name}
+                    </option>
+                  ))}
+                </select>
+                <FormFieldError message={taskForm.fieldErrors.newTaskParticipant} />
+              </div>
+              <div className="sm:col-span-2">
+                <input
+                  name="newTaskTitle"
+                  type="text"
+                  value={newTaskTitle}
+                  onChange={(e) => {
+                    taskForm.clearFieldError('newTaskTitle');
+                    setNewTaskTitle(e.target.value);
+                  }}
+                  placeholder="Task description..."
+                  className={getInputErrorClass(
+                    taskForm.fieldErrors.newTaskTitle,
+                    'w-full px-2.5 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={taskForm.fieldErrors.newTaskTitle} />
+              </div>
+              <select
+                value={newTaskTeam}
+                onChange={(e) => setNewTaskTeam(e.target.value as GrowthOwnerTeam)}
+                className="px-2.5 py-2 border border-slate-300 rounded-lg"
+              >
+                {OWNER_TEAMS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={taskForm.isSubmitting}
+                  isSlow={taskForm.isSlow}
+                  label="Create Task"
+                  loadingLabel="Creating..."
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  className="w-full px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                />
+              </div>
+            </div>
           </form>
 
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -1081,8 +1140,13 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
                         {t.status !== 'completed' && (
                           <button
                             onClick={async () => {
-                              await api.updateGrowthTask(t.id, { status: 'completed', resolution_notes: 'Completed via Task Manager' });
-                              await loadData();
+                              try {
+                                await api.updateGrowthTask(t.id, { status: 'completed', resolution_notes: 'Completed via Task Manager' });
+                                emitAppToast('Task marked as completed.', 'success');
+                                await loadData();
+                              } catch (err: any) {
+                                emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
+                              }
                             }}
                             className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
                           >
@@ -1161,35 +1225,63 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
       {activeSubView === 'feedback' && (
         <div className="space-y-4">
           <form
+            ref={feedbackForm.formRef}
+            noValidate
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!fbTarget || !fbComment.trim()) return;
-              const [pType, pId] = fbTarget.split('::');
-              await api.submitGrowthFeedback({
-                participant_type: pType as GrowthParticipantType,
-                participant_id: pId,
-                feedback_type: fbType,
-                rating_1_to_5: fbType === 'nps' ? undefined : fbRating,
-                nps_score_0_to_10: fbType === 'nps' ? fbNps : undefined,
-                category: fbCategory,
-                comment: fbComment.trim(),
+              const ok = feedbackForm.validateFields([
+                { field: 'fbTarget', value: fbTarget, required: true },
+                { field: 'fbComment', value: fbComment, required: true },
+              ]);
+              if (!ok) return;
+
+              await feedbackForm.runSubmit(async () => {
+                const [pType, pId] = fbTarget.split('::');
+                await api.submitGrowthFeedback({
+                  participant_type: pType as GrowthParticipantType,
+                  participant_id: pId,
+                  feedback_type: fbType,
+                  rating_1_to_5: fbType === 'nps' ? undefined : fbRating,
+                  nps_score_0_to_10: fbType === 'nps' ? fbNps : undefined,
+                  category: fbCategory,
+                  comment: fbComment.trim(),
+                });
+                setFbComment('');
+                feedbackForm.resetFormState();
+                const msg = 'Feedback / complaint logged and health score recalculated.';
+                setNotice(msg);
+                emitAppToast(msg, 'success');
+                await loadData();
               });
-              setFbComment('');
-              setNotice('Feedback / complaint logged and health score recalculated.');
-              await loadData();
             }}
             className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs"
           >
             <div className="font-bold text-slate-900">Log Participant Feedback, NPS or Service Complaint</div>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-              <select value={fbTarget} onChange={(e) => setFbTarget(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg">
-                <option value="">Select participant...</option>
-                {participants.map((p) => (
-                  <option key={`${p.participant_type}::${p.participant_id}`} value={`${p.participant_type}::${p.participant_id}`}>
-                    [{p.participant_type}] {p.display_name}
-                  </option>
-                ))}
-              </select>
+            <FormBannerError message={feedbackForm.fieldErrors.form} />
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-start">
+              <div>
+                <select
+                  name="fbTarget"
+                  value={fbTarget}
+                  onChange={(e) => {
+                    feedbackForm.clearFieldError('fbTarget');
+                    setFbTarget(e.target.value);
+                  }}
+                  className={getInputErrorClass(
+                    feedbackForm.fieldErrors.fbTarget,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                >
+                  <option value="">Select participant...</option>
+                  {participants.map((p) => (
+                    <option key={`${p.participant_type}::${p.participant_id}`} value={`${p.participant_type}::${p.participant_id}`}>
+                      [{p.participant_type}] {p.display_name}
+                    </option>
+                  ))}
+                </select>
+                <FormFieldError message={feedbackForm.fieldErrors.fbTarget} />
+              </div>
               <select value={fbType} onChange={(e) => setFbType(e.target.value as any)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg">
                 <option value="csat">CSAT (1-5)</option>
                 <option value="nps">NPS (0-10)</option>
@@ -1223,21 +1315,32 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
                 className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
               />
             </div>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={fbComment}
-                onChange={(e) => setFbComment(e.target.value)}
-                placeholder="Non-clinical service feedback or complaint summary..."
-                className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+            <div className="flex gap-2 items-start">
+              <div className="flex-1">
+                <input
+                  name="fbComment"
+                  type="text"
+                  value={fbComment}
+                  onChange={(e) => {
+                    feedbackForm.clearFieldError('fbComment');
+                    setFbComment(e.target.value);
+                  }}
+                  placeholder="Non-clinical service feedback or complaint summary..."
+                  className={getInputErrorClass(
+                    feedbackForm.fieldErrors.fbComment,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={feedbackForm.fieldErrors.fbComment} />
+              </div>
+              <FormSubmitButton
+                isSubmitting={feedbackForm.isSubmitting}
+                isSlow={feedbackForm.isSlow}
+                label="Save Feedback"
+                loadingLabel="Saving..."
+                className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg"
               />
-              <button
-                type="submit"
-                disabled={!fbTarget || !fbComment.trim()}
-                className="px-3.5 py-1.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                Save Feedback
-              </button>
             </div>
           </form>
 
@@ -1285,48 +1388,130 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
       {activeSubView === 'referrals' && (
         <div className="space-y-4">
           <form
+            ref={referralForm.formRef}
+            noValidate
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!refSource || !refName.trim() || !refContact.trim()) return;
-              const [rType, rId] = refSource.split('::');
-              await api.createGrowthReferral({
-                referrer_type: rType as GrowthParticipantType,
-                referrer_id: rId,
-                referred_type: refTargetType,
-                referred_name: refName.trim(),
-                referred_contact: refContact.trim(),
-                reward_amount_kes: refRewardKes,
+              const ok = referralForm.validateFields([
+                { field: 'refSource', value: refSource, required: true },
+                { field: 'refName', value: refName, required: true },
+                {
+                  field: 'refContact',
+                  value: refContact,
+                  required: true,
+                  custom: (val) => {
+                    const trimmed = String(val || '').trim();
+                    if (!trimmed) return null;
+                    if (trimmed.includes('@')) {
+                      return isValidEmail(trimmed) ? null : 'Enter a valid email address';
+                    }
+                    return isValidKenyanPhone(trimmed)
+                      ? null
+                      : 'Enter a valid Kenyan phone number, e.g. 0712 345 678';
+                  },
+                },
+              ]);
+              if (!ok) return;
+
+              await referralForm.runSubmit(async () => {
+                const [rType, rId] = refSource.split('::');
+                await api.createGrowthReferral({
+                  referrer_type: rType as GrowthParticipantType,
+                  referrer_id: rId,
+                  referred_type: refTargetType,
+                  referred_name: refName.trim(),
+                  referred_contact: refContact.trim(),
+                  reward_amount_kes: refRewardKes,
+                });
+                const createdName = refName.trim();
+                setRefName('');
+                setRefContact('');
+                referralForm.resetFormState();
+                const msg = `Referral invitation recorded for ${createdName}.`;
+                setNotice(msg);
+                emitAppToast(msg, 'success');
+                await loadData();
               });
-              setRefName('');
-              setRefContact('');
-              setNotice('Referral invitation recorded.');
-              await loadData();
             }}
-            className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2 text-xs"
+            className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs"
           >
-            <select value={refSource} onChange={(e) => setRefSource(e.target.value)} className="sm:col-span-2 px-2.5 py-1.5 border border-slate-300 rounded-lg">
-              <option value="">Select Referrer...</option>
-              {participants.map((p) => (
-                <option key={`${p.participant_type}::${p.participant_id}`} value={`${p.participant_type}::${p.participant_id}`}>
-                  [{p.participant_type}] {p.display_name}
-                </option>
-              ))}
-            </select>
-            <select value={refTargetType} onChange={(e) => setRefTargetType(e.target.value as any)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg">
-              <option value="customer">Customer</option>
-              <option value="pharmacy">Pharmacy</option>
-              <option value="courier">Courier</option>
-              <option value="healthcare_professional">Clinician</option>
-            </select>
-            <input type="text" value={refName} onChange={(e) => setRefName(e.target.value)} placeholder="Referred Name" className="px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-            <input type="text" value={refContact} onChange={(e) => setRefContact(e.target.value)} placeholder="+2547..." className="px-2.5 py-1.5 border border-slate-300 rounded-lg" />
-            <button
-              type="submit"
-              disabled={!refSource || !refName.trim()}
-              className="px-3 py-1.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-            >
-              Add Referral
-            </button>
+            <FormBannerError message={referralForm.fieldErrors.form} />
+            <div className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-start">
+              <div className="sm:col-span-2">
+                <select
+                  name="refSource"
+                  value={refSource}
+                  onChange={(e) => {
+                    referralForm.clearFieldError('refSource');
+                    setRefSource(e.target.value);
+                  }}
+                  className={getInputErrorClass(
+                    referralForm.fieldErrors.refSource,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                >
+                  <option value="">Select Referrer...</option>
+                  {participants.map((p) => (
+                    <option key={`${p.participant_type}::${p.participant_id}`} value={`${p.participant_type}::${p.participant_id}`}>
+                      [{p.participant_type}] {p.display_name}
+                    </option>
+                  ))}
+                </select>
+                <FormFieldError message={referralForm.fieldErrors.refSource} />
+              </div>
+              <select value={refTargetType} onChange={(e) => setRefTargetType(e.target.value as any)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg">
+                <option value="customer">Customer</option>
+                <option value="pharmacy">Pharmacy</option>
+                <option value="courier">Courier</option>
+                <option value="healthcare_professional">Clinician</option>
+              </select>
+              <div>
+                <input
+                  name="refName"
+                  type="text"
+                  value={refName}
+                  onChange={(e) => {
+                    referralForm.clearFieldError('refName');
+                    setRefName(e.target.value);
+                  }}
+                  placeholder="Referred Name"
+                  className={getInputErrorClass(
+                    referralForm.fieldErrors.refName,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={referralForm.fieldErrors.refName} />
+              </div>
+              <div>
+                <input
+                  name="refContact"
+                  type="text"
+                  value={refContact}
+                  onChange={(e) => {
+                    referralForm.clearFieldError('refContact');
+                    setRefContact(e.target.value);
+                  }}
+                  placeholder="0712 345 678"
+                  className={getInputErrorClass(
+                    referralForm.fieldErrors.refContact,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={referralForm.fieldErrors.refContact} />
+              </div>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={referralForm.isSubmitting}
+                  isSlow={referralForm.isSlow}
+                  label="Add Referral"
+                  loadingLabel="Creating..."
+                  className="w-full px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg"
+                />
+              </div>
+            </div>
           </form>
 
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -1523,10 +1708,14 @@ export const GrowthSuccessCentre: React.FC<GrowthSuccessCentreProps> = ({
                             responsiveness_pct: w.responsiveness_pct,
                             retention_pct: w.retention_pct,
                           });
-                          setNotice(`Saved health score weights for ${w.participant_type}.`);
+                          const msg = `Saved health score weights for ${w.participant_type}.`;
+                          setNotice(msg);
+                          emitAppToast(msg, 'success');
                           await loadData();
                         } catch (err: any) {
-                          setError(err.message);
+                          const msg = sanitizeFriendlyErrorMessage(err?.message);
+                          setError(msg);
+                          emitAppToast(msg, 'error');
                         }
                       }}
                       className="px-3 py-1 bg-slate-900 text-white font-semibold rounded cursor-pointer"

@@ -15,6 +15,16 @@ import {
 import { api } from '../../services/api';
 import { ClientIntakeFormModal } from './ClientIntakeFormModal';
 import { ConsultationCrisisToolkit } from './ConsultationCrisisToolkit';
+import {
+  emitAppToast,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CounsellingIntakeManagementViewProps {
   facilityId: string;
@@ -80,10 +90,15 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
   const [payVerifyBooking, setPayVerifyBooking] = useState<any | null>(null);
   const [payVerifyForm, setPayVerifyForm] = useState({ decision: 'paid' as 'paid' | 'rejected', notes: '' });
   const [crisisBooking, setCrisisBooking] = useState<any | null>(null);
-  const [busy, setBusy] = useState(false);
+
+  const contactFormHook = useCreateForm<'intake_scheduled_at' | 'contact_notes'>();
+  const reviewFormHook = useCreateForm<'clinical_review_notes'>();
+  const allocFormHook = useCreateForm<'professional_id' | 'clinical_exception_override_reason'>();
+  const payVerifyFormHook = useCreateForm<'decision' | 'notes'>();
 
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -105,43 +120,50 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
   const handleLogContact = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contactBooking) return;
-    setBusy(true);
     setErrorMsg(null);
-    try {
+    const valid = contactFormHook.validateFields([
+      { field: 'intake_scheduled_at', value: contactForm.intake_scheduled_at, required: true },
+      { field: 'contact_notes', value: contactForm.contact_notes, required: true },
+    ]);
+    if (!valid) return;
+
+    await contactFormHook.runSubmit(async () => {
       await api.logCounsellingIntakeContact(facilityId, contactBooking.id, contactForm);
       notify(`Intake interview / contact logged for ${contactBooking.booking_reference}.`);
       setContactBooking(null);
+      contactFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to log intake contact.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleClinicalReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewBooking) return;
-    setBusy(true);
     setErrorMsg(null);
-    try {
+    const valid = reviewFormHook.validateFields([
+      { field: 'clinical_review_notes', value: reviewForm.clinical_review_notes, required: true },
+    ]);
+    if (!valid) return;
+
+    await reviewFormHook.runSubmit(async () => {
       await api.submitCounsellingClinicalReview(facilityId, reviewBooking.id, reviewForm);
       notify(`Clinical review recorded for ${reviewBooking.booking_reference}.`);
       setReviewBooking(null);
+      reviewFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to submit clinical review.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleAssignCounsellor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!allocBooking || !allocForm.professional_id) return;
-    setBusy(true);
+    if (!allocBooking) return;
     setErrorMsg(null);
-    try {
+    const valid = allocFormHook.validateFields([
+      { field: 'professional_id', value: allocForm.professional_id, required: true },
+    ]);
+    if (!valid) return;
+
+    await allocFormHook.runSubmit(async () => {
       await api.assignCounsellorToBooking(facilityId, allocBooking.id, {
         professional_id: allocForm.professional_id,
         confirm_booking: allocForm.confirm_booking,
@@ -149,29 +171,22 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
       });
       notify(`Counsellor allocated to ${allocBooking.booking_reference}.`);
       setAllocBooking(null);
+      allocFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Counsellor allocation blocked by workflow gate.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleVerifyPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payVerifyBooking) return;
-    setBusy(true);
     setErrorMsg(null);
-    try {
+    await payVerifyFormHook.runSubmit(async () => {
       await api.verifyCounsellingBookingPayment(facilityId, payVerifyBooking.id, payVerifyForm);
       notify(`Payment ${payVerifyForm.decision === 'paid' ? 'confirmed' : 'rejected'} for ${payVerifyBooking.booking_reference}.`);
       setPayVerifyBooking(null);
+      payVerifyFormHook.resetFormState();
       onRefresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update payment verification status.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (
@@ -255,14 +270,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center justify-between gap-2">
-          <span>{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg(null)} className="font-semibold cursor-pointer">
-            Dismiss
-          </button>
-        </div>
-      )}
+      <FormBannerError message={errorMsg} onDismiss={() => setErrorMsg(null)} />
       {successMsg && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2 font-medium">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -463,39 +471,68 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
       {/* LOG CONTACT / INTERVIEW MODAL */}
       {contactBooking && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <form onSubmit={handleLogContact} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+          <form
+            ref={contactFormHook.formRef}
+            noValidate
+            onSubmit={handleLogContact}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h4 className="text-sm font-bold text-slate-900">Schedule Intake Contact · {contactBooking.booking_reference}</h4>
               <button type="button" onClick={() => setContactBooking(null)} className="text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <FormBannerError
+              message={contactFormHook.fieldErrors.form}
+              onDismiss={() => contactFormHook.clearFieldError('form')}
+            />
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Intake Interview Date &amp; Time</label>
               <input
                 type="datetime-local"
+                name="intake_scheduled_at"
                 value={contactForm.intake_scheduled_at}
-                onChange={(e) => setContactForm((p) => ({ ...p, intake_scheduled_at: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  setContactForm((p) => ({ ...p, intake_scheduled_at: e.target.value }));
+                  contactFormHook.clearFieldError('intake_scheduled_at');
+                }}
+                className={getInputErrorClass(
+                  Boolean(contactFormHook.fieldErrors.intake_scheduled_at),
+                  'w-full px-3 py-2 border rounded-lg'
+                )}
               />
+              <FormFieldError message={contactFormHook.fieldErrors.intake_scheduled_at} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Contact &amp; Scheduling Notes</label>
               <textarea
+                name="contact_notes"
                 rows={3}
                 value={contactForm.contact_notes}
-                onChange={(e) => setContactForm((p) => ({ ...p, contact_notes: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  setContactForm((p) => ({ ...p, contact_notes: e.target.value }));
+                  contactFormHook.clearFieldError('contact_notes');
+                }}
+                className={getInputErrorClass(
+                  Boolean(contactFormHook.fieldErrors.contact_notes),
+                  'w-full px-3 py-2 border rounded-lg'
+                )}
                 placeholder="Client contacted via phone; intake interview confirmed..."
               />
+              <FormFieldError message={contactFormHook.fieldErrors.contact_notes} />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button type="button" onClick={() => setContactBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                Save Contact Log
-              </button>
+              <FormSubmitButton
+                isSubmitting={contactFormHook.isSubmitting}
+                isSlow={contactFormHook.isSlow}
+                label="Save Contact Log"
+                loadingLabel="Saving..."
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           </form>
         </div>
@@ -504,13 +541,22 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
       {/* CLINICAL MANAGER REVIEW MODAL */}
       {reviewBooking && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <form onSubmit={handleClinicalReview} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+          <form
+            ref={reviewFormHook.formRef}
+            noValidate
+            onSubmit={handleClinicalReview}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h4 className="text-sm font-bold text-slate-900">Clinical &amp; Safeguarding Review · {reviewBooking.booking_reference}</h4>
               <button type="button" onClick={() => setReviewBooking(null)} className="text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <FormBannerError
+              message={reviewFormHook.fieldErrors.form}
+              onDismiss={() => reviewFormHook.clearFieldError('form')}
+            />
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Clinical Review Decision</label>
               <select
@@ -538,20 +584,31 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Clinical Review Notes</label>
               <textarea
+                name="clinical_review_notes"
                 rows={3}
                 value={reviewForm.clinical_review_notes}
-                onChange={(e) => setReviewForm((p) => ({ ...p, clinical_review_notes: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
+                onChange={(e) => {
+                  setReviewForm((p) => ({ ...p, clinical_review_notes: e.target.value }));
+                  reviewFormHook.clearFieldError('clinical_review_notes');
+                }}
+                className={getInputErrorClass(
+                  Boolean(reviewFormHook.fieldErrors.clinical_review_notes),
+                  'w-full px-3 py-2 border rounded-lg'
+                )}
               />
+              <FormFieldError message={reviewFormHook.fieldErrors.clinical_review_notes} />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
               <button type="button" onClick={() => setReviewBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
-                Record Clinical Decision
-              </button>
+              <FormSubmitButton
+                isSubmitting={reviewFormHook.isSubmitting}
+                isSlow={reviewFormHook.isSlow}
+                label="Record Clinical Decision"
+                loadingLabel="Saving..."
+                className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           </form>
         </div>
@@ -560,20 +617,35 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
       {/* COUNSELLOR ALLOCATION MODAL */}
       {allocBooking && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <form onSubmit={handleAssignCounsellor} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+          <form
+            ref={allocFormHook.formRef}
+            noValidate
+            onSubmit={handleAssignCounsellor}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h4 className="text-sm font-bold text-slate-900">Allocate Counsellor · {allocBooking.booking_reference}</h4>
               <button type="button" onClick={() => setAllocBooking(null)} className="text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <FormBannerError
+              message={allocFormHook.fieldErrors.form}
+              onDismiss={() => allocFormHook.clearFieldError('form')}
+            />
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Licensed Counsellor / Psychologist</label>
               <select
+                name="professional_id"
                 value={allocForm.professional_id}
-                onChange={(e) => setAllocForm((p) => ({ ...p, professional_id: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                required
+                onChange={(e) => {
+                  setAllocForm((p) => ({ ...p, professional_id: e.target.value }));
+                  allocFormHook.clearFieldError('professional_id');
+                }}
+                className={getInputErrorClass(
+                  Boolean(allocFormHook.fieldErrors.professional_id),
+                  'w-full px-3 py-2 border rounded-lg bg-white'
+                )}
               >
                 <option value="">Select practitioner...</option>
                 {professionals.map((p) => (
@@ -582,6 +654,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
                   </option>
                 ))}
               </select>
+              <FormFieldError message={allocFormHook.fieldErrors.professional_id} />
             </div>
             <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
               <input
@@ -598,6 +671,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
                 </label>
                 <input
                   type="text"
+                  name="clinical_exception_override_reason"
                   value={allocForm.clinical_exception_override_reason}
                   onChange={(e) =>
                     setAllocForm((p) => ({ ...p, clinical_exception_override_reason: e.target.value }))
@@ -611,9 +685,13 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
               <button type="button" onClick={() => setAllocBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">
-                Assign &amp; Confirm
-              </button>
+              <FormSubmitButton
+                isSubmitting={allocFormHook.isSubmitting}
+                isSlow={allocFormHook.isSlow}
+                label="Assign & Confirm"
+                loadingLabel="Assigning..."
+                className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           </form>
         </div>
@@ -622,13 +700,22 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
       {/* PAYMENT VERIFICATION MODAL */}
       {payVerifyBooking && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <form onSubmit={handleVerifyPayment} className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+          <form
+            ref={payVerifyFormHook.formRef}
+            noValidate
+            onSubmit={handleVerifyPayment}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4"
+          >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h4 className="text-sm font-bold text-slate-900">Verify Payment · {payVerifyBooking.booking_reference}</h4>
               <button type="button" onClick={() => setPayVerifyBooking(null)} className="text-slate-500 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <FormBannerError
+              message={payVerifyFormHook.fieldErrors.form}
+              onDismiss={() => payVerifyFormHook.clearFieldError('form')}
+            />
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1 text-[11px] text-slate-700">
               <div>
                 Channel: <strong>M-Pesa Paybill {payVerifyBooking.paybill_number || '756756'} · Account {payVerifyBooking.paybill_account || '500467'} · Powered by {payVerifyBooking.payment_provider || 'SasaPay'}</strong>
@@ -641,6 +728,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Verification Decision</label>
               <select
+                name="decision"
                 value={payVerifyForm.decision}
                 onChange={(e) => setPayVerifyForm((p) => ({ ...p, decision: e.target.value as any }))}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
@@ -653,6 +741,7 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
               <label className="block font-semibold text-slate-700 mb-1">Billing Notes (Optional)</label>
               <input
                 type="text"
+                name="notes"
                 value={payVerifyForm.notes}
                 onChange={(e) => setPayVerifyForm((p) => ({ ...p, notes: e.target.value }))}
                 placeholder="SasaPay / M-Pesa statement reconciliation note..."
@@ -663,9 +752,13 @@ export const CounsellingIntakeManagementView: React.FC<CounsellingIntakeManageme
               <button type="button" onClick={() => setPayVerifyBooking(null)} className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                Save Verification
-              </button>
+              <FormSubmitButton
+                isSubmitting={payVerifyFormHook.isSubmitting}
+                isSlow={payVerifyFormHook.isSlow}
+                label="Save Verification"
+                loadingLabel="Saving..."
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </div>
           </form>
         </div>

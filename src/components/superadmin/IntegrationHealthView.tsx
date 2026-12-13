@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { IntegrationHealthMetric } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 export const IntegrationHealthView: React.FC = () => {
   const [metrics, setMetrics] = useState<IntegrationHealthMetric[]>([]);
@@ -50,9 +51,9 @@ export const IntegrationHealthView: React.FC = () => {
       setRetryingId(id);
       await api.retryIntegration(id);
       await loadHealth();
-      alert('Integration webhook retry triggered successfully. Delivery queue reconciled.');
+      emitAppToast('Integration webhook retry triggered successfully. Delivery queue reconciled.', 'success');
     } catch (err: any) {
-      alert(`Retry failed: ${err.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setRetryingId(null);
     }

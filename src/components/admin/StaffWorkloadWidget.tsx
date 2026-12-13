@@ -19,6 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { UserSession } from '../../types';
+import { emitAppToast } from '../../hooks/useCreateForm';
+import { FormBannerError } from '../common/FormError';
 
 export interface StaffWorkloadItem {
   id: string;
@@ -103,6 +105,7 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
   const [tasksToTransfer, setTasksToTransfer] = useState<number>(1);
   const [taskCategoryToTransfer, setTaskCategoryToTransfer] = useState<string>('refill_followup');
   const [notification, setNotification] = useState<string | null>(null);
+  const [rebalanceError, setRebalanceError] = useState<string | null>(null);
 
   // Sync selected staff whenever staffList changes
   useEffect(() => {
@@ -159,14 +162,18 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
       setTimeout(() => setNotification(null), 3500);
       return;
     }
+    setRebalanceError(null);
     setReassignModalOpen(true);
   };
 
   const handleExecuteRebalance = () => {
     if (selectedSourceStaff === selectedTargetStaff) {
-      alert('Source and target staff must be different.');
+      const msg = 'Source and target staff must be different.';
+      setRebalanceError(msg);
+      emitAppToast(msg, 'error');
       return;
     }
+    setRebalanceError(null);
 
     setStaffList((prev) =>
       prev.map((member) => {
@@ -419,13 +426,17 @@ export const StaffWorkloadWidget: React.FC<StaffWorkloadWidgetProps> = ({ users 
             </div>
 
             <div className="space-y-3 text-xs">
+              <FormBannerError message={rebalanceError} />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Source Staff (Transfer From)
                 </label>
                 <select
                   value={selectedSourceStaff}
-                  onChange={(e) => setSelectedSourceStaff(e.target.value)}
+                  onChange={(e) => {
+                    setRebalanceError(null);
+                    setSelectedSourceStaff(e.target.value);
+                  }}
                   className="w-full p-2 border border-slate-300 rounded-lg text-xs font-medium"
                 >
                   {staffList.map((s) => (

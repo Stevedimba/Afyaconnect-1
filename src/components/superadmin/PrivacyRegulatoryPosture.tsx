@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { RegulatoryPostureControl, EvidenceRecord } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast } from '../../hooks/useCreateForm';
 
 export const PrivacyRegulatoryPosture: React.FC = () => {
   const [controls, setControls] = useState<RegulatoryPostureControl[]>([]);
@@ -237,7 +238,7 @@ export const PrivacyRegulatoryPosture: React.FC = () => {
               </span>
               <button
                 onClick={() => {
-                  alert(`Evidence certificate ${selectedEvidence.evidence.reference_number} verified against national registry.`);
+                  emitAppToast(`Evidence certificate ${selectedEvidence.evidence.reference_number} verified against national registry.`, 'success');
                   setSelectedEvidence(null);
                 }}
                 className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer transition-colors shadow-2xs"

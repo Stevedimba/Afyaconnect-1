@@ -41,6 +41,18 @@ import {
   PharmacyTenant,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  FRIENDLY_FORM_ERRORS,
+  phonesMatchKenyan,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CareCircleCoverageManagementProps {
   patients: PatientRecord[];
@@ -109,6 +121,34 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
     preferred_language: 'swahili' as const,
   });
 
+  const sponsorForm = useCreateForm<
+    'name' | 'contact_person' | 'phone' | 'coverage_limit_kes'
+  >({ identifierLabel: 'Sponsor' });
+  const payerForm = useCreateForm<
+    'name' | 'scheme_code' | 'copay_percentage' | 'coverage_limit_kes'
+  >({ identifierLabel: 'Scheme Code' });
+  const caregiverForm = useCreateForm<
+    'patient_id' | 'name' | 'phone'
+  >({ identifierLabel: 'Caregiver' });
+
+  const closeSponsorModal = () => {
+    if (sponsorForm.isSubmitting) return;
+    sponsorForm.resetFormState();
+    setShowAddSponsorModal(false);
+  };
+
+  const closePayerModal = () => {
+    if (payerForm.isSubmitting) return;
+    payerForm.resetFormState();
+    setShowAddPayerModal(false);
+  };
+
+  const closeCaregiverModal = () => {
+    if (caregiverForm.isSubmitting) return;
+    caregiverForm.resetFormState();
+    setShowAddCaregiverModal(false);
+  };
+
   useEffect(() => {
     loadData();
   }, []);
@@ -171,15 +211,32 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
 
   const handleCreateSponsor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSponsorForm.name) return;
-    try {
+    const ok = sponsorForm.validateFields([
+      { field: 'name', value: newSponsorForm.name, required: true },
+      { field: 'contact_person', value: newSponsorForm.contact_person, required: true },
+      { field: 'phone', value: newSponsorForm.phone, required: true, type: 'phone' },
+    ]);
+    if (!ok) return;
+
+    const dupPhone = sponsors.some((s) => phonesMatchKenyan(s.phone, newSponsorForm.phone));
+    if (dupPhone) {
+      sponsorForm.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+
+    await sponsorForm.runSubmit(async () => {
       const created = await api.createSponsor({
         ...newSponsorForm,
+        name: newSponsorForm.name.trim(),
+        contact_person: newSponsorForm.contact_person.trim(),
+        phone: newSponsorForm.phone.trim(),
         pharmacy_id: activePharmacy?.id || '',
       });
       setSponsors((prev) => [...prev, created]);
       setShowAddSponsorModal(false);
-      showToast(`Registered sponsor: ${created.name}`);
+      sponsorForm.resetFormState();
+      emitAppToast(`Sponsor ${created.name} created successfully`, 'success');
+      showToast(`Sponsor ${created.name} created successfully`);
       setNewSponsorForm({
         name: '',
         type: 'employer',
@@ -190,22 +247,36 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
         payment_method: 'corporate_invoice',
         coverage_limit_kes: 300000,
       });
-    } catch (err: any) {
-      showToast(err.message || 'Failed to create sponsor');
-    }
+    });
   };
 
   const handleCreatePayer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPayerForm.name) return;
-    try {
+    const ok = payerForm.validateFields([
+      { field: 'name', value: newPayerForm.name, required: true },
+      { field: 'scheme_code', value: newPayerForm.scheme_code, required: true },
+    ]);
+    if (!ok) return;
+
+    const cleanCode = newPayerForm.scheme_code.trim().toLowerCase();
+    const dupCode = payers.some((p) => (p.scheme_code || '').trim().toLowerCase() === cleanCode);
+    if (dupCode) {
+      payerForm.failField('scheme_code', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Scheme Code'));
+      return;
+    }
+
+    await payerForm.runSubmit(async () => {
       const created = await api.createPayer({
         ...newPayerForm,
+        name: newPayerForm.name.trim(),
+        scheme_code: newPayerForm.scheme_code.trim(),
         pharmacy_id: activePharmacy?.id || '',
       });
       setPayers((prev) => [...prev, created]);
       setShowAddPayerModal(false);
-      showToast(`Registered medical scheme / payer: ${created.name}`);
+      payerForm.resetFormState();
+      emitAppToast(`Payer ${created.name} created successfully`, 'success');
+      showToast(`Payer ${created.name} created successfully`);
       setNewPayerForm({
         name: '',
         type: 'private_insurance',
@@ -218,24 +289,38 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
         copay_percentage: 10,
         preauth_required: true,
       });
-    } catch (err: any) {
-      showToast(err.message || 'Failed to create payer');
-    }
+    });
   };
 
   const handleCreateCaregiver = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCaregiverForm.name) return;
-    try {
+    const ok = caregiverForm.validateFields([
+      { field: 'patient_id', value: newCaregiverForm.patient_id, required: true },
+      { field: 'name', value: newCaregiverForm.name, required: true },
+      { field: 'phone', value: newCaregiverForm.phone, required: true, type: 'phone' },
+    ]);
+    if (!ok) return;
+
+    const dupPhone = caregivers.some((c) => phonesMatchKenyan(c.phone, newCaregiverForm.phone));
+    if (dupPhone) {
+      caregiverForm.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+
+    await caregiverForm.runSubmit(async () => {
       const targetPatient = patients.find((p) => p.id === newCaregiverForm.patient_id);
       const created = await api.createCaregiver({
         ...newCaregiverForm,
+        name: newCaregiverForm.name.trim(),
+        phone: newCaregiverForm.phone.trim(),
         patient_name: targetPatient?.name || 'Assigned Patient',
         is_primary: true,
       });
       setCaregivers((prev) => [...prev, created]);
       setShowAddCaregiverModal(false);
-      showToast(`Registered primary caregiver: ${created.name}`);
+      caregiverForm.resetFormState();
+      emitAppToast(`Caregiver ${created.name} created successfully`, 'success');
+      showToast(`Caregiver ${created.name} created successfully`);
       setNewCaregiverForm({
         patient_id: patients[0]?.id || '',
         name: '',
@@ -247,9 +332,7 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
         can_log_vitals: false,
         preferred_language: 'swahili',
       });
-    } catch (err: any) {
-      showToast(err.message || 'Failed to create caregiver');
-    }
+    });
   };
 
   return (
@@ -1019,26 +1102,34 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
                 </h3>
               </div>
               <button
-                onClick={() => setShowAddSponsorModal(false)}
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 cursor-pointer"
+                type="button"
+                disabled={sponsorForm.isSubmitting}
+                onClick={closeSponsorModal}
+                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateSponsor} className="space-y-3 text-xs">
+            <form ref={sponsorForm.formRef} onSubmit={handleCreateSponsor} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={sponsorForm.fieldErrors.form} />
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Sponsor Name / Organization
+                  Sponsor Name / Organization *
                 </label>
                 <input
                   type="text"
-                  required
+                  name="name"
                   placeholder="e.g. Safaricom PLC Wellness, Kelvin Kimani (Diaspora Son)"
                   value={newSponsorForm.name}
-                  onChange={(e) => setNewSponsorForm({ ...newSponsorForm, name: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                  onChange={(e) => {
+                    setNewSponsorForm({ ...newSponsorForm, name: e.target.value });
+                    sponsorForm.clearFieldError('name');
+                  }}
+                  className={getInputErrorClass(sponsorForm.fieldErrors.name, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                 />
+                <FormFieldError message={sponsorForm.fieldErrors.name} />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1075,29 +1166,37 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Contact Person
+                    Contact Person *
                   </label>
                   <input
                     type="text"
-                    required
+                    name="contact_person"
                     placeholder="e.g. Evans Kipkoech"
                     value={newSponsorForm.contact_person}
-                    onChange={(e) => setNewSponsorForm({ ...newSponsorForm, contact_person: e.target.value })}
-                    className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setNewSponsorForm({ ...newSponsorForm, contact_person: e.target.value });
+                      sponsorForm.clearFieldError('contact_person');
+                    }}
+                    className={getInputErrorClass(sponsorForm.fieldErrors.contact_person, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                   />
+                  <FormFieldError message={sponsorForm.fieldErrors.contact_person} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Phone (M-Pesa / WhatsApp)
+                    Phone (M-Pesa / WhatsApp) *
                   </label>
                   <input
-                    type="text"
-                    required
-                    placeholder="+254 722 000 123"
+                    type="tel"
+                    name="phone"
+                    placeholder="0712 345 678"
                     value={newSponsorForm.phone}
-                    onChange={(e) => setNewSponsorForm({ ...newSponsorForm, phone: e.target.value })}
-                    className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setNewSponsorForm({ ...newSponsorForm, phone: e.target.value });
+                      sponsorForm.clearFieldError('phone');
+                    }}
+                    className={getInputErrorClass(sponsorForm.fieldErrors.phone, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                   />
+                  <FormFieldError message={sponsorForm.fieldErrors.phone} />
                 </div>
               </div>
 
@@ -1143,17 +1242,19 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddSponsorModal(false)}
-                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                  disabled={sponsorForm.isSubmitting}
+                  onClick={closeSponsorModal}
+                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-xs"
-                >
-                  Register Sponsor
-                </button>
+                <FormSubmitButton
+                  isSubmitting={sponsorForm.isSubmitting}
+                  isSlow={sponsorForm.isSlow}
+                  label="Register Sponsor"
+                  loadingLabel="Creating..."
+                  className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs"
+                />
               </div>
             </form>
           </div>
@@ -1174,26 +1275,34 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
                 </h3>
               </div>
               <button
-                onClick={() => setShowAddPayerModal(false)}
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 cursor-pointer"
+                type="button"
+                disabled={payerForm.isSubmitting}
+                onClick={closePayerModal}
+                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreatePayer} className="space-y-3 text-xs">
+            <form ref={payerForm.formRef} onSubmit={handleCreatePayer} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={payerForm.fieldErrors.form} />
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Scheme / Insurer Name
+                  Scheme / Insurer Name *
                 </label>
                 <input
                   type="text"
-                  required
+                  name="name"
                   placeholder="e.g. Social Health Authority (SHA), Jubilee Health Insurance"
                   value={newPayerForm.name}
-                  onChange={(e) => setNewPayerForm({ ...newPayerForm, name: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                  onChange={(e) => {
+                    setNewPayerForm({ ...newPayerForm, name: e.target.value });
+                    payerForm.clearFieldError('name');
+                  }}
+                  className={getInputErrorClass(payerForm.fieldErrors.name, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                 />
+                <FormFieldError message={payerForm.fieldErrors.name} />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1214,16 +1323,20 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Scheme Code / Provider Ref
+                    Scheme Code / Provider Ref *
                   </label>
                   <input
                     type="text"
-                    required
+                    name="scheme_code"
                     placeholder="e.g. SHA-NAT-01, JUB-MED-CORP"
                     value={newPayerForm.scheme_code}
-                    onChange={(e) => setNewPayerForm({ ...newPayerForm, scheme_code: e.target.value })}
-                    className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setNewPayerForm({ ...newPayerForm, scheme_code: e.target.value });
+                      payerForm.clearFieldError('scheme_code');
+                    }}
+                    className={getInputErrorClass(payerForm.fieldErrors.scheme_code, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                   />
+                  <FormFieldError message={payerForm.fieldErrors.scheme_code} />
                 </div>
               </div>
 
@@ -1270,17 +1383,19 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddPayerModal(false)}
-                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                  disabled={payerForm.isSubmitting}
+                  onClick={closePayerModal}
+                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-xs"
-                >
-                  Register Payer
-                </button>
+                <FormSubmitButton
+                  isSubmitting={payerForm.isSubmitting}
+                  isSlow={payerForm.isSlow}
+                  label="Register Payer"
+                  loadingLabel="Creating..."
+                  className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs"
+                />
               </div>
             </form>
           </div>
@@ -1301,43 +1416,57 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
                 </h3>
               </div>
               <button
-                onClick={() => setShowAddCaregiverModal(false)}
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 cursor-pointer"
+                type="button"
+                disabled={caregiverForm.isSubmitting}
+                onClick={closeCaregiverModal}
+                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 cursor-pointer disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateCaregiver} className="space-y-3 text-xs">
+            <form ref={caregiverForm.formRef} onSubmit={handleCreateCaregiver} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={caregiverForm.fieldErrors.form} />
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Assign to Patient
+                  Assign to Patient *
                 </label>
                 <select
+                  name="patient_id"
                   value={newCaregiverForm.patient_id}
-                  onChange={(e) => setNewCaregiverForm({ ...newCaregiverForm, patient_id: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                  onChange={(e) => {
+                    setNewCaregiverForm({ ...newCaregiverForm, patient_id: e.target.value });
+                    caregiverForm.clearFieldError('patient_id');
+                  }}
+                  className={getInputErrorClass(caregiverForm.fieldErrors.patient_id, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                 >
+                  {patients.length === 0 && <option value="">-- No patients available --</option>}
                   {patients.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({p.patient_number})
                     </option>
                   ))}
                 </select>
+                <FormFieldError message={caregiverForm.fieldErrors.patient_id} />
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Caregiver Full Name
+                  Caregiver Full Name *
                 </label>
                 <input
                   type="text"
-                  required
+                  name="name"
                   placeholder="e.g. Mary Wambui Kimani"
                   value={newCaregiverForm.name}
-                  onChange={(e) => setNewCaregiverForm({ ...newCaregiverForm, name: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                  onChange={(e) => {
+                    setNewCaregiverForm({ ...newCaregiverForm, name: e.target.value });
+                    caregiverForm.clearFieldError('name');
+                  }}
+                  className={getInputErrorClass(caregiverForm.fieldErrors.name, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                 />
+                <FormFieldError message={caregiverForm.fieldErrors.name} />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1361,16 +1490,20 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Phone (SMS / Calls)
+                    Phone (SMS / Calls) *
                   </label>
                   <input
-                    type="text"
-                    required
-                    placeholder="+254 712 999 888"
+                    type="tel"
+                    name="phone"
+                    placeholder="0712 345 678"
                     value={newCaregiverForm.phone}
-                    onChange={(e) => setNewCaregiverForm({ ...newCaregiverForm, phone: e.target.value })}
-                    className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setNewCaregiverForm({ ...newCaregiverForm, phone: e.target.value });
+                      caregiverForm.clearFieldError('phone');
+                    }}
+                    className={getInputErrorClass(caregiverForm.fieldErrors.phone, 'w-full p-2 border rounded-lg text-xs focus:outline-none')}
                   />
+                  <FormFieldError message={caregiverForm.fieldErrors.phone} />
                 </div>
               </div>
 
@@ -1419,17 +1552,19 @@ export const CareCircleCoverageManagement: React.FC<CareCircleCoverageManagement
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowAddCaregiverModal(false)}
-                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                  disabled={caregiverForm.isSubmitting}
+                  onClick={closeCaregiverModal}
+                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shadow-xs"
-                >
-                  Register Caregiver
-                </button>
+                <FormSubmitButton
+                  isSubmitting={caregiverForm.isSubmitting}
+                  isSlow={caregiverForm.isSlow}
+                  label="Register Caregiver"
+                  loadingLabel="Creating..."
+                  className="px-4 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs"
+                />
               </div>
             </form>
           </div>

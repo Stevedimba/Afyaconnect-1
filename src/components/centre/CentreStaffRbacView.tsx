@@ -33,6 +33,20 @@ import {
   DEFAULT_CENTRE_ROLE_DEFINITIONS,
   PRACTITIONER_SUBTYPES,
 } from '../../data/defaultCentreRbac';
+import {
+  useCreateForm,
+  emitAppToast,
+  checkProfileDuplicatesInSupabase,
+  phonesMatchKenyan,
+  sanitizeFriendlyErrorMessage,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CentreStaffRbacViewProps {
   facilityId: string;
@@ -127,6 +141,12 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
     head_name: '',
   });
 
+  const createStaffForm = useCreateForm<
+    'name' | 'email' | 'phone' | 'temp_password' | 'existing_user_id' | 'employee_id'
+  >({ identifierLabel: 'Employee ID' });
+  const editStaffForm = useCreateForm<'name' | 'phone'>();
+  const deptFormHook = useCreateForm<'name' | 'code'>({ identifierLabel: 'Department Code' });
+
   useEffect(() => {
     setSubTab(
       initialView === 'departments' ? 'departments' : initialView === 'audit_logs' ? 'audit' : 'staff'
@@ -191,7 +211,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
       }
       await Promise.all(promises);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to load staff & governance workspace.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -242,7 +262,47 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    if (addMode === 'new') {
+      const valid = createStaffForm.validateFields([
+        { field: 'name', value: addForm.name, required: true },
+        { field: 'email', value: addForm.email, required: true, type: 'email' },
+        { field: 'phone', value: addForm.phone, required: true, type: 'phone' },
+        ...(addForm.temp_password.trim()
+          ? [{ field: 'temp_password' as const, value: addForm.temp_password, type: 'password' as const, minLength: 6 }]
+          : []),
+      ]);
+      if (!valid) return;
+
+      const phoneDupLocal = staff.some((s) => phonesMatchKenyan(s.phone, addForm.phone));
+      if (phoneDupLocal) {
+        createStaffForm.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+        return;
+      }
+      const cleanEmail = addForm.email.trim().toLowerCase();
+      const emailDupLocal = staff.some((s) => (s.email || '').trim().toLowerCase() === cleanEmail);
+      if (emailDupLocal) {
+        createStaffForm.failField('email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+        return;
+      }
+
+      const supaDup = await checkProfileDuplicatesInSupabase({
+        phone: addForm.phone,
+        email: addForm.email,
+        roleFilter: 'any',
+      });
+      if (supaDup.duplicateField && supaDup.message) {
+        createStaffForm.failField(supaDup.duplicateField, supaDup.message);
+        return;
+      }
+    } else {
+      const valid = createStaffForm.validateFields([
+        { field: 'existing_user_id', value: addForm.existing_user_id, required: true },
+      ]);
+      if (!valid) return;
+    }
+
+    await createStaffForm.runSubmit(async () => {
       const payload =
         addMode === 'existing'
           ? {
@@ -267,6 +327,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
             };
 
       const res = await api.createCentreStaff(facilityId, payload);
+      const createdName = res.staff?.name || addForm.name.trim() || 'staff member';
       setShowAddModal(false);
       setAddForm({
         name: '',
@@ -280,21 +341,34 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
         temp_password: '',
         existing_user_id: '',
       });
-      notify(
-        res.onboarding_notice ||
-          `Provisioned ${res.staff?.name || 'staff member'} under ${facilityName}.`
-      );
-      loadData();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to provision staff account.');
-    }
+      createStaffForm.resetFormState();
+      const msg = res.onboarding_notice || `Staff ${createdName} created successfully`;
+      notify(msg);
+      emitAppToast(`Staff ${createdName} created successfully`, 'success');
+      await loadData();
+    });
   };
 
   const handleUpdateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingStaff) return;
     setErrorMsg(null);
-    try {
+
+    const valid = editStaffForm.validateFields([
+      { field: 'name', value: editForm.name, required: true },
+      { field: 'phone', value: editForm.phone, required: true, type: 'phone' },
+    ]);
+    if (!valid) return;
+
+    const phoneDupLocal = staff.some(
+      (s) => s.id !== editingStaff.id && phonesMatchKenyan(s.phone, editForm.phone)
+    );
+    if (phoneDupLocal) {
+      editStaffForm.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+
+    await editStaffForm.runSubmit(async () => {
       const res = await api.updateCentreStaff(facilityId, editingStaff.id, {
         name: editForm.name.trim(),
         phone: editForm.phone.trim(),
@@ -305,20 +379,17 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
         assigned_corporate_client_ids: editForm.assigned_corporate_client_ids,
         justification: editForm.justification.trim() || undefined,
       });
+      const updatedName = editForm.name.trim();
       setEditingStaff(null);
-      if (res.pending_owner_approval) {
-        notify(
-          res.message ||
-            'Sensitive role elevation queued for Facility Owner approval.'
-        );
-      } else {
-        notify(`Updated role & operational scope for ${editForm.name}.`);
-      }
-      loadData();
+      editStaffForm.resetFormState();
+      const msg = res.pending_owner_approval
+        ? res.message || 'Sensitive role elevation queued for Facility Owner approval.'
+        : `Staff ${updatedName} updated successfully`;
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadData();
       refreshPermissions();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to update staff role.');
-    }
+    });
   };
 
   const handleReviewRoleRequest = async (reqId: string, decision: 'approve' | 'reject') => {
@@ -328,14 +399,17 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
         decision,
         notes: decision === 'approve' ? 'Approved via Centre Governance Console' : 'Declined by Facility Owner',
       });
-      notify(
+      const msg =
         decision === 'approve'
           ? 'Sensitive role change approved and applied.'
-          : 'Sensitive role change request rejected.'
-      );
+          : 'Sensitive role change request rejected.';
+      notify(msg);
+      emitAppToast(msg, 'success');
       loadData();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to review role change request.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -346,10 +420,14 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
     setErrorMsg(null);
     try {
       await api.updateCentreStaffStatus(facilityId, row.id, status);
-      notify(`Account ${row.name} updated to ${status.toUpperCase()}.`);
+      const msg = `Account ${row.name} updated to ${status.toUpperCase()}.`;
+      notify(msg);
+      emitAppToast(msg, 'success');
       loadData();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to update staff status.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -357,16 +435,37 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
     setErrorMsg(null);
     try {
       const res = await api.resetCentreStaffPassword(facilityId, row.id);
-      notify(res.message || `Password recovery initiated for ${row.name}.`);
+      const msg = res.message || `Password recovery initiated for ${row.name}.`;
+      notify(msg);
+      emitAppToast(msg, 'success');
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to initiate password recovery.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+
+    const valid = deptFormHook.validateFields([
+      { field: 'name', value: deptForm.name, required: true },
+    ]);
+    if (!valid) return;
+
+    const cleanName = deptForm.name.trim().toLowerCase();
+    if (departments.some((d) => (d.name || '').trim().toLowerCase() === cleanName)) {
+      deptFormHook.failField('name', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Department Name'));
+      return;
+    }
+    const cleanCode = deptForm.code.trim().toLowerCase();
+    if (cleanCode && departments.some((d) => (d.code || '').trim().toLowerCase() === cleanCode)) {
+      deptFormHook.failField('code', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Department Code'));
+      return;
+    }
+
+    await deptFormHook.runSubmit(async () => {
       const res = await api.createCentreDepartment(facilityId, {
         name: deptForm.name.trim(),
         code: deptForm.code.trim() || undefined,
@@ -375,11 +474,12 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
       });
       setShowDeptForm(false);
       setDeptForm({ name: '', code: '', category: 'medical', head_name: '' });
-      notify(`Department "${res.department.name}" created.`);
-      loadData();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to create department.');
-    }
+      deptFormHook.resetFormState();
+      const msg = `Department "${res.department.name}" created successfully`;
+      notify(msg);
+      emitAppToast(msg, 'success');
+      await loadData();
+    });
   };
 
   const selectedMatrixRoleDef =
@@ -422,7 +522,10 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
           {canCreateStaff && (
             <button
               type="button"
-              onClick={() => setShowAddModal(true)}
+              onClick={() => {
+                createStaffForm.resetFormState();
+                setShowAddModal(true);
+              }}
               className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -637,6 +740,7 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => {
+                                          editStaffForm.resetFormState();
                                           setEditingStaff(row);
                                           setEditForm({
                                             name: row.name,
@@ -722,7 +826,10 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
             {canCreateDepts && (
               <button
                 type="button"
-                onClick={() => setShowDeptForm((v) => !v)}
+                onClick={() => {
+                  deptFormHook.resetFormState();
+                  setShowDeptForm((v) => !v);
+                }}
                 className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -732,27 +839,48 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
           </div>
 
           {showDeptForm && (
-            <form onSubmit={handleCreateDepartment} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+            <form
+              ref={deptFormHook.formRef}
+              onSubmit={handleCreateDepartment}
+              noValidate
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+            >
               <h4 className="font-bold text-slate-900">Create Centre Department</h4>
+              <FormBannerError message={deptFormHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Department Name *</label>
                   <input
-                    required
+                    name="name"
                     value={deptForm.name}
-                    onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })}
+                    onChange={(e) => {
+                      setDeptForm({ ...deptForm, name: e.target.value });
+                      deptFormHook.clearFieldError('name');
+                    }}
                     placeholder="e.g. Mental Health & Counselling"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(
+                      deptFormHook.fieldErrors.name,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={deptFormHook.fieldErrors.name} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Department Code</label>
                   <input
+                    name="code"
                     value={deptForm.code}
-                    onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })}
+                    onChange={(e) => {
+                      setDeptForm({ ...deptForm, code: e.target.value });
+                      deptFormHook.clearFieldError('code');
+                    }}
                     placeholder="e.g. MHC-01"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    className={getInputErrorClass(
+                      deptFormHook.fieldErrors.code,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={deptFormHook.fieldErrors.code} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Category *</label>
@@ -779,12 +907,21 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
                 </div>
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowDeptForm(false)} className="px-3.5 py-1.5 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setShowDeptForm(false)}
+                  disabled={deptFormHook.isSubmitting}
+                  className="px-3.5 py-1.5 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Department
-                </button>
+                <FormSubmitButton
+                  isSubmitting={deptFormHook.isSubmitting}
+                  isSlow={deptFormHook.isSlow}
+                  label="Save Department"
+                  loadingLabel="Saving..."
+                  className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           )}
@@ -1049,7 +1186,10 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
             <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
               <button
                 type="button"
-                onClick={() => setAddMode('new')}
+                onClick={() => {
+                  setAddMode('new');
+                  createStaffForm.resetFormState();
+                }}
                 className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
                   addMode === 'new' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
                 }`}
@@ -1058,7 +1198,10 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setAddMode('existing')}
+                onClick={() => {
+                  setAddMode('existing');
+                  createStaffForm.resetFormState();
+                }}
                 className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
                   addMode === 'existing' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
                 }`}
@@ -1067,61 +1210,98 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleCreateStaff} className="space-y-3">
+            <form ref={createStaffForm.formRef} onSubmit={handleCreateStaff} noValidate className="space-y-3">
+              <FormBannerError message={createStaffForm.fieldErrors.form} />
               {addMode === 'new' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold mb-1">Full Name *</label>
                     <input
-                      required
+                      name="name"
                       value={addForm.name}
-                      onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
+                      onChange={(e) => {
+                        setAddForm({ ...addForm, name: e.target.value });
+                        createStaffForm.clearFieldError('name');
+                      }}
                       placeholder="e.g. Grace Wambui"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      className={getInputErrorClass(
+                        createStaffForm.fieldErrors.name,
+                        'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                      )}
                     />
+                    <FormFieldError message={createStaffForm.fieldErrors.name} />
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">Work Email *</label>
                     <input
-                      required
+                      name="email"
                       type="email"
                       value={addForm.email}
-                      onChange={(e) => setAddForm({ ...addForm, email: e.target.value })}
+                      onChange={(e) => {
+                        setAddForm({ ...addForm, email: e.target.value });
+                        createStaffForm.clearFieldError('email');
+                      }}
                       placeholder="staff@centre.co.ke"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      className={getInputErrorClass(
+                        createStaffForm.fieldErrors.email,
+                        'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                      )}
                     />
+                    <FormFieldError message={createStaffForm.fieldErrors.email} />
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">Unique Phone Number *</label>
                     <input
-                      required
+                      name="phone"
                       value={addForm.phone}
-                      onChange={(e) => setAddForm({ ...addForm, phone: e.target.value })}
-                      placeholder="+254 712 345 678"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setAddForm({ ...addForm, phone: e.target.value });
+                        createStaffForm.clearFieldError('phone');
+                      }}
+                      placeholder="0712 345 678"
+                      className={getInputErrorClass(
+                        createStaffForm.fieldErrors.phone,
+                        'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                      )}
                     />
+                    <FormFieldError message={createStaffForm.fieldErrors.phone} />
                   </div>
                   <div>
                     <label className="block font-semibold mb-1">Initial Password (Optional)</label>
                     <input
+                      name="temp_password"
                       type="password"
                       value={addForm.temp_password}
-                      onChange={(e) => setAddForm({ ...addForm, temp_password: e.target.value })}
-                      placeholder="Minimum 8 chars (or system default)"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setAddForm({ ...addForm, temp_password: e.target.value });
+                        createStaffForm.clearFieldError('temp_password');
+                      }}
+                      placeholder="Min 6 chars (or system default)"
+                      className={getInputErrorClass(
+                        createStaffForm.fieldErrors.temp_password,
+                        'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                      )}
                     />
+                    <FormFieldError message={createStaffForm.fieldErrors.temp_password} />
                   </div>
                 </div>
               ) : (
                 <div>
                   <label className="block font-semibold mb-1">Existing User ID *</label>
                   <input
-                    required
+                    name="existing_user_id"
                     value={addForm.existing_user_id}
-                    onChange={(e) => setAddForm({ ...addForm, existing_user_id: e.target.value })}
+                    onChange={(e) => {
+                      setAddForm({ ...addForm, existing_user_id: e.target.value });
+                      createStaffForm.clearFieldError('existing_user_id');
+                    }}
                     placeholder="e.g. usr-..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    className={getInputErrorClass(
+                      createStaffForm.fieldErrors.existing_user_id,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={createStaffForm.fieldErrors.existing_user_id} />
                 </div>
               )}
 
@@ -1214,12 +1394,21 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
               )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button type="button" onClick={() => setShowAddModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  disabled={createStaffForm.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Confirm Provisioning
-                </button>
+                <FormSubmitButton
+                  isSubmitting={createStaffForm.isSubmitting}
+                  isSlow={createStaffForm.isSlow}
+                  label="Confirm Provisioning"
+                  loadingLabel="Creating..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>
@@ -1242,25 +1431,40 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleUpdateStaff} className="space-y-3">
+            <form ref={editStaffForm.formRef} onSubmit={handleUpdateStaff} noValidate className="space-y-3">
+              <FormBannerError message={editStaffForm.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Full Name *</label>
                   <input
-                    required
+                    name="name"
                     value={editForm.name}
-                    onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setEditForm({ ...editForm, name: e.target.value });
+                      editStaffForm.clearFieldError('name');
+                    }}
+                    className={getInputErrorClass(
+                      editStaffForm.fieldErrors.name,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={editStaffForm.fieldErrors.name} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Phone Number *</label>
                   <input
-                    required
+                    name="phone"
                     value={editForm.phone}
-                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setEditForm({ ...editForm, phone: e.target.value });
+                      editStaffForm.clearFieldError('phone');
+                    }}
+                    className={getInputErrorClass(
+                      editStaffForm.fieldErrors.phone,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={editStaffForm.fieldErrors.phone} />
                 </div>
               </div>
 
@@ -1336,12 +1540,21 @@ export const CentreStaffRbacView: React.FC<CentreStaffRbacViewProps> = ({
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button type="button" onClick={() => setEditingStaff(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setEditingStaff(null)}
+                  disabled={editStaffForm.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer disabled:opacity-50"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Save Role Update
-                </button>
+                <FormSubmitButton
+                  isSubmitting={editStaffForm.isSubmitting}
+                  isSlow={editStaffForm.isSlow}
+                  label="Save Role Update"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold text-xs"
+                />
               </div>
             </form>
           </div>

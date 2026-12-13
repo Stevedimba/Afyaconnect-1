@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { UserSession } from '../../types';
 import { api, setSession } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface FirstLoginPasswordModalProps {
   isOpen: boolean;
@@ -32,9 +34,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const passwordForm = useCreateForm<'new_password' | 'confirm_password'>();
 
   if (!isOpen || !currentUser) return null;
 
@@ -64,26 +65,30 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (newPassword.trim().length < 6) {
-      setErrorMessage('Password must be at least 6 characters in length.');
-      return;
-    }
+    const isValid = passwordForm.validateFields([
+      {
+        field: 'new_password',
+        value: newPassword,
+        required: true,
+        type: 'password',
+        minLength: 6,
+        custom: () =>
+          (userRole === 'klinik_group_ceo' || userRole === 'klinik_internal_staff') && strength < 100
+            ? 'Executive & HQ internal staff passwords must be at least 8 characters with uppercase, lowercase, and numeric/symbol characters.'
+            : null,
+      },
+      {
+        field: 'confirm_password',
+        value: confirmPassword,
+        required: true,
+        custom: (val) => (val !== newPassword ? 'Passwords do not match. Please verify both fields.' : null),
+      },
+    ]);
+    if (!isValid) return;
 
-    if ((userRole === 'klinik_group_ceo' || userRole === 'klinik_internal_staff') && strength < 100) {
-      setErrorMessage('Executive & HQ internal staff passwords must be at least 8 characters with uppercase, lowercase, and numeric/symbol characters.');
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setErrorMessage('Passwords do not match. Please verify both fields.');
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
+    await passwordForm.runSubmit(async () => {
       const res = await api.changePassword(newPassword.trim());
       const updatedUser: UserSession = {
         ...currentUser,
@@ -92,15 +97,14 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
         last_login: new Date().toISOString(),
       };
       setSession(updatedUser);
-      setSuccessMessage(res.message || 'Password successfully updated! Your account is now secured.');
-      
+      const msg = res.message || 'Password successfully updated! Your account is now secured.';
+      setSuccessMessage(msg);
+      emitAppToast(msg, 'success');
+
       setTimeout(() => {
         onSuccess(updatedUser);
       }, 1200);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to update password. Please try again.');
-      setIsSubmitting(false);
-    }
+    });
   };
 
   const getRoleBadgeStyle = (role: string) => {
@@ -212,13 +216,8 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {errorMessage && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
+          <form ref={passwordForm.formRef} noValidate onSubmit={handleSubmit} className="space-y-4">
+            <FormBannerError message={passwordForm.fieldErrors.form} />
 
             {successMessage && (
               <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2.5">
@@ -235,14 +234,22 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  name="new_password"
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    passwordForm.clearFieldError('new_password');
+                  }}
                   placeholder="Enter new password (min. 6 characters)"
-                  className="w-full px-3.5 py-2.5 pr-11 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]"
-                  required
+                  className={getInputErrorClass(
+                    passwordForm.fieldErrors.new_password,
+                    'w-full px-3.5 py-2.5 pr-11 border rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]',
+                    'border-slate-300 bg-white'
+                  )}
                   autoFocus
-                  disabled={isSubmitting || Boolean(successMessage)}
+                  disabled={passwordForm.isSubmitting || Boolean(successMessage)}
                 />
+                <FormFieldError message={passwordForm.fieldErrors.new_password} />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
@@ -288,43 +295,44 @@ export const FirstLoginPasswordModal: React.FC<FirstLoginPasswordModalProps> = (
               </label>
               <input
                 type={showPassword ? 'text' : 'password'}
+                name="confirm_password"
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  passwordForm.clearFieldError('confirm_password');
+                }}
                 placeholder="Repeat new password"
-                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]"
-                required
-                disabled={isSubmitting || Boolean(successMessage)}
+                className={getInputErrorClass(
+                  passwordForm.fieldErrors.confirm_password,
+                  'w-full px-3.5 py-2.5 border rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]',
+                  'border-slate-300 bg-white'
+                )}
+                disabled={passwordForm.isSubmitting || Boolean(successMessage)}
               />
-              {confirmPassword && newPassword !== confirmPassword && (
+              <FormFieldError message={passwordForm.fieldErrors.confirm_password} />
+              {!passwordForm.fieldErrors.confirm_password && confirmPassword && newPassword !== confirmPassword && (
                 <p className="text-[10px] text-rose-500 mt-1">Passwords do not match yet</p>
               )}
             </div>
 
             {/* Submit Button & Actions */}
             <div className="pt-2 flex flex-col sm:flex-row items-center gap-2">
-              <button
-                type="submit"
-                disabled={isSubmitting || !newPassword || !confirmPassword || Boolean(successMessage)}
-                className="w-full sm:flex-1 py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl disabled:opacity-50 transition-colors cursor-pointer min-h-[44px] flex items-center justify-center gap-2 shadow-xs"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Securing Account...</span>
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-4 h-4" />
-                    <span>Set New Password &amp; Enter</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+              <div className="w-full sm:flex-1 [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={passwordForm.isSubmitting}
+                  isSlow={passwordForm.isSlow}
+                  disabled={Boolean(successMessage)}
+                  label="Set New Password & Enter"
+                  loadingLabel="Securing Account..."
+                  icon={<Lock className="w-4 h-4" />}
+                  className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl min-h-[44px] shadow-xs"
+                />
+              </div>
               {onClose && (
                 <button
                   type="button"
                   onClick={onClose}
-                  disabled={isSubmitting || Boolean(successMessage)}
+                  disabled={passwordForm.isSubmitting || Boolean(successMessage)}
                   className="w-full sm:w-auto px-4 py-2.5 text-slate-600 hover:text-slate-900 text-xs font-semibold rounded-xl hover:bg-slate-100 transition-colors cursor-pointer min-h-[44px]"
                 >
                   Remind Me Later

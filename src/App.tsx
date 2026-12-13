@@ -8,6 +8,7 @@ import { isCentreStaffRole } from './data/defaultCentreRbac';
 import { CentreRbacProvider } from './context/CentreRbacContext';
 import { SkeletonPage } from './components/common/SkeletonLoader';
 import { GlobalFormToastHost } from './components/common/FormError';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from './hooks/useCreateForm';
 
 const AppShell = lazy(() =>
   import('./components/layout/AppShell').then((m) => ({ default: m.AppShell }))
@@ -675,10 +676,11 @@ export default function App() {
                       })),
                     });
                     setPendingReconsentPolicies([]);
-                    setNotification('Thank you. Your updated policy consent has been recorded.');
-                    setTimeout(() => setNotification(null), 3500);
+                    emitAppToast('Thank you. Your updated policy consent has been recorded.', 'success');
                   } catch (err: any) {
-                    setNotification(err.message || 'Failed to record re-consent');
+                    const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Could not record consent. Please try again.';
+                    setNotification(msg);
+                    emitAppToast(msg, 'error');
                   }
                 }}
                 className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl cursor-pointer"

@@ -1,7 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { CheckCircle2, QrCode, ShieldAlert, Search, Loader2 } from 'lucide-react';
+import { CheckCircle2, QrCode, Search } from 'lucide-react';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface ClinicalDocumentQrBadgeProps {
   qrPayload: string;
@@ -64,17 +71,23 @@ export const ClinicalDocumentQrBadge: React.FC<ClinicalDocumentQrBadgeProps> = (
 
 export const PartnerDocumentQrVerifierCard: React.FC = () => {
   const [inputCode, setInputCode] = useState('');
-  const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<any>(null);
-  const [error, setError] = useState<string | null>(null);
+  const qrFormHook = useCreateForm<'code'>();
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputCode.trim()) return;
-    setLoading(true);
-    setError(null);
+    const ok = qrFormHook.validateFields([
+      {
+        field: 'code',
+        value: inputCode,
+        required: true,
+        requiredMessage: 'Please enter a QR payload, document reference, or verification code',
+      },
+    ]);
+    if (!ok) return;
+
     setResult(null);
-    try {
+    await qrFormHook.runSubmit(async () => {
       const trimmed = inputCode.trim();
       const payload = trimmed.startsWith('AFYA:DOC:')
         ? { qr_payload: trimmed }
@@ -83,11 +96,8 @@ export const PartnerDocumentQrVerifierCard: React.FC = () => {
           : { verification_code: trimmed };
       const res = await api.verifyClinicalDocumentQr(payload);
       setResult(res);
-    } catch (err: any) {
-      setError(err.message || 'Could not verify document code.');
-    } finally {
-      setLoading(false);
-    }
+      emitAppToast('Clinical document authenticity verified.', 'success');
+    });
   };
 
   return (
@@ -96,7 +106,7 @@ export const PartnerDocumentQrVerifierCard: React.FC = () => {
         <div className="flex items-center gap-2">
           <QrCode className="h-5 w-5 text-emerald-700" />
           <div>
-            <h4 className="text-sm font-semibold text-slate-900">Clinical Document QR & Authenticity Verifier</h4>
+            <h4 className="text-sm font-semibold text-slate-900">Clinical Document QR &amp; Authenticity Verifier</h4>
             <p className="text-xs text-slate-500">
               Enter a scanned QR payload, document reference (DOC-RX-...), or verification code (AFYA-DOC-...)
             </p>
@@ -104,33 +114,39 @@ export const PartnerDocumentQrVerifierCard: React.FC = () => {
         </div>
       </div>
 
-      <form onSubmit={handleVerify} className="mt-3 flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={inputCode}
-            onChange={(e) => setInputCode(e.target.value)}
-            placeholder="e.g. DOC-RX-2026-0101 or AFYA-DOC-XXXXXX or AFYA:DOC:..."
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none"
-          />
+      <form ref={qrFormHook.formRef} onSubmit={handleVerify} noValidate className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-start">
+        <div className="flex-1">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              name="code"
+              type="text"
+              value={inputCode}
+              onChange={(e) => {
+                setInputCode(e.target.value);
+                qrFormHook.clearFieldError('code');
+              }}
+              placeholder="e.g. DOC-RX-2026-0101 or AFYA-DOC-XXXXXX or AFYA:DOC:..."
+              className={getInputErrorClass(
+                qrFormHook.fieldErrors.code,
+                'w-full rounded-lg border py-2 pl-9 pr-3 text-sm text-slate-900 focus:outline-none',
+                'border-slate-300 bg-slate-50 focus:border-emerald-600 focus:bg-white'
+              )}
+            />
+          </div>
+          <FormFieldError message={qrFormHook.fieldErrors.code} />
         </div>
-        <button
-          type="submit"
-          disabled={loading || !inputCode.trim()}
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-        >
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-          Verify Authenticity
-        </button>
+        <FormSubmitButton
+          isSubmitting={qrFormHook.isSubmitting}
+          isSlow={qrFormHook.isSlow}
+          label="Verify Authenticity"
+          loadingLabel="Verifying..."
+          icon={<CheckCircle2 className="h-4 w-4" />}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+        />
       </form>
 
-      {error && (
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-          <span>{error}</span>
-        </div>
-      )}
+      <FormBannerError message={qrFormHook.fieldErrors.form} className="mt-3" />
 
       {result?.verified && result.document_summary && (
         <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-slate-800">

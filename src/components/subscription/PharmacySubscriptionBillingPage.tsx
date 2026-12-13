@@ -54,6 +54,17 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { PackageComparisonPage } from './PackageComparisonPage';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PharmacySubscriptionBillingPageProps {
   activePharmacy: PharmacyTenant;
@@ -143,8 +154,16 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
   const [targetProviderId, setTargetProviderId] = useState<string>('RP_DIGITAL');
   const [targetBouquetTier, setTargetBouquetTier] = useState<CommunicationBouquet>('STANDARD');
 
+  const inlineBankFormHook = useCreateForm<'bankTxRef' | 'bankAmount' | 'bankPayerPhone'>();
+  const modalBankFormHook = useCreateForm<'bankTxRef' | 'bankAmount' | 'bankPayerPhone'>();
+  const upgradeFormHook = useCreateForm<'upgradeTxRef' | 'upgradeTxDate' | 'upgradePayerPhone'>();
+  const clarificationFormHook = useCreateForm<'clarificationNewRef' | 'clarificationResponseNotes'>();
+  const sasaPayFormHook = useCreateForm<'mpesaPhone'>();
+
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
-    setNotification({ message, type });
+    const clean = type === 'error' ? sanitizeFriendlyErrorMessage(message) : message;
+    setNotification({ message: clean, type });
+    emitAppToast(clean, type);
     setTimeout(() => setNotification(null), 4000);
   };
 
@@ -184,7 +203,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       }
     } catch (err: any) {
       console.error('Failed to load pharmacy subscription details:', err);
-      showToast(`Error loading subscription: ${err.message}`, 'error');
+      showToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setLoading(false);
     }
@@ -218,114 +237,136 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
   };
 
   // Request Upgrade Submission
-  const handleExecuteUpgradeRequest = async () => {
+  const handleExecuteUpgradeRequest = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const valid = upgradeFormHook.validateFields([
+      { field: 'upgradeTxRef', value: upgradeTxRef, required: true },
+      { field: 'upgradeTxDate', value: upgradeTxDate, required: true },
+      { field: 'upgradePayerPhone', value: upgradePayerPhone, type: 'phone' },
+    ]);
+    if (!valid) return;
+
     const refClean = upgradeTxRef.trim();
-    if (!refClean) {
-      showToast('Payment transaction reference or confirmation code is required.', 'error');
-      return;
-    }
     setActionLoading(true);
     try {
-      const expectedAmount = getUpgradeCost(targetUpgradePlan, targetBillingCycle);
-      const payload: any = {
-        target_plan: targetUpgradePlan,
-        billing_cycle: targetBillingCycle,
-        payment_method: selectedPaymentMethod,
-        transaction_reference: refClean,
-        transaction_date: upgradeTxDate,
-        amount_paid: expectedAmount,
-        payer_name: upgradePayerName.trim() || activePharmacy.name,
-        payer_phone: upgradePayerPhone.trim() || activePharmacy.phone,
-        evidence_notes: upgradeEvidenceNotes.trim(),
-        receipt_url: receiptFileBase64 || undefined,
-        receipt_filename: receiptFileName || undefined,
-      };
-
-      if (selectedPaymentMethod === 'BANK_TRANSFER') {
-        payload.bank_details = {
+      await upgradeFormHook.runSubmit(async () => {
+        const expectedAmount = getUpgradeCost(targetUpgradePlan, targetBillingCycle);
+        const payload: any = {
+          target_plan: targetUpgradePlan,
+          billing_cycle: targetBillingCycle,
+          payment_method: selectedPaymentMethod,
           transaction_reference: refClean,
           transaction_date: upgradeTxDate,
+          amount_paid: expectedAmount,
           payer_name: upgradePayerName.trim() || activePharmacy.name,
           payer_phone: upgradePayerPhone.trim() || activePharmacy.phone,
           evidence_notes: upgradeEvidenceNotes.trim(),
+          receipt_url: receiptFileBase64 || undefined,
+          receipt_filename: receiptFileName || undefined,
         };
-      } else {
-        payload.mpesa_phone = (upgradePayerPhone || mpesaPhone).trim();
-      }
 
-      const res = await api.requestSubscriptionUpgrade(activePharmacy.id, payload);
-      showToast(res.message || 'Upgrade request submitted to Super Admin for verification!');
-      setShowUpgradeModal(false);
-      setUpgradeTxRef('');
-      setUpgradeEvidenceNotes('');
-      setReceiptFileBase64(null);
-      setReceiptFileName(null);
-      await loadSubscriptionData();
-      onRefreshParent();
-    } catch (err: any) {
-      showToast(`Upgrade request failed: ${err.message}`, 'error');
+        if (selectedPaymentMethod === 'BANK_TRANSFER') {
+          payload.bank_details = {
+            transaction_reference: refClean,
+            transaction_date: upgradeTxDate,
+            payer_name: upgradePayerName.trim() || activePharmacy.name,
+            payer_phone: upgradePayerPhone.trim() || activePharmacy.phone,
+            evidence_notes: upgradeEvidenceNotes.trim(),
+          };
+        } else {
+          payload.mpesa_phone = (upgradePayerPhone || mpesaPhone).trim();
+        }
+
+        const res = await api.requestSubscriptionUpgrade(activePharmacy.id, payload);
+        showToast(res.message || 'Upgrade request submitted to Super Admin for verification!');
+        setShowUpgradeModal(false);
+        setUpgradeTxRef('');
+        setUpgradeEvidenceNotes('');
+        setReceiptFileBase64(null);
+        setReceiptFileName(null);
+        upgradeFormHook.resetFormState();
+        await loadSubscriptionData();
+        onRefreshParent();
+      });
     } finally {
       setActionLoading(false);
     }
   };
 
   // Respond to Clarification Request (ACTION_REQUIRED)
-  const handleRespondToClarification = async () => {
+  const handleRespondToClarification = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!activeClarificationSubmission) return;
     if (!clarificationNewRef.trim() && !clarificationResponseNotes.trim() && !clarificationReceiptBase64) {
-      showToast('Please provide updated transaction reference, notes, or uploaded proof document.', 'error');
+      clarificationFormHook.failField(
+        'clarificationResponseNotes',
+        'Please provide updated transaction reference, notes, or uploaded proof document.'
+      );
       return;
     }
     setActionLoading(true);
     try {
-      const res = await api.respondToPaymentSubmission(activeClarificationSubmission.id, {
-        transaction_reference: clarificationNewRef.trim() || activeClarificationSubmission.transaction_reference,
-        receipt_url: clarificationReceiptBase64 || undefined,
-        receipt_filename: clarificationReceiptName || undefined,
-        notes: clarificationResponseNotes.trim(),
+      await clarificationFormHook.runSubmit(async () => {
+        const res = await api.respondToPaymentSubmission(activeClarificationSubmission.id, {
+          transaction_reference: clarificationNewRef.trim() || activeClarificationSubmission.transaction_reference,
+          receipt_url: clarificationReceiptBase64 || undefined,
+          receipt_filename: clarificationReceiptName || undefined,
+          notes: clarificationResponseNotes.trim(),
+        });
+        showToast(res.message || 'Clarification details submitted. Queued for Super Admin approval.');
+        setActiveClarificationSubmission(null);
+        setClarificationResponseNotes('');
+        setClarificationNewRef('');
+        setClarificationReceiptBase64(null);
+        setClarificationReceiptName(null);
+        clarificationFormHook.resetFormState();
+        await loadSubscriptionData();
+        onRefreshParent();
       });
-      showToast(res.message || 'Clarification details submitted. Queued for Super Admin approval.');
-      setActiveClarificationSubmission(null);
-      setClarificationResponseNotes('');
-      setClarificationNewRef('');
-      setClarificationReceiptBase64(null);
-      setClarificationReceiptName(null);
-      await loadSubscriptionData();
-      onRefreshParent();
-    } catch (err: any) {
-      showToast(`Clarification submission failed: ${err.message}`, 'error');
     } finally {
       setActionLoading(false);
     }
   };
 
   // Submit Bank Transfer Details
-  const handleSubmitBankTransfer = async (e: React.FormEvent) => {
+  const handleSubmitBankTransfer = async (
+    e: React.FormEvent,
+    hook: typeof inlineBankFormHook = inlineBankFormHook
+  ) => {
     e.preventDefault();
-    if (!bankTxRef || !bankTxRef.trim()) {
-      showToast('Please enter the bank transaction reference number.', 'error');
-      return;
-    }
+    const valid = hook.validateFields([
+      { field: 'bankTxRef', value: bankTxRef, required: true },
+      {
+        field: 'bankAmount',
+        value: String(bankAmount),
+        required: true,
+        custom: (v) => (Number(v) <= 0 ? 'Enter a valid amount greater than zero' : null),
+      },
+      { field: 'bankPayerPhone', value: bankPayerPhone, type: 'phone' },
+    ]);
+    if (!valid) return;
+
     setActionLoading(true);
     try {
-      const res = await api.submitBankTransferDetails({
-        pharmacy_id: activePharmacy.id,
-        invoice_id: bankInvoiceId || subscription?.pending_upgrade?.invoice_id,
-        transaction_reference: bankTxRef.trim(),
-        transaction_date: bankTxDate,
-        amount: Number(bankAmount),
-        payer_name: bankPayerName.trim() || activePharmacy.name,
-        payer_phone: bankPayerPhone.trim() || activePharmacy.phone,
-        evidence_notes: bankEvidenceNotes.trim(),
+      await hook.runSubmit(async () => {
+        const res = await api.submitBankTransferDetails({
+          pharmacy_id: activePharmacy.id,
+          invoice_id: bankInvoiceId || subscription?.pending_upgrade?.invoice_id,
+          transaction_reference: bankTxRef.trim(),
+          transaction_date: bankTxDate,
+          amount: Number(bankAmount),
+          payer_name: bankPayerName.trim() || activePharmacy.name,
+          payer_phone: bankPayerPhone.trim() || activePharmacy.phone,
+          evidence_notes: bankEvidenceNotes.trim(),
+        });
+        showToast(res.message || 'Bank transfer details submitted for Super Admin verification!');
+        setShowBankFormModal(false);
+        setBankTxRef('');
+        setBankEvidenceNotes('');
+        hook.resetFormState();
+        await loadSubscriptionData();
+        onRefreshParent();
       });
-      showToast(res.message || 'Bank transfer details submitted for Super Admin verification!');
-      setShowBankFormModal(false);
-      setBankTxRef('');
-      setBankEvidenceNotes('');
-      await loadSubscriptionData();
-      onRefreshParent();
-    } catch (err: any) {
-      showToast(`Submission failed: ${err.message}`, 'error');
     } finally {
       setActionLoading(false);
     }
@@ -341,7 +382,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       await loadSubscriptionData();
       onRefreshParent();
     } catch (err: any) {
-      showToast(`Cancel failed: ${err.message}`, 'error');
+      showToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setActionLoading(false);
     }
@@ -361,7 +402,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       await loadSubscriptionData();
       onRefreshParent();
     } catch (err: any) {
-      showToast(`Downgrade failed: ${err.message}`, 'error');
+      showToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setActionLoading(false);
     }
@@ -377,14 +418,22 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       await loadSubscriptionData();
       onRefreshParent();
     } catch (err: any) {
-      showToast(`Cancel failed: ${err.message}`, 'error');
+      showToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setActionLoading(false);
     }
   };
 
   // Initiate real SasaPay M-Pesa STK Push
-  const handleInitiateSasaPay = async () => {
+  const handleInitiateSasaPay = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (
+      !sasaPayFormHook.validateFields([
+        { field: 'mpesaPhone', value: mpesaPhone, required: true, type: 'phone' },
+      ])
+    ) {
+      return;
+    }
     setMpesaStatus('pushing');
     setMpesaMessage('Connecting to SasaPay M-Pesa payment gateway...');
     try {
@@ -402,7 +451,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Failed to initiate SasaPay STK push');
 
       setMpesaStatus('success');
@@ -414,8 +463,10 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
         loadSubscriptionData();
       }, 3500);
     } catch (err: any) {
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
       setMpesaStatus('error');
-      setMpesaMessage(err.message || 'Payment initiation failed.');
+      setMpesaMessage(msg);
+      showToast(msg, 'error');
     }
   };
 
@@ -429,7 +480,7 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
       await loadSubscriptionData();
       onRefreshParent();
     } catch (err: any) {
-      showToast(`Failed to update communication bouquet: ${err.message}`, 'error');
+      showToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setActionLoading(false);
     }
@@ -1295,12 +1346,21 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     Safaricom Phone Number (Kenyan E.164)
                   </label>
                   <input
+                    name="mpesaPhone"
                     type="text"
                     value={mpesaPhone}
-                    onChange={(e) => setMpesaPhone(e.target.value)}
+                    onChange={(e) => {
+                      setMpesaPhone(e.target.value);
+                      sasaPayFormHook.clearFieldError('mpesaPhone');
+                    }}
                     placeholder="07XXXXXXXX or +2547XXXXXXXX"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono"
+                    className={getInputErrorClass(
+                      sasaPayFormHook.fieldErrors.mpesaPhone,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none',
+                      'bg-white border-slate-200'
+                    )}
                   />
+                  <FormFieldError message={sasaPayFormHook.fieldErrors.mpesaPhone} />
                 </div>
 
                 {mpesaStatus === 'pushing' && (
@@ -1325,7 +1385,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                 )}
 
                 <button
-                  onClick={handleInitiateSasaPay}
+                  type="button"
+                  onClick={() => handleInitiateSasaPay()}
                   disabled={mpesaStatus === 'pushing'}
                   className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50"
                 >
@@ -1397,7 +1458,13 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               </div>
 
               {/* Submit Bank Transfer Reference Form */}
-              <form onSubmit={handleSubmitBankTransfer} className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs">
+              <form
+                ref={inlineBankFormHook.formRef}
+                noValidate
+                onSubmit={(e) => handleSubmitBankTransfer(e, inlineBankFormHook)}
+                className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3 text-xs"
+              >
+                <FormBannerError message={inlineBankFormHook.fieldErrors.form} />
                 <div className="font-bold text-slate-900 flex items-center gap-1.5">
                   <FileCheck2 className="w-4 h-4 text-blue-600" />
                   <span>Submit Bank Transfer Reference</span>
@@ -1408,13 +1475,21 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     Bank Transaction / Deposit Slip Reference *
                   </label>
                   <input
+                    name="bankTxRef"
                     type="text"
-                    required
                     value={bankTxRef}
-                    onChange={(e) => setBankTxRef(e.target.value)}
+                    onChange={(e) => {
+                      setBankTxRef(e.target.value);
+                      inlineBankFormHook.clearFieldError('bankTxRef');
+                    }}
                     placeholder="e.g. FT2610280912 or EQ-DEP-9812"
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-900 focus:outline-blue-500"
+                    className={getInputErrorClass(
+                      inlineBankFormHook.fieldErrors.bankTxRef,
+                      'w-full px-3 py-2 border rounded-lg font-mono font-bold text-slate-900 focus:outline-none',
+                      'bg-white border-slate-200'
+                    )}
                   />
+                  <FormFieldError message={inlineBankFormHook.fieldErrors.bankTxRef} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1430,11 +1505,20 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <div>
                     <label className="block text-slate-700 font-semibold mb-1">Amount Paid (KES)</label>
                     <input
+                      name="bankAmount"
                       type="number"
                       value={bankAmount}
-                      onChange={(e) => setBankAmount(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-900"
+                      onChange={(e) => {
+                        setBankAmount(Number(e.target.value));
+                        inlineBankFormHook.clearFieldError('bankAmount');
+                      }}
+                      className={getInputErrorClass(
+                        inlineBankFormHook.fieldErrors.bankAmount,
+                        'w-full px-3 py-2 border rounded-lg font-mono font-bold text-slate-900 focus:outline-none',
+                        'bg-white border-slate-200'
+                      )}
                     />
+                    <FormFieldError message={inlineBankFormHook.fieldErrors.bankAmount} />
                   </div>
                 </div>
 
@@ -1452,12 +1536,21 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <div>
                     <label className="block text-slate-700 font-semibold mb-1">Payer Phone</label>
                     <input
+                      name="bankPayerPhone"
                       type="text"
                       value={bankPayerPhone}
-                      onChange={(e) => setBankPayerPhone(e.target.value)}
+                      onChange={(e) => {
+                        setBankPayerPhone(e.target.value);
+                        inlineBankFormHook.clearFieldError('bankPayerPhone');
+                      }}
                       placeholder={activePharmacy.phone}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900"
+                      className={getInputErrorClass(
+                        inlineBankFormHook.fieldErrors.bankPayerPhone,
+                        'w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none',
+                        'bg-white border-slate-200'
+                      )}
                     />
+                    <FormFieldError message={inlineBankFormHook.fieldErrors.bankPayerPhone} />
                   </div>
                 </div>
 
@@ -1472,13 +1565,15 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-xs"
-                >
-                  {actionLoading ? 'Submitting Reference...' : 'Submit Bank Transfer for SuperAdmin Approval'}
-                </button>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={inlineBankFormHook.isSubmitting || actionLoading}
+                    isSlow={inlineBankFormHook.isSlow}
+                    label="Submit Bank Transfer for SuperAdmin Approval"
+                    loadingLabel="Submitting..."
+                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs"
+                  />
+                </div>
               </form>
             </div>
           </div>
@@ -2117,7 +2212,13 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               )}
 
               {/* 5. Payment Details Submission Form */}
-              <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <form
+                ref={upgradeFormHook.formRef}
+                noValidate
+                onSubmit={handleExecuteUpgradeRequest}
+                className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200"
+              >
+                <FormBannerError message={upgradeFormHook.fieldErrors.form} />
                 <div className="font-bold text-slate-900 text-xs flex items-center justify-between">
                   <span>Submit Payment Verification Details</span>
                   <span className="text-[10px] text-emerald-600 font-semibold">* Required for Super Admin Review</span>
@@ -2130,17 +2231,25 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                       : 'Bank Payment / EFT Reference ID *'}
                   </label>
                   <input
+                    name="upgradeTxRef"
                     type="text"
-                    required
                     value={upgradeTxRef}
-                    onChange={(e) => setUpgradeTxRef(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      setUpgradeTxRef(e.target.value.toUpperCase());
+                      upgradeFormHook.clearFieldError('upgradeTxRef');
+                    }}
                     placeholder={
                       selectedPaymentMethod === 'SASAPAY_MPESA'
                         ? 'e.g. UJ091AYG5F or SASAPAY-REF-912'
                         : 'e.g. FT2610280912 or EQ-DEP-9812'
                     }
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs tracking-wider"
+                    className={getInputErrorClass(
+                      upgradeFormHook.fieldErrors.upgradeTxRef,
+                      'w-full px-3 py-2 border rounded-lg font-mono font-bold text-slate-900 text-xs tracking-wider focus:outline-none',
+                      'bg-white border-slate-300'
+                    )}
                   />
+                  <FormFieldError message={upgradeFormHook.fieldErrors.upgradeTxRef} />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
                     Must match the reference from your official payment confirmation.
                   </span>
@@ -2150,12 +2259,20 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Payment Date *</label>
                     <input
+                      name="upgradeTxDate"
                       type="date"
-                      required
                       value={upgradeTxDate}
-                      onChange={(e) => setUpgradeTxDate(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                      onChange={(e) => {
+                        setUpgradeTxDate(e.target.value);
+                        upgradeFormHook.clearFieldError('upgradeTxDate');
+                      }}
+                      className={getInputErrorClass(
+                        upgradeFormHook.fieldErrors.upgradeTxDate,
+                        'w-full px-3 py-2 border rounded-lg text-slate-900 text-xs focus:outline-none',
+                        'bg-white border-slate-300'
+                      )}
                     />
+                    <FormFieldError message={upgradeFormHook.fieldErrors.upgradeTxDate} />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Amount Paid (KES) *</label>
@@ -2182,12 +2299,21 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Payer Mobile / Contact</label>
                     <input
+                      name="upgradePayerPhone"
                       type="text"
                       value={upgradePayerPhone}
-                      onChange={(e) => setUpgradePayerPhone(e.target.value)}
+                      onChange={(e) => {
+                        setUpgradePayerPhone(e.target.value);
+                        upgradeFormHook.clearFieldError('upgradePayerPhone');
+                      }}
                       placeholder={activePharmacy.phone || '07XXXXXXXX'}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
+                      className={getInputErrorClass(
+                        upgradeFormHook.fieldErrors.upgradePayerPhone,
+                        'w-full px-3 py-2 border rounded-lg text-slate-900 text-xs focus:outline-none',
+                        'bg-white border-slate-300'
+                      )}
                     />
+                    <FormFieldError message={upgradeFormHook.fieldErrors.upgradePayerPhone} />
                   </div>
                 </div>
 
@@ -2249,7 +2375,28 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900 text-xs"
                   />
                 </div>
-              </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      upgradeFormHook.resetFormState();
+                      setShowUpgradeModal(false);
+                    }}
+                    className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <FormSubmitButton
+                    isSubmitting={upgradeFormHook.isSubmitting || actionLoading}
+                    isSlow={upgradeFormHook.isSlow}
+                    label="Submit Upgrade for Approval"
+                    loadingLabel="Submitting..."
+                    icon={<Sparkles className="w-4 h-4" />}
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs"
+                  />
+                </div>
+              </form>
 
               {/* Super Admin Explicit Approval Notice */}
               <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-[11px] leading-relaxed">
@@ -2260,25 +2407,6 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   </div>
                 </div>
               </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowUpgradeModal(false)}
-                className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleExecuteUpgradeRequest}
-                disabled={actionLoading || !upgradeTxRef.trim()}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl transition-colors cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{actionLoading ? 'Submitting to Super Admin...' : 'Submit Upgrade for Approval'}</span>
-              </button>
             </div>
           </div>
         </div>
@@ -2308,7 +2436,8 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               </button>
             </div>
 
-            <div className="space-y-3">
+            <form ref={clarificationFormHook.formRef} noValidate onSubmit={handleRespondToClarification} className="space-y-3">
+              <FormBannerError message={clarificationFormHook.fieldErrors.form} />
               <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-purple-950">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Super Admin Clarification Note:</div>
                 <div className="text-xs font-medium mt-1 leading-relaxed">
@@ -2321,9 +2450,13 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                   Updated Payment Reference / Transaction ID
                 </label>
                 <input
+                  name="clarificationNewRef"
                   type="text"
                   value={clarificationNewRef}
-                  onChange={(e) => setClarificationNewRef(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setClarificationNewRef(e.target.value.toUpperCase());
+                    clarificationFormHook.clearFieldError('clarificationResponseNotes');
+                  }}
                   placeholder="e.g. UJ091AYG5F or FT261028..."
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900"
                 />
@@ -2366,32 +2499,43 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Response Notes for Super Admin</label>
                 <textarea
+                  name="clarificationResponseNotes"
                   rows={3}
                   value={clarificationResponseNotes}
-                  onChange={(e) => setClarificationResponseNotes(e.target.value)}
+                  onChange={(e) => {
+                    setClarificationResponseNotes(e.target.value);
+                    clarificationFormHook.clearFieldError('clarificationResponseNotes');
+                  }}
                   placeholder="Explain transaction details or corrections made..."
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-slate-900"
+                  className={getInputErrorClass(
+                    clarificationFormHook.fieldErrors.clarificationResponseNotes,
+                    'w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none',
+                    'bg-white border-slate-300'
+                  )}
+                />
+                <FormFieldError message={clarificationFormHook.fieldErrors.clarificationResponseNotes} />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clarificationFormHook.resetFormState();
+                    setActiveClarificationSubmission(null);
+                  }}
+                  className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <FormSubmitButton
+                  isSubmitting={clarificationFormHook.isSubmitting || actionLoading}
+                  isSlow={clarificationFormHook.isSlow}
+                  label="Submit Clarification to Super Admin"
+                  loadingLabel="Resubmitting..."
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-xs"
                 />
               </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setActiveClarificationSubmission(null)}
-                className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleRespondToClarification}
-                disabled={actionLoading}
-                className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-              >
-                {actionLoading ? 'Resubmitting...' : 'Submit Clarification to Super Admin'}
-              </button>
-            </div>
+            </form>
           </div>
         </div>
       )}
@@ -2529,19 +2673,33 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               </button>
             </div>
 
-            <form onSubmit={handleSubmitBankTransfer} className="space-y-3">
+            <form
+              ref={modalBankFormHook.formRef}
+              noValidate
+              onSubmit={(e) => handleSubmitBankTransfer(e, modalBankFormHook)}
+              className="space-y-3"
+            >
+              <FormBannerError message={modalBankFormHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Bank Transaction Reference *
                 </label>
                 <input
+                  name="bankTxRef"
                   type="text"
-                  required
                   value={bankTxRef}
-                  onChange={(e) => setBankTxRef(e.target.value)}
+                  onChange={(e) => {
+                    setBankTxRef(e.target.value);
+                    modalBankFormHook.clearFieldError('bankTxRef');
+                  }}
                   placeholder="e.g. FT2610280912 or EQ-DEP-9812"
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-900"
+                  className={getInputErrorClass(
+                    modalBankFormHook.fieldErrors.bankTxRef,
+                    'w-full px-3 py-2 border rounded-lg font-mono font-bold text-slate-900 focus:outline-none',
+                    'bg-white border-slate-200'
+                  )}
                 />
+                <FormFieldError message={modalBankFormHook.fieldErrors.bankTxRef} />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -2557,11 +2715,20 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Amount Paid (KES)</label>
                   <input
+                    name="bankAmount"
                     type="number"
                     value={bankAmount}
-                    onChange={(e) => setBankAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono font-bold text-slate-900"
+                    onChange={(e) => {
+                      setBankAmount(Number(e.target.value));
+                      modalBankFormHook.clearFieldError('bankAmount');
+                    }}
+                    className={getInputErrorClass(
+                      modalBankFormHook.fieldErrors.bankAmount,
+                      'w-full px-3 py-2 border rounded-lg font-mono font-bold text-slate-900 focus:outline-none',
+                      'bg-white border-slate-200'
+                    )}
                   />
+                  <FormFieldError message={modalBankFormHook.fieldErrors.bankAmount} />
                 </div>
               </div>
 
@@ -2579,12 +2746,21 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Payer Phone</label>
                   <input
+                    name="bankPayerPhone"
                     type="text"
                     value={bankPayerPhone}
-                    onChange={(e) => setBankPayerPhone(e.target.value)}
+                    onChange={(e) => {
+                      setBankPayerPhone(e.target.value);
+                      modalBankFormHook.clearFieldError('bankPayerPhone');
+                    }}
                     placeholder={activePharmacy.phone}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900"
+                    className={getInputErrorClass(
+                      modalBankFormHook.fieldErrors.bankPayerPhone,
+                      'w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none',
+                      'bg-white border-slate-200'
+                    )}
                   />
+                  <FormFieldError message={modalBankFormHook.fieldErrors.bankPayerPhone} />
                 </div>
               </div>
 
@@ -2602,18 +2778,21 @@ export const PharmacySubscriptionBillingPage: React.FC<PharmacySubscriptionBilli
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setShowBankFormModal(false)}
+                  onClick={() => {
+                    modalBankFormHook.resetFormState();
+                    setShowBankFormModal(false);
+                  }}
                   className="px-4 py-2 font-semibold text-slate-600 hover:text-slate-800"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors cursor-pointer shadow-xs"
-                >
-                  {actionLoading ? 'Submitting...' : 'Submit Reference'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={modalBankFormHook.isSubmitting || actionLoading}
+                  isSlow={modalBankFormHook.isSlow}
+                  label="Submit Reference"
+                  loadingLabel="Submitting..."
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs"
+                />
               </div>
             </form>
           </div>

@@ -43,6 +43,17 @@ import {
 } from '../../types';
 import { CorporateClientPortalView } from './CorporateClientPortalView';
 import { SuperAdminMarketplaceFinanceSuite } from './SuperAdminMarketplaceFinanceSuite';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface SuperAdminFinanceHubProps {
   activeSubTab?: string;
@@ -172,6 +183,13 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   } | null>(null);
   const [consultPaySubmitting, setConsultPaySubmitting] = useState(false);
 
+  const billingFormHook = useCreateForm<'corporate_commission_pct'>();
+  const manualInvFormHook = useCreateForm<'facility_id' | 'custom_amount_kes'>();
+  const verifyFormHook = useCreateForm<'verified_amount_kes'>();
+  const settingsFormHook = useCreateForm<'change_reason'>();
+  const consultNoteFormHook = useCreateForm<'consult_internal_note'>();
+  const consultRejectFormHook = useCreateForm<'reject_reason'>();
+
   const isConsultSubmissionActionable = (status?: string) => {
     const normalized = String(status || '').toUpperCase();
     return normalized === 'PENDING_VERIFICATION' || normalized === 'PENDING_APPROVAL' || normalized === 'SUBMITTED';
@@ -185,6 +203,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
 
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 5000);
   };
 
@@ -236,7 +255,7 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         setManualInvForm((p) => ({ ...p, facility_id: targetFacId }));
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load Global Finance Console.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -251,7 +270,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         summary: cpRes.summary || { pending_count: 0, verified_count: 0, rejected_count: 0, flagged_count: 0 },
       });
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load consultation payment submissions.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -266,7 +287,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         setConsultPayDetailTarget(res.submission);
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to approve consultation payment.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setConsultPaySubmitting(false);
     }
@@ -275,43 +298,63 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
   const handleRejectConsultationPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consultPayRejectTarget) return;
-    if (consultPayRejectReason.trim().length < 5) {
-      setErrorMsg('Rejection reason must be at least 5 characters.');
+    if (
+      !consultRejectFormHook.validateFields([
+        {
+          field: 'reject_reason',
+          value: consultPayRejectReason,
+          required: true,
+          custom: (v) =>
+            String(v || '').trim().length < 5 ? 'Rejection reason must be at least 5 characters.' : null,
+        },
+      ])
+    ) {
       return;
     }
+
     setConsultPaySubmitting(true);
     setErrorMsg(null);
-    try {
-      const res = await api.rejectConsultationPayment(consultPayRejectTarget.id, consultPayRejectReason.trim());
-      notify(`Consultation payment ${consultPayRejectTarget.transaction_reference} rejected. Reserved slot released.`);
-      setConsultPayRejectTarget(null);
-      setConsultPayRejectReason('');
-      await refreshConsultationPayments();
-      if (consultPayDetailTarget?.id === res.submission.id) {
-        setConsultPayDetailTarget(res.submission);
+    await consultRejectFormHook.runSubmit(async () => {
+      try {
+        const res = await api.rejectConsultationPayment(consultPayRejectTarget.id, consultPayRejectReason.trim());
+        notify(`Consultation payment ${consultPayRejectTarget.transaction_reference} rejected. Reserved slot released.`);
+        setConsultPayRejectTarget(null);
+        setConsultPayRejectReason('');
+        consultRejectFormHook.resetFormState();
+        await refreshConsultationPayments();
+        if (consultPayDetailTarget?.id === res.submission.id) {
+          setConsultPayDetailTarget(res.submission);
+        }
+      } finally {
+        setConsultPaySubmitting(false);
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to reject consultation payment.');
-    } finally {
-      setConsultPaySubmitting(false);
-    }
+    });
   };
 
   const handleAddConsultPaymentNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consultPayDetailTarget || !consultPayInternalNote.trim()) return;
-    setConsultPaySubmitting(true);
-    try {
-      const res = await api.addConsultationPaymentNote(consultPayDetailTarget.id, consultPayInternalNote.trim());
-      setConsultPayDetailTarget(res.submission);
-      setConsultPayInternalNote('');
-      await refreshConsultationPayments();
-      notify('Internal verification note logged.');
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to add internal note.');
-    } finally {
-      setConsultPaySubmitting(false);
+    if (!consultPayDetailTarget) return;
+    if (
+      !consultNoteFormHook.validateFields([
+        { field: 'consult_internal_note', value: consultPayInternalNote, required: true },
+      ])
+    ) {
+      return;
     }
+
+    setConsultPaySubmitting(true);
+    await consultNoteFormHook.runSubmit(async () => {
+      try {
+        const res = await api.addConsultationPaymentNote(consultPayDetailTarget.id, consultPayInternalNote.trim());
+        setConsultPayDetailTarget(res.submission);
+        setConsultPayInternalNote('');
+        consultNoteFormHook.resetFormState();
+        await refreshConsultationPayments();
+        notify('Internal verification note logged.');
+      } finally {
+        setConsultPaySubmitting(false);
+      }
+    });
   };
 
   useEffect(() => {
@@ -395,15 +438,13 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
     e.preventDefault();
     if (!selectedFacilityId) return;
     setErrorMsg(null);
-    try {
+    await billingFormHook.runSubmit(async () => {
       await api.updateFacilityBillingProfile(selectedFacilityId, billingDraft);
       notify('Facility fee & credit profile updated cleanly (historical records preserved).');
       await loadAll();
       const refreshed = await api.getFacilityFinancialProfile(selectedFacilityId);
       setFacilityProfileData(refreshed);
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleActivatePnd = async (facId: string) => {
@@ -418,7 +459,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         setFacilityProfileData(await api.getFacilityFinancialProfile(facId));
       }
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -432,7 +475,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         setFacilityProfileData(await api.getFacilityFinancialProfile(facId));
       }
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -445,7 +490,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       );
       await loadAll();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -462,15 +509,32 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       notify(`Dispute ${resolution === 'refund_customer' ? 'refunded to customer' : 'released to facility'}.`);
       await loadAll();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
   const handleVerifySubmission = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!verifyModalSub) return;
+    if (verifyDraft.action === 'verify_and_allocate') {
+      if (
+        !verifyFormHook.validateFields([
+          {
+            field: 'verified_amount_kes',
+            value: verifyDraft.verified_amount_kes,
+            required: true,
+            custom: (v) => (!(Number(v) > 0) ? 'Enter a valid verified amount greater than 0.' : null),
+          },
+        ])
+      ) {
+        return;
+      }
+    }
+
     setErrorMsg(null);
-    try {
+    await verifyFormHook.runSubmit(async () => {
       const res = await api.verifyFacilityInvoicePayment(verifyModalSub.id, {
         action: verifyDraft.action,
         verified_amount_kes:
@@ -480,22 +544,37 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         notes: verifyDraft.notes || undefined,
       });
       setVerifyModalSub(null);
+      verifyFormHook.resetFormState();
       notify(
         verifyDraft.action === 'verify_and_allocate'
           ? `Payment verified & allocated. Remaining facility debt: ${fmtKes(res.credit_account?.current_debt_kes)}.`
           : `Submission marked ${verifyDraft.action.replace(/_/g, ' ')}.`
       );
       await loadAll();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleCreateManualInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualInvForm.facility_id) return;
+    if (
+      !manualInvFormHook.validateFields([
+        { field: 'facility_id', value: manualInvForm.facility_id, required: true },
+        ...(manualInvForm.custom_amount_kes
+          ? [
+              {
+                field: 'custom_amount_kes' as const,
+                value: manualInvForm.custom_amount_kes,
+                custom: (v: any) => (!(Number(v) > 0) ? 'Enter a positive amount or leave blank.' : null),
+              },
+            ]
+          : []),
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await manualInvFormHook.runSubmit(async () => {
       const custom_items =
         manualInvForm.custom_amount_kes && Number(manualInvForm.custom_amount_kes) > 0
           ? [
@@ -511,11 +590,10 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         custom_items,
       });
       setManualInvForm((p) => ({ ...p, custom_description: '', custom_amount_kes: '' }));
+      manualInvFormHook.resetFormState();
       notify(`Issued facility invoice ${res.invoice.invoice_number} for ${fmtKes(res.invoice.total_amount_kes)}.`);
       await loadAll();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleCreateBatch = async () => {
@@ -527,7 +605,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       notify(`Created payout batch ${res.batch.batch_number} (${res.batch.total_requests} requests · ${fmtKes(res.batch.total_amount_kes)}).`);
       await loadAll();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -548,7 +628,9 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
       notify(`12-Rule Reconciliation Check completed: ${res.checked_rules} checks, ${res.discrepancies_found} discrepancy alert(s).`);
       await loadAll();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -937,7 +1019,10 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   <span className="font-mono text-slate-500">{facilityProfileData.billing_profile.corporate_agreement_ref}</span>
                 </div>
 
-                <form onSubmit={handleSaveFacilityBilling} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <form ref={billingFormHook.formRef} noValidate onSubmit={handleSaveFacilityBilling} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-3">
+                    <FormBannerError message={billingFormHook.fieldErrors.form} />
+                  </div>
                   <div>
                     <label className="block font-semibold mb-1">Fee Structure</label>
                     <select
@@ -1051,12 +1136,13 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                     </label>
                   </div>
                   <div className="sm:col-span-3 flex justify-end gap-2 pt-2">
-                    <button
-                      type="submit"
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg cursor-pointer"
-                    >
-                      Save Facility Contract &amp; Credit Rules
-                    </button>
+                    <FormSubmitButton
+                      isSubmitting={billingFormHook.isSubmitting}
+                      isSlow={billingFormHook.isSlow}
+                      label="Save Facility Contract & Credit Rules"
+                      loadingLabel="Saving..."
+                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg"
+                    />
                   </div>
                 </form>
               </div>
@@ -1147,9 +1233,15 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            const r = await api.recoverFacilityDebt(w.owner_id);
-                            notify(`Recovered ${fmtKes(r.recovered_kes)}. Remaining debt: ${fmtKes(r.remaining_debt_kes)}.`);
-                            loadAll();
+                            try {
+                              const r = await api.recoverFacilityDebt(w.owner_id);
+                              notify(`Recovered ${fmtKes(r.recovered_kes)}. Remaining debt: ${fmtKes(r.remaining_debt_kes)}.`);
+                              loadAll();
+                            } catch (err: any) {
+                              const friendly = sanitizeFriendlyErrorMessage(err?.message);
+                              setErrorMsg(friendly);
+                              emitAppToast(friendly, 'error');
+                            }
                           }}
                           className="px-2.5 py-1 border border-slate-300 rounded font-semibold cursor-pointer hover:bg-slate-50"
                         >
@@ -1351,9 +1443,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await api.reviewWithdrawalRequest(w.id, { action: 'approve' });
-                                  notify(`Approved withdrawal ${w.withdrawal_ref}`);
-                                  loadAll();
+                                  try {
+                                    await api.reviewWithdrawalRequest(w.id, { action: 'approve' });
+                                    notify(`Approved withdrawal ${w.withdrawal_ref}`);
+                                    emitAppToast(`Approved withdrawal ${w.withdrawal_ref}`, 'success');
+                                    loadAll();
+                                  } catch (err: any) {
+                                    const msg = sanitizeFriendlyErrorMessage(err?.message);
+                                    setErrorMsg(msg);
+                                    emitAppToast(msg, 'error');
+                                  }
                                 }}
                                 className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold cursor-pointer"
                               >
@@ -1362,9 +1461,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await api.reviewWithdrawalRequest(w.id, { action: 'reject', rejection_reason: 'Finance check rejected' });
-                                  notify(`Rejected withdrawal ${w.withdrawal_ref}`);
-                                  loadAll();
+                                  try {
+                                    await api.reviewWithdrawalRequest(w.id, { action: 'reject', rejection_reason: 'Finance check rejected' });
+                                    notify(`Rejected withdrawal ${w.withdrawal_ref}`);
+                                    emitAppToast(`Rejected withdrawal ${w.withdrawal_ref}`, 'success');
+                                    loadAll();
+                                  } catch (err: any) {
+                                    const msg = sanitizeFriendlyErrorMessage(err?.message);
+                                    setErrorMsg(msg);
+                                    emitAppToast(msg, 'error');
+                                  }
                                 }}
                                 className="px-2.5 py-1 bg-rose-700 text-white rounded font-semibold cursor-pointer"
                               >
@@ -1376,9 +1482,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
-                                await api.confirmWithdrawalPayout(w.id, `MPE-${Date.now().toString().slice(-6)}`);
-                                notify(`Confirmed payout & debited wallet for ${w.withdrawal_ref}`);
-                                loadAll();
+                                try {
+                                  await api.confirmWithdrawalPayout(w.id, `MPE-${Date.now().toString().slice(-6)}`);
+                                  notify(`Confirmed payout & debited wallet for ${w.withdrawal_ref}`);
+                                  emitAppToast(`Confirmed payout for ${w.withdrawal_ref}`, 'success');
+                                  loadAll();
+                                } catch (err: any) {
+                                  const msg = sanitizeFriendlyErrorMessage(err?.message);
+                                  setErrorMsg(msg);
+                                  emitAppToast(msg, 'error');
+                                }
                               }}
                               className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
                             >
@@ -1410,9 +1523,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.verifyPaymentDestination(d.id, 'verified');
-                          notify(`Verified payout destination ${d.account_number}`);
-                          loadAll();
+                          try {
+                            await api.verifyPaymentDestination(d.id, 'verified');
+                            notify(`Verified payout destination ${d.account_number}`);
+                            emitAppToast(`Verified payout destination ${d.account_number}`, 'success');
+                            loadAll();
+                          } catch (err: any) {
+                            const msg = sanitizeFriendlyErrorMessage(err?.message);
+                            setErrorMsg(msg);
+                            emitAppToast(msg, 'error');
+                          }
                         }}
                         className="px-2.5 py-1 bg-emerald-700 text-white rounded font-semibold cursor-pointer"
                       >
@@ -1421,8 +1541,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.verifyPaymentDestination(d.id, 'rejected');
-                          loadAll();
+                          try {
+                            await api.verifyPaymentDestination(d.id, 'rejected');
+                            notify(`Rejected payout destination ${d.account_number}`);
+                            emitAppToast(`Rejected payout destination ${d.account_number}`, 'success');
+                            loadAll();
+                          } catch (err: any) {
+                            const msg = sanitizeFriendlyErrorMessage(err?.message);
+                            setErrorMsg(msg);
+                            emitAppToast(msg, 'error');
+                          }
                         }}
                         className="px-2.5 py-1 bg-rose-700 text-white rounded font-semibold cursor-pointer"
                       >
@@ -1441,46 +1569,76 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
         <div className="space-y-6 text-xs">
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <h3 className="text-sm font-bold text-slate-900">Issue Facility Platform Dues / Subscription Invoice</h3>
-            <form onSubmit={handleCreateManualInvoice} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-              <select
-                required
-                value={manualInvForm.facility_id}
-                onChange={(e) => setManualInvForm({ ...manualInvForm, facility_id: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="">Select Facility...</option>
-                {facilityWallets.map((w) => (
-                  <option key={w.owner_id} value={w.owner_id}>
-                    {w.owner_name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={manualInvForm.invoice_type}
-                onChange={(e) => setManualInvForm({ ...manualInvForm, invoice_type: e.target.value as any })}
-                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                <option value="combined_platform_dues">Combined Platform Dues</option>
-                <option value="corporate_commission">Corporate Commission Dues</option>
-                <option value="subscription">Monthly Subscription</option>
-              </select>
-              <input
-                value={manualInvForm.custom_description}
-                onChange={(e) => setManualInvForm({ ...manualInvForm, custom_description: e.target.value })}
-                placeholder="Optional custom line description"
-                className="px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <input
-                type="number"
-                step="0.01"
-                value={manualInvForm.custom_amount_kes}
-                onChange={(e) => setManualInvForm({ ...manualInvForm, custom_amount_kes: e.target.value })}
-                placeholder="Optional custom KES amount"
-                className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
-              <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                Issue Invoice
-              </button>
+            <form ref={manualInvFormHook.formRef} noValidate onSubmit={handleCreateManualInvoice} className="space-y-3">
+              <FormBannerError message={manualInvFormHook.fieldErrors.form} />
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-start">
+                <div>
+                  <select
+                    name="facility_id"
+                    value={manualInvForm.facility_id}
+                    onChange={(e) => {
+                      setManualInvForm({ ...manualInvForm, facility_id: e.target.value });
+                      manualInvFormHook.clearFieldError('facility_id');
+                    }}
+                    className={getInputErrorClass(
+                      manualInvFormHook.fieldErrors.facility_id,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
+                  >
+                    <option value="">Select Facility...</option>
+                    {facilityWallets.map((w) => (
+                      <option key={w.owner_id} value={w.owner_id}>
+                        {w.owner_name}
+                      </option>
+                    ))}
+                  </select>
+                  <FormFieldError message={manualInvFormHook.fieldErrors.facility_id} />
+                </div>
+                <select
+                  value={manualInvForm.invoice_type}
+                  onChange={(e) => setManualInvForm({ ...manualInvForm, invoice_type: e.target.value as any })}
+                  className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="combined_platform_dues">Combined Platform Dues</option>
+                  <option value="corporate_commission">Corporate Commission Dues</option>
+                  <option value="subscription">Monthly Subscription</option>
+                </select>
+                <input
+                  value={manualInvForm.custom_description}
+                  onChange={(e) => setManualInvForm({ ...manualInvForm, custom_description: e.target.value })}
+                  placeholder="Optional custom line description"
+                  className="px-3 py-2 border border-slate-300 rounded-lg"
+                />
+                <div>
+                  <input
+                    name="custom_amount_kes"
+                    type="number"
+                    step="0.01"
+                    value={manualInvForm.custom_amount_kes}
+                    onChange={(e) => {
+                      setManualInvForm({ ...manualInvForm, custom_amount_kes: e.target.value });
+                      manualInvFormHook.clearFieldError('custom_amount_kes');
+                    }}
+                    placeholder="Optional custom KES amount"
+                    className={getInputErrorClass(
+                      manualInvFormHook.fieldErrors.custom_amount_kes,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
+                  />
+                  <FormFieldError message={manualInvFormHook.fieldErrors.custom_amount_kes} />
+                </div>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={manualInvFormHook.isSubmitting}
+                    isSlow={manualInvFormHook.isSlow}
+                    label="Issue Invoice"
+                    loadingLabel="Issuing..."
+                    className="w-full px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                  />
+                </div>
+              </div>
             </form>
           </div>
 
@@ -1590,8 +1748,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await api.resolveFinanceReconciliationItem(item.id, 'Investigated and reconciled by Finance Officer');
-                            loadAll();
+                            try {
+                              await api.resolveFinanceReconciliationItem(item.id, 'Investigated and reconciled by Finance Officer');
+                              notify(`Resolved reconciliation item ${item.reconciliation_ref}`);
+                              emitAppToast(`Resolved reconciliation item ${item.reconciliation_ref}`, 'success');
+                              loadAll();
+                            } catch (err: any) {
+                              const msg = sanitizeFriendlyErrorMessage(err?.message);
+                              setErrorMsg(msg);
+                              emitAppToast(msg, 'error');
+                            }
                           }}
                           className="px-2.5 py-1 bg-slate-900 text-white rounded font-semibold cursor-pointer"
                         >
@@ -1694,14 +1860,29 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             </h2>
           </div>
           <form
+            ref={settingsFormHook.formRef}
+            noValidate
             onSubmit={async (e) => {
               e.preventDefault();
-              await api.updateFinanceSettings(settingsDraft);
-              notify('Finance policy settings saved as a new version.');
-              loadAll();
+              if (
+                !settingsFormHook.validateFields([
+                  { field: 'change_reason', value: settingsDraft.change_reason, required: true },
+                ])
+              ) {
+                return;
+              }
+              await settingsFormHook.runSubmit(async () => {
+                await api.updateFinanceSettings(settingsDraft);
+                notify('Finance policy settings saved as a new version.');
+                settingsFormHook.resetFormState();
+                loadAll();
+              });
             }}
             className="grid grid-cols-1 sm:grid-cols-3 gap-3"
           >
+            <div className="sm:col-span-3">
+              <FormBannerError message={settingsFormHook.fieldErrors.form} />
+            </div>
             <div>
               <label className="block font-semibold mb-1">Default Holding Hours</label>
               <input
@@ -1747,17 +1928,25 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
             <div className="sm:col-span-2">
               <label className="block font-semibold mb-1">Change Reason *</label>
               <input
-                required
+                name="change_reason"
                 value={settingsDraft.change_reason}
-                onChange={(e) => setSettingsDraft({ ...settingsDraft, change_reason: e.target.value })}
+                onChange={(e) => {
+                  setSettingsDraft({ ...settingsDraft, change_reason: e.target.value });
+                  settingsFormHook.clearFieldError('change_reason');
+                }}
                 placeholder="Reason for updating treasury policy..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                className={getInputErrorClass(settingsFormHook.fieldErrors.change_reason)}
               />
+              <FormFieldError message={settingsFormHook.fieldErrors.change_reason} />
             </div>
             <div className="sm:col-span-3 flex justify-end">
-              <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                Publish New Finance Settings Version
-              </button>
+              <FormSubmitButton
+                isSubmitting={settingsFormHook.isSubmitting}
+                isSlow={settingsFormHook.isSlow}
+                label="Publish New Finance Settings Version"
+                loadingLabel="Publishing..."
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+              />
             </div>
           </form>
         </div>
@@ -2045,12 +2234,16 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               Facility: <strong>{verifyModalSub.facility_name}</strong> · Ref:{' '}
               <span className="font-mono font-bold text-slate-900">{verifyModalSub.external_payment_ref}</span>
             </p>
-            <form onSubmit={handleVerifySubmission} className="space-y-3">
+            <form ref={verifyFormHook.formRef} noValidate onSubmit={handleVerifySubmission} className="space-y-3">
+              <FormBannerError message={verifyFormHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Verification Decision</label>
                 <select
                   value={verifyDraft.action}
-                  onChange={(e) => setVerifyDraft({ ...verifyDraft, action: e.target.value as any })}
+                  onChange={(e) => {
+                    setVerifyDraft({ ...verifyDraft, action: e.target.value as any });
+                    verifyFormHook.clearFieldError('verified_amount_kes');
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="verify_and_allocate">Verify &amp; Allocate Payment</option>
@@ -2062,13 +2255,21 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                 <div>
                   <label className="block font-semibold mb-1">Verified Amount (KES)</label>
                   <input
+                    name="verified_amount_kes"
                     type="number"
                     step="0.01"
-                    required
                     value={verifyDraft.verified_amount_kes}
-                    onChange={(e) => setVerifyDraft({ ...verifyDraft, verified_amount_kes: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      setVerifyDraft({ ...verifyDraft, verified_amount_kes: e.target.value });
+                      verifyFormHook.clearFieldError('verified_amount_kes');
+                    }}
+                    className={getInputErrorClass(
+                      verifyFormHook.fieldErrors.verified_amount_kes,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   />
+                  <FormFieldError message={verifyFormHook.fieldErrors.verified_amount_kes} />
                 </div>
               )}
               <div>
@@ -2081,12 +2282,23 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setVerifyModalSub(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVerifyModalSub(null);
+                    verifyFormHook.resetFormState();
+                  }}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Confirm Decision
-                </button>
+                <FormSubmitButton
+                  isSubmitting={verifyFormHook.isSubmitting}
+                  isSlow={verifyFormHook.isSlow}
+                  label="Confirm Decision"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -2236,20 +2448,30 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
                   ))}
                 </div>
               )}
-              <form onSubmit={handleAddConsultPaymentNote} className="flex gap-2">
-                <input
-                  value={consultPayInternalNote}
-                  onChange={(e) => setConsultPayInternalNote(e.target.value)}
-                  placeholder="Add an internal SuperAdmin audit note..."
-                  className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
-                />
-                <button
-                  type="submit"
-                  disabled={consultPaySubmitting || !consultPayInternalNote.trim()}
-                  className="px-3.5 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  Save Note
-                </button>
+              <form ref={consultNoteFormHook.formRef} noValidate onSubmit={handleAddConsultPaymentNote} className="space-y-2">
+                <FormBannerError message={consultNoteFormHook.fieldErrors.form} />
+                <div className="flex gap-2 items-start">
+                  <div className="flex-1">
+                    <input
+                      name="consult_internal_note"
+                      value={consultPayInternalNote}
+                      onChange={(e) => {
+                        setConsultPayInternalNote(e.target.value);
+                        consultNoteFormHook.clearFieldError('consult_internal_note');
+                      }}
+                      placeholder="Add an internal SuperAdmin audit note..."
+                      className={getInputErrorClass(consultNoteFormHook.fieldErrors.consult_internal_note)}
+                    />
+                    <FormFieldError message={consultNoteFormHook.fieldErrors.consult_internal_note} />
+                  </div>
+                  <FormSubmitButton
+                    isSubmitting={consultNoteFormHook.isSubmitting || consultPaySubmitting}
+                    isSlow={consultNoteFormHook.isSlow}
+                    label="Save Note"
+                    loadingLabel="Saving..."
+                    className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                  />
+                </div>
               </form>
             </div>
 
@@ -2280,41 +2502,55 @@ export const SuperAdminFinanceHub: React.FC<SuperAdminFinanceHubProps> = ({
               <h3 className="text-base font-bold text-slate-900">
                 Reject Payment · {consultPayRejectTarget.transaction_reference}
               </h3>
-              <button type="button" onClick={() => setConsultPayRejectTarget(null)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setConsultPayRejectTarget(null);
+                  consultRejectFormHook.resetFormState();
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
             <p className="text-slate-600">
               Rejecting this submission immediately releases the temporarily reserved consultation slot and notifies {consultPayRejectTarget.customer_name}.
             </p>
-            <form onSubmit={handleRejectConsultationPaymentSubmit} className="space-y-3">
+            <form ref={consultRejectFormHook.formRef} noValidate onSubmit={handleRejectConsultationPaymentSubmit} className="space-y-3">
+              <FormBannerError message={consultRejectFormHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Mandatory Rejection Reason (min 5 chars) *</label>
                 <textarea
-                  required
-                  minLength={5}
+                  name="reject_reason"
                   rows={3}
                   value={consultPayRejectReason}
-                  onChange={(e) => setConsultPayRejectReason(e.target.value)}
+                  onChange={(e) => {
+                    setConsultPayRejectReason(e.target.value);
+                    consultRejectFormHook.clearFieldError('reject_reason');
+                  }}
                   placeholder="e.g. Transaction reference not found on AfyaConnect M-Pesa statement..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(consultRejectFormHook.fieldErrors.reject_reason)}
                 />
+                <FormFieldError message={consultRejectFormHook.fieldErrors.reject_reason} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setConsultPayRejectTarget(null)}
+                  onClick={() => {
+                    setConsultPayRejectTarget(null);
+                    consultRejectFormHook.resetFormState();
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={consultPaySubmitting}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Confirm Rejection
-                </button>
+                <FormSubmitButton
+                  isSubmitting={consultRejectFormHook.isSubmitting || consultPaySubmitting}
+                  isSlow={consultRejectFormHook.isSlow}
+                  label="Confirm Rejection"
+                  loadingLabel="Rejecting..."
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>

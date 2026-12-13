@@ -23,6 +23,17 @@ import { api } from '../../services/api';
 import { ClinicalDocumentType } from '../../types';
 import { ClinicalDocumentViewModal } from '../clinical/ClinicalDocumentViewModal';
 import { PartnerDocumentQrVerifierCard } from '../clinical/ClinicalDocumentQrBadge';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface DraftDocItem {
   id: string;
@@ -96,6 +107,7 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
   sourceContext = 'consultation',
   onIssued,
 }) => {
+  const amendHook = useCreateForm<'amend_reason'>();
   const [drafts, setDrafts] = useState<DraftDocItem[]>([]);
   const [issuedDocs, setIssuedDocs] = useState<any[]>([]);
   const [loadingExisting, setLoadingExisting] = useState(true);
@@ -153,7 +165,7 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
       const res = await api.previewPostConsultationDocuments(consultationId, payload);
       setPreviews(res.previews || []);
     } catch (err: any) {
-      setError(err.message || 'Please complete all required fields before previewing.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoadingPreview(false);
     }
@@ -169,11 +181,15 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
       const res = await api.issuePostConsultationDocuments(consultationId, payload);
       setDrafts([]);
       setPreviews(null);
-      setSuccessMsg(`Signed & issued ${res.issued_count} official PDF clinical document(s) to ${patientName || 'patient'}.`);
+      const msg = `Signed & issued ${res.issued_count} official PDF clinical document(s) to ${patientName || 'patient'}.`;
+      setSuccessMsg(msg);
+      emitAppToast(msg, 'success');
       await loadExistingDocs();
       onIssued?.(res.documents || []);
     } catch (err: any) {
-      setError(err.message || 'Could not issue clinical documents.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIssuing(false);
     }
@@ -181,9 +197,14 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
 
   const handleAmendSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amendingDoc || !amendReason.trim()) return;
+    if (!amendingDoc) return;
+    const ok = amendHook.validateFields([
+      { field: 'amend_reason', value: amendReason, required: true },
+    ]);
+    if (!ok) return;
+
     setError(null);
-    try {
+    await amendHook.runSubmit(async () => {
       const basePayload: any = {
         amendment_reason: amendReason.trim(),
       };
@@ -204,14 +225,15 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
         basePayload.priority = amendingDoc.referral.priority;
       }
       await api.amendClinicalDocument(amendingDoc.id, basePayload);
-      setSuccessMsg(`Issued audited amendment preserving ${amendingDoc.document_reference} in Document History.`);
+      const msg = `Issued audited amendment preserving ${amendingDoc.document_reference} in Document History.`;
+      setSuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setAmendingDoc(null);
       setAmendReason('');
       setAmendNotes('');
+      amendHook.resetFormState();
       await loadExistingDocs();
-    } catch (err: any) {
-      setError(err.message || 'Could not amend document.');
-    }
+    });
   };
 
   return (
@@ -602,6 +624,7 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
+                      amendHook.resetFormState();
                       setAmendingDoc(doc);
                       setAmendReason('');
                       setAmendNotes('');
@@ -684,17 +707,22 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
             <p className="text-xs text-slate-600">
               Original v{amendingDoc.version} remains permanently preserved in Document History for Kenya DPA audit compliance.
             </p>
-            <form onSubmit={handleAmendSubmit} className="space-y-3 text-xs">
+            <form ref={amendHook.formRef} onSubmit={handleAmendSubmit} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={amendHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold text-slate-700">Clinical Amendment Reason *</label>
                 <input
                   type="text"
-                  required
+                  name="amend_reason"
                   value={amendReason}
-                  onChange={(e) => setAmendReason(e.target.value)}
+                  onChange={(e) => {
+                    amendHook.clearFieldError('amend_reason');
+                    setAmendReason(e.target.value);
+                  }}
                   placeholder="e.g. Adjusted dosage frequency based on allergy check"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className={getInputErrorClass(amendHook.fieldErrors.amend_reason, 'mt-1 w-full rounded-lg border px-3 py-2 text-sm')}
                 />
+                <FormFieldError message={amendHook.fieldErrors.amend_reason} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700">Updated Clinical / Instructions Note</label>
@@ -714,9 +742,13 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
                 >
                   Cancel
                 </button>
-                <button type="submit" className="rounded-lg bg-amber-700 px-3.5 py-2 font-semibold text-white hover:bg-amber-800">
-                  Issue Amended Version
-                </button>
+                <FormSubmitButton
+                  isSubmitting={amendHook.isSubmitting}
+                  isSlow={amendHook.isSlow}
+                  label="Issue Amended Version"
+                  loadingLabel="Saving..."
+                  className="rounded-lg bg-amber-700 px-3.5 py-2 font-semibold text-white hover:bg-amber-800"
+                />
               </div>
             </form>
           </div>
@@ -732,6 +764,7 @@ export const ConsultationPostIssuanceBuilder: React.FC<{
 // 2. CONSOLIDATED PRACTITIONER CLINICAL RESULTS INBOX & ESCALATION WORKFLOW
 // ============================================================================
 export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> = ({ facilityId }) => {
+  const reviewHook = useCreateForm<'escalation_reason' | 'clinical_notes' | 'interpretation_guidance'>();
   const [items, setItems] = useState<any[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -745,7 +778,6 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
   const [escalationReason, setEscalationReason] = useState('');
   const [followUpRequired, setFollowUpRequired] = useState(false);
   const [followUpDate, setFollowUpDate] = useState('');
-  const [submittingReview, setSubmittingReview] = useState(false);
   const [showFollowUpIssuer, setShowFollowUpIssuer] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -757,7 +789,7 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
       setItems(res.items || []);
       setPendingCount(res.pending_review_count || 0);
     } catch (err: any) {
-      setError(err.message || 'Unable to load Clinical Results Inbox.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -768,6 +800,7 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
   }, [facilityId, mineOnly]);
 
   const openReviewModal = (item: any) => {
+    reviewHook.resetFormState();
     setSelectedItem(item);
     setReviewStatus('Review Completed');
     setClinicalNotes('');
@@ -783,9 +816,17 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItem) return;
-    setSubmittingReview(true);
+    const ok = reviewHook.validateFields([
+      ...(abnormalFlag === 'critical_urgent'
+        ? [{ field: 'escalation_reason' as const, value: escalationReason, required: true }]
+        : []),
+      { field: 'clinical_notes', value: clinicalNotes, required: true },
+      { field: 'interpretation_guidance', value: interpretationGuidance, required: true },
+    ]);
+    if (!ok) return;
+
     setError(null);
-    try {
+    await reviewHook.runSubmit(async () => {
       const escalated = abnormalFlag === 'critical_urgent' || (abnormalFlag === 'abnormal' && escalationReason.trim().length > 0);
       await api.submitPractitionerResultsReview(selectedItem.upload.id, {
         review_status: escalated ? 'Further Action Required' : reviewStatus,
@@ -798,18 +839,15 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
         follow_up_required_before_advice: followUpRequired,
         follow_up_recommended_date: followUpDate || undefined,
       });
-      setFeedback(
-        escalated
-          ? `Urgent escalation review recorded for ${selectedItem.document?.document_reference}. Patient notified immediately.`
-          : `Clinical results review saved for ${selectedItem.document?.document_reference}.`
-      );
+      const msg = escalated
+        ? `Urgent escalation review recorded for ${selectedItem.document?.document_reference}. Patient notified immediately.`
+        : `Clinical results review saved for ${selectedItem.document?.document_reference}.`;
+      setFeedback(msg);
+      emitAppToast(msg, 'success');
       setSelectedItem(null);
+      reviewHook.resetFormState();
       loadInbox();
-    } catch (err: any) {
-      setError(err.message || 'Could not submit clinical results review.');
-    } finally {
-      setSubmittingReview(false);
-    }
+    });
   };
 
   return (
@@ -962,7 +1000,8 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
               </button>
             </div>
 
-            <form onSubmit={handleReviewSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+            <form ref={reviewHook.formRef} onSubmit={handleReviewSubmit} noValidate className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <FormBannerError message={reviewHook.fieldErrors.form} />
               {selectedItem.original_consultation && (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
                   <p className="font-bold text-slate-900">Original Consultation Context</p>
@@ -978,7 +1017,10 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
                   <label className="block font-semibold text-slate-700">Clinical Finding Severity / Flag *</label>
                   <select
                     value={abnormalFlag}
-                    onChange={(e) => setAbnormalFlag(e.target.value as any)}
+                    onChange={(e) => {
+                      reviewHook.clearFieldError('escalation_reason');
+                      setAbnormalFlag(e.target.value as any);
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
                     <option value="normal">Normal / Expected Findings</option>
@@ -1009,12 +1051,16 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
                   </p>
                   <input
                     type="text"
-                    required={abnormalFlag === 'critical_urgent'}
+                    name="escalation_reason"
                     value={escalationReason}
-                    onChange={(e) => setEscalationReason(e.target.value)}
+                    onChange={(e) => {
+                      reviewHook.clearFieldError('escalation_reason');
+                      setEscalationReason(e.target.value);
+                    }}
                     placeholder="Document abnormal finding & escalation reason (triggers urgent patient notification + SMS alert)"
-                    className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    className={getInputErrorClass(reviewHook.fieldErrors.escalation_reason, 'w-full rounded-lg border bg-white px-3 py-2 text-xs text-slate-900')}
                   />
+                  <FormFieldError message={reviewHook.fieldErrors.escalation_reason} />
                 </div>
               )}
 
@@ -1022,24 +1068,32 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
                 <label className="block font-semibold text-slate-700">Practitioner Clinical Review Notes *</label>
                 <textarea
                   rows={2}
-                  required
+                  name="clinical_notes"
                   value={clinicalNotes}
-                  onChange={(e) => setClinicalNotes(e.target.value)}
+                  onChange={(e) => {
+                    reviewHook.clearFieldError('clinical_notes');
+                    setClinicalNotes(e.target.value);
+                  }}
                   placeholder="Record clinical findings observed in uploaded report..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className={getInputErrorClass(reviewHook.fieldErrors.clinical_notes, 'mt-1 w-full rounded-lg border px-3 py-2 text-sm')}
                 />
+                <FormFieldError message={reviewHook.fieldErrors.clinical_notes} />
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700">Patient-Friendly Interpretation & Guidance *</label>
                 <textarea
                   rows={2}
-                  required
+                  name="interpretation_guidance"
                   value={interpretationGuidance}
-                  onChange={(e) => setInterpretationGuidance(e.target.value)}
+                  onChange={(e) => {
+                    reviewHook.clearFieldError('interpretation_guidance');
+                    setInterpretationGuidance(e.target.value);
+                  }}
                   placeholder="Clear explanation and guidance the patient will see in their dashboard..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className={getInputErrorClass(reviewHook.fieldErrors.interpretation_guidance, 'mt-1 w-full rounded-lg border px-3 py-2 text-sm')}
                 />
+                <FormFieldError message={reviewHook.fieldErrors.interpretation_guidance} />
               </div>
 
               <div>
@@ -1081,14 +1135,14 @@ export const PractitionerClinicalResultsInbox: React.FC<{ facilityId: string }> 
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submittingReview}
+                <FormSubmitButton
+                  isSubmitting={reviewHook.isSubmitting}
+                  isSlow={reviewHook.isSlow}
+                  label="Submit Clinical Review & Notify Patient"
+                  loadingLabel="Saving..."
+                  icon={<CheckCircle2 className="h-4 w-4" />}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800"
-                >
-                  {submittingReview ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                  Submit Clinical Review & Notify Patient
-                </button>
+                />
               </div>
             </form>
           </div>

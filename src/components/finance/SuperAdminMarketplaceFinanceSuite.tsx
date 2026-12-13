@@ -17,6 +17,17 @@ import {
 import { api } from '../../services/api';
 import { PharmacyTenant } from '../../types';
 import { ThreeLayerDocumentViewerModal } from './ThreeLayerDocumentViewerModal';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface SuperAdminMarketplaceFinanceSuiteProps {
   initialSection?: 'split_ledger' | 'etims' | 'tax_approvals' | 'refunds_cn' | 'gl_accounts';
@@ -82,12 +93,19 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
     reference: '',
   });
 
+  const expenseFormHook = useCreateForm<'amount_kes' | 'description'>();
+  const klinikFormHook = useCreateForm<'kra_pin' | 'etims_api_base_url'>();
+  const refundFormHook = useCreateForm<
+    'booking_id' | 'provider_refund_kes' | 'platform_refund_kes' | 'refund_reason'
+  >();
+
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
 
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 5000);
   };
 
@@ -105,7 +123,7 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
         setKlinikDraft({ ...res.klinik_tax_config });
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load marketplace finance overview.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -118,7 +136,7 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
   const handleSaveKlinikConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    try {
+    await klinikFormHook.runSubmit(async () => {
       const credentials_payload: Record<string, string> = {};
       if (klinikCredDraft.client_id.trim()) credentials_payload.client_id = klinikCredDraft.client_id.trim();
       if (klinikCredDraft.client_secret.trim()) credentials_payload.client_secret = klinikCredDraft.client_secret.trim();
@@ -131,9 +149,7 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
       setKlinikCredDraft({ client_id: '', client_secret: '', api_key: '' });
       notify('Klinik Telehealth Ltd tax & eTIMS configuration saved.');
       await loadOverview();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleReviewTaxProfile = async (
@@ -152,21 +168,57 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
       notify(`Provider tax profile ${decision}d successfully.`);
       await loadOverview();
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
   const handleExecuteRefund = async (e: React.FormEvent) => {
     e.preventDefault();
+    const needsProviderAmt =
+      refundDraft.refund_type === 'partial_provider_refund' || refundDraft.refund_type === 'combined_refund';
+    const needsPlatformAmt =
+      refundDraft.refund_type === 'platform_fee_refund' || refundDraft.refund_type === 'combined_refund';
+
+    if (
+      !refundFormHook.validateFields([
+        { field: 'booking_id', value: refundDraft.booking_id, required: true },
+        ...(needsProviderAmt
+          ? [
+              {
+                field: 'provider_refund_kes' as const,
+                value: refundDraft.provider_refund_kes,
+                required: true,
+                custom: (v: any) => (!(Number(v) > 0) ? 'Enter a valid provider refund amount greater than 0.' : null),
+              },
+            ]
+          : []),
+        ...(needsPlatformAmt
+          ? [
+              {
+                field: 'platform_refund_kes' as const,
+                value: refundDraft.platform_refund_kes,
+                required: true,
+                custom: (v: any) => (!(Number(v) > 0) ? 'Enter a valid platform fee refund amount greater than 0.' : null),
+              },
+            ]
+          : []),
+        { field: 'refund_reason', value: refundDraft.refund_reason, required: true },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await refundFormHook.runSubmit(async () => {
       const res = await api.executeMarketplaceSplitRefund({
         booking_id: refundDraft.booking_id,
         refund_type: refundDraft.refund_type,
         provider_refund_kes: refundDraft.provider_refund_kes ? Number(refundDraft.provider_refund_kes) : undefined,
         platform_refund_kes: refundDraft.platform_refund_kes ? Number(refundDraft.platform_refund_kes) : undefined,
-        refund_reason: refundDraft.refund_reason,
-        refund_transaction_reference: refundDraft.refund_transaction_reference || undefined,
+        refund_reason: refundDraft.refund_reason.trim(),
+        refund_transaction_reference: refundDraft.refund_transaction_reference.trim() || undefined,
       });
       setRefundDraft({
         booking_id: '',
@@ -176,23 +228,36 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
         refund_reason: '',
         refund_transaction_reference: '',
       });
+      refundFormHook.resetFormState();
       notify(`Split refund ${res.refund?.refund_reference} executed and credit notes generated.`);
       await loadOverview();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handlePostExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      !expenseFormHook.validateFields([
+        {
+          field: 'amount_kes',
+          value: expenseDraft.amount_kes,
+          required: true,
+          custom: (v) => (!(Number(v) > 0) ? 'Enter a valid amount greater than 0.' : null),
+        },
+        { field: 'description', value: expenseDraft.description, required: true },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await expenseFormHook.runSubmit(async () => {
       await api.postMarketplaceExpenseJournal({
         expense_account_code: expenseDraft.expense_account_code,
         clearing_account_code: expenseDraft.clearing_account_code,
         amount_kes: Number(expenseDraft.amount_kes),
-        description: expenseDraft.description,
-        reference: expenseDraft.reference || undefined,
+        description: expenseDraft.description.trim(),
+        reference: expenseDraft.reference.trim() || undefined,
       });
       setExpenseDraft({
         expense_account_code: '5010',
@@ -201,11 +266,10 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
         description: '',
         reference: '',
       });
+      expenseFormHook.resetFormState();
       notify('Balanced expense journal entry posted to General Ledger.');
       await loadOverview();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const exportReport = (
@@ -405,7 +469,9 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                   notify(`Historical backfill complete: ${res.migrated_count} legacy verified bookings indexed without mutating historical balances.`);
                   loadOverview();
                 } catch (err: any) {
-                  setErrorMsg(err.message);
+                  const friendly = sanitizeFriendlyErrorMessage(err?.message);
+                  setErrorMsg(friendly);
+                  emitAppToast(friendly, 'error');
                 }
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 whitespace-nowrap shrink-0"
@@ -539,8 +605,9 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
           </div>
 
           <div className="space-y-4">
-            <form onSubmit={handlePostExpense} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+            <form ref={expenseFormHook.formRef} noValidate onSubmit={handlePostExpense} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
               <h3 className="text-sm font-bold text-slate-900">Record Gateway / SMS Expense</h3>
+              <FormBannerError message={expenseFormHook.fieldErrors.form} />
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Expense Account</label>
                 <select
@@ -557,30 +624,45 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Amount (KES)</label>
                 <input
+                  name="amount_kes"
                   type="number"
                   step="0.01"
-                  required
                   value={expenseDraft.amount_kes}
-                  onChange={(e) => setExpenseDraft({ ...expenseDraft, amount_kes: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setExpenseDraft({ ...expenseDraft, amount_kes: e.target.value });
+                    expenseFormHook.clearFieldError('amount_kes');
+                  }}
+                  className={getInputErrorClass(
+                    expenseFormHook.fieldErrors.amount_kes,
+                    'w-full px-3 py-2 text-xs border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={expenseFormHook.fieldErrors.amount_kes} />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
                 <input
+                  name="description"
                   type="text"
-                  required
                   value={expenseDraft.description}
-                  onChange={(e) => setExpenseDraft({ ...expenseDraft, description: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setExpenseDraft({ ...expenseDraft, description: e.target.value });
+                    expenseFormHook.clearFieldError('description');
+                  }}
+                  className={getInputErrorClass(expenseFormHook.fieldErrors.description)}
+                />
+                <FormFieldError message={expenseFormHook.fieldErrors.description} />
+              </div>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={expenseFormHook.isSubmitting}
+                  isSlow={expenseFormHook.isSlow}
+                  label="Post Balanced GL Entry"
+                  loadingLabel="Posting..."
+                  className="w-full py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800"
                 />
               </div>
-              <button
-                type="submit"
-                className="w-full py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800"
-              >
-                Post Balanced GL Entry
-              </button>
             </form>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 max-h-96 overflow-y-auto">
@@ -603,7 +685,8 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
       {section === 'etims' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* A. Klinik Telehealth Ltd eTIMS */}
-          <form onSubmit={handleSaveKlinikConfig} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <form ref={klinikFormHook.formRef} noValidate onSubmit={handleSaveKlinikConfig} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <FormBannerError message={klinikFormHook.fieldErrors.form} />
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">A. Klinik Telehealth Ltd eTIMS</h3>
@@ -751,12 +834,15 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="w-full py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
-            >
-              Save Klinik Tax & eTIMS Configuration
-            </button>
+            <div className="w-full [&>div]:items-stretch">
+              <FormSubmitButton
+                isSubmitting={klinikFormHook.isSubmitting}
+                isSlow={klinikFormHook.isSlow}
+                label="Save Klinik Tax & eTIMS Configuration"
+                loadingLabel="Saving..."
+                className="w-full py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+              />
+            </div>
           </form>
 
           {/* B. Healthcare Provider eTIMS Queue & Manual Verification */}
@@ -797,9 +883,15 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                             <button
                               type="button"
                               onClick={async () => {
-                                await api.verifyManualProviderEtimsInvoice(inv.id, { approve: true });
-                                notify(`Verified uploaded tax invoice ${inv.invoice_number}.`);
-                                loadOverview();
+                                try {
+                                  await api.verifyManualProviderEtimsInvoice(inv.id, { approve: true });
+                                  notify(`Verified uploaded tax invoice ${inv.invoice_number}.`);
+                                  loadOverview();
+                                } catch (err: any) {
+                                  const friendly = sanitizeFriendlyErrorMessage(err?.message);
+                                  setErrorMsg(friendly);
+                                  emitAppToast(friendly, 'error');
+                                }
                               }}
                               className="px-2 py-1 rounded bg-emerald-700 text-white font-semibold hover:bg-emerald-800 whitespace-nowrap shrink-0"
                             >
@@ -808,12 +900,18 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                             <button
                               type="button"
                               onClick={async () => {
-                                await api.verifyManualProviderEtimsInvoice(inv.id, {
-                                  approve: false,
-                                  notes: 'Rejected during SuperAdmin verification',
-                                });
-                                notify('Manual invoice upload rejected.');
-                                loadOverview();
+                                try {
+                                  await api.verifyManualProviderEtimsInvoice(inv.id, {
+                                    approve: false,
+                                    notes: 'Rejected during SuperAdmin verification',
+                                  });
+                                  notify('Manual invoice upload rejected.');
+                                  loadOverview();
+                                } catch (err: any) {
+                                  const friendly = sanitizeFriendlyErrorMessage(err?.message);
+                                  setErrorMsg(friendly);
+                                  emitAppToast(friendly, 'error');
+                                }
                               }}
                               className="px-2 py-1 rounded border border-red-300 text-red-700 font-semibold hover:bg-red-50 whitespace-nowrap shrink-0"
                             >
@@ -825,9 +923,15 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                           <button
                             type="button"
                             onClick={async () => {
-                              const r = await api.retrySuperAdminEtimsInvoice(inv.id);
-                              notify(r.issued ? `Issued: ${r.invoice?.invoice_number}` : `Retry recorded (${r.invoice?.status})`);
-                              loadOverview();
+                              try {
+                                const r = await api.retrySuperAdminEtimsInvoice(inv.id);
+                                notify(r.issued ? `Issued: ${r.invoice?.invoice_number}` : `Retry recorded (${r.invoice?.status})`);
+                                loadOverview();
+                              } catch (err: any) {
+                                const friendly = sanitizeFriendlyErrorMessage(err?.message);
+                                setErrorMsg(friendly);
+                                emitAppToast(friendly, 'error');
+                              }
                             }}
                             className="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 font-semibold whitespace-nowrap shrink-0"
                           >
@@ -934,18 +1038,26 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
       {/* SECTION 5: SPLIT REFUNDS & TAX CREDIT NOTES */}
       {section === 'refunds_cn' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <form onSubmit={handleExecuteRefund} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+          <form ref={refundFormHook.formRef} noValidate onSubmit={handleExecuteRefund} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
             <h3 className="text-sm font-bold text-slate-900">Execute Split Refund & Credit Note</h3>
             <p className="text-slate-500">
               Refunds adjust provider payable liabilities vs Klinik revenue/VAT separately without overwriting issued invoices.
             </p>
+            <FormBannerError message={refundFormHook.fieldErrors.form} />
             <div>
               <label className="block font-medium text-slate-700 mb-1">Booking / Allocation</label>
               <select
-                required
+                name="booking_id"
                 value={refundDraft.booking_id}
-                onChange={(e) => setRefundDraft({ ...refundDraft, booking_id: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                onChange={(e) => {
+                  setRefundDraft({ ...refundDraft, booking_id: e.target.value });
+                  refundFormHook.clearFieldError('booking_id');
+                }}
+                className={getInputErrorClass(
+                  refundFormHook.fieldErrors.booking_id,
+                  'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               >
                 <option value="">Select transaction...</option>
                 {trace.map((r: any) => (
@@ -954,12 +1066,17 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
                   </option>
                 ))}
               </select>
+              <FormFieldError message={refundFormHook.fieldErrors.booking_id} />
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Refund Scenario</label>
               <select
                 value={refundDraft.refund_type}
-                onChange={(e) => setRefundDraft({ ...refundDraft, refund_type: e.target.value })}
+                onChange={(e) => {
+                  setRefundDraft({ ...refundDraft, refund_type: e.target.value });
+                  refundFormHook.clearFieldError('provider_refund_kes');
+                  refundFormHook.clearFieldError('platform_refund_kes');
+                }}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
               >
                 <option value="full_refund">Full Refund (Provider + Platform Fee)</option>
@@ -974,26 +1091,42 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Provider Refund Amount (KES)</label>
                 <input
+                  name="provider_refund_kes"
                   type="number"
                   step="0.01"
-                  required
                   value={refundDraft.provider_refund_kes}
-                  onChange={(e) => setRefundDraft({ ...refundDraft, provider_refund_kes: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setRefundDraft({ ...refundDraft, provider_refund_kes: e.target.value });
+                    refundFormHook.clearFieldError('provider_refund_kes');
+                  }}
+                  className={getInputErrorClass(
+                    refundFormHook.fieldErrors.provider_refund_kes,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={refundFormHook.fieldErrors.provider_refund_kes} />
               </div>
             )}
             {(refundDraft.refund_type === 'platform_fee_refund' || refundDraft.refund_type === 'combined_refund') && (
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Platform Fee Refund Amount (KES)</label>
                 <input
+                  name="platform_refund_kes"
                   type="number"
                   step="0.01"
-                  required
                   value={refundDraft.platform_refund_kes}
-                  onChange={(e) => setRefundDraft({ ...refundDraft, platform_refund_kes: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setRefundDraft({ ...refundDraft, platform_refund_kes: e.target.value });
+                    refundFormHook.clearFieldError('platform_refund_kes');
+                  }}
+                  className={getInputErrorClass(
+                    refundFormHook.fieldErrors.platform_refund_kes,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={refundFormHook.fieldErrors.platform_refund_kes} />
               </div>
             )}
             <div>
@@ -1009,19 +1142,26 @@ export const SuperAdminMarketplaceFinanceSuite: React.FC<SuperAdminMarketplaceFi
             <div>
               <label className="block font-medium text-slate-700 mb-1">Reason / Audit Justification</label>
               <textarea
-                required
+                name="refund_reason"
                 rows={2}
                 value={refundDraft.refund_reason}
-                onChange={(e) => setRefundDraft({ ...refundDraft, refund_reason: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  setRefundDraft({ ...refundDraft, refund_reason: e.target.value });
+                  refundFormHook.clearFieldError('refund_reason');
+                }}
+                className={getInputErrorClass(refundFormHook.fieldErrors.refund_reason)}
+              />
+              <FormFieldError message={refundFormHook.fieldErrors.refund_reason} />
+            </div>
+            <div className="w-full [&>div]:items-stretch">
+              <FormSubmitButton
+                isSubmitting={refundFormHook.isSubmitting}
+                isSlow={refundFormHook.isSlow}
+                label="Execute Refund & Generate Credit Notes"
+                loadingLabel="Processing..."
+                className="w-full py-2 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800"
               />
             </div>
-            <button
-              type="submit"
-              className="w-full py-2 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800"
-            >
-              Execute Refund & Generate Credit Notes
-            </button>
           </form>
 
           <div className="lg:col-span-2 space-y-4">

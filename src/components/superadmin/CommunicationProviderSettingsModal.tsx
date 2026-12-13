@@ -27,6 +27,7 @@ import {
   CommunicationChannel,
 } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 interface CommunicationProviderSettingsModalProps {
   isOpen: boolean;
@@ -72,8 +73,8 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
       ]);
       setProviders(provList);
       setDefaults(defRes.defaults);
-    } catch (e) {
-      console.error('Failed to load communication provider info', e);
+    } catch (e: any) {
+      emitAppToast(sanitizeFriendlyErrorMessage(e?.message), 'error');
     } finally {
       setLoading(false);
     }
@@ -84,9 +85,10 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
     try {
       await api.setCommunicationProviderStatus(provider.id, nextStatus);
       await loadData();
+      emitAppToast(`${provider.name} status updated to ${nextStatus}.`, 'success');
       if (onRefreshParent) onRefreshParent();
     } catch (e: any) {
-      alert(`Status update failed: ${e.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(e?.message), 'error');
     }
   };
 
@@ -95,10 +97,10 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
     try {
       setSavingDefaults(true);
       await api.updateCommunicationDefaults(defaults);
-      alert('Global communication defaults updated successfully.');
+      emitAppToast('Global communication defaults updated successfully.', 'success');
       if (onRefreshParent) onRefreshParent();
     } catch (e: any) {
-      alert(`Save failed: ${e.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(e?.message), 'error');
     } finally {
       setSavingDefaults(false);
     }
@@ -113,8 +115,11 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
         test_recipient: testRecipient,
       });
       setTestOutput(res.result || res);
+      emitAppToast('Provider route test completed.', 'success');
     } catch (e: any) {
-      setTestOutput({ success: false, error_message: e.message });
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      setTestOutput({ success: false, error_message: msg });
+      emitAppToast(msg, 'error');
     } finally {
       setTesting(false);
     }
@@ -130,8 +135,9 @@ export const CommunicationProviderSettingsModal: React.FC<CommunicationProviderS
       });
       setSimResult(res);
       await loadData();
+      emitAppToast('Automated failover simulation completed.', 'success');
     } catch (e: any) {
-      alert(`Simulation error: ${e.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(e?.message), 'error');
     } finally {
       setSimulating(false);
     }

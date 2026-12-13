@@ -24,6 +24,18 @@ import {
   SuicideRiskLevel,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  emitAppToast,
+  isValidKenyanPhone,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 const QUICK_TIPS_TEN: string[] = [
   'Remain calm, steady, and non-judgmental — your tone helps regulate acute distress.',
@@ -112,12 +124,24 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
   // Suicide Risk Assessment & Collaborative Safety Plan Modal
   const [showSuicideModal, setShowSuicideModal] = useState(false);
   const [modalStep, setModalStep] = useState<'assessment' | 'safety_plan' | 'print_plan'>('assessment');
-  const [savingAssessment, setSavingAssessment] = useState(false);
-  const [savingSafetyPlan, setSavingSafetyPlan] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalSuccess, setModalSuccess] = useState<string | null>(null);
   const [savedAssessment, setSavedAssessment] = useState<SuicideRiskAssessment | null>(null);
   const [savedPlan, setSavedPlan] = useState<ClientSafetyPlan | null>(null);
+
+  const callLogFormHook = useCreateForm<'call_outcome'>();
+  const contextFormHook = useCreateForm<'client_location_text' | 'description'>();
+  const assessmentFormHook = useCreateForm<
+    'presenting_concern' | 'protective_factors_and_support' | 'clinical_notes'
+  >();
+  const safetyPlanFormHook = useCreateForm<
+    | 'contacts'
+    | 'people_to_contact_in_distress'
+    | 'professional_services_to_contact'
+    | 'safe_environments_or_actions'
+    | 'steps_to_reduce_access_to_means'
+    | 'follow_up_arrangements'
+  >();
 
   const [assessmentForm, setAssessmentForm] = useState({
     presenting_concern: '',
@@ -261,16 +285,18 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
         do_not_contact_emergency_contact: Boolean(res.incident.safeguarding_warning?.do_not_contact_emergency_contact),
         warning_reason: res.incident.safeguarding_warning?.warning_reason || '',
       });
-      setBannerNotice(
-        res.deduplicated
-          ? `Active SOS ${res.incident.incident_reference} preserved — repeated alert timestamp recorded without overwriting prior history.`
-          : `SOS ${res.incident.incident_reference} triggered. Consultation remains open — continue supporting the client.`
-      );
+      const msg = res.deduplicated
+        ? `Active SOS ${res.incident.incident_reference} preserved — repeated alert timestamp recorded without overwriting prior history.`
+        : `SOS ${res.incident.incident_reference} triggered. Consultation remains open — continue supporting the client.`;
+      setBannerNotice(msg);
+      emitAppToast(msg, 'success');
       onIncidentUpdated?.(res.incident);
     } catch (err: any) {
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
       setSosOfflineError(
-        `SOS TRANSMISSION FAILED: ${err?.message || 'Gateway unavailable.'} Use direct telephone numbers (922 / 999 / 112) immediately.`
+        `SOS alert could not be transmitted (${friendly}). Use direct telephone numbers (922 / 999 / 112) immediately.`
       );
+      emitAppToast('SOS transmission failed. Call 922, 999, or 112 immediately.', 'error');
     } finally {
       setTriggeringSos(false);
     }
@@ -280,8 +306,8 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
     e.preventDefault();
     if (!activeIncident) return;
     setSavingContext(true);
-    try {
-      const res = await api.updateCounsellingSosContext(facilityId, activeIncident.id, {
+    const res = await contextFormHook.runSubmit(async () => {
+      const updated = await api.updateCounsellingSosContext(facilityId, activeIncident.id, {
         emergency_type: contextForm.emergency_type,
         risk_classification: contextForm.risk_classification,
         description: contextForm.description,
@@ -293,15 +319,16 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
           warning_reason: contextForm.warning_reason,
         },
       });
-      setActiveIncident(res.incident);
+      setActiveIncident(updated.incident);
       setShowContextForm(false);
-      setBannerNotice(`Emergency classification & location saved for ${res.incident.incident_reference}.`);
-      onIncidentUpdated?.(res.incident);
-    } catch (err: any) {
-      setSosOfflineError(err?.message || 'Failed to update SOS context.');
-    } finally {
-      setSavingContext(false);
-    }
+      const msg = `Emergency classification & location saved for ${updated.incident.incident_reference}.`;
+      setBannerNotice(msg);
+      emitAppToast(msg, 'success');
+      onIncidentUpdated?.(updated.incident);
+      return updated;
+    });
+    setSavingContext(false);
+    return res;
   };
 
   const handleRetryAlerts = async () => {
@@ -310,13 +337,15 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
     try {
       const res = await api.retryCounsellingSosNotifications(facilityId, activeIncident.id);
       setActiveIncident(res.incident);
-      setBannerNotice(
-        res.incident.has_delivery_failures
-          ? 'Retry completed with channel failures — inspect delivery status or dial directly.'
-          : `Alert retry delivered for ${res.incident.incident_reference}.`
-      );
+      const msg = res.incident.has_delivery_failures
+        ? 'Retry completed with channel failures — inspect delivery status or dial directly.'
+        : `Alert retry delivered for ${res.incident.incident_reference}.`;
+      setBannerNotice(msg);
+      emitAppToast(msg, res.incident.has_delivery_failures ? 'error' : 'success');
     } catch (err: any) {
-      setSosOfflineError(err?.message || 'Retry failed.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setSosOfflineError(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setTriggeringSos(false);
     }
@@ -324,8 +353,13 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
 
   const handleLogCall = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeIncident || !callLogTarget || !callOutcomeNote.trim()) return;
-    try {
+    if (!activeIncident || !callLogTarget) return;
+    const valid = callLogFormHook.validateFields([
+      { field: 'call_outcome', value: callOutcomeNote, required: true },
+    ]);
+    if (!valid) return;
+
+    await callLogFormHook.runSubmit(async () => {
       const res = await api.logCounsellingSosCall(facilityId, activeIncident.id, {
         target_party: callLogTarget.target_party,
         target_label: callLogTarget.target_label,
@@ -335,18 +369,24 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
       setActiveIncident(res.incident);
       setCallLogTarget(null);
       setCallOutcomeNote('');
+      callLogFormHook.resetFormState();
+      emitAppToast('Emergency call log recorded.', 'success');
       onIncidentUpdated?.(res.incident);
-    } catch (err: any) {
-      setSosOfflineError(err?.message || 'Failed to log call.');
-    }
+    });
   };
 
   const handleSaveAssessment = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
     setModalSuccess(null);
-    setSavingAssessment(true);
-    try {
+    const valid = assessmentFormHook.validateFields([
+      { field: 'presenting_concern', value: assessmentForm.presenting_concern, required: true },
+      { field: 'protective_factors_and_support', value: assessmentForm.protective_factors_and_support, required: true },
+      { field: 'clinical_notes', value: assessmentForm.clinical_notes, required: true },
+    ]);
+    if (!valid) return;
+
+    await assessmentFormHook.runSubmit(async () => {
       const res = await api.createSuicideRiskAssessment(facilityId, {
         ...assessmentForm,
         consultation_id: consultationId,
@@ -357,33 +397,68 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
         linked_sos_incident_id: activeIncident?.id,
       });
       setSavedAssessment(res.assessment);
-      setModalSuccess(
-        `Suicide Risk Assessment ${res.assessment.assessment_reference} recorded (${res.assessment.clinician_risk_classification}). Proceed to Collaborative Safety Plan.`
-      );
+      const msg = `Suicide Risk Assessment ${res.assessment.assessment_reference} recorded (${res.assessment.clinician_risk_classification}). Proceed to Collaborative Safety Plan.`;
+      setModalSuccess(msg);
+      emitAppToast('Suicide risk assessment saved.', 'success');
+      assessmentFormHook.resetFormState();
       setModalStep('safety_plan');
-    } catch (err: any) {
-      setModalError(err?.message || 'Failed to save suicide risk assessment.');
-    } finally {
-      setSavingAssessment(false);
-    }
+    });
   };
 
   const handleSaveSafetyPlan = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
     setModalSuccess(null);
+
     const validContacts = safetyPlanForm.personal_support_contacts.filter(
       (c) => c.full_name.trim() && c.phone.trim() && c.relationship.trim()
     );
     if (validContacts.length < 2) {
-      setModalError(
-        'Minimum 2 personal support / emergency contacts (Full Name, Phone, Relationship) are required before saving this Safety Plan.'
-      );
+      const msg =
+        'Minimum 2 personal support / emergency contacts (Full Name, Phone, Relationship) are required before saving this Safety Plan.';
+      safetyPlanFormHook.failField('contacts', msg);
+      setModalError(msg);
       return;
     }
 
-    setSavingSafetyPlan(true);
-    try {
+    const badPhone = validContacts.find((c) => !isValidKenyanPhone(c.phone));
+    if (badPhone) {
+      const msg = 'Enter a valid Kenyan phone number, e.g. 0712 345 678';
+      safetyPlanFormHook.failField('contacts', msg);
+      setModalError(msg);
+      return;
+    }
+
+    const valid = safetyPlanFormHook.validateFields([
+      {
+        field: 'people_to_contact_in_distress',
+        value: safetyPlanForm.section_d_safety_actions.people_to_contact_in_distress,
+        required: true,
+      },
+      {
+        field: 'professional_services_to_contact',
+        value: safetyPlanForm.section_d_safety_actions.professional_services_to_contact,
+        required: true,
+      },
+      {
+        field: 'safe_environments_or_actions',
+        value: safetyPlanForm.section_d_safety_actions.safe_environments_or_actions,
+        required: true,
+      },
+      {
+        field: 'steps_to_reduce_access_to_means',
+        value: safetyPlanForm.section_d_safety_actions.steps_to_reduce_access_to_means,
+        required: true,
+      },
+      {
+        field: 'follow_up_arrangements',
+        value: safetyPlanForm.section_d_safety_actions.follow_up_arrangements,
+        required: true,
+      },
+    ]);
+    if (!valid) return;
+
+    await safetyPlanFormHook.runSubmit(async () => {
       const res = await api.createClientSafetyPlan(facilityId, {
         assessment_id: savedAssessment?.id,
         consultation_id: consultationId,
@@ -399,14 +474,11 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
         },
       });
       setSavedPlan(res.safety_plan);
-      setModalSuccess(
-        `Collaborative Safety Plan ${res.safety_plan.plan_reference} saved cleanly (${res.safety_plan.personal_support_contacts.length} verified/registered support contacts).`
-      );
-    } catch (err: any) {
-      setModalError(err?.message || 'Failed to save safety plan.');
-    } finally {
-      setSavingSafetyPlan(false);
-    }
+      const msg = `Collaborative Safety Plan ${res.safety_plan.plan_reference} saved cleanly (${res.safety_plan.personal_support_contacts.length} verified/registered support contacts).`;
+      setModalSuccess(msg);
+      emitAppToast('Collaborative safety plan saved.', 'success');
+      safetyPlanFormHook.resetFormState();
+    });
   };
 
   const addSupportContactRow = () => {
@@ -679,26 +751,66 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
           </div>
 
           {callLogTarget && (
-            <form onSubmit={handleLogCall} className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-slate-800">Log call to {callLogTarget.target_label}:</span>
-              <input
-                required
-                value={callOutcomeNote}
-                onChange={(e) => setCallOutcomeNote(e.target.value)}
-                placeholder="Call outcome (e.g., Answered, ambulance team alerted, awaiting callback)"
-                className="flex-1 min-w-[220px] px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+            <form
+              ref={callLogFormHook.formRef}
+              noValidate
+              onSubmit={handleLogCall}
+              className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2"
+            >
+              <FormBannerError
+                message={callLogFormHook.fieldErrors.form}
+                onDismiss={() => callLogFormHook.clearFieldError('form')}
               />
-              <button type="submit" className="px-3 py-1.5 bg-slate-900 text-white rounded font-semibold cursor-pointer">
-                Save Call Log
-              </button>
-              <button type="button" onClick={() => setCallLogTarget(null)} className="px-2 py-1 text-slate-600 cursor-pointer">
-                Cancel
-              </button>
+              <div className="flex flex-wrap items-start gap-2">
+                <span className="font-semibold text-slate-800 pt-1.5">Log call to {callLogTarget.target_label}:</span>
+                <div className="flex-1 min-w-[220px]">
+                  <input
+                    name="call_outcome"
+                    value={callOutcomeNote}
+                    onChange={(e) => {
+                      setCallOutcomeNote(e.target.value);
+                      callLogFormHook.clearFieldError('call_outcome');
+                    }}
+                    placeholder="Call outcome (e.g., Answered, ambulance team alerted, awaiting callback)"
+                    className={getInputErrorClass(
+                      Boolean(callLogFormHook.fieldErrors.call_outcome),
+                      'w-full px-2.5 py-1.5 border rounded bg-white'
+                    )}
+                  />
+                  <FormFieldError message={callLogFormHook.fieldErrors.call_outcome} />
+                </div>
+                <FormSubmitButton
+                  isSubmitting={callLogFormHook.isSubmitting}
+                  isSlow={callLogFormHook.isSlow}
+                  label="Save Call Log"
+                  loadingLabel="Saving..."
+                  className="px-3 py-1.5 bg-slate-900 text-white rounded font-semibold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCallLogTarget(null);
+                    callLogFormHook.resetFormState();
+                  }}
+                  className="px-2 py-1.5 text-slate-600 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           )}
 
           {showContextForm && (
-            <form onSubmit={handleSaveSosContext} className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+            <form
+              ref={contextFormHook.formRef}
+              noValidate
+              onSubmit={handleSaveSosContext}
+              className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5"
+            >
+              <FormBannerError
+                message={contextFormHook.fieldErrors.form}
+                onDismiss={() => contextFormHook.clearFieldError('form')}
+              />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-semibold mb-1">Emergency Type</label>
@@ -730,6 +842,7 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                 <div>
                   <label className="block font-semibold mb-1">Confirmed Physical Location (for Remote Sessions)</label>
                   <input
+                    name="client_location_text"
                     value={contextForm.client_location_text}
                     onChange={(e) => setContextForm({ ...contextForm, client_location_text: e.target.value })}
                     placeholder="Street, Estate, House No, Town..."
@@ -749,6 +862,7 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
               <div>
                 <label className="block font-semibold mb-1">Brief Situation Summary (Clinical Restricted)</label>
                 <textarea
+                  name="description"
                   rows={2}
                   value={contextForm.description}
                   onChange={(e) => setContextForm({ ...contextForm, description: e.target.value })}
@@ -770,13 +884,13 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                 />
                 <span>Safeguarding Alert: Emergency contact may be a source of harm / alleged perpetrator (block outreach)</span>
               </label>
-              <button
-                type="submit"
-                disabled={savingContext}
-                className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                {savingContext ? 'Saving...' : 'Save SOS Details'}
-              </button>
+              <FormSubmitButton
+                isSubmitting={contextFormHook.isSubmitting || savingContext}
+                isSlow={contextFormHook.isSlow}
+                label="Save SOS Details"
+                loadingLabel="Saving..."
+                className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+              />
             </form>
           )}
         </div>
@@ -848,11 +962,14 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
               )}
             </div>
 
-            {modalError && (
-              <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg text-rose-900 font-semibold">
-                {modalError}
-              </div>
-            )}
+            <FormBannerError
+              message={modalError || assessmentFormHook.fieldErrors.form || safetyPlanFormHook.fieldErrors.form}
+              onDismiss={() => {
+                setModalError(null);
+                assessmentFormHook.clearFieldError('form');
+                safetyPlanFormHook.clearFieldError('form');
+              }}
+            />
             {modalSuccess && (
               <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 font-semibold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -864,18 +981,30 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
               {/* Left 2 Columns: Assessment / Safety Plan / Printable Plan */}
               <div className="lg:col-span-2 space-y-4">
                 {modalStep === 'assessment' && (
-                  <form onSubmit={handleSaveAssessment} className="space-y-3">
+                  <form
+                    ref={assessmentFormHook.formRef}
+                    noValidate
+                    onSubmit={handleSaveAssessment}
+                    className="space-y-3"
+                  >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold mb-1">Presenting Concern *</label>
                         <textarea
-                          required
+                          name="presenting_concern"
                           rows={2}
                           value={assessmentForm.presenting_concern}
-                          onChange={(e) => setAssessmentForm({ ...assessmentForm, presenting_concern: e.target.value })}
+                          onChange={(e) => {
+                            setAssessmentForm({ ...assessmentForm, presenting_concern: e.target.value });
+                            assessmentFormHook.clearFieldError('presenting_concern');
+                          }}
                           placeholder="Reason for assessment and immediate concern disclosed..."
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                          className={getInputErrorClass(
+                            Boolean(assessmentFormHook.fieldErrors.presenting_concern),
+                            'w-full px-2.5 py-1.5 border rounded-lg'
+                          )}
                         />
+                        <FormFieldError message={assessmentFormHook.fieldErrors.presenting_concern} />
                       </div>
                       <div>
                         <label className="block font-semibold mb-1">Clinical Observations</label>
@@ -1013,15 +1142,20 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                       <div>
                         <label className="block font-semibold mb-1">Protective Factors &amp; Social Support *</label>
                         <textarea
-                          required
+                          name="protective_factors_and_support"
                           rows={2}
                           value={assessmentForm.protective_factors_and_support}
-                          onChange={(e) =>
-                            setAssessmentForm({ ...assessmentForm, protective_factors_and_support: e.target.value })
-                          }
+                          onChange={(e) => {
+                            setAssessmentForm({ ...assessmentForm, protective_factors_and_support: e.target.value });
+                            assessmentFormHook.clearFieldError('protective_factors_and_support');
+                          }}
                           placeholder="Family, faith, goals, supportive relationships..."
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                          className={getInputErrorClass(
+                            Boolean(assessmentFormHook.fieldErrors.protective_factors_and_support),
+                            'w-full px-2.5 py-1.5 border rounded-lg'
+                          )}
                         />
+                        <FormFieldError message={assessmentFormHook.fieldErrors.protective_factors_and_support} />
                       </div>
                       <div>
                         <label className="block font-semibold mb-1">Substance Use / Other Contributing Concerns</label>
@@ -1079,19 +1213,24 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                     <div>
                       <label className="block font-semibold mb-1">Overall Risk Assessment &amp; Clinical Notes *</label>
                       <textarea
-                        required
+                        name="clinical_notes"
                         rows={3}
                         value={assessmentForm.clinical_notes}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setAssessmentForm({
                             ...assessmentForm,
                             clinical_notes: e.target.value,
                             overall_risk_assessment: e.target.value,
-                          })
-                        }
+                          });
+                          assessmentFormHook.clearFieldError('clinical_notes');
+                        }}
                         placeholder="Objective clinical synthesis and immediate safety decision..."
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                        className={getInputErrorClass(
+                          Boolean(assessmentFormHook.fieldErrors.clinical_notes),
+                          'w-full px-2.5 py-1.5 border rounded-lg'
+                        )}
                       />
+                      <FormFieldError message={assessmentFormHook.fieldErrors.clinical_notes} />
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -1105,19 +1244,24 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                         />
                         <span>10 Suicide Response Quick Tips reviewed during consultation</span>
                       </label>
-                      <button
-                        type="submit"
-                        disabled={savingAssessment}
-                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold cursor-pointer"
-                      >
-                        {savingAssessment ? 'Saving Assessment...' : 'Save Assessment & Continue to Safety Plan'}
-                      </button>
+                      <FormSubmitButton
+                        isSubmitting={assessmentFormHook.isSubmitting}
+                        isSlow={assessmentFormHook.isSlow}
+                        label="Save Assessment & Continue to Safety Plan"
+                        loadingLabel="Saving Assessment..."
+                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+                      />
                     </div>
                   </form>
                 )}
 
                 {modalStep === 'safety_plan' && (
-                  <form onSubmit={handleSaveSafetyPlan} className="space-y-4">
+                  <form
+                    ref={safetyPlanFormHook.formRef}
+                    noValidate
+                    onSubmit={handleSaveSafetyPlan}
+                    className="space-y-4"
+                  >
                     {/* Section A */}
                     <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl space-y-2">
                       <h4 className="font-bold text-sky-950">Section A — My Support Plan</h4>
@@ -1181,23 +1325,29 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <input
-                              required
                               value={c.full_name}
-                              onChange={(e) => updateSupportContact(idx, { full_name: e.target.value })}
+                              onChange={(e) => {
+                                updateSupportContact(idx, { full_name: e.target.value });
+                                safetyPlanFormHook.clearFieldError('contacts');
+                              }}
                               placeholder="Full Name *"
                               className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
                             />
                             <input
-                              required
                               value={c.phone}
-                              onChange={(e) => updateSupportContact(idx, { phone: e.target.value })}
-                              placeholder="Phone Number *"
+                              onChange={(e) => {
+                                updateSupportContact(idx, { phone: e.target.value });
+                                safetyPlanFormHook.clearFieldError('contacts');
+                              }}
+                              placeholder="Phone Number (07... or +254...)*"
                               className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
                             />
                             <input
-                              required
                               value={c.relationship}
-                              onChange={(e) => updateSupportContact(idx, { relationship: e.target.value })}
+                              onChange={(e) => {
+                                updateSupportContact(idx, { relationship: e.target.value });
+                                safetyPlanFormHook.clearFieldError('contacts');
+                              }}
                               placeholder="Relationship (e.g., Sister, Partner) *"
                               className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
                             />
@@ -1236,6 +1386,7 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                           </div>
                         </div>
                       ))}
+                      <FormFieldError message={safetyPlanFormHook.fieldErrors.contacts} />
                     </div>
 
                     {/* Section D */}
@@ -1245,88 +1396,113 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                         <div>
                           <label className="block font-semibold mb-1">People to Contact When Distressed *</label>
                           <input
-                            required
+                            name="people_to_contact_in_distress"
                             value={safetyPlanForm.section_d_safety_actions.people_to_contact_in_distress}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setSafetyPlanForm({
                                 ...safetyPlanForm,
                                 section_d_safety_actions: {
                                   ...safetyPlanForm.section_d_safety_actions,
                                   people_to_contact_in_distress: e.target.value,
                                 },
-                              })
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                              });
+                              safetyPlanFormHook.clearFieldError('people_to_contact_in_distress');
+                            }}
+                            className={getInputErrorClass(
+                              Boolean(safetyPlanFormHook.fieldErrors.people_to_contact_in_distress),
+                              'w-full px-2.5 py-1.5 border rounded-lg'
+                            )}
                           />
+                          <FormFieldError message={safetyPlanFormHook.fieldErrors.people_to_contact_in_distress} />
                         </div>
                         <div>
                           <label className="block font-semibold mb-1">Professional Services to Contact *</label>
                           <input
-                            required
+                            name="professional_services_to_contact"
                             value={safetyPlanForm.section_d_safety_actions.professional_services_to_contact}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setSafetyPlanForm({
                                 ...safetyPlanForm,
                                 section_d_safety_actions: {
                                   ...safetyPlanForm.section_d_safety_actions,
                                   professional_services_to_contact: e.target.value,
                                 },
-                              })
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                              });
+                              safetyPlanFormHook.clearFieldError('professional_services_to_contact');
+                            }}
+                            className={getInputErrorClass(
+                              Boolean(safetyPlanFormHook.fieldErrors.professional_services_to_contact),
+                              'w-full px-2.5 py-1.5 border rounded-lg'
+                            )}
                           />
+                          <FormFieldError message={safetyPlanFormHook.fieldErrors.professional_services_to_contact} />
                         </div>
                         <div>
                           <label className="block font-semibold mb-1">Safe Environments or Grounding Actions *</label>
                           <input
-                            required
+                            name="safe_environments_or_actions"
                             value={safetyPlanForm.section_d_safety_actions.safe_environments_or_actions}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setSafetyPlanForm({
                                 ...safetyPlanForm,
                                 section_d_safety_actions: {
                                   ...safetyPlanForm.section_d_safety_actions,
                                   safe_environments_or_actions: e.target.value,
                                 },
-                              })
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                              });
+                              safetyPlanFormHook.clearFieldError('safe_environments_or_actions');
+                            }}
+                            className={getInputErrorClass(
+                              Boolean(safetyPlanFormHook.fieldErrors.safe_environments_or_actions),
+                              'w-full px-2.5 py-1.5 border rounded-lg'
+                            )}
                           />
+                          <FormFieldError message={safetyPlanFormHook.fieldErrors.safe_environments_or_actions} />
                         </div>
                         <div>
                           <label className="block font-semibold mb-1">Steps to Reduce Access to Means *</label>
                           <input
-                            required
+                            name="steps_to_reduce_access_to_means"
                             value={safetyPlanForm.section_d_safety_actions.steps_to_reduce_access_to_means}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setSafetyPlanForm({
                                 ...safetyPlanForm,
                                 section_d_safety_actions: {
                                   ...safetyPlanForm.section_d_safety_actions,
                                   steps_to_reduce_access_to_means: e.target.value,
                                 },
-                              })
-                            }
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                              });
+                              safetyPlanFormHook.clearFieldError('steps_to_reduce_access_to_means');
+                            }}
+                            className={getInputErrorClass(
+                              Boolean(safetyPlanFormHook.fieldErrors.steps_to_reduce_access_to_means),
+                              'w-full px-2.5 py-1.5 border rounded-lg'
+                            )}
                           />
+                          <FormFieldError message={safetyPlanFormHook.fieldErrors.steps_to_reduce_access_to_means} />
                         </div>
                         <div>
                           <label className="block font-semibold mb-1">Follow-Up Arrangements *</label>
                           <input
-                            required
+                            name="follow_up_arrangements"
                             value={safetyPlanForm.section_d_safety_actions.follow_up_arrangements}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setSafetyPlanForm({
                                 ...safetyPlanForm,
                                 section_d_safety_actions: {
                                   ...safetyPlanForm.section_d_safety_actions,
                                   follow_up_arrangements: e.target.value,
                                 },
-                              })
-                            }
+                              });
+                              safetyPlanFormHook.clearFieldError('follow_up_arrangements');
+                            }}
                             placeholder="e.g., Check-in call within 24 hours..."
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                            className={getInputErrorClass(
+                              Boolean(safetyPlanFormHook.fieldErrors.follow_up_arrangements),
+                              'w-full px-2.5 py-1.5 border rounded-lg'
+                            )}
                           />
+                          <FormFieldError message={safetyPlanFormHook.fieldErrors.follow_up_arrangements} />
                         </div>
                         <div>
                           <label className="block font-semibold mb-1">Additional Clinical Interventions</label>
@@ -1425,13 +1601,13 @@ export const ConsultationCrisisToolkit: React.FC<ConsultationCrisisToolkitProps>
                     </div>
 
                     <div className="flex justify-end gap-2">
-                      <button
-                        type="submit"
-                        disabled={savingSafetyPlan}
-                        className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold cursor-pointer"
-                      >
-                        {savingSafetyPlan ? 'Saving Safety Plan...' : 'Save Collaborative Safety Plan'}
-                      </button>
+                      <FormSubmitButton
+                        isSubmitting={safetyPlanFormHook.isSubmitting}
+                        isSlow={safetyPlanFormHook.isSlow}
+                        label="Save Collaborative Safety Plan"
+                        loadingLabel="Saving Safety Plan..."
+                        className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+                      />
                     </div>
                   </form>
                 )}

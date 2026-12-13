@@ -26,6 +26,8 @@ import {
 } from '../../types/purchaseOrder';
 import { VERIFIED_KENYAN_SUPPLIERS } from '../../data/purchaseOrderStore';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface CreatePurchaseOrderModalProps {
   isOpen: boolean;
@@ -101,9 +103,13 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
   const [newItemQuantity, setNewItemQuantity] = useState<number>(10);
   const [newItemUnitCost, setNewItemUnitCost] = useState<number>(500);
 
-  // Submission state
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const poForm = useCreateForm<'customSupplierName' | 'customSupplierPhone' | 'customSupplierEmail' | 'expectedDate' | 'newItemName'>();
+
+  useEffect(() => {
+    if (isOpen) {
+      poForm.resetFormState();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -159,7 +165,11 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
   const handleAddManualItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newItemName.trim()) return;
+    if (!newItemName.trim()) {
+      poForm.setFieldError('newItemName', 'This field is required');
+      poForm.focusField('newItemName');
+      return;
+    }
 
     const qty = Math.max(1, Number(newItemQuantity) || 1);
     const cost = Math.max(1, Number(newItemUnitCost) || 0);
@@ -177,6 +187,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
     setNewItemName('');
     setNewItemQuantity(10);
     setNewItemUnitCost(500);
+    poForm.clearFieldError('newItemName');
   };
 
   const handleUpdateItemQuantity = (index: number, newQty: number) => {
@@ -212,23 +223,31 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
   const totalAmountKes = items.reduce((sum, item) => sum + item.subtotal_kes, 0);
 
   const handleSubmitRequisition = async (asDraft: boolean = false) => {
-    if (items.length === 0) {
-      setErrorMsg('Please add at least one medicine or pharmaceutical product to this requisition.');
-      return;
-    }
+    const isValid = poForm.validateFields([
+      ...(isCustomSupplier
+        ? [
+            { field: 'customSupplierName' as const, value: customSupplierName, required: true },
+            { field: 'customSupplierPhone' as const, value: customSupplierPhone === '+254 7' ? '' : customSupplierPhone, type: 'phone' as const },
+            { field: 'customSupplierEmail' as const, value: customSupplierEmail, type: 'email' as const },
+          ]
+        : []),
+      { field: 'expectedDate' as const, value: expectedDate, required: true },
+    ]);
+    if (!isValid) return;
 
-    if (isCustomSupplier && !customSupplierName.trim()) {
-      setErrorMsg('Please provide the custom supplier name.');
+    if (items.length === 0) {
+      const msg = 'Please add at least one medicine or pharmaceutical product to this requisition.';
+      poForm.setFieldError('form', msg);
+      emitAppToast(msg, 'error');
       return;
     }
 
     if (!activePharmacy?.id) {
-      setErrorMsg('No active pharmacy selected. Please reload your workspace and try again.');
+      const msg = 'No active pharmacy selected. Please reload your workspace and try again.';
+      poForm.setFieldError('form', msg);
+      emitAppToast(msg, 'error');
       return;
     }
-
-    setIsSubmitting(true);
-    setErrorMsg(null);
 
     const finalSupplierName = isCustomSupplier ? customSupplierName : currentSupplier.name;
     const finalSupplierCode = isCustomSupplier ? 'SUP-CUSTOM' : currentSupplier.code;
@@ -259,17 +278,15 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
       approved_at: asDraft ? undefined : new Date().toISOString(),
     };
 
-    try {
+    await poForm.runSubmit(async () => {
       const savedPO = await api.createPurchaseOrder(payload);
       onOrderCreated(savedPO);
       setItems([]);
       setRequisitionNotes('');
+      poForm.resetFormState();
+      emitAppToast(`Purchase Order ${poNumber} ${asDraft ? 'saved' : 'created'} successfully`, 'success');
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to AfyaConnect services. Please check your connection and try again.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   const filteredInventory = inventory.filter((inv) => {
@@ -313,12 +330,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
         {/* Content Body */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 text-slate-800 text-xs">
-          {errorMsg && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-800 font-medium">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+          <FormBannerError message={poForm.fieldErrors.form} />
 
           {/* Supplier & Logistics Row */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
@@ -356,29 +368,61 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
               {isCustomSupplier && (
                 <div className="space-y-2 pt-2">
-                  <input
-                    type="text"
-                    placeholder="Wholesaler / Supplier Name"
-                    value={customSupplierName}
-                    onChange={(e) => setCustomSupplierName(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white text-xs"
-                    required
-                  />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div>
                     <input
                       type="text"
-                      placeholder="+254 7..."
-                      value={customSupplierPhone}
-                      onChange={(e) => setCustomSupplierPhone(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white text-xs"
+                      name="customSupplierName"
+                      placeholder="Wholesaler / Supplier Name"
+                      value={customSupplierName}
+                      onChange={(e) => {
+                        setCustomSupplierName(e.target.value);
+                        poForm.clearFieldError('customSupplierName');
+                      }}
+                      className={getInputErrorClass(
+                        poForm.fieldErrors.customSupplierName,
+                        'w-full px-2.5 py-1.5 border rounded-md text-xs focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
                     />
-                    <input
-                      type="email"
-                      placeholder="orders@wholesaler.ke"
-                      value={customSupplierEmail}
-                      onChange={(e) => setCustomSupplierEmail(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white text-xs"
-                    />
+                    <FormFieldError message={poForm.fieldErrors.customSupplierName} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <input
+                        type="text"
+                        name="customSupplierPhone"
+                        placeholder="+254 7..."
+                        value={customSupplierPhone}
+                        onChange={(e) => {
+                          setCustomSupplierPhone(e.target.value);
+                          poForm.clearFieldError('customSupplierPhone');
+                        }}
+                        className={getInputErrorClass(
+                          poForm.fieldErrors.customSupplierPhone,
+                          'w-full px-2.5 py-1.5 border rounded-md text-xs focus:outline-none',
+                          'border-slate-300 bg-white'
+                        )}
+                      />
+                      <FormFieldError message={poForm.fieldErrors.customSupplierPhone} />
+                    </div>
+                    <div>
+                      <input
+                        type="email"
+                        name="customSupplierEmail"
+                        placeholder="orders@wholesaler.ke"
+                        value={customSupplierEmail}
+                        onChange={(e) => {
+                          setCustomSupplierEmail(e.target.value);
+                          poForm.clearFieldError('customSupplierEmail');
+                        }}
+                        className={getInputErrorClass(
+                          poForm.fieldErrors.customSupplierEmail,
+                          'w-full px-2.5 py-1.5 border rounded-md text-xs focus:outline-none',
+                          'border-slate-300 bg-white'
+                        )}
+                      />
+                      <FormFieldError message={poForm.fieldErrors.customSupplierEmail} />
+                    </div>
                   </div>
                 </div>
               )}
@@ -394,12 +438,20 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
                   <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     type="date"
+                    name="expectedDate"
                     value={expectedDate}
-                    onChange={(e) => setExpectedDate(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg bg-white font-medium focus:ring-1 focus:ring-emerald-500"
-                    required
+                    onChange={(e) => {
+                      setExpectedDate(e.target.value);
+                      poForm.clearFieldError('expectedDate');
+                    }}
+                    className={getInputErrorClass(
+                      poForm.fieldErrors.expectedDate,
+                      'w-full pl-9 pr-3 py-2 border rounded-lg font-medium focus:ring-1 focus:ring-emerald-500 focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   />
                 </div>
+                <FormFieldError message={poForm.fieldErrors.expectedDate} />
               </div>
 
               <div>
@@ -643,6 +695,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
             {/* Quick Add Custom Item Form */}
             <form
+              noValidate
               onSubmit={handleAddManualItem}
               className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-end gap-2 text-xs"
             >
@@ -652,11 +705,20 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
                 </label>
                 <input
                   type="text"
+                  name="newItemName"
                   placeholder="e.g. Paracetamol 500mg, Ceftriaxone 1g IV..."
                   value={newItemName}
-                  onChange={(e) => setNewItemName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setNewItemName(e.target.value);
+                    poForm.clearFieldError('newItemName');
+                  }}
+                  className={getInputErrorClass(
+                    poForm.fieldErrors.newItemName,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={poForm.fieldErrors.newItemName} />
               </div>
 
               <div className="w-36">
@@ -694,8 +756,7 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
 
               <button
                 type="submit"
-                disabled={!newItemName.trim()}
-                className="py-1.5 px-3 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white font-bold rounded-lg transition-colors cursor-pointer"
+                className="py-1.5 px-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-lg transition-colors cursor-pointer"
               >
                 + Add Item
               </button>
@@ -767,33 +828,29 @@ export const CreatePurchaseOrderModal: React.FC<CreatePurchaseOrderModalProps> =
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 sm:flex-none px-4 py-2 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold rounded-lg text-xs cursor-pointer"
+              disabled={poForm.isSubmitting}
+              className="flex-1 sm:flex-none px-4 py-2 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold rounded-lg text-xs cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={() => handleSubmitRequisition(true)}
-              disabled={isSubmitting || items.length === 0}
-              className="flex-1 sm:flex-none px-4 py-2 border border-slate-400 text-slate-800 hover:bg-slate-200 font-semibold rounded-lg text-xs cursor-pointer"
+              disabled={poForm.isSubmitting}
+              className="flex-1 sm:flex-none px-4 py-2 border border-slate-400 text-slate-800 hover:bg-slate-200 font-semibold rounded-lg text-xs cursor-pointer disabled:opacity-50"
             >
               Save as Draft
             </button>
-            <button
+            <FormSubmitButton
               type="button"
               onClick={() => handleSubmitRequisition(false)}
-              disabled={isSubmitting || items.length === 0}
-              className="flex-1 sm:flex-none px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
-            >
-              {isSubmitting ? (
-                <span>Generating PO...</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-                  <span>Issue &amp; Approve PO ({poNumber})</span>
-                </>
-              )}
-            </button>
+              isSubmitting={poForm.isSubmitting}
+              isSlow={poForm.isSlow}
+              label={`Issue & Approve PO (${poNumber})`}
+              loadingLabel="Generating PO..."
+              icon={<CheckCircle2 className="w-4 h-4 text-emerald-200" />}
+              className="flex-1 sm:flex-none px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-xs"
+            />
           </div>
         </div>
       </div>

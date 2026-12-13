@@ -16,6 +16,7 @@ import {
 import { AccessReviewUser, PharmacyTenant, UserSession } from '../../types';
 import { api } from '../../services/api';
 import { ResetAdminPasswordModal } from './ResetAdminPasswordModal';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 interface AccessReviewPanelProps {
   pharmacies?: PharmacyTenant[];
@@ -56,9 +57,9 @@ export const AccessReviewPanel: React.FC<AccessReviewPanelProps> = ({
       setEnforcingUserId(userId);
       await api.enforceUserMFA(userId);
       await loadAccessReview();
-      alert('Mandatory MFA policy successfully enforced on user account.');
+      emitAppToast('Mandatory MFA policy successfully enforced on user account.', 'success');
     } catch (err: any) {
-      alert(`Failed to enforce MFA: ${err.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setEnforcingUserId(null);
     }

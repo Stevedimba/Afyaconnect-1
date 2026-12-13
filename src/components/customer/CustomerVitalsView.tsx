@@ -12,6 +12,13 @@ import {
 } from 'lucide-react';
 import { VitalSign, CustomerProfile, UserSession } from '../../types';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerVitalsViewProps {
   customer: CustomerProfile | null;
@@ -34,7 +41,7 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
   const [weight, setWeight] = useState<number>(70);
   const [height, setHeight] = useState<number>(175);
   const [notes, setNotes] = useState('Home self-check reading');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const vitalForm = useCreateForm<'systolic' | 'diastolic' | 'pulse' | 'bloodGlucose'>();
 
   useEffect(() => {
     loadVitals();
@@ -71,8 +78,35 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
 
   const handleSaveVital = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-    try {
+    const valid = vitalForm.validateFields([
+      {
+        field: 'systolic',
+        value: systolic > 0 ? String(systolic) : '',
+        required: true,
+        custom: (v) => (Number(v) < 40 || Number(v) > 300 ? 'Enter a valid systolic reading (40–300)' : null),
+      },
+      {
+        field: 'diastolic',
+        value: diastolic > 0 ? String(diastolic) : '',
+        required: true,
+        custom: (v) => (Number(v) < 20 || Number(v) > 200 ? 'Enter a valid diastolic reading (20–200)' : null),
+      },
+      {
+        field: 'pulse',
+        value: pulse > 0 ? String(pulse) : '',
+        required: true,
+        custom: (v) => (Number(v) < 20 || Number(v) > 250 ? 'Enter a valid pulse reading (20–250)' : null),
+      },
+      {
+        field: 'bloodGlucose',
+        value: bloodGlucose > 0 ? String(bloodGlucose) : '',
+        required: true,
+        custom: (v) => (Number(v) < 10 || Number(v) > 1000 ? 'Enter a valid glucose reading' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    await vitalForm.runSubmit(async () => {
       const newVital = await api.logCustomerVital({
         customer_id: currentUser.id,
         recorded_at: new Date().toISOString(),
@@ -87,11 +121,9 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
 
       setVitals((prev) => [newVital, ...prev]);
       setShowLogModal(false);
-    } catch (err) {
-      console.error('Failed to log vital:', err);
-    } finally {
-      setIsSubmitting(false);
-    }
+      vitalForm.resetFormState();
+      emitAppToast('Health vitals reading recorded successfully', 'success');
+    });
   };
 
   const latest = vitals[0];
@@ -112,7 +144,10 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
         </div>
 
         <button
-          onClick={() => setShowLogModal(true)}
+          onClick={() => {
+            vitalForm.resetFormState();
+            setShowLogModal(true);
+          }}
           className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer self-start md:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -218,27 +253,36 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
               Record Health Vitals
             </h3>
 
-            <form onSubmit={handleSaveVital} className="space-y-3.5">
+            <form ref={vitalForm.formRef} noValidate onSubmit={handleSaveVital} className="space-y-3.5">
+              <FormBannerError message={vitalForm.fieldErrors.form} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Systolic BP (Upper)</label>
                   <input
+                    name="systolic"
                     type="number"
                     value={systolic}
-                    onChange={(e) => setSystolic(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                    required
+                    onChange={(e) => {
+                      setSystolic(Number(e.target.value));
+                      vitalForm.clearFieldError('systolic');
+                    }}
+                    className={getInputErrorClass(vitalForm.fieldErrors.systolic)}
                   />
+                  <FormFieldError message={vitalForm.fieldErrors.systolic} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Diastolic BP (Lower)</label>
                   <input
+                    name="diastolic"
                     type="number"
                     value={diastolic}
-                    onChange={(e) => setDiastolic(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                    required
+                    onChange={(e) => {
+                      setDiastolic(Number(e.target.value));
+                      vitalForm.clearFieldError('diastolic');
+                    }}
+                    className={getInputErrorClass(vitalForm.fieldErrors.diastolic)}
                   />
+                  <FormFieldError message={vitalForm.fieldErrors.diastolic} />
                 </div>
               </div>
 
@@ -246,22 +290,30 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Pulse (bpm)</label>
                   <input
+                    name="pulse"
                     type="number"
                     value={pulse}
-                    onChange={(e) => setPulse(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                    required
+                    onChange={(e) => {
+                      setPulse(Number(e.target.value));
+                      vitalForm.clearFieldError('pulse');
+                    }}
+                    className={getInputErrorClass(vitalForm.fieldErrors.pulse)}
                   />
+                  <FormFieldError message={vitalForm.fieldErrors.pulse} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Blood Glucose (mg/dL)</label>
                   <input
+                    name="bloodGlucose"
                     type="number"
                     value={bloodGlucose}
-                    onChange={(e) => setBloodGlucose(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                    required
+                    onChange={(e) => {
+                      setBloodGlucose(Number(e.target.value));
+                      vitalForm.clearFieldError('bloodGlucose');
+                    }}
+                    className={getInputErrorClass(vitalForm.fieldErrors.bloodGlucose)}
                   />
+                  <FormFieldError message={vitalForm.fieldErrors.bloodGlucose} />
                 </div>
               </div>
 
@@ -300,18 +352,23 @@ export const CustomerVitalsView: React.FC<CustomerVitalsViewProps> = ({
               <div className="pt-2 flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowLogModal(false)}
-                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs"
+                  onClick={() => {
+                    vitalForm.resetFormState();
+                    setShowLogModal(false);
+                  }}
+                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-lg text-xs"
-                >
-                  {isSubmitting ? 'Saving...' : 'Save Reading'}
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={vitalForm.isSubmitting}
+                    isSlow={vitalForm.isSlow}
+                    label="Save Reading"
+                    loadingLabel="Saving..."
+                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs"
+                  />
+                </div>
               </div>
             </form>
           </div>

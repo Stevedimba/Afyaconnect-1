@@ -22,6 +22,7 @@ import {
   TelephonyCallRecord,
 } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast } from '../../hooks/useCreateForm';
 import { TelephonyDashboardView } from './TelephonyDashboardView';
 import { CallHistoryView } from './CallHistoryView';
 import { VoiceCampaignsView } from './VoiceCampaignsView';
@@ -100,7 +101,7 @@ export const TelephonyHub: React.FC<TelephonyHubProps> = ({
     if (patients.length > 0) {
       setShowPatientSelectModal(true);
     } else {
-      alert('No patient records found in this pharmacy. Please register patients first.');
+      emitAppToast('No patient records found in this pharmacy. Please register patients first.', 'error');
     }
   };
 

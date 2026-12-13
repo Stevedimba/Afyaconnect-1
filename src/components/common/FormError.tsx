@@ -24,10 +24,11 @@ export const FormFieldError: React.FC<{ message?: string | null }> = ({ message 
   );
 };
 
-export const FormBannerError: React.FC<{ message?: string | null; className?: string }> = ({
-  message,
-  className = '',
-}) => {
+export const FormBannerError: React.FC<{
+  message?: string | null;
+  className?: string;
+  onDismiss?: () => void;
+}> = ({ message, className = '', onDismiss }) => {
   if (!message) return null;
   return (
     <div
@@ -35,7 +36,17 @@ export const FormBannerError: React.FC<{ message?: string | null; className?: st
       className={`p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2 ${className}`}
     >
       <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-      <span>{message}</span>
+      <span className="flex-1">{message}</span>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="text-rose-500 hover:text-rose-800 shrink-0 cursor-pointer"
+          aria-label="Dismiss error"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
     </div>
   );
 };

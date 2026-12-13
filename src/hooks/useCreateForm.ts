@@ -386,10 +386,11 @@ export function useCreateForm<TField extends string = string>(options?: UseCreat
 
   const runSubmit = useCallback(
     async (
-      task: () => Promise<void>,
+      task: () => Promise<any>,
       runOptions?: {
-        onError?: (mapped: { message: string; field?: string; code?: string }) => void;
+        onError?: (mapped: { message: string; field?: string; code?: string }, rawErr?: any) => void;
         showErrorToast?: boolean;
+        fallbackMessage?: string;
       }
     ): Promise<boolean> => {
       if (submitLockRef.current) {
@@ -409,8 +410,11 @@ export function useCreateForm<TField extends string = string>(options?: UseCreat
         return true;
       } catch (err: any) {
         const mapped = mapFriendlyApiError(err, { identifierLabel });
+        if (mapped.message === FRIENDLY_FORM_ERRORS.UNKNOWN && runOptions?.fallbackMessage) {
+          mapped.message = runOptions.fallbackMessage;
+        }
         if (runOptions?.onError) {
-          runOptions.onError(mapped);
+          runOptions.onError(mapped, err);
         } else if (mapped.field) {
           setFieldErrors({ [mapped.field]: mapped.message } as Partial<Record<TField | 'form', string>>);
           focusField(mapped.field);

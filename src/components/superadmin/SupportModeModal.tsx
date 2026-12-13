@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { PharmacyTenant, SupportModeSession } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, useCreateForm } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface SupportModeModalProps {
   tenant?: PharmacyTenant | null;
@@ -29,39 +31,53 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
   const [reason, setReason] = useState('');
   const [ticketReference, setTicketReference] = useState('HD-2026-');
   const [durationMinutes, setDurationMinutes] = useState<number>(30);
-  const [loading, setLoading] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+
+  const supportForm = useCreateForm<'selectedTenantId' | 'ticketReference' | 'reason' | 'acknowledged'>();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!acknowledged) {
-      alert('You must acknowledge that all actions performed during Support Mode are immutably audited.');
-      return;
-    }
-    if (!reason || reason.trim().length < 10) {
-      alert('Please provide a rigorous operational justification (minimum 10 characters).');
-      return;
-    }
-    if (!ticketReference || ticketReference.trim().length < 5) {
-      alert('A valid customer support ticket or change request reference is required.');
-      return;
-    }
+    const ok = supportForm.validateFields([
+      { field: 'selectedTenantId', value: selectedTenantId, required: true },
+      {
+        field: 'ticketReference',
+        value: ticketReference,
+        required: true,
+        custom: (val) =>
+          String(val || '').trim().length >= 5
+            ? null
+            : 'A valid customer support ticket or change request reference is required.',
+      },
+      {
+        field: 'reason',
+        value: reason,
+        required: true,
+        custom: (val) =>
+          String(val || '').trim().length >= 10
+            ? null
+            : 'Please provide a rigorous operational justification (minimum 10 characters).',
+      },
+      {
+        field: 'acknowledged',
+        value: acknowledged ? 'yes' : '',
+        required: true,
+        requiredMessage: 'You must acknowledge that all actions performed during Support Mode are immutably audited.',
+      },
+    ]);
+    if (!ok) return;
 
-    try {
-      setLoading(true);
+    await supportForm.runSubmit(async () => {
       const res = await api.startSupportMode({
         target_tenant_id: selectedTenantId,
         reason: reason.trim(),
         ticket_reference: ticketReference.trim(),
         duration_minutes: durationMinutes,
       });
+      emitAppToast('Audited Support Mode session activated.', 'success');
+      supportForm.resetFormState();
       onSessionStarted(res.session);
       onClose();
-    } catch (err: any) {
-      alert(`Support Mode activation failed: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   const selectedTenant = allPharmacies.find((p) => p.id === selectedTenantId) || tenant;
@@ -69,7 +85,7 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
       <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <form onSubmit={handleSubmit}>
+        <form ref={supportForm.formRef} onSubmit={handleSubmit} noValidate>
           {/* Header */}
           <div className="px-6 py-4 bg-amber-500 text-slate-950 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -93,6 +109,8 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
           </div>
 
           <div className="p-6 space-y-4 text-xs">
+            <FormBannerError message={supportForm.fieldErrors.form} />
+
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 space-y-1">
               <div className="font-bold flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
@@ -109,9 +127,17 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
                 Target Pharmacy Tenant *
               </label>
               <select
+                name="selectedTenantId"
                 value={selectedTenantId}
-                onChange={(e) => setSelectedTenantId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                onChange={(e) => {
+                  supportForm.clearFieldError('selectedTenantId');
+                  setSelectedTenantId(e.target.value);
+                }}
+                className={getInputErrorClass(
+                  supportForm.fieldErrors.selectedTenantId,
+                  'w-full px-3 py-2 border rounded-lg font-medium text-slate-900 focus:outline-none focus:ring-2',
+                  'border-slate-300 bg-white focus:ring-slate-900'
+                )}
               >
                 {allPharmacies.map((pharmacy) => (
                   <option key={pharmacy.id} value={pharmacy.id}>
@@ -119,6 +145,7 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
                   </option>
                 ))}
               </select>
+              <FormFieldError message={supportForm.fieldErrors.selectedTenantId} />
             </div>
 
             {/* Support Ticket Reference */}
@@ -127,13 +154,21 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
                 Authorized Support Ticket / CR Reference *
               </label>
               <input
+                name="ticketReference"
                 type="text"
                 value={ticketReference}
-                onChange={(e) => setTicketReference(e.target.value)}
-                required
+                onChange={(e) => {
+                  supportForm.clearFieldError('ticketReference');
+                  setTicketReference(e.target.value);
+                }}
                 placeholder="e.g. HD-2026-8812 or CR-AFYA-09"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className={getInputErrorClass(
+                  supportForm.fieldErrors.ticketReference,
+                  'w-full px-3 py-2 border rounded-lg font-mono text-slate-900 focus:outline-none focus:ring-2',
+                  'border-slate-300 bg-white focus:ring-slate-900'
+                )}
               />
+              <FormFieldError message={supportForm.fieldErrors.ticketReference} />
             </div>
 
             {/* Reason / Justification */}
@@ -142,13 +177,21 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
                 Clinical / Technical Justification *
               </label>
               <textarea
+                name="reason"
                 rows={3}
                 value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                required
+                onChange={(e) => {
+                  supportForm.clearFieldError('reason');
+                  setReason(e.target.value);
+                }}
                 placeholder="Specify precise issue (e.g. Investigating RP Digital voice webhook delivery latency for chronic refill outreach)..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 font-sans"
+                className={getInputErrorClass(
+                  supportForm.fieldErrors.reason,
+                  'w-full px-3 py-2 border rounded-lg text-slate-900 focus:outline-none focus:ring-2 font-sans',
+                  'border-slate-300 bg-white focus:ring-slate-900'
+                )}
               />
+              <FormFieldError message={supportForm.fieldErrors.reason} />
             </div>
 
             {/* Time limit */}
@@ -178,17 +221,24 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
             </div>
 
             {/* Acknowledgment */}
-            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 bg-slate-50/80 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(e) => setAcknowledged(e.target.checked)}
-                className="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
-              />
-              <span className="text-[11px] text-slate-700 leading-snug">
-                I attest that this support intervention is lawful, authorized under customer SLA, and will not be used to view patient telemetry without clinical cause.
-              </span>
-            </label>
+            <div>
+              <label className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer ${supportForm.fieldErrors.acknowledged ? 'border-rose-500 bg-rose-50/40' : 'border-slate-200 bg-slate-50/80'}`}>
+                <input
+                  name="acknowledged"
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(e) => {
+                    supportForm.clearFieldError('acknowledged');
+                    setAcknowledged(e.target.checked);
+                  }}
+                  className="mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="text-[11px] text-slate-700 leading-snug">
+                  I attest that this support intervention is lawful, authorized under customer SLA, and will not be used to view patient telemetry without clinical cause.
+                </span>
+              </label>
+              <FormFieldError message={supportForm.fieldErrors.acknowledged} />
+            </div>
           </div>
 
           <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
@@ -199,13 +249,13 @@ export const SupportModeModal: React.FC<SupportModeModalProps> = ({
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={loading || !acknowledged}
-              className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg cursor-pointer transition-colors shadow-2xs disabled:opacity-50"
-            >
-              {loading ? 'Authorizing...' : 'Activate Audited Support Session'}
-            </button>
+            <FormSubmitButton
+              isSubmitting={supportForm.isSubmitting}
+              isSlow={supportForm.isSlow}
+              label="Activate Audited Support Session"
+              loadingLabel="Authorizing..."
+              className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-2xs"
+            />
           </div>
         </form>
       </div>

@@ -13,6 +13,12 @@ import {
   CounsellingIntakeRecord,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import { FormBannerError, FormSubmitButton } from '../common/FormError';
 
 interface ClientIntakeFormModalProps {
   facilityId: string;
@@ -72,12 +78,12 @@ export const ClientIntakeFormModal: React.FC<ClientIntakeFormModalProps> = ({
   onSaved,
 }) => {
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState(0);
   const [intake, setIntake] = useState<CounsellingIntakeRecord | null>(null);
   const [clientProfile, setClientProfile] = useState<CounsellingClientProfile | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const intakeFormHook = useCreateForm<never>();
 
   useEffect(() => {
     let active = true;
@@ -90,7 +96,7 @@ export const ClientIntakeFormModal: React.FC<ClientIntakeFormModalProps> = ({
         setClientProfile(res.client_profile);
       })
       .catch((err: any) => {
-        if (active) setErrorMsg(err.message || 'Unable to load intake form.');
+        if (active) setErrorMsg(sanitizeFriendlyErrorMessage(err?.message) || 'Unable to load intake form.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -136,36 +142,38 @@ export const ClientIntakeFormModal: React.FC<ClientIntakeFormModalProps> = ({
 
   const handleSaveDraft = async () => {
     if (!intake) return;
-    setSaving(true);
     setErrorMsg(null);
-    try {
-      const res = await api.saveCounsellingIntakeForm(facilityId, bookingId, intake, customerId);
-      setIntake(res.intake);
-      setSuccessMsg('Intake draft saved cleanly. You can resume anytime.');
-      setTimeout(() => setSuccessMsg(null), 3500);
-      onSaved();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to save intake draft.');
-    } finally {
-      setSaving(false);
-    }
+    await intakeFormHook.runSubmit(
+      async () => {
+        const res = await api.saveCounsellingIntakeForm(facilityId, bookingId, intake, customerId);
+        setIntake(res.intake);
+        setSuccessMsg('Intake draft saved cleanly. You can resume anytime.');
+        emitAppToast('Intake draft saved successfully', 'success');
+        setTimeout(() => setSuccessMsg(null), 3500);
+        onSaved();
+      },
+      {
+        fallbackMessage: 'Could not save intake draft. Please try again.',
+      }
+    );
   };
 
   const handleSubmitForReview = async () => {
     if (!intake) return;
-    setSaving(true);
     setErrorMsg(null);
-    try {
-      await api.saveCounsellingIntakeForm(facilityId, bookingId, intake, customerId);
-      const res = await api.submitCounsellingIntakeForm(facilityId, bookingId);
-      setIntake(res.intake);
-      onSaved();
-      onClose();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to submit intake for clinical review.');
-    } finally {
-      setSaving(false);
-    }
+    await intakeFormHook.runSubmit(
+      async () => {
+        await api.saveCounsellingIntakeForm(facilityId, bookingId, intake, customerId);
+        const res = await api.submitCounsellingIntakeForm(facilityId, bookingId);
+        setIntake(res.intake);
+        emitAppToast('Intake form submitted for clinical review', 'success');
+        onSaved();
+        onClose();
+      },
+      {
+        fallbackMessage: 'Could not submit intake for clinical review. Please try again.',
+      }
+    );
   };
 
   const togglePresentingIssue = (issue: string) => {
@@ -256,9 +264,7 @@ export const ClientIntakeFormModal: React.FC<ClientIntakeFormModalProps> = ({
                   <span>This intake form has been submitted for clinical review and is locked against Intake Counsellor modifications.</span>
                 </div>
               )}
-              {errorMsg && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{errorMsg}</div>
-              )}
+              <FormBannerError message={errorMsg || intakeFormHook.fieldErrors.form} />
               {successMsg && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1309,25 +1315,27 @@ export const ClientIntakeFormModal: React.FC<ClientIntakeFormModalProps> = ({
               </button>
               {!isLockedForIntake && (
                 <>
-                  <button
+                  <FormSubmitButton
                     type="button"
-                    disabled={saving}
                     onClick={handleSaveDraft}
-                    className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer bg-white flex items-center gap-1.5"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save Draft</span>
-                  </button>
+                    isSubmitting={intakeFormHook.isSubmitting}
+                    isSlow={intakeFormHook.isSlow}
+                    label="Save Draft"
+                    loadingLabel="Saving..."
+                    icon={<Save className="w-3.5 h-3.5" />}
+                    className="px-3.5 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer bg-white flex items-center gap-1.5 disabled:opacity-50"
+                  />
                   {!isClientPreIntake && ['draft', 'in_progress'].includes(intake.status) && (
-                    <button
+                    <FormSubmitButton
                       type="button"
-                      disabled={saving}
                       onClick={handleSubmitForReview}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Submit for Clinical Review</span>
-                    </button>
+                      isSubmitting={intakeFormHook.isSubmitting}
+                      isSlow={intakeFormHook.isSlow}
+                      label="Submit for Clinical Review"
+                      loadingLabel="Submitting..."
+                      icon={<Send className="w-3.5 h-3.5" />}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    />
                   )}
                 </>
               )}

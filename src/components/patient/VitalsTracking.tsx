@@ -28,6 +28,13 @@ import {
 } from 'lucide-react';
 import { VitalSign, PatientRecord } from '../../types';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface VitalsTrackingProps {
   patient: PatientRecord;
@@ -42,8 +49,10 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
 }) => {
   // Form State
   const [showLogForm, setShowLogForm] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const vitalFormHook = useCreateForm<
+    'systolic' | 'diastolic' | 'bloodGlucose' | 'pulse' | 'spo2' | 'weight'
+  >();
 
   // Form Inputs
   const [systolic, setSystolic] = useState<number>(128);
@@ -247,8 +256,73 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
   // Submit Handler
   const handleSaveVital = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
     setSuccessMessage(null);
+
+    const ok = vitalFormHook.validateFields([
+      {
+        field: 'systolic',
+        value: systolic,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 70 || Number(val) > 260
+            ? 'Systolic BP must be between 70 and 260 mmHg'
+            : null,
+      },
+      {
+        field: 'diastolic',
+        value: diastolic,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 40 || Number(val) > 160
+            ? 'Diastolic BP must be between 40 and 160 mmHg'
+            : null,
+      },
+      {
+        field: 'bloodGlucose',
+        value: bloodGlucose,
+        required: true,
+        custom: (val) => {
+          const n = Number(val);
+          const minVal = glucoseUnit === 'mmol_l' ? 2 : 30;
+          const maxVal = glucoseUnit === 'mmol_l' ? 35 : 600;
+          return !Number.isFinite(n) || n < minVal || n > maxVal
+            ? `Glucose must be between ${minVal} and ${maxVal} ${glucoseUnit === 'mmol_l' ? 'mmol/L' : 'mg/dL'}`
+            : null;
+        },
+      },
+      {
+        field: 'pulse',
+        value: pulse,
+        required: true,
+        custom: (val) =>
+          !Number.isFinite(Number(val)) || Number(val) < 35 || Number(val) > 220
+            ? 'Pulse rate must be between 35 and 220 bpm'
+            : null,
+      },
+      {
+        field: 'spo2',
+        value: spo2,
+        custom: (val) => {
+          if (val === '' || val === undefined || val === null) return null;
+          const n = Number(val);
+          return !Number.isFinite(n) || n < 70 || n > 100
+            ? 'SpO2 must be between 70% and 100%'
+            : null;
+        },
+      },
+      {
+        field: 'weight',
+        value: weight,
+        custom: (val) => {
+          if (val === '' || val === undefined || val === null) return null;
+          const n = Number(val);
+          return !Number.isFinite(n) || n < 30 || n > 250
+            ? 'Weight must be between 30 and 250 kg'
+            : null;
+        },
+      },
+    ]);
+    if (!ok) return;
 
     // Convert glucose if entered in mmol/L: 1 mmol/L = 18 mg/dL
     const finalBg = glucoseUnit === 'mmol_l' ? Math.round(bloodGlucose * 18) : bloodGlucose;
@@ -264,17 +338,16 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
       notes: `${notes.trim()} [Arm: ${arm.toUpperCase()}, Posture: ${bodyPosition}]`,
     };
 
-    try {
+    await vitalFormHook.runSubmit(async () => {
       await api.addVital(patient.id, payload);
-      setSuccessMessage('Measurement recorded successfully! Your clinical pharmacist has been updated.');
+      const msg = 'Measurement recorded successfully! Your clinical pharmacist has been updated.';
+      setSuccessMessage(msg);
       setShowLogForm(false);
+      vitalFormHook.resetFormState();
+      emitAppToast(msg, 'success');
       onRefresh();
       setTimeout(() => setSuccessMessage(null), 5000);
-    } catch (err: any) {
-      alert(`Failed to save vital: ${err.message}`);
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   // Filtered Table Data
@@ -426,7 +499,8 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
             </div>
           </div>
 
-          <form onSubmit={handleSaveVital} className="space-y-6">
+          <form ref={vitalFormHook.formRef} onSubmit={handleSaveVital} noValidate className="space-y-6">
+            <FormBannerError message={vitalFormHook.fieldErrors.form} />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {/* Card 1: Blood Pressure */}
               <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
@@ -444,28 +518,44 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
                       Systolic <span className="text-slate-400">(Top)</span>
                     </label>
                     <input
+                      name="systolic"
                       type="number"
                       min={70}
                       max={260}
-                      required
                       value={systolic}
-                      onChange={(e) => setSystolic(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                      onChange={(e) => {
+                        setSystolic(Number(e.target.value));
+                        vitalFormHook.clearFieldError('systolic');
+                      }}
+                      className={getInputErrorClass(
+                        vitalFormHook.fieldErrors.systolic,
+                        'w-full px-3 py-2 border rounded-lg text-sm font-bold font-mono text-slate-900 focus:outline-none',
+                        'border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500'
+                      )}
                     />
+                    <FormFieldError message={vitalFormHook.fieldErrors.systolic} />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-600 mb-1">
                       Diastolic <span className="text-slate-400">(Bottom)</span>
                     </label>
                     <input
+                      name="diastolic"
                       type="number"
                       min={40}
                       max={160}
-                      required
                       value={diastolic}
-                      onChange={(e) => setDiastolic(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                      onChange={(e) => {
+                        setDiastolic(Number(e.target.value));
+                        vitalFormHook.clearFieldError('diastolic');
+                      }}
+                      className={getInputErrorClass(
+                        vitalFormHook.fieldErrors.diastolic,
+                        'w-full px-3 py-2 border rounded-lg text-sm font-bold font-mono text-slate-900 focus:outline-none',
+                        'border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500'
+                      )}
                     />
+                    <FormFieldError message={vitalFormHook.fieldErrors.diastolic} />
                   </div>
                 </div>
 
@@ -512,15 +602,23 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
                       Reading Value
                     </label>
                     <input
+                      name="bloodGlucose"
                       type="number"
                       step={glucoseUnit === 'mmol_l' ? '0.1' : '1'}
                       min={glucoseUnit === 'mmol_l' ? 2 : 30}
                       max={glucoseUnit === 'mmol_l' ? 35 : 600}
-                      required
                       value={bloodGlucose}
-                      onChange={(e) => setBloodGlucose(Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                      onChange={(e) => {
+                        setBloodGlucose(Number(e.target.value));
+                        vitalFormHook.clearFieldError('bloodGlucose');
+                      }}
+                      className={getInputErrorClass(
+                        vitalFormHook.fieldErrors.bloodGlucose,
+                        'w-full px-3 py-2 border rounded-lg text-sm font-bold font-mono text-slate-900 focus:outline-none',
+                        'border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500'
+                      )}
                     />
+                    <FormFieldError message={vitalFormHook.fieldErrors.bloodGlucose} />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-600 mb-1">Context</label>
@@ -563,14 +661,22 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
                 <div>
                   <label className="block text-[11px] text-slate-600 mb-1">Pulse (Beats/Min)</label>
                   <input
+                    name="pulse"
                     type="number"
                     min={35}
                     max={220}
-                    required
                     value={pulse}
-                    onChange={(e) => setPulse(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-bold font-mono text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                    onChange={(e) => {
+                      setPulse(Number(e.target.value));
+                      vitalFormHook.clearFieldError('pulse');
+                    }}
+                    className={getInputErrorClass(
+                      vitalFormHook.fieldErrors.pulse,
+                      'w-full px-3 py-2 border rounded-lg text-sm font-bold font-mono text-slate-900 focus:outline-none',
+                      'border-slate-300 bg-white focus:ring-2 focus:ring-emerald-500'
+                    )}
                   />
+                  <FormFieldError message={vitalFormHook.fieldErrors.pulse} />
                 </div>
 
                 <div className="pt-1">
@@ -594,14 +700,23 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
                   Oxygen SpO2 (%) <span className="text-slate-400 text-[10px]">Optional</span>
                 </label>
                 <input
+                  name="spo2"
                   type="number"
                   min={70}
                   max={100}
                   placeholder="98"
                   value={spo2}
-                  onChange={(e) => setSpo2(e.target.value === '' ? '' : Number(e.target.value))}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md font-mono"
+                  onChange={(e) => {
+                    setSpo2(e.target.value === '' ? '' : Number(e.target.value));
+                    vitalFormHook.clearFieldError('spo2');
+                  }}
+                  className={getInputErrorClass(
+                    vitalFormHook.fieldErrors.spo2,
+                    'w-full px-3 py-1.5 border rounded-md font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={vitalFormHook.fieldErrors.spo2} />
               </div>
 
               <div>
@@ -610,15 +725,24 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
                   Weight (kg) <span className="text-slate-400 text-[10px]">Optional</span>
                 </label>
                 <input
+                  name="weight"
                   type="number"
                   step="0.1"
                   min={30}
                   max={250}
                   placeholder="81.5"
                   value={weight}
-                  onChange={(e) => setWeight(e.target.value === '' ? '' : Number(e.target.value))}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md font-mono"
+                  onChange={(e) => {
+                    setWeight(e.target.value === '' ? '' : Number(e.target.value));
+                    vitalFormHook.clearFieldError('weight');
+                  }}
+                  className={getInputErrorClass(
+                    vitalFormHook.fieldErrors.weight,
+                    'w-full px-3 py-1.5 border rounded-md font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={vitalFormHook.fieldErrors.weight} />
               </div>
 
               <div>
@@ -680,28 +804,22 @@ export const VitalsTracking: React.FC<VitalsTrackingProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowLogForm(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800"
+                  onClick={() => {
+                    setShowLogForm(false);
+                    vitalFormHook.resetFormState();
+                  }}
+                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="flex items-center gap-2 px-5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Saving to Clinical File...
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Save & Share with Care Team
-                    </>
-                  )}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={vitalFormHook.isSubmitting}
+                  isSlow={vitalFormHook.isSlow}
+                  label="Save & Share with Care Team"
+                  loadingLabel="Saving..."
+                  icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  className="px-5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                />
               </div>
             </div>
           </form>

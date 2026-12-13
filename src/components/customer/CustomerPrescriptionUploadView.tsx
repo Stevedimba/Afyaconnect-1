@@ -55,6 +55,17 @@ import {
   getCustomerLifecycleBadgeClass,
 } from '../../utils/orderLifecycle';
 import { ContextualPrivacyNoticeCard } from './ContextualPrivacyNoticeCard';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerPrescriptionUploadViewProps {
   customer: CustomerProfile | null;
@@ -174,6 +185,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
   // Lightbox prescription preview
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isGeneratingTicketOtp, setIsGeneratingTicketOtp] = useState(false);
+
+  const uploadFormHook = useCreateForm<'targetPharmacyId' | 'fileData' | 'deliveryAddress'>();
+  const shareFormHook = useCreateForm<'sharePharmacyId' | 'shareAddress' | 'shareConsent'>();
 
   useEffect(() => {
     if (targetTicketId) {
@@ -304,40 +318,55 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Unable to download PDF.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Unable to download PDF.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleShareRxWithPharmacy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!shareRxTarget) return;
-    if (!sharePharmacyId) {
-      setErrorMessage('Please choose a pharmacy to fulfil this prescription.');
-      return;
-    }
-    if (!shareConsent) {
-      setErrorMessage('Please confirm consent to share this prescription document with the selected pharmacy.');
-      return;
-    }
+    const ok = shareFormHook.validateFields([
+      {
+        field: 'sharePharmacyId',
+        value: sharePharmacyId,
+        required: true,
+        requiredMessage: 'Please choose a pharmacy to fulfil this prescription.',
+      },
+      ...(shareMode === 'delivery'
+        ? [{ field: 'shareAddress' as const, value: shareAddress, required: true }]
+        : []),
+      {
+        field: 'shareConsent',
+        value: shareConsent,
+        custom: (val) =>
+          !val ? 'Please confirm consent to share this prescription document with the selected pharmacy.' : null,
+      },
+    ]);
+    if (!ok) return;
+
     setSharingRx(true);
     setErrorMessage(null);
     try {
-      const res = await api.sharePrescriptionWithPharmacy(
-        shareRxTarget.id,
-        {
-          pharmacy_id: sharePharmacyId,
-          consent_granted: true,
-          fulfilment_mode: shareMode,
-          delivery_address: shareMode === 'delivery' ? shareAddress : undefined,
-        },
-        currentUser.id
-      );
-      setUploadNotice(res.message);
-      setShareRxTarget(null);
-      setShareConsent(false);
-      await loadPrescriptionData();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to share prescription with pharmacy.');
+      await shareFormHook.runSubmit(async () => {
+        const res = await api.sharePrescriptionWithPharmacy(
+          shareRxTarget.id,
+          {
+            pharmacy_id: sharePharmacyId,
+            consent_granted: true,
+            fulfilment_mode: shareMode,
+            delivery_address: shareMode === 'delivery' ? shareAddress.trim() : undefined,
+          },
+          currentUser.id
+        );
+        setUploadNotice(res.message);
+        emitAppToast(res.message || 'Prescription shared with pharmacy.', 'success');
+        setShareRxTarget(null);
+        setShareConsent(false);
+        shareFormHook.resetFormState();
+        await loadPrescriptionData();
+      });
     } finally {
       setSharingRx(false);
     }
@@ -348,6 +377,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
     if (!file) return;
 
     setFileName(file.name);
+    uploadFormHook.clearFieldError('fileData');
     const reader = new FileReader();
     reader.onload = () => {
       setFileData(reader.result as string);
@@ -357,58 +387,71 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
   const handleSubmitPrescription = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fileData) {
-      setErrorMessage('Please select or capture a prescription image/PDF first');
-      return;
-    }
-    if (!targetPharmacyId) {
-      setErrorMessage('Please choose a recipient pharmacy');
-      return;
-    }
+    const ok = uploadFormHook.validateFields([
+      {
+        field: 'targetPharmacyId',
+        value: targetPharmacyId,
+        required: true,
+        requiredMessage: 'Please choose a recipient pharmacy.',
+      },
+      {
+        field: 'fileData',
+        value: fileData,
+        required: true,
+        requiredMessage: 'Please select or capture a prescription image or PDF first.',
+      },
+      ...(deliveryType === 'delivery'
+        ? [{ field: 'deliveryAddress' as const, value: deliveryAddress, required: true }]
+        : []),
+    ]);
+    if (!ok) return;
 
     setIsUploading(true);
     setErrorMessage(null);
     try {
-      const dependantMatch = dependants.find((d) => d.id === patientTarget);
+      await uploadFormHook.runSubmit(async () => {
+        const dependantMatch = dependants.find((d) => d.id === patientTarget);
 
-      // 1. Create unique Prescription Ticket
-      const ticketRes = await api.createPrescriptionTicket({
-        customer_id: currentUser.id,
-        customer_name: customer?.name || currentUser.name,
-        customer_phone: customer?.phone || currentUser.phone || '+254 700 000 000',
-        customer_email: customer?.email || currentUser.email || 'patient@afyaconnect.co.ke',
-        dependant_id: patientTarget !== 'self' ? patientTarget : undefined,
-        dependant_name: dependantMatch?.full_name,
-        pharmacy_id: targetPharmacyId,
-        file_url: fileData,
-        file_name: fileName || 'prescription-upload.png',
-        file_type: fileName?.toLowerCase().endsWith('.pdf') ? 'pdf' : 'image',
-        delivery_type: deliveryType,
-        delivery_address: deliveryType === 'delivery' ? deliveryAddress : undefined,
-        customer_notes: customerNotes,
-        allow_generic: allowGeneric,
+        // 1. Create unique Prescription Ticket
+        const ticketRes = await api.createPrescriptionTicket({
+          customer_id: currentUser.id,
+          customer_name: customer?.name || currentUser.name,
+          customer_phone: customer?.phone || currentUser.phone || '+254 700 000 000',
+          customer_email: customer?.email || currentUser.email || 'patient@afyaconnect.co.ke',
+          dependant_id: patientTarget !== 'self' ? patientTarget : undefined,
+          dependant_name: dependantMatch?.full_name,
+          pharmacy_id: targetPharmacyId,
+          file_url: fileData!,
+          file_name: fileName || 'prescription-upload.png',
+          file_type: fileName?.toLowerCase().endsWith('.pdf') ? 'pdf' : 'image',
+          delivery_type: deliveryType,
+          delivery_address: deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
+          customer_notes: customerNotes,
+          allow_generic: allowGeneric,
+        });
+
+        const newTicket = ticketRes.ticket;
+        setTickets((prev) => [newTicket, ...prev]);
+        setSelectedTicketForReview(newTicket);
+
+        setActiveTab('history');
+        const msg = `Prescription Ticket #${newTicket.id} created! The pharmacy dispensary has been notified with a NEW TICKET alert to prepare your itemised quotation.`;
+        setUploadNotice(msg);
+        emitAppToast(`Prescription Ticket #${newTicket.id} submitted successfully.`, 'success');
+
+        // Simulate SMS alert to customer
+        setSimulatedSms({
+          phone: newTicket.customer_phone,
+          message: `AfyaConnect: Prescription Ticket #${newTicket.id} submitted to ${newTicket.pharmacy_name}. Status: NEW – AWAITING PHARMACY RESPONSE. We will alert you once the quotation is prepared.`,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+
+        setFileData(null);
+        setFileName(null);
+        setCustomerNotes('');
+        uploadFormHook.resetFormState();
+        setTimeout(() => setUploadNotice(null), 8000);
       });
-
-      const newTicket = ticketRes.ticket;
-      setTickets((prev) => [newTicket, ...prev]);
-      setSelectedTicketForReview(newTicket);
-
-      setActiveTab('history');
-      setUploadNotice(`Prescription Ticket #${newTicket.id} created! The pharmacy dispensary has been notified with a NEW TICKET alert to prepare your itemised quotation.`);
-
-      // Simulate SMS alert to customer
-      setSimulatedSms({
-        phone: newTicket.customer_phone,
-        message: `AfyaConnect: Prescription Ticket #${newTicket.id} submitted to ${newTicket.pharmacy_name}. Status: NEW – AWAITING PHARMACY RESPONSE. We will alert you once the quotation is prepared.`,
-        timestamp: new Date().toLocaleTimeString(),
-      });
-
-      setFileData(null);
-      setFileName(null);
-      setCustomerNotes('');
-      setTimeout(() => setUploadNotice(null), 8000);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to submit prescription');
     } finally {
       setIsUploading(false);
     }
@@ -438,7 +481,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setUploadNotice(`Quotation #${res.ticket.quotation?.quotation_number} accepted and locked! Please complete payment below.`);
       setTimeout(() => setUploadNotice(null), 6000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to accept quotation.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to accept quotation.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsAcceptingQuote(false);
     }
@@ -464,7 +509,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setUploadNotice('Your clarification request was sent to the pharmacist. Ticket status marked as NEEDS CLARIFICATION.');
       setTimeout(() => setUploadNotice(null), 5000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to send clarification.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to send clarification.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsSendingClarification(false);
     }
@@ -537,7 +584,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setUploadNotice(`Response successfully delivered to ${res.ticket.pharmacy_name}. Status updated to "PATIENT RESPONDED – AWAITING PHARMACIST REVIEW".`);
       setTimeout(() => setUploadNotice(null), 6000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to submit response to the pharmacist. Please retry.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to submit response to the pharmacist. Please retry.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsSubmittingReply(false);
     }
@@ -562,7 +611,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setUploadNotice('Quotation declined. The pharmacy has been notified.');
       setTimeout(() => setUploadNotice(null), 5000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to decline quotation.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to decline quotation.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsDecliningQuote(false);
     }
@@ -594,7 +645,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setUploadNotice(`Payment confirmed! The dispensary will now dispense and prepare your order.`);
       setTimeout(() => setUploadNotice(null), 5000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Payment processing failed');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Payment processing failed.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsPayingQuote(false);
     }
@@ -625,7 +678,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       setUploadNotice(`Bank payment confirmed! The dispensary will now dispense and fulfill your prescription.`);
       setTimeout(() => setUploadNotice(null), 5000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Bank payment processing failed');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Bank payment processing failed.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsPayingQuote(false);
     }
@@ -647,7 +702,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       );
       setTimeout(() => setUploadNotice(null), 7000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to generate Delivery Confirmation OTP.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to generate Delivery Confirmation OTP.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsGeneratingTicketOtp(false);
     }
@@ -669,7 +726,9 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
       );
       setTimeout(() => setUploadNotice(null), 7000);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to generate In-Store Pickup PIN.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to generate In-Store Pickup PIN.';
+      setErrorMessage(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setIsGeneratingTicketOtp(false);
     }
@@ -844,13 +903,15 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
 
       {/* TAB 1: UPLOAD PRESCRIPTION */}
       {activeTab === 'upload' && (
-        <form onSubmit={handleSubmitPrescription} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
+        <form ref={uploadFormHook.formRef} onSubmit={handleSubmitPrescription} noValidate className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5">
           <div className="border-b border-slate-100 pb-4">
             <h3 className="text-sm font-bold text-slate-900">1. Submit Prescription to Pharmacy</h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Select who the prescription is for, choose a registered pharmacy, and attach your document.
             </p>
           </div>
+
+          <FormBannerError message={uploadFormHook.fieldErrors.form} />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Target Patient */}
@@ -875,13 +936,16 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
             {/* Recipient Pharmacy */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Recipient Pharmacy Premise
+                Recipient Pharmacy Premise *
               </label>
               <select
+                name="targetPharmacyId"
                 value={targetPharmacyId}
-                onChange={(e) => setTargetPharmacyId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-emerald-600 focus:outline-none bg-white"
-                required
+                onChange={(e) => {
+                  setTargetPharmacyId(e.target.value);
+                  uploadFormHook.clearFieldError('targetPharmacyId');
+                }}
+                className={getInputErrorClass(Boolean(uploadFormHook.fieldErrors.targetPharmacyId), 'w-full px-3 py-2 border rounded-xl text-xs focus:border-emerald-600 focus:outline-none')}
               >
                 {availablePharmacies.length === 0 ? (
                   <option value="">
@@ -895,15 +959,24 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   ))
                 )}
               </select>
+              <FormFieldError message={uploadFormHook.fieldErrors.targetPharmacyId} />
             </div>
           </div>
 
           {/* Prescription File Upload */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Prescription Document / Photo (PDF, JPG, PNG)
+              Prescription Document / Photo (PDF, JPG, PNG) *
             </label>
-            <div className="border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-2xl p-6 text-center transition-colors relative bg-slate-50/50">
+            <div
+              data-field="fileData"
+              tabIndex={-1}
+              className={`border-2 border-dashed rounded-2xl p-6 text-center transition-colors relative ${
+                uploadFormHook.fieldErrors.fileData
+                  ? 'border-rose-500 bg-rose-50/40'
+                  : 'border-slate-300 hover:border-emerald-500 bg-slate-50/50'
+              }`}
+            >
               <input
                 type="file"
                 accept="image/*,application/pdf"
@@ -925,6 +998,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                 </div>
               </div>
             </div>
+            <FormFieldError message={uploadFormHook.fieldErrors.fileData} />
           </div>
 
           {/* Customer Clinical Notes */}
@@ -957,7 +1031,10 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
               <label className="block text-xs font-semibold text-slate-700 mb-1">Fulfillment Mode</label>
               <select
                 value={deliveryType}
-                onChange={(e) => setDeliveryType(e.target.value as any)}
+                onChange={(e) => {
+                  setDeliveryType(e.target.value as any);
+                  uploadFormHook.clearFieldError('deliveryAddress');
+                }}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-emerald-600 focus:outline-none bg-white"
               >
                 <option value="delivery">Doorstep Delivery (Auto-calculated distance pricing)</option>
@@ -966,27 +1043,33 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
             </div>
             {deliveryType === 'delivery' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Delivery Address</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Delivery Address *</label>
                 <input
+                  name="deliveryAddress"
                   type="text"
                   value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  onChange={(e) => {
+                    setDeliveryAddress(e.target.value);
+                    uploadFormHook.clearFieldError('deliveryAddress');
+                  }}
                   placeholder="Street, Estate, House number"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:border-emerald-600 focus:outline-none"
-                  required={deliveryType === 'delivery'}
+                  className={getInputErrorClass(Boolean(uploadFormHook.fieldErrors.deliveryAddress), 'w-full px-3 py-2 border rounded-xl text-xs focus:border-emerald-600 focus:outline-none')}
                 />
+                <FormFieldError message={uploadFormHook.fieldErrors.deliveryAddress} />
               </div>
             )}
           </div>
 
-          <button
-            type="submit"
-            disabled={isUploading}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Upload className="w-4 h-4" />
-            <span>{isUploading ? 'Submitting to Dispensary...' : 'Submit Prescription for Pharmacist Review'}</span>
-          </button>
+          <div className="w-full [&>div]:items-stretch">
+            <FormSubmitButton
+              isSubmitting={uploadFormHook.isSubmitting || isUploading}
+              isSlow={uploadFormHook.isSlow}
+              label="Submit Prescription for Pharmacist Review"
+              loadingLabel="Submitting to Dispensary..."
+              icon={<Upload className="w-4 h-4" />}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition-all shadow-md cursor-pointer"
+            />
+          </div>
         </form>
       )}
 
@@ -1051,6 +1134,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                             setShareRxTarget(rx);
                             setShareConsent(false);
                             setSharePharmacySearch('');
+                            shareFormHook.resetFormState();
                           }}
                           className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
@@ -1131,9 +1215,10 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                     <XCircle className="w-5 h-5" />
                   </button>
                 </div>
-                <form onSubmit={handleShareRxWithPharmacy} className="space-y-3 text-xs">
+                <form ref={shareFormHook.formRef} onSubmit={handleShareRxWithPharmacy} noValidate className="space-y-3 text-xs">
+                  <FormBannerError message={shareFormHook.fieldErrors.form} />
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Search &amp; Select Registered Pharmacy</label>
+                    <label className="block font-semibold text-slate-700 mb-1">Search &amp; Select Registered Pharmacy *</label>
                     <input
                       type="text"
                       value={sharePharmacySearch}
@@ -1142,10 +1227,13 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg mb-2"
                     />
                     <select
+                      name="sharePharmacyId"
                       value={sharePharmacyId}
-                      onChange={(e) => setSharePharmacyId(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-                      required
+                      onChange={(e) => {
+                        setSharePharmacyId(e.target.value);
+                        shareFormHook.clearFieldError('sharePharmacyId');
+                      }}
+                      className={getInputErrorClass(Boolean(shareFormHook.fieldErrors.sharePharmacyId), 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
                     >
                       {availablePharmacies
                         .filter((p) =>
@@ -1159,6 +1247,7 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                           </option>
                         ))}
                     </select>
+                    <FormFieldError message={shareFormHook.fieldErrors.sharePharmacyId} />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -1173,7 +1262,10 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShareMode('collection')}
+                      onClick={() => {
+                        setShareMode('collection');
+                        shareFormHook.clearFieldError('shareAddress');
+                      }}
                       className={`py-2 rounded-lg border font-semibold cursor-pointer ${
                         shareMode === 'collection' ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'border-slate-200'
                       }`}
@@ -1183,40 +1275,65 @@ export const CustomerPrescriptionUploadView: React.FC<CustomerPrescriptionUpload
                   </div>
 
                   {shareMode === 'delivery' && (
-                    <input
-                      type="text"
-                      value={shareAddress}
-                      onChange={(e) => setShareAddress(e.target.value)}
-                      placeholder="Delivery Address"
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                      required
-                    />
+                    <div>
+                      <input
+                        name="shareAddress"
+                        type="text"
+                        value={shareAddress}
+                        onChange={(e) => {
+                          setShareAddress(e.target.value);
+                          shareFormHook.clearFieldError('shareAddress');
+                        }}
+                        placeholder="Delivery Address *"
+                        className={getInputErrorClass(Boolean(shareFormHook.fieldErrors.shareAddress), 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
+                      />
+                      <FormFieldError message={shareFormHook.fieldErrors.shareAddress} />
+                    </div>
                   )}
 
-                  <label className="flex items-start gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={shareConsent}
-                      onChange={(e) => setShareConsent(e.target.checked)}
-                      className="mt-0.5"
-                      required
-                    />
-                    <span className="text-[11px] text-slate-700">
-                      I explicitly consent to share this signed digital prescription PDF ({shareRxTarget.prescription_reference}) with the selected pharmacy for medication quotation and dispensing. Private clinical consultation notes will NOT be disclosed.
-                    </span>
-                  </label>
+                  <div>
+                    <label
+                      className={`flex items-start gap-2 p-3 border rounded-lg cursor-pointer ${
+                        shareFormHook.fieldErrors.shareConsent
+                          ? 'bg-rose-50/40 border-rose-500'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <input
+                        name="shareConsent"
+                        type="checkbox"
+                        checked={shareConsent}
+                        onChange={(e) => {
+                          setShareConsent(e.target.checked);
+                          shareFormHook.clearFieldError('shareConsent');
+                        }}
+                        className="mt-0.5"
+                      />
+                      <span className="text-[11px] text-slate-700">
+                        I explicitly consent to share this signed digital prescription PDF ({shareRxTarget.prescription_reference}) with the selected pharmacy for medication quotation and dispensing. Private clinical consultation notes will NOT be disclosed.
+                      </span>
+                    </label>
+                    <FormFieldError message={shareFormHook.fieldErrors.shareConsent} />
+                  </div>
 
                   <div className="flex justify-end gap-2 pt-2">
-                    <button type="button" onClick={() => setShareRxTarget(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShareRxTarget(null);
+                        shareFormHook.resetFormState();
+                      }}
+                      className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                    >
                       Cancel
                     </button>
-                    <button
-                      type="submit"
-                      disabled={sharingRx || !shareConsent}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-semibold cursor-pointer"
-                    >
-                      {sharingRx ? 'Sharing...' : 'Confirm & Share Rx'}
-                    </button>
+                    <FormSubmitButton
+                      isSubmitting={shareFormHook.isSubmitting || sharingRx}
+                      isSlow={shareFormHook.isSlow}
+                      label="Confirm & Share Rx"
+                      loadingLabel="Sharing..."
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold cursor-pointer"
+                    />
                   </div>
                 </form>
               </div>

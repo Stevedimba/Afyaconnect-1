@@ -18,6 +18,18 @@ import {
 import { api, getCurrentFacility } from '../../services/api';
 import { ThreeLayerDocumentViewerModal } from './ThreeLayerDocumentViewerModal';
 import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
+import {
   CorporateServiceFeeRecord,
   FacilityAccountRestriction,
   FacilityBillingProfile,
@@ -127,7 +139,6 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [marketplaceOverview, setMarketplaceOverview] = useState<any>(null);
   const [viewerBookingId, setViewerBookingId] = useState<string | null>(null);
-  const [savingTaxProfile, setSavingTaxProfile] = useState(false);
   const [taxDraft, setTaxDraft] = useState({
     legal_business_name: '',
     kra_pin: '',
@@ -142,6 +153,11 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
     client_secret: '',
     api_key: '',
   });
+
+  const withdrawFormHook = useCreateForm<'destination_id' | 'requested_amount_kes'>();
+  const taxFormHook = useCreateForm<'legal_business_name' | 'kra_pin'>();
+  const payFormHook = useCreateForm<'submitted_amount_kes' | 'payment_channel' | 'external_payment_ref'>();
+  const destFormHook = useCreateForm<'bank_or_provider_name' | 'account_name' | 'account_number'>();
 
   useEffect(() => {
     if (activeSubTab && activeSubTab.startsWith('finance')) {
@@ -189,7 +205,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
         activeSubTab,
         error: err?.message || err,
       });
-      setErrorMsg(err.message || 'Failed to load facility finance data.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -201,23 +217,40 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
 
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 5000);
   };
 
   const handleSubmitInvoicePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payInvoiceTarget) return;
+    if (
+      !payFormHook.validateFields([
+        {
+          field: 'submitted_amount_kes',
+          value: payForm.submitted_amount_kes,
+          required: true,
+          custom: (v) => (!(Number(v) > 0) ? 'Enter a valid amount greater than 0.' : null),
+        },
+        { field: 'payment_channel', value: payForm.payment_channel, required: true },
+        { field: 'external_payment_ref', value: payForm.external_payment_ref, required: true },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await payFormHook.runSubmit(async () => {
       const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
       const res = await api.submitFacilityInvoicePayment(currentFac.id, payInvoiceTarget.id, {
         submitted_amount_kes: Number(payForm.submitted_amount_kes),
         payment_channel: payForm.payment_channel,
-        external_payment_ref: payForm.external_payment_ref,
+        external_payment_ref: payForm.external_payment_ref.trim(),
         evidence_filename: payForm.evidence_filename || undefined,
         evidence_url: payForm.evidence_url || undefined,
       });
       setPayInvoiceTarget(null);
+      payFormHook.resetFormState();
       setPayForm({
         submitted_amount_kes: '',
         payment_channel: 'mpesa_paybill',
@@ -227,18 +260,37 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
       });
       notify(res.message || 'Payment proof submitted for SuperAdmin verification.');
       await loadSummary();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleCreateDestination = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      !destFormHook.validateFields([
+        { field: 'bank_or_provider_name', value: destForm.bank_or_provider_name, required: true },
+        { field: 'account_name', value: destForm.account_name, required: true },
+        {
+          field: 'account_number',
+          value: destForm.account_number,
+          required: true,
+          type: destForm.channel_type === 'mpesa_phone' ? 'phone' : undefined,
+        },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await destFormHook.runSubmit(async () => {
       const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
-      await api.createFacilityPaymentDestination(currentFac.id, destForm);
+      await api.createFacilityPaymentDestination(currentFac.id, {
+        ...destForm,
+        bank_or_provider_name: destForm.bank_or_provider_name.trim(),
+        account_name: destForm.account_name.trim(),
+        account_number: destForm.account_number.trim(),
+      });
       setShowDestModal(false);
+      destFormHook.resetFormState();
       setDestForm({
         channel_type: 'mpesa_till',
         account_name: '',
@@ -249,28 +301,54 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
       });
       notify('Payment destination registered. Finance Officer verification is required before payout.');
       await loadSummary();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleSubmitWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      !withdrawFormHook.validateFields([
+        {
+          field: 'destination_id',
+          value: withdrawForm.destination_id,
+          required: true,
+          requiredMessage:
+            verifiedDestinations.length === 0
+              ? 'Register and verify a payout destination before withdrawing.'
+              : FRIENDLY_FORM_ERRORS.REQUIRED,
+        },
+        {
+          field: 'requested_amount_kes',
+          value: withdrawForm.requested_amount_kes,
+          required: true,
+          custom: (v) => {
+            const num = Number(v);
+            if (!(num > 0)) return 'Enter a valid withdrawal amount greater than 0.';
+            if (data && num > data.wallet.withdrawable_balance_kes) {
+              return `Amount exceeds withdrawable balance (${fmtKes(data.wallet.withdrawable_balance_kes)}).`;
+            }
+            return null;
+          },
+        },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await withdrawFormHook.runSubmit(async () => {
       const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
       const res = await api.submitFacilityWithdrawal(currentFac.id, {
         destination_id: withdrawForm.destination_id,
         requested_amount_kes: Number(withdrawForm.requested_amount_kes),
       });
       setWithdrawForm((prev) => ({ ...prev, requested_amount_kes: '' }));
+      withdrawFormHook.resetFormState();
       notify(
         `Withdrawal ${res.withdrawal.withdrawal_ref} for ${fmtKes(res.withdrawal.requested_amount_kes)} submitted and reserved.`
       );
       await loadSummary();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleDownloadCsvStatement = () => {
@@ -305,9 +383,17 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
 
   const handleSaveTaxProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavingTaxProfile(true);
+    if (
+      !taxFormHook.validateFields([
+        { field: 'legal_business_name', value: taxDraft.legal_business_name, required: true },
+        { field: 'kra_pin', value: taxDraft.kra_pin, required: true },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await taxFormHook.runSubmit(async () => {
       const currentFac = resolvedFacility || (await getCurrentFacility(facilityId));
       const payload: any = {
         legal_business_name: taxDraft.legal_business_name.trim(),
@@ -331,11 +417,7 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
       setTaxDraft((prev) => ({ ...prev, client_id: '', client_secret: '', api_key: '' }));
       notify('Provider tax & eTIMS profile updated cleanly.');
       await loadSummary();
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to update tax profile.');
-    } finally {
-      setSavingTaxProfile(false);
-    }
+    });
   };
 
   const handleDownloadProviderReport = async (
@@ -350,7 +432,9 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
         `${reportType}-${currentFac.id.slice(0, 8)}.${ext}`
       );
     } catch (err: any) {
-      setErrorMsg(err.message || 'Export failed.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -924,14 +1008,22 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
                 </p>
               </div>
             ) : (
-              <form onSubmit={handleSubmitWithdrawal} className="space-y-3 text-xs">
+              <form ref={withdrawFormHook.formRef} noValidate onSubmit={handleSubmitWithdrawal} className="space-y-3 text-xs">
+                <FormBannerError message={withdrawFormHook.fieldErrors.form} />
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Approved Payment Destination</label>
                   <select
-                    required
+                    name="destination_id"
                     value={withdrawForm.destination_id}
-                    onChange={(e) => setWithdrawForm({ ...withdrawForm, destination_id: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    onChange={(e) => {
+                      setWithdrawForm({ ...withdrawForm, destination_id: e.target.value });
+                      withdrawFormHook.clearFieldError('destination_id');
+                    }}
+                    className={getInputErrorClass(
+                      withdrawFormHook.fieldErrors.destination_id,
+                      'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   >
                     <option value="">Select verified payout destination...</option>
                     {verifiedDestinations.map((d) => (
@@ -940,29 +1032,40 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
                       </option>
                     ))}
                   </select>
+                  <FormFieldError message={withdrawFormHook.fieldErrors.destination_id} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Amount (KES) · Max {fmtKes(wallet.withdrawable_balance_kes)}
                   </label>
                   <input
+                    name="requested_amount_kes"
                     type="number"
                     min={1}
                     step="0.01"
-                    required
                     value={withdrawForm.requested_amount_kes}
-                    onChange={(e) => setWithdrawForm({ ...withdrawForm, requested_amount_kes: e.target.value })}
+                    onChange={(e) => {
+                      setWithdrawForm({ ...withdrawForm, requested_amount_kes: e.target.value });
+                      withdrawFormHook.clearFieldError('requested_amount_kes');
+                    }}
                     placeholder="e.g. 5000"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    className={getInputErrorClass(
+                      withdrawFormHook.fieldErrors.requested_amount_kes,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
+                  />
+                  <FormFieldError message={withdrawFormHook.fieldErrors.requested_amount_kes} />
+                </div>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={withdrawFormHook.isSubmitting}
+                    isSlow={withdrawFormHook.isSlow}
+                    label="Reserve & Submit Withdrawal"
+                    loadingLabel="Submitting..."
+                    className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={verifiedDestinations.length === 0 || wallet.withdrawable_balance_kes <= 0}
-                  className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  Reserve &amp; Submit Withdrawal
-                </button>
               </form>
             )}
 
@@ -971,7 +1074,10 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
                 <h4 className="text-xs font-bold text-slate-900">Payment Destinations</h4>
                 <button
                   type="button"
-                  onClick={() => setShowDestModal(true)}
+                  onClick={() => {
+                    destFormHook.resetFormState();
+                    setShowDestModal(true);
+                  }}
                   className="text-xs font-semibold text-slate-900 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1211,25 +1317,40 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
               )}
             </div>
 
-            <form onSubmit={handleSaveTaxProfile} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <form ref={taxFormHook.formRef} noValidate onSubmit={handleSaveTaxProfile} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-3">
+                <FormBannerError message={taxFormHook.fieldErrors.form} />
+              </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Registered Legal Name *</label>
                 <input
-                  required
+                  name="legal_business_name"
                   value={taxDraft.legal_business_name}
-                  onChange={(e) => setTaxDraft({ ...taxDraft, legal_business_name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setTaxDraft({ ...taxDraft, legal_business_name: e.target.value });
+                    taxFormHook.clearFieldError('legal_business_name');
+                  }}
+                  className={getInputErrorClass(taxFormHook.fieldErrors.legal_business_name)}
                 />
+                <FormFieldError message={taxFormHook.fieldErrors.legal_business_name} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">KRA PIN *</label>
                 <input
-                  required
+                  name="kra_pin"
                   value={taxDraft.kra_pin}
-                  onChange={(e) => setTaxDraft({ ...taxDraft, kra_pin: e.target.value.toUpperCase() })}
+                  onChange={(e) => {
+                    setTaxDraft({ ...taxDraft, kra_pin: e.target.value.toUpperCase() });
+                    taxFormHook.clearFieldError('kra_pin');
+                  }}
                   placeholder="P051234567X"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  className={getInputErrorClass(
+                    taxFormHook.fieldErrors.kra_pin,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={taxFormHook.fieldErrors.kra_pin} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Default VAT Classification</label>
@@ -1308,13 +1429,13 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
                 />
               </div>
               <div className="sm:col-span-3 flex justify-end pt-1">
-                <button
-                  type="submit"
-                  disabled={savingTaxProfile}
-                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                >
-                  {savingTaxProfile ? 'Saving...' : 'Save Provider Tax & eTIMS Profile'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={taxFormHook.isSubmitting}
+                  isSlow={taxFormHook.isSlow}
+                  label="Save Provider Tax & eTIMS Profile"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold whitespace-nowrap"
+                />
               </div>
             </form>
           </div>
@@ -1413,39 +1534,65 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
               </div>
               <div className="text-emerald-800">Account Name: Klinik Telehealth Limited</div>
             </div>
-            <form onSubmit={handleSubmitInvoicePayment} className="space-y-3">
+            <form ref={payFormHook.formRef} noValidate onSubmit={handleSubmitInvoicePayment} className="space-y-3">
+              <FormBannerError message={payFormHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Amount Paid (KES) *</label>
                 <input
+                  name="submitted_amount_kes"
                   type="number"
                   step="0.01"
-                  required
                   value={payForm.submitted_amount_kes}
-                  onChange={(e) => setPayForm({ ...payForm, submitted_amount_kes: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setPayForm({ ...payForm, submitted_amount_kes: e.target.value });
+                    payFormHook.clearFieldError('submitted_amount_kes');
+                  }}
+                  className={getInputErrorClass(
+                    payFormHook.fieldErrors.submitted_amount_kes,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={payFormHook.fieldErrors.submitted_amount_kes} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Payment Channel *</label>
                 <select
+                  name="payment_channel"
                   value={payForm.payment_channel}
-                  onChange={(e) => setPayForm({ ...payForm, payment_channel: e.target.value as any })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setPayForm({ ...payForm, payment_channel: e.target.value as any });
+                    payFormHook.clearFieldError('payment_channel');
+                  }}
+                  className={getInputErrorClass(
+                    payFormHook.fieldErrors.payment_channel,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   <option value="mpesa_paybill">M-Pesa Paybill</option>
                   <option value="bank_transfer">Bank EFT / RTGS / PesaLink</option>
                   <option value="cheque">Cheque Deposit</option>
                 </select>
+                <FormFieldError message={payFormHook.fieldErrors.payment_channel} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">External Transaction Reference (M-Pesa / Bank Ref) *</label>
                 <input
-                  required
+                  name="external_payment_ref"
                   value={payForm.external_payment_ref}
-                  onChange={(e) => setPayForm({ ...payForm, external_payment_ref: e.target.value })}
+                  onChange={(e) => {
+                    setPayForm({ ...payForm, external_payment_ref: e.target.value });
+                    payFormHook.clearFieldError('external_payment_ref');
+                  }}
                   placeholder="e.g. SLK8923PQ1"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  className={getInputErrorClass(
+                    payFormHook.fieldErrors.external_payment_ref,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={payFormHook.fieldErrors.external_payment_ref} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Evidence Filename / Receipt Note (Optional)</label>
@@ -1457,12 +1604,23 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setPayInvoiceTarget(null)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayInvoiceTarget(null);
+                    payFormHook.resetFormState();
+                  }}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Submit for Verification
-                </button>
+                <FormSubmitButton
+                  isSubmitting={payFormHook.isSubmitting}
+                  isSlow={payFormHook.isSlow}
+                  label="Submit for Verification"
+                  loadingLabel="Submitting..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1475,16 +1633,27 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4 text-xs">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-slate-900">Register Facility Payout Destination</h3>
-              <button type="button" onClick={() => setShowDestModal(false)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDestModal(false);
+                  destFormHook.resetFormState();
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
-            <form onSubmit={handleCreateDestination} className="space-y-3">
+            <form ref={destFormHook.formRef} noValidate onSubmit={handleCreateDestination} className="space-y-3">
+              <FormBannerError message={destFormHook.fieldErrors.form} />
               <div>
                 <label className="block font-semibold mb-1">Payout Channel</label>
                 <select
                   value={destForm.channel_type}
-                  onChange={(e) => setDestForm({ ...destForm, channel_type: e.target.value as any })}
+                  onChange={(e) => {
+                    setDestForm({ ...destForm, channel_type: e.target.value as any });
+                    destFormHook.clearFieldError('account_number');
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="mpesa_till">M-Pesa Buy Goods Till</option>
@@ -1496,37 +1665,64 @@ export const FacilityFinanceDashboard: React.FC<FacilityFinanceDashboardProps> =
               <div>
                 <label className="block font-semibold mb-1">Bank / Mobile Provider Name *</label>
                 <input
-                  required
+                  name="bank_or_provider_name"
                   value={destForm.bank_or_provider_name}
-                  onChange={(e) => setDestForm({ ...destForm, bank_or_provider_name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setDestForm({ ...destForm, bank_or_provider_name: e.target.value });
+                    destFormHook.clearFieldError('bank_or_provider_name');
+                  }}
+                  className={getInputErrorClass(destFormHook.fieldErrors.bank_or_provider_name)}
                 />
+                <FormFieldError message={destFormHook.fieldErrors.bank_or_provider_name} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Account / Business Name *</label>
                 <input
-                  required
+                  name="account_name"
                   value={destForm.account_name}
-                  onChange={(e) => setDestForm({ ...destForm, account_name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setDestForm({ ...destForm, account_name: e.target.value });
+                    destFormHook.clearFieldError('account_name');
+                  }}
+                  className={getInputErrorClass(destFormHook.fieldErrors.account_name)}
                 />
+                <FormFieldError message={destFormHook.fieldErrors.account_name} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Account / Till / Phone Number *</label>
                 <input
-                  required
+                  name="account_number"
                   value={destForm.account_number}
-                  onChange={(e) => setDestForm({ ...destForm, account_number: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setDestForm({ ...destForm, account_number: e.target.value });
+                    destFormHook.clearFieldError('account_number');
+                  }}
+                  className={getInputErrorClass(
+                    destFormHook.fieldErrors.account_number,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={destFormHook.fieldErrors.account_number} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowDestModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDestModal(false);
+                    destFormHook.resetFormState();
+                  }}
+                  className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                  Register Destination
-                </button>
+                <FormSubmitButton
+                  isSubmitting={destFormHook.isSubmitting}
+                  isSlow={destFormHook.isSlow}
+                  label="Register Destination"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>

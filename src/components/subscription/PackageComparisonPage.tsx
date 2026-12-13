@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { SubscriptionTier, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
 
 interface PackageComparisonPageProps {
   activePharmacy: PharmacyTenant | null;
@@ -63,7 +64,9 @@ export const PackageComparisonPage: React.FC<PackageComparisonPageProps> = ({
   const currentPlan = (activePharmacy?.subscription_plan as SubscriptionTier) || 'standard';
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
-    setNotification({ message, type });
+    const clean = type === 'error' ? sanitizeFriendlyErrorMessage(message) : message;
+    setNotification({ message: clean, type });
+    emitAppToast(clean, type);
     setTimeout(() => setNotification(null), 3500);
   };
 
@@ -81,7 +84,7 @@ export const PackageComparisonPage: React.FC<PackageComparisonPageProps> = ({
       if (onSelectTier) onSelectTier(tier);
       if (onRefreshParent) onRefreshParent();
     } catch (err: any) {
-      showToast(`Failed to change plan: ${err.message}`, 'error');
+      showToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setChanging(false);
     }

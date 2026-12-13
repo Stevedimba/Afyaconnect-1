@@ -27,6 +27,8 @@ import {
   UnifiedParticipantCrmRecord,
 } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage, useCreateForm } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface Participant360DrawerProps {
   participantType: GrowthParticipantType;
@@ -77,6 +79,9 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
 
+  const commForm = useCreateForm<'msgBody'>();
+  const taskForm = useCreateForm<'newTaskTitle'>();
+
   const loadDetail = async () => {
     try {
       setLoading(true);
@@ -96,7 +101,7 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
         setOwnerName(data.participant.owner.owner_user_name);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to load participant commercial 360 profile.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -109,15 +114,20 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
   const handleAssignOwner = async () => {
     try {
       setBusy(true);
+      setError(null);
       await api.assignGrowthOwner(participantType, participantId, {
         owner_team: ownerTeam,
         owner_user_name: ownerName.trim() || `${ownerTeam} Lead`,
       });
-      setNotice(`Assigned owner team to ${ownerTeam}.`);
+      const msg = `Assigned owner team to ${ownerTeam}.`;
+      setNotice(msg);
+      emitAppToast(msg, 'success');
       await loadDetail();
       onUpdated();
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -129,7 +139,9 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
   ) => {
     const reason = overrideReason.trim();
     if (!reason) {
-      setError('Enter an audit reason in the override box before modifying journey state.');
+      const msg = 'Enter an audit reason in the override box before modifying journey state.';
+      setError(msg);
+      emitAppToast(msg, 'error');
       return;
     }
     try {
@@ -141,11 +153,15 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
         reason,
       });
       setOverrideReason('');
-      setNotice(`Journey action "${action}" recorded and audited.`);
+      const msg = `Journey action "${action}" recorded and audited.`;
+      setNotice(msg);
+      emitAppToast(msg, 'success');
       await loadDetail();
       onUpdated();
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setBusy(false);
     }
@@ -153,9 +169,12 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
 
   const handleSendComm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!msgBody.trim()) return;
-    try {
-      setBusy(true);
+    const ok = commForm.validateFields([
+      { field: 'msgBody', value: msgBody, required: true },
+    ]);
+    if (!ok) return;
+
+    await commForm.runSubmit(async () => {
       setError(null);
       const res = await api.sendGrowthCommunication({
         participant_type: participantType,
@@ -166,25 +185,30 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
         dedup_suffix: `manual-${Date.now()}`,
       });
       setMsgBody('');
+      commForm.resetFormState();
       if (res.suppressed) {
-        setNotice(`Suppressed: ${res.log.suppression_reason}`);
+        const msg = `Suppressed: ${res.log.suppression_reason}`;
+        setNotice(msg);
+        emitAppToast(msg, 'error');
       } else {
-        setNotice(`Dispatched via ${res.log.channel.toUpperCase()} (${res.log.delivery_status}) at ${res.log.dispatched_at_nairobi}.`);
+        const msg = `Dispatched via ${res.log.channel.toUpperCase()} (${res.log.delivery_status}) at ${res.log.dispatched_at_nairobi}.`;
+        setNotice(msg);
+        emitAppToast(msg, 'success');
       }
       await loadDetail();
       onUpdated();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTaskTitle.trim()) return;
-    try {
-      setBusy(true);
+    const ok = taskForm.validateFields([
+      { field: 'newTaskTitle', value: newTaskTitle, required: true },
+    ]);
+    if (!ok) return;
+
+    await taskForm.runSubmit(async () => {
+      setError(null);
       await api.createGrowthTask({
         participant_type: participantType,
         participant_id: participantId,
@@ -193,14 +217,13 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
         priority: newTaskPriority,
       });
       setNewTaskTitle('');
-      setNotice('Follow-up task added to team queue.');
+      taskForm.resetFormState();
+      const msg = 'Follow-up task added to team queue.';
+      setNotice(msg);
+      emitAppToast(msg, 'success');
       await loadDetail();
       onUpdated();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (
@@ -565,8 +588,9 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
 
             {activeSubTab === 'comms' && (
               <div className="space-y-4">
-                <form onSubmit={handleSendComm} className="p-4 border border-slate-200 rounded-lg space-y-3">
+                <form ref={commForm.formRef} onSubmit={handleSendComm} noValidate className="p-4 border border-slate-200 rounded-lg space-y-3">
                   <div className="text-xs font-bold text-slate-900">Send Consent-Checked Message (Africa/Nairobi)</div>
+                  <FormBannerError message={commForm.fieldErrors.form} />
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] text-slate-600 mb-1">Channel</label>
@@ -596,22 +620,34 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
                       </select>
                     </div>
                   </div>
-                  <textarea
-                    rows={3}
-                    value={msgBody}
-                    onChange={(e) => setMsgBody(e.target.value)}
-                    placeholder="Enter non-clinical message text (never include prescriptions or diagnoses)..."
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-                  />
+                  <div>
+                    <textarea
+                      name="msgBody"
+                      rows={3}
+                      value={msgBody}
+                      onChange={(e) => {
+                        commForm.clearFieldError('msgBody');
+                        setMsgBody(e.target.value);
+                      }}
+                      placeholder="Enter non-clinical message text (never include prescriptions or diagnoses)..."
+                      className={getInputErrorClass(
+                        commForm.fieldErrors.msgBody,
+                        'w-full px-3 py-2 text-xs border rounded-lg focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
+                    />
+                    <FormFieldError message={commForm.fieldErrors.msgBody} />
+                  </div>
                   <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={busy || !msgBody.trim()}
-                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Dispatch Communication</span>
-                    </button>
+                    <FormSubmitButton
+                      isSubmitting={commForm.isSubmitting}
+                      isSlow={commForm.isSlow}
+                      disabled={busy}
+                      label="Dispatch Communication"
+                      loadingLabel="Sending..."
+                      icon={<Send className="w-3.5 h-3.5" />}
+                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                    />
                   </div>
                 </form>
 
@@ -651,32 +687,47 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
 
             {activeSubTab === 'tasks' && (
               <div className="space-y-4">
-                <form onSubmit={handleCreateTask} className="p-3 border border-slate-200 rounded-lg flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={newTaskTitle}
-                    onChange={(e) => setNewTaskTitle(e.target.value)}
-                    placeholder="New follow-up task title..."
-                    className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                  <select
-                    value={newTaskPriority}
-                    onChange={(e) => setNewTaskPriority(e.target.value as any)}
-                    className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  >
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="urgent">Urgent</option>
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={busy || !newTaskTitle.trim()}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer flex items-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Task</span>
-                  </button>
+                <form ref={taskForm.formRef} onSubmit={handleCreateTask} noValidate className="p-3 border border-slate-200 rounded-lg space-y-2">
+                  <FormBannerError message={taskForm.fieldErrors.form} />
+                  <div className="flex flex-col sm:flex-row gap-2 items-start">
+                    <div className="flex-1 w-full">
+                      <input
+                        name="newTaskTitle"
+                        type="text"
+                        value={newTaskTitle}
+                        onChange={(e) => {
+                          taskForm.clearFieldError('newTaskTitle');
+                          setNewTaskTitle(e.target.value);
+                        }}
+                        placeholder="New follow-up task title..."
+                        className={getInputErrorClass(
+                          taskForm.fieldErrors.newTaskTitle,
+                          'w-full px-2.5 py-1.5 text-xs border rounded-lg focus:outline-none',
+                          'border-slate-300 bg-white'
+                        )}
+                      />
+                      <FormFieldError message={taskForm.fieldErrors.newTaskTitle} />
+                    </div>
+                    <select
+                      value={newTaskPriority}
+                      onChange={(e) => setNewTaskPriority(e.target.value as any)}
+                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
+                    >
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
+                    </select>
+                    <FormSubmitButton
+                      isSubmitting={taskForm.isSubmitting}
+                      isSlow={taskForm.isSlow}
+                      disabled={busy}
+                      label="Add Task"
+                      loadingLabel="Creating..."
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                    />
+                  </div>
                 </form>
 
                 <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 text-xs">
@@ -696,9 +747,14 @@ export const Participant360Drawer: React.FC<Participant360DrawerProps> = ({
                         {t.status !== 'completed' && (
                           <button
                             onClick={async () => {
-                              await api.updateGrowthTask(t.id, { status: 'completed', resolution_notes: 'Resolved from 360 drawer' });
-                              await loadDetail();
-                              onUpdated();
+                              try {
+                                await api.updateGrowthTask(t.id, { status: 'completed', resolution_notes: 'Resolved from 360 drawer' });
+                                emitAppToast('Follow-up task completed.', 'success');
+                                await loadDetail();
+                                onUpdated();
+                              } catch (err: any) {
+                                emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
+                              }
                             }}
                             className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
                           >

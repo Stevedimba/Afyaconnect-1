@@ -44,6 +44,17 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { RiderWalletView } from '../finance/RiderWalletView';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CourierPortalProps {
   currentUser: UserSession;
@@ -121,7 +132,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
   const [showPasswordModal, setShowPasswordModal] = useState(currentUser.must_change_password || false);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
-  const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
+  const passwordForm = useCreateForm<'new_password' | 'confirm_password'>();
 
   // Submitting state
   const [isActionPending, setIsActionPending] = useState(false);
@@ -377,7 +388,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
       setTimeout(() => setFeedbackMessage(null), 4500);
       await loadData();
     } catch (e: any) {
-      setFeedbackMessage({ type: 'error', message: e.message || 'Proof of Delivery verification failed.' });
+      setFeedbackMessage({ type: 'error', message: sanitizeFriendlyErrorMessage(e?.message) });
     } finally {
       setIsActionPending(false);
     }
@@ -415,7 +426,7 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
       setTimeout(() => setFeedbackMessage(null), 4000);
       await loadData();
     } catch (e: any) {
-      setFeedbackMessage({ type: 'error', message: e.message || 'Failed to submit delivery incident report.' });
+      setFeedbackMessage({ type: 'error', message: sanitizeFriendlyErrorMessage(e?.message) });
     } finally {
       setIsActionPending(false);
     }
@@ -424,23 +435,27 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
   // Change Password (First Login)
   const handleSaveNewPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPasswordInput.length < 6) {
-      setPasswordChangeError('Password must contain at least 6 characters.');
-      return;
-    }
-    if (newPasswordInput !== confirmPasswordInput) {
-      setPasswordChangeError('Passwords do not match. Please re-enter.');
-      return;
-    }
+    const isValid = passwordForm.validateFields([
+      { field: 'new_password', value: newPasswordInput, required: true, type: 'password', minLength: 6 },
+      {
+        field: 'confirm_password',
+        value: confirmPasswordInput,
+        required: true,
+        custom: (val) => (val !== newPasswordInput ? 'Passwords do not match. Please re-enter.' : null),
+      },
+    ]);
+    if (!isValid) return;
 
-    try {
+    await passwordForm.runSubmit(async () => {
       await api.changeCourierPassword(newPasswordInput);
       setShowPasswordModal(false);
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      passwordForm.resetFormState();
+      emitAppToast('Password updated successfully! Welcome to AfyaConnect Courier Portal.', 'success');
       setFeedbackMessage({ type: 'success', message: 'Password updated successfully! Welcome to AfyaConnect Courier Portal.' });
       setTimeout(() => setFeedbackMessage(null), 4000);
-    } catch (e: any) {
-      setPasswordChangeError(e.message || 'Failed to update password.');
-    }
+    });
   };
 
   return (
@@ -1914,43 +1929,56 @@ export const CourierPortal: React.FC<CourierPortalProps> = ({
               Welcome to the <strong>AfyaConnect Courier Portal</strong>! To protect delivery data, please set a personal confidential password before continuing.
             </p>
 
-            {passwordChangeError && (
-              <div className="p-2.5 bg-rose-950/80 border border-rose-800 rounded-lg text-rose-200 text-xs">
-                {passwordChangeError}
-              </div>
-            )}
+            <FormBannerError message={passwordForm.fieldErrors.form} />
 
-            <form onSubmit={handleSaveNewPassword} className="space-y-3 text-xs">
+            <form ref={passwordForm.formRef} noValidate onSubmit={handleSaveNewPassword} className="space-y-3 text-xs">
               <div>
                 <label className="text-slate-400 block mb-1 font-semibold">New Password (at least 6 characters) *</label>
                 <input
                   type="password"
-                  required
+                  name="new_password"
                   value={newPasswordInput}
-                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  onChange={(e) => {
+                    setNewPasswordInput(e.target.value);
+                    passwordForm.clearFieldError('new_password');
+                  }}
                   placeholder="Enter new confidential password"
-                  className="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:border-orange-500"
+                  className={getInputErrorClass(
+                    passwordForm.fieldErrors.new_password,
+                    'w-full p-2.5 border rounded-xl text-white focus:border-orange-500 focus:outline-none',
+                    'bg-slate-950 border-slate-700'
+                  )}
                 />
+                <FormFieldError message={passwordForm.fieldErrors.new_password} />
               </div>
 
               <div>
                 <label className="text-slate-400 block mb-1 font-semibold">Confirm New Password *</label>
                 <input
                   type="password"
-                  required
+                  name="confirm_password"
                   value={confirmPasswordInput}
-                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPasswordInput(e.target.value);
+                    passwordForm.clearFieldError('confirm_password');
+                  }}
                   placeholder="Re-enter new password"
-                  className="w-full p-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:border-orange-500"
+                  className={getInputErrorClass(
+                    passwordForm.fieldErrors.confirm_password,
+                    'w-full p-2.5 border rounded-xl text-white focus:border-orange-500 focus:outline-none',
+                    'bg-slate-950 border-slate-700'
+                  )}
                 />
+                <FormFieldError message={passwordForm.fieldErrors.confirm_password} />
               </div>
 
-              <button
-                type="submit"
+              <FormSubmitButton
+                isSubmitting={passwordForm.isSubmitting}
+                isSlow={passwordForm.isSlow}
+                label="Save New Password & Enter Dashboard →"
+                loadingLabel="Saving..."
                 className="w-full min-h-[46px] py-2.5 bg-orange-600 hover:bg-orange-500 text-white rounded-xl font-bold text-xs shadow-md transition-colors cursor-pointer mt-2"
-              >
-                Save New Password &amp; Enter Dashboard →
-              </button>
+              />
             </form>
           </div>
         </div>

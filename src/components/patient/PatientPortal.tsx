@@ -22,6 +22,13 @@ import { PatientRecord, VitalSign, Prescription, RenewalAlert, CommunicationEven
 import { api } from '../../services/api';
 import { VitalsTracking } from './VitalsTracking';
 import { RoleReportsView } from '../reports/RoleReportsView';
+import { useCreateForm, emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PatientPortalProps {
   patientId: string;
@@ -47,7 +54,9 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
   };
 
   // Demographics Self-Service Form
-  const [isSavingDemographics, setIsSavingDemographics] = useState(false);
+  const demoForm = useCreateForm<
+    'phone' | 'email' | 'address' | 'emergency_contact_name' | 'emergency_contact_phone' | 'emergency_contact_relationship'
+  >();
   const [demographicsForm, setDemographicsForm] = useState({
     phone: '',
     email: '',
@@ -128,9 +137,13 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
       await api.addVital(patientId, vitalForm);
       setShowLogVitalModal(false);
       loadPatientPortalData();
-      showNotification('success', 'Your vital signs reading has been logged and shared with your clinical care team.');
+      const msg = 'Your vital signs reading has been logged and shared with your clinical care team.';
+      showNotification('success', msg);
+      emitAppToast(msg, 'success');
     } catch (e: any) {
-      showNotification('error', `Error saving vitals: ${e.message}`);
+      const friendly = sanitizeFriendlyErrorMessage(e?.message, e?.status);
+      showNotification('error', friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -144,16 +157,29 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
       });
       setRefillRequested(true);
       loadPatientPortalData();
-      showNotification('success', 'Refill request dispatched to pharmacy care team. You will receive an SMS/WhatsApp status alert.');
+      const msg = 'Refill request dispatched to pharmacy care team. You will receive an SMS/WhatsApp status alert.';
+      showNotification('success', msg);
+      emitAppToast(msg, 'success');
     } catch (e: any) {
-      showNotification('error', `Refill request error: ${e.message}`);
+      const friendly = sanitizeFriendlyErrorMessage(e?.message, e?.status);
+      showNotification('error', friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
   const handleSaveDemographics = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSavingDemographics(true);
-    try {
+    const ok = demoForm.validateFields([
+      { field: 'phone', value: demographicsForm.phone, required: true, type: 'phone' },
+      { field: 'email', value: demographicsForm.email, type: 'email' },
+      { field: 'address', value: demographicsForm.address, required: true },
+      { field: 'emergency_contact_name', value: demographicsForm.emergency_contact_name, required: true },
+      { field: 'emergency_contact_phone', value: demographicsForm.emergency_contact_phone, required: true, type: 'phone' },
+      { field: 'emergency_contact_relationship', value: demographicsForm.emergency_contact_relationship, required: true },
+    ]);
+    if (!ok) return;
+
+    await demoForm.runSubmit(async () => {
       const updated = await api.updatePatientDemographics(patientId, {
         phone: demographicsForm.phone,
         email: demographicsForm.email,
@@ -165,12 +191,10 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
         },
       });
       setPatient(updated);
-      showNotification('success', 'Your contact and delivery demographics were successfully updated.');
-    } catch (err: any) {
-      showNotification('error', err.message || 'Failed to update demographics');
-    } finally {
-      setIsSavingDemographics(false);
-    }
+      const msg = 'Your contact and delivery demographics were successfully updated.';
+      showNotification('success', msg);
+      emitAppToast(msg, 'success');
+    });
   };
 
   if (!patient) {
@@ -569,44 +593,58 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
             </span>
           </div>
 
-          <form onSubmit={handleSaveDemographics} className="space-y-4 text-xs">
+          <form ref={demoForm.formRef} noValidate onSubmit={handleSaveDemographics} className="space-y-4 text-xs">
+            <FormBannerError message={demoForm.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-600 font-medium mb-1">Primary Phone Number</label>
+                <label className="block text-slate-600 font-medium mb-1">Primary Phone Number *</label>
                 <input
+                  name="phone"
                   type="text"
                   value={demographicsForm.phone}
-                  onChange={(e) => setDemographicsForm({ ...demographicsForm, phone: e.target.value })}
+                  onChange={(e) => {
+                    setDemographicsForm({ ...demographicsForm, phone: e.target.value });
+                    demoForm.clearFieldError('phone');
+                  }}
                   placeholder="+254 712 345 678"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]"
-                  required
+                  className={getInputErrorClass(demoForm.fieldErrors.phone, 'w-full px-3 py-2 border rounded-lg font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]')}
                 />
+                <FormFieldError message={demoForm.fieldErrors.phone} />
               </div>
 
               <div>
                 <label className="block text-slate-600 font-medium mb-1">Email Address</label>
                 <input
+                  name="email"
                   type="email"
                   value={demographicsForm.email}
-                  onChange={(e) => setDemographicsForm({ ...demographicsForm, email: e.target.value })}
+                  onChange={(e) => {
+                    setDemographicsForm({ ...demographicsForm, email: e.target.value });
+                    demoForm.clearFieldError('email');
+                  }}
                   placeholder="patient@example.com"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]"
+                  className={getInputErrorClass(demoForm.fieldErrors.email, 'w-full px-3 py-2 border rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]')}
                 />
+                <FormFieldError message={demoForm.fieldErrors.email} />
               </div>
             </div>
 
             <div>
               <label className="block text-slate-600 font-medium mb-1">
-                Residential & Medication Delivery Address
+                Residential & Medication Delivery Address *
               </label>
               <textarea
+                name="address"
                 rows={2}
                 value={demographicsForm.address}
-                onChange={(e) => setDemographicsForm({ ...demographicsForm, address: e.target.value })}
+                onChange={(e) => {
+                  setDemographicsForm({ ...demographicsForm, address: e.target.value });
+                  demoForm.clearFieldError('address');
+                }}
                 placeholder="Estate / Street name, House or Apartment number, Nairobi"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[60px]"
-                required
+                className={getInputErrorClass(demoForm.fieldErrors.address, 'w-full px-3 py-2 border rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[60px]')}
               />
+              <FormFieldError message={demoForm.fieldErrors.address} />
             </div>
 
             <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
@@ -617,39 +655,51 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-slate-500 mb-1 text-[11px]">Contact Full Name</label>
+                  <label className="block text-slate-500 mb-1 text-[11px]">Contact Full Name *</label>
                   <input
+                    name="emergency_contact_name"
                     type="text"
                     value={demographicsForm.emergency_contact_name}
-                    onChange={(e) => setDemographicsForm({ ...demographicsForm, emergency_contact_name: e.target.value })}
+                    onChange={(e) => {
+                      setDemographicsForm({ ...demographicsForm, emergency_contact_name: e.target.value });
+                      demoForm.clearFieldError('emergency_contact_name');
+                    }}
                     placeholder="Mary Wambui Kimani"
-                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]"
-                    required
+                    className={getInputErrorClass(demoForm.fieldErrors.emergency_contact_name, 'w-full px-2.5 py-2 border rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]')}
                   />
+                  <FormFieldError message={demoForm.fieldErrors.emergency_contact_name} />
                 </div>
 
                 <div>
-                  <label className="block text-slate-500 mb-1 text-[11px]">Contact Phone</label>
+                  <label className="block text-slate-500 mb-1 text-[11px]">Contact Phone *</label>
                   <input
+                    name="emergency_contact_phone"
                     type="text"
                     value={demographicsForm.emergency_contact_phone}
-                    onChange={(e) => setDemographicsForm({ ...demographicsForm, emergency_contact_phone: e.target.value })}
+                    onChange={(e) => {
+                      setDemographicsForm({ ...demographicsForm, emergency_contact_phone: e.target.value });
+                      demoForm.clearFieldError('emergency_contact_phone');
+                    }}
                     placeholder="+254 712 999 888"
-                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]"
-                    required
+                    className={getInputErrorClass(demoForm.fieldErrors.emergency_contact_phone, 'w-full px-2.5 py-2 border rounded-lg font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]')}
                   />
+                  <FormFieldError message={demoForm.fieldErrors.emergency_contact_phone} />
                 </div>
 
                 <div>
-                  <label className="block text-slate-500 mb-1 text-[11px]">Relationship to Patient</label>
+                  <label className="block text-slate-500 mb-1 text-[11px]">Relationship to Patient *</label>
                   <input
+                    name="emergency_contact_relationship"
                     type="text"
                     value={demographicsForm.emergency_contact_relationship}
-                    onChange={(e) => setDemographicsForm({ ...demographicsForm, emergency_contact_relationship: e.target.value })}
+                    onChange={(e) => {
+                      setDemographicsForm({ ...demographicsForm, emergency_contact_relationship: e.target.value });
+                      demoForm.clearFieldError('emergency_contact_relationship');
+                    }}
                     placeholder="Spouse / Caregiver"
-                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]"
-                    required
+                    className={getInputErrorClass(demoForm.fieldErrors.emergency_contact_relationship, 'w-full px-2.5 py-2 border rounded-lg focus:ring-1 focus:ring-slate-900 focus:outline-none min-h-[42px]')}
                   />
+                  <FormFieldError message={demoForm.fieldErrors.emergency_contact_relationship} />
                 </div>
               </div>
             </div>
@@ -659,23 +709,16 @@ export const PatientPortal: React.FC<PatientPortalProps> = ({ patientId, activeS
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Protected under Kenya Data Protection Act 2019 statutory safeguards</span>
               </div>
-              <button
-                type="submit"
-                disabled={isSavingDemographics}
-                className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 min-h-[44px] flex items-center justify-center gap-2"
-              >
-                {isSavingDemographics ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving Changes...</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Save Contact & Delivery Profile</span>
-                  </>
-                )}
-              </button>
+              <div className="w-full sm:w-auto [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={demoForm.isSubmitting}
+                  isSlow={demoForm.isSlow}
+                  label="Save Contact & Delivery Profile"
+                  loadingLabel="Saving Changes..."
+                  icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg min-h-[44px] text-xs"
+                />
+              </div>
             </div>
           </form>
         </div>

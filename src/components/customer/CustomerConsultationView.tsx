@@ -37,6 +37,17 @@ import { api } from '../../services/api';
 import { CustomerCounsellingPortalPanel } from '../counselling/CustomerCounsellingPortalPanel';
 import { ThreeLayerDocumentViewerModal } from '../finance/ThreeLayerDocumentViewerModal';
 import { ContextualPrivacyNoticeCard } from './ContextualPrivacyNoticeCard';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface EnrichedPublicProfessional extends ProfessionalProfile {
   facility_county: string;
@@ -139,6 +150,18 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const [splitQuote, setSplitQuote] = useState<any>(null);
   const [receiptViewerId, setReceiptViewerId] = useState<string | null>(null);
 
+  const bookingFormHook = useCreateForm<
+    | 'bookingDate'
+    | 'bookingTime'
+    | 'reasonNotes'
+    | 'paymentRefInput'
+    | 'paymentPhoneInput'
+    | 'accountHolderName'
+    | 'copayRefInput'
+  >();
+  const pendingPayFormHook = useCreateForm<'pendingPayRef' | 'pendingPayPhone'>();
+  const chatFormHook = useCreateForm<'chatMessage'>();
+
   useEffect(() => {
     setViewMode(initialView);
   }, [initialView]);
@@ -201,6 +224,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
     setProofFileName('');
     setProofFileMime('');
     setBookingTime('');
+    bookingFormHook.resetFormState();
     loadSlotsForProf(prof.id, bookingDate, initialMode);
   };
 
@@ -273,7 +297,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
       });
       setCorpEligibility(res);
     } catch (err: any) {
-      setBookingError(err.message || 'Corporate eligibility verification failed.');
+      setBookingError(sanitizeFriendlyErrorMessage(err?.message) || 'Corporate eligibility verification failed.');
       setCorpEligibility(null);
     } finally {
       setCorpChecking(false);
@@ -299,115 +323,141 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBookingProf) return;
-    if (!bookingTime) {
-      setBookingError('Please select an available time slot for this practitioner.');
+    setBookingError(null);
+
+    if (billingOption === 'corporate' && !corpEligibility?.eligible) {
+      const msg =
+        sanitizeFriendlyErrorMessage(corpEligibility?.reason_message) ||
+        'Please verify corporate eligibility or switch to personal payment.';
+      bookingFormHook.setFieldError('form', msg);
       return;
     }
 
+    const rules: Parameters<typeof bookingFormHook.validateFields>[0] = [
+      { field: 'bookingDate', value: bookingDate, required: true },
+      {
+        field: 'bookingTime',
+        value: bookingTime,
+        required: true,
+        requiredMessage: 'Please select an available time slot for this practitioner.',
+      },
+      { field: 'reasonNotes', value: reasonNotes, required: true },
+    ];
+
     if (billingOption === 'corporate') {
-      if (!corpEligibility?.eligible) {
-        setBookingError(
-          corpEligibility?.reason_message ||
-            'Please verify corporate eligibility or switch to personal payment.'
+      if (corpEligibility && corpEligibility.customer_copay_kes > 0) {
+        rules.push(
+          {
+            field: 'copayRefInput',
+            value: copayRefInput,
+            required: true,
+            custom: (val) =>
+              String(val || '').trim().length < 6
+                ? `Enter a valid transaction reference (min 6 characters) for your KES ${corpEligibility.customer_copay_kes.toLocaleString()} co-pay.`
+                : null,
+          },
+          {
+            field: 'paymentPhoneInput',
+            value: paymentPhoneInput,
+            required: true,
+            type: 'phone',
+          }
         );
-        return;
-      }
-      if (corpEligibility.customer_copay_kes > 0) {
-        if (!copayRefInput.trim() || copayRefInput.trim().length < 6) {
-          setBookingError(
-            `Corporate covers KES ${corpEligibility.corporate_share_kes.toLocaleString()}. Enter a valid M-Pesa / Bank transaction reference (min 6 characters) for your KES ${corpEligibility.customer_copay_kes.toLocaleString()} co-pay.`
-          );
-          return;
-        }
-        if (!paymentPhoneInput.trim()) {
-          setBookingError('Payment phone number is required for co-pay verification.');
-          return;
-        }
       }
     } else {
-      if (!paymentRefInput.trim() || paymentRefInput.trim().length < 6) {
-        setBookingError(
-          personalChannel === 'personal_mpesa'
-            ? 'Valid M-Pesa Transaction Code (e.g. UCD78KLM90, min 6 characters) is required.'
-            : 'Valid DTB Bank Transfer Reference (min 6 characters) is required.'
-        );
-        return;
-      }
-      if (!paymentPhoneInput.trim()) {
-        setBookingError('Payment phone number is required for payment verification.');
-        return;
-      }
-      if (personalChannel === 'personal_dtb' && !accountHolderName.trim()) {
-        setBookingError('Account holder / depositor name is required for DTB Bank transfers.');
-        return;
+      rules.push(
+        {
+          field: 'paymentRefInput',
+          value: paymentRefInput,
+          required: true,
+          custom: (val) =>
+            String(val || '').trim().length < 6
+              ? personalChannel === 'personal_mpesa'
+                ? 'Valid M-Pesa Transaction Code (min 6 characters) is required.'
+                : 'Valid DTB Bank Transfer Reference (min 6 characters) is required.'
+              : null,
+        },
+        {
+          field: 'paymentPhoneInput',
+          value: paymentPhoneInput,
+          required: true,
+          type: 'phone',
+        }
+      );
+      if (personalChannel === 'personal_dtb') {
+        rules.push({
+          field: 'accountHolderName',
+          value: accountHolderName,
+          required: true,
+        });
       }
     }
+
+    if (!bookingFormHook.validateFields(rules)) return;
 
     setIsBooking(true);
     setBookingError(null);
     try {
-      const payload: any = {
-        facility_id: activeBookingProf.facility_id,
-        professional_id: activeBookingProf.id,
-        service_id: selectedServiceId || undefined,
-        consultation_mode: bookingMode,
-        scheduled_date: bookingDate,
-        scheduled_time: bookingTime,
-        reason_notes: reasonNotes.trim() || 'Routine clinical consultation',
-        customer_id: currentUser.id,
-        customer_name: customer?.full_name || currentUser.name,
-        customer_phone: customer?.phone || currentUser.phone || '+254 700 000 000',
-        customer_email: customer?.email || currentUser.email,
-        payment_phone: paymentPhoneInput.trim(),
-        transaction_date: transactionDate,
-        transaction_time: transactionTime,
-      };
+      await bookingFormHook.runSubmit(async () => {
+        const payload: any = {
+          facility_id: activeBookingProf.facility_id,
+          professional_id: activeBookingProf.id,
+          service_id: selectedServiceId || undefined,
+          consultation_mode: bookingMode,
+          scheduled_date: bookingDate,
+          scheduled_time: bookingTime,
+          reason_notes: reasonNotes.trim() || 'Routine clinical consultation',
+          customer_id: currentUser.id,
+          customer_name: customer?.full_name || currentUser.name,
+          customer_phone: customer?.phone || currentUser.phone || '+254 700 000 000',
+          customer_email: customer?.email || currentUser.email,
+          payment_phone: paymentPhoneInput.trim(),
+          transaction_date: transactionDate,
+          transaction_time: transactionTime,
+        };
 
-      if (billingOption === 'corporate' && corpEligibility?.eligible) {
-        payload.payment_method = corpEligibility.customer_copay_kes > 0 ? 'corporate_split' : 'corporate';
-        payload.corporate_phone = corpPhone.trim() || undefined;
-        payload.corporate_email = corpEmail.trim() || undefined;
-        payload.corporate_client_id = corpEligibility.corporate_client_id;
-        payload.payment_reference =
-          corpEligibility.customer_copay_kes > 0 ? copayRefInput.trim().toUpperCase() : undefined;
-        if (corpEligibility.customer_copay_kes > 0) {
-          payload.payment_provider = 'SasaPay';
-          payload.paybill_number = '756756';
-          payload.paybill_account = '500467';
+        if (billingOption === 'corporate' && corpEligibility?.eligible) {
+          payload.payment_method = corpEligibility.customer_copay_kes > 0 ? 'corporate_split' : 'corporate';
+          payload.corporate_phone = corpPhone.trim() || undefined;
+          payload.corporate_email = corpEmail.trim() || undefined;
+          payload.corporate_client_id = corpEligibility.corporate_client_id;
+          payload.payment_reference =
+            corpEligibility.customer_copay_kes > 0 ? copayRefInput.trim().toUpperCase() : undefined;
+          if (corpEligibility.customer_copay_kes > 0) {
+            payload.payment_provider = 'SasaPay';
+            payload.paybill_number = '756756';
+            payload.paybill_account = '500467';
+          }
+        } else {
+          payload.payment_method = personalChannel;
+          payload.payment_reference = paymentRefInput.trim().toUpperCase();
+          if (personalChannel === 'personal_mpesa') {
+            payload.payment_provider = 'SasaPay';
+            payload.paybill_number = '756756';
+            payload.paybill_account = '500467';
+          }
+          if (personalChannel === 'personal_dtb') {
+            payload.account_holder_name = accountHolderName.trim();
+          }
+          if (proofFileData) {
+            payload.proof_file_data = proofFileData;
+            payload.proof_file_name = proofFileName;
+            payload.proof_file_mime = proofFileMime;
+          }
         }
-      } else {
-        payload.payment_method = personalChannel;
-        payload.payment_reference = paymentRefInput.trim().toUpperCase();
-        if (personalChannel === 'personal_mpesa') {
-          payload.payment_provider = 'SasaPay';
-          payload.paybill_number = '756756';
-          payload.paybill_account = '500467';
-        }
-        if (personalChannel === 'personal_dtb') {
-          payload.account_holder_name = accountHolderName.trim();
-        }
-        if (proofFileData) {
-          payload.proof_file_data = proofFileData;
-          payload.proof_file_name = proofFileName;
-          payload.proof_file_mime = proofFileMime;
-        }
-      }
 
-      const res = await api.bookConsultationAppointment(payload, currentUser.id);
-      setAppointments((prev) => [res.appointment, ...prev]);
-      setActiveBookingProf(null);
-      if (res.appointment.status === 'pending_payment_verification') {
-        setBookingNotice(
-          `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending SuperAdmin / M-Pesa confirmation of Ref ${res.appointment.payment_reference}.`
-        );
-      } else {
-        setBookingNotice(
-          `Appointment ${res.appointment.appointment_number} (${res.appointment.status.replace(/_/g, ' ').toUpperCase()}) confirmed with ${res.appointment.professional_name} on ${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}.`
-        );
-      }
-      setViewMode('sessions');
-    } catch (err: any) {
-      setBookingError(err.message || 'Unable to book consultation slot.');
+        const res = await api.bookConsultationAppointment(payload, currentUser.id);
+        setAppointments((prev) => [res.appointment, ...prev]);
+        setActiveBookingProf(null);
+        bookingFormHook.resetFormState();
+        const notice =
+          res.appointment.status === 'pending_payment_verification'
+            ? `Booking ${res.appointment.appointment_number} submitted for Payment Verification! Slot (${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}) is temporarily reserved pending SuperAdmin / M-Pesa confirmation of Ref ${res.appointment.payment_reference}.`
+            : `Appointment ${res.appointment.appointment_number} (${res.appointment.status.replace(/_/g, ' ').toUpperCase()}) confirmed with ${res.appointment.professional_name} on ${res.appointment.scheduled_date} at ${res.appointment.scheduled_time}.`;
+        setBookingNotice(notice);
+        emitAppToast(`Consultation ${res.appointment.appointment_number} booked successfully.`, 'success');
+        setViewMode('sessions');
+      });
     } finally {
       setIsBooking(false);
     }
@@ -431,15 +481,26 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeAppt || !chatMessage.trim()) return;
+    if (!activeAppt) return;
+    const ok = chatFormHook.validateFields([
+      {
+        field: 'chatMessage',
+        value: chatMessage,
+        required: true,
+        requiredMessage: 'Please write a message first.',
+      },
+    ]);
+    if (!ok) return;
+
     setIsSendingMessage(true);
     setActionError(null);
     try {
-      const res = await api.sendConsultationMessage(activeAppt.id, chatMessage.trim(), currentUser.id);
-      setSessionMessages((prev) => [...prev, res.message]);
-      setChatMessage('');
-    } catch (err: any) {
-      setActionError(err.message || 'Failed to send message');
+      await chatFormHook.runSubmit(async () => {
+        const res = await api.sendConsultationMessage(activeAppt.id, chatMessage.trim(), currentUser.id);
+        setSessionMessages((prev) => [...prev, res.message]);
+        setChatMessage('');
+        chatFormHook.resetFormState();
+      });
     } finally {
       setIsSendingMessage(false);
     }
@@ -448,44 +509,64 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   const handleTriggerPhoneCall = async (appt: ConsultationAppointment) => {
     try {
       const res = await api.triggerConsultationPhoneCall(appt.id, currentUser.id);
-      setPhoneCallResult(res.message || 'Phone call initiated via RP Digital Telephony.');
+      const msg = res.message || 'Phone call initiated via RP Digital Telephony.';
+      setPhoneCallResult(msg);
+      emitAppToast(msg, 'success');
       setActiveAppt(res.appointment);
       setAppointments((prev) => prev.map((a) => (a.id === appt.id ? res.appointment : a)));
     } catch (err: any) {
-      setPhoneCallResult(err.message || 'Failed to initiate telephony call.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Failed to initiate telephony call.';
+      setPhoneCallResult(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handlePayPendingAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pendingPayTarget) return;
-    if (!pendingPayRef.trim() || pendingPayRef.trim().length < 6) {
-      setPendingPayError('Please enter a valid transaction reference code (minimum 6 characters).');
-      return;
-    }
+    const ok = pendingPayFormHook.validateFields([
+      {
+        field: 'pendingPayRef',
+        value: pendingPayRef,
+        required: true,
+        custom: (val) =>
+          String(val || '').trim().length < 6
+            ? 'Please enter a valid transaction reference code (minimum 6 characters).'
+            : null,
+      },
+      {
+        field: 'pendingPayPhone',
+        value: pendingPayPhone,
+        required: true,
+        type: 'phone',
+      },
+    ]);
+    if (!ok) return;
+
     setPayingPending(true);
     setPendingPayError(null);
     try {
-      const res = await api.payConsultationAppointment(
-        pendingPayTarget.id,
-        {
-          payment_reference: pendingPayRef.trim().toUpperCase(),
-          payment_method: pendingPayMethod,
-          payment_provider: pendingPayMethod === 'personal_mpesa' ? 'SasaPay' : undefined,
-          paybill_number: pendingPayMethod === 'personal_mpesa' ? '756756' : undefined,
-          paybill_account: pendingPayMethod === 'personal_mpesa' ? '500467' : undefined,
-          payment_phone: pendingPayPhone.trim() || customer?.phone || currentUser.phone,
-        },
-        currentUser.id
-      );
-      setAppointments((prev) => prev.map((a) => (a.id === res.appointment.id ? res.appointment : a)));
-      setPendingPayTarget(null);
-      setPendingPayRef('');
-      setBookingNotice(
-        `Payment reference submitted for ${res.appointment.appointment_number}. Status is PENDING PAYMENT VERIFICATION until confirmed by AfyaConnect Billing.`
-      );
-    } catch (err: any) {
-      setPendingPayError(err.message || 'Payment submission failed.');
+      await pendingPayFormHook.runSubmit(async () => {
+        const res = await api.payConsultationAppointment(
+          pendingPayTarget.id,
+          {
+            payment_reference: pendingPayRef.trim().toUpperCase(),
+            payment_method: pendingPayMethod,
+            payment_provider: pendingPayMethod === 'personal_mpesa' ? 'SasaPay' : undefined,
+            paybill_number: pendingPayMethod === 'personal_mpesa' ? '756756' : undefined,
+            paybill_account: pendingPayMethod === 'personal_mpesa' ? '500467' : undefined,
+            payment_phone: pendingPayPhone.trim() || customer?.phone || currentUser.phone,
+          },
+          currentUser.id
+        );
+        setAppointments((prev) => prev.map((a) => (a.id === res.appointment.id ? res.appointment : a)));
+        setPendingPayTarget(null);
+        setPendingPayRef('');
+        pendingPayFormHook.resetFormState();
+        const notice = `Payment reference submitted for ${res.appointment.appointment_number}. Status is PENDING PAYMENT VERIFICATION until confirmed by AfyaConnect Billing.`;
+        setBookingNotice(notice);
+        emitAppToast('Payment reference submitted for verification.', 'success');
+      });
     } finally {
       setPayingPending(false);
     }
@@ -500,8 +581,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
         currentUser.id
       );
       setAppointments((prev) => prev.map((a) => (a.id === appt.id ? res.appointment : a)));
+      emitAppToast(`Appointment ${appt.appointment_number} cancelled.`, 'success');
     } catch (err: any) {
-      setActionError(err.message || 'Could not cancel appointment.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Could not cancel appointment.';
+      setActionError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -948,6 +1032,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                           setPendingPayRef('');
                           setPendingPayPhone(customer?.phone || currentUser.phone || '');
                           setPendingPayError(null);
+                          pendingPayFormHook.resetFormState();
                         }}
                         className="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
                       >
@@ -1047,7 +1132,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               </button>
             </div>
 
-            <form onSubmit={handleConfirmBooking} className="space-y-4">
+            <form ref={bookingFormHook.formRef} onSubmit={handleConfirmBooking} noValidate className="space-y-4">
               {/* Service selector if facility configured multiple services */}
               {activeBookingProf.services && activeBookingProf.services.length > 0 && (
                 <div>
@@ -1097,25 +1182,32 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               {/* Date & Available Slots */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Preferred Date</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Preferred Date *</label>
                   <input
+                    name="bookingDate"
                     type="date"
                     value={bookingDate}
                     min={new Date().toISOString().slice(0, 10)}
-                    onChange={(e) => setBookingDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                    required
+                    onChange={(e) => {
+                      setBookingDate(e.target.value);
+                      bookingFormHook.clearFieldError('bookingDate');
+                    }}
+                    className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.bookingDate), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
                   />
+                  <FormFieldError message={bookingFormHook.fieldErrors.bookingDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Available Time Slots {loadingSlots && '(Loading...)'}
+                    Available Time Slots * {loadingSlots && '(Loading...)'}
                   </label>
                   <select
+                    name="bookingTime"
                     value={bookingTime}
-                    onChange={(e) => setBookingTime(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white tabular-nums"
-                    required
+                    onChange={(e) => {
+                      setBookingTime(e.target.value);
+                      bookingFormHook.clearFieldError('bookingTime');
+                    }}
+                    className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.bookingTime), 'w-full px-3 py-2 border rounded-lg text-xs tabular-nums focus:outline-none')}
                   >
                     {availableSlots.length === 0 ? (
                       <option value="">No configured slots on this date</option>
@@ -1127,21 +1219,26 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                       ))
                     )}
                   </select>
+                  <FormFieldError message={bookingFormHook.fieldErrors.bookingTime} />
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reason for Consultation / Symptoms
+                  Reason for Consultation / Symptoms *
                 </label>
                 <textarea
+                  name="reasonNotes"
                   rows={2}
                   value={reasonNotes}
-                  onChange={(e) => setReasonNotes(e.target.value)}
+                  onChange={(e) => {
+                    setReasonNotes(e.target.value);
+                    bookingFormHook.clearFieldError('reasonNotes');
+                  }}
                   placeholder="Describe your symptoms or consultation request..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
-                  required
+                  className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.reasonNotes), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none focus:border-emerald-600')}
                 />
+                <FormFieldError message={bookingFormHook.fieldErrors.reasonNotes} />
               </div>
 
               {/* Payment Switch: Personal vs Corporate */}
@@ -1248,26 +1345,34 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                           {personalChannel === 'personal_mpesa' ? 'M-Pesa Transaction Code *' : 'Bank Transfer Reference *'}
                         </label>
                         <input
+                          name="paymentRefInput"
                           type="text"
                           value={paymentRefInput}
-                          onChange={(e) => setPaymentRefInput(e.target.value.toUpperCase())}
+                          onChange={(e) => {
+                            setPaymentRefInput(e.target.value.toUpperCase());
+                            bookingFormHook.clearFieldError('paymentRefInput');
+                          }}
                           placeholder={personalChannel === 'personal_mpesa' ? 'e.g. UCD78KLM90' : 'e.g. DTB99281022'}
-                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
-                          required
+                          className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentRefInput), 'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none')}
                         />
+                        <FormFieldError message={bookingFormHook.fieldErrors.paymentRefInput} />
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                           Payment Phone Number *
                         </label>
                         <input
+                          name="paymentPhoneInput"
                           type="text"
                           value={paymentPhoneInput}
-                          onChange={(e) => setPaymentPhoneInput(e.target.value)}
-                          placeholder="+2547..."
-                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
-                          required
+                          onChange={(e) => {
+                            setPaymentPhoneInput(e.target.value);
+                            bookingFormHook.clearFieldError('paymentPhoneInput');
+                          }}
+                          placeholder="0712 345 678"
+                          className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentPhoneInput), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
                         />
+                        <FormFieldError message={bookingFormHook.fieldErrors.paymentPhoneInput} />
                       </div>
                     </div>
 
@@ -1277,13 +1382,17 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                           Account Holder / Depositor Name *
                         </label>
                         <input
+                          name="accountHolderName"
                           type="text"
                           value={accountHolderName}
-                          onChange={(e) => setAccountHolderName(e.target.value)}
+                          onChange={(e) => {
+                            setAccountHolderName(e.target.value);
+                            bookingFormHook.clearFieldError('accountHolderName');
+                          }}
                           placeholder="Full name on sending bank account"
-                          className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
-                          required
+                          className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.accountHolderName), 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none')}
                         />
+                        <FormFieldError message={bookingFormHook.fieldErrors.accountHolderName} />
                       </div>
                     )}
 
@@ -1391,22 +1500,34 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                             </div>
                             {corpEligibility.customer_copay_kes > 0 && (
                               <div className="space-y-2 mt-1.5">
-                                <input
-                                  type="text"
-                                  value={copayRefInput}
-                                  onChange={(e) => setCopayRefInput(e.target.value.toUpperCase())}
-                                  placeholder="Personal Co-Pay M-Pesa / DTB Reference *"
-                                  className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono"
-                                  required
-                                />
-                                <input
-                                  type="text"
-                                  value={paymentPhoneInput}
-                                  onChange={(e) => setPaymentPhoneInput(e.target.value)}
-                                  placeholder="Co-Pay Phone Number *"
-                                  className="w-full px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs"
-                                  required
-                                />
+                                <div>
+                                  <input
+                                    name="copayRefInput"
+                                    type="text"
+                                    value={copayRefInput}
+                                    onChange={(e) => {
+                                      setCopayRefInput(e.target.value.toUpperCase());
+                                      bookingFormHook.clearFieldError('copayRefInput');
+                                    }}
+                                    placeholder="Personal Co-Pay M-Pesa / DTB Reference *"
+                                    className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.copayRefInput), 'w-full px-3 py-1.5 border rounded-lg text-xs font-mono focus:outline-none', 'border-emerald-300 bg-white')}
+                                  />
+                                  <FormFieldError message={bookingFormHook.fieldErrors.copayRefInput} />
+                                </div>
+                                <div>
+                                  <input
+                                    name="paymentPhoneInput"
+                                    type="text"
+                                    value={paymentPhoneInput}
+                                    onChange={(e) => {
+                                      setPaymentPhoneInput(e.target.value);
+                                      bookingFormHook.clearFieldError('paymentPhoneInput');
+                                    }}
+                                    placeholder="Co-Pay Phone Number *"
+                                    className={getInputErrorClass(Boolean(bookingFormHook.fieldErrors.paymentPhoneInput), 'w-full px-3 py-1.5 border rounded-lg text-xs focus:outline-none', 'border-emerald-300 bg-white')}
+                                  />
+                                  <FormFieldError message={bookingFormHook.fieldErrors.paymentPhoneInput} />
+                                </div>
                               </div>
                             )}
                           </>
@@ -1425,28 +1546,26 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 )}
               </div>
 
-              {bookingError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{bookingError}</span>
-                </div>
-              )}
+              <FormBannerError message={bookingFormHook.fieldErrors.form || bookingError} />
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setActiveBookingProf(null)}
+                  onClick={() => {
+                    setActiveBookingProf(null);
+                    bookingFormHook.resetFormState();
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isBooking || !bookingTime}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  {isBooking ? 'Booking...' : 'Confirm Consultation Booking'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={bookingFormHook.isSubmitting || isBooking}
+                  isSlow={bookingFormHook.isSlow}
+                  label="Confirm Consultation Booking"
+                  loadingLabel="Booking..."
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
+                />
               </div>
             </form>
           </div>
@@ -1467,7 +1586,7 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handlePayPendingAppointment} className="space-y-3 text-xs">
+            <form ref={pendingPayFormHook.formRef} onSubmit={handlePayPendingAppointment} noValidate className="space-y-3 text-xs">
               <p className="text-slate-600">
                 Booking <strong>{pendingPayTarget.appointment_number}</strong> with{' '}
                 {pendingPayTarget.professional_name}. M-Pesa Paybill <strong>756756</strong> · Account <strong>500467</strong> (<strong>Powered by SasaPay</strong>) or DTB{' '}
@@ -1497,32 +1616,44 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                   DTB Bank
                 </button>
               </div>
-              <input
-                type="text"
-                value={pendingPayRef}
-                onChange={(e) => setPendingPayRef(e.target.value.toUpperCase())}
-                placeholder="Transaction Reference Code (min 6 chars)"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                required
-              />
-              <input
-                type="text"
-                value={pendingPayPhone}
-                onChange={(e) => setPendingPayPhone(e.target.value)}
-                placeholder="Payment Phone Number (+2547...)"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                required
-              />
-              {pendingPayError && (
-                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{pendingPayError}</div>
-              )}
-              <button
-                type="submit"
-                disabled={payingPending}
-                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer"
-              >
-                {payingPending ? 'Submitting...' : 'Submit for Billing Verification'}
-              </button>
+              <div>
+                <input
+                  name="pendingPayRef"
+                  type="text"
+                  value={pendingPayRef}
+                  onChange={(e) => {
+                    setPendingPayRef(e.target.value.toUpperCase());
+                    pendingPayFormHook.clearFieldError('pendingPayRef');
+                  }}
+                  placeholder="Transaction Reference Code (min 6 chars)"
+                  className={getInputErrorClass(Boolean(pendingPayFormHook.fieldErrors.pendingPayRef), 'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none')}
+                />
+                <FormFieldError message={pendingPayFormHook.fieldErrors.pendingPayRef} />
+              </div>
+              <div>
+                <input
+                  name="pendingPayPhone"
+                  type="text"
+                  value={pendingPayPhone}
+                  onChange={(e) => {
+                    setPendingPayPhone(e.target.value);
+                    pendingPayFormHook.clearFieldError('pendingPayPhone');
+                  }}
+                  placeholder="Payment Phone Number (0712 345 678)"
+                  className={getInputErrorClass(Boolean(pendingPayFormHook.fieldErrors.pendingPayPhone), 'w-full px-3 py-2 border rounded-lg focus:outline-none')}
+                />
+                <FormFieldError message={pendingPayFormHook.fieldErrors.pendingPayPhone} />
+              </div>
+              <FormBannerError message={pendingPayFormHook.fieldErrors.form || pendingPayError} />
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={pendingPayFormHook.isSubmitting || payingPending}
+                  isSlow={pendingPayFormHook.isSlow}
+                  label="Submit for Billing Verification"
+                  loadingLabel="Submitting..."
+                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer"
+                />
+              </div>
             </form>
           </div>
         </div>
@@ -1736,22 +1867,29 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
               </div>
             )}
 
-            <form onSubmit={handleSendMessage} className="flex gap-2 pt-2 border-t border-slate-200 shrink-0">
-              <input
-                type="text"
-                value={chatMessage}
-                onChange={(e) => setChatMessage(e.target.value)}
-                placeholder="Write a message to your clinician..."
-                className="flex-1 px-3.5 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-600"
-              />
-              <button
-                type="submit"
-                disabled={isSendingMessage || !chatMessage.trim()}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold rounded-lg text-xs cursor-pointer flex items-center gap-1.5"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send</span>
-              </button>
+            <form ref={chatFormHook.formRef} onSubmit={handleSendMessage} noValidate className="space-y-1.5 pt-2 border-t border-slate-200 shrink-0">
+              <div className="flex gap-2">
+                <input
+                  name="chatMessage"
+                  type="text"
+                  value={chatMessage}
+                  onChange={(e) => {
+                    setChatMessage(e.target.value);
+                    chatFormHook.clearFieldError('chatMessage');
+                  }}
+                  placeholder="Write a message to your clinician..."
+                  className={getInputErrorClass(Boolean(chatFormHook.fieldErrors.chatMessage), 'flex-1 px-3.5 py-2 border rounded-lg text-xs focus:outline-none focus:border-emerald-600')}
+                />
+                <FormSubmitButton
+                  isSubmitting={chatFormHook.isSubmitting || isSendingMessage}
+                  isSlow={chatFormHook.isSlow}
+                  label="Send"
+                  loadingLabel="Sending..."
+                  icon={<Send className="w-3.5 h-3.5" />}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-xs cursor-pointer"
+                />
+              </div>
+              <FormFieldError message={chatFormHook.fieldErrors.chatMessage || chatFormHook.fieldErrors.form} />
             </form>
           </div>
         </div>

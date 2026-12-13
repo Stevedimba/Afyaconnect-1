@@ -22,6 +22,17 @@ import {
   KlinikInternalStaffProfile,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface GroupCeoPortalProps {
   activeTab: string;
@@ -133,8 +144,20 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
     mitigation_plan: '',
   });
 
+  const buHook = useCreateForm<'code' | 'name' | 'unit_head_name' | 'description'>({
+    identifierLabel: 'Business Unit Code',
+  });
+  const objHook = useCreateForm<'title' | 'description' | 'target_value' | 'deadline' | 'target_metric' | 'unit'>();
+  const kpiHook = useCreateForm<'period' | 'kpi_label' | 'target_value' | 'actual_value'>();
+  const budgetHook = useCreateForm<'period' | 'allocated_budget_kes' | 'actual_expenditure_kes'>();
+  const taskHook = useCreateForm<'title' | 'deadline' | 'description'>();
+  const decisionHook = useCreateForm<'title' | 'summary' | 'rationale'>();
+  const riskHook = useCreateForm<'title' | 'description' | 'mitigation_plan'>();
+  const reviewHook = useCreateForm<'ceo_review_notes'>();
+
   const showToast = (msg: string) => {
     setToast(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -166,7 +189,7 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         setTaskForm((prev) => ({ ...prev, department_code: dashRes.department_performance[0].department_code }));
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to load executive command dashboard.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -206,7 +229,15 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
 
   const handleCreateBusinessUnit = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = buHook.validateFields([
+      { field: 'code', value: buForm.code, required: true },
+      { field: 'name', value: buForm.name, required: true },
+      { field: 'unit_head_name', value: buForm.unit_head_name, required: true },
+      { field: 'description', value: buForm.description, required: true },
+    ]);
+    if (!ok) return;
+
+    await buHook.runSubmit(async () => {
       await api.createCeoBusinessUnit(buForm);
       setBuForm({
         code: '',
@@ -215,16 +246,25 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         supporting_departments: ['business_development'],
         description: '',
       });
+      buHook.resetFormState();
       await loadExecutiveData();
       showToast('Business unit added to Klinik Group portfolio.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleCreateObjective = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = objHook.validateFields([
+      { field: 'title', value: objForm.title, required: true },
+      { field: 'description', value: objForm.description, required: true },
+      { field: 'target_value', value: objForm.target_value, required: true },
+      { field: 'deadline', value: objForm.deadline, required: true },
+      { field: 'target_metric', value: objForm.target_metric, required: true },
+      { field: 'unit', value: objForm.unit, required: true },
+    ]);
+    if (!ok) return;
+
+    await objHook.runSubmit(async () => {
       await api.createCeoObjective({
         title: objForm.title,
         description: objForm.description,
@@ -236,11 +276,10 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         deadline: objForm.deadline,
       });
       setObjForm((f) => ({ ...f, title: '', description: '' }));
+      objHook.resetFormState();
       await loadExecutiveData();
       showToast('Strategic objective assigned to department.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleUpdateObjectiveStatus = async (
@@ -253,13 +292,23 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
       await loadExecutiveData();
       showToast('Strategic objective updated.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleUpsertKpi = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = kpiHook.validateFields([
+      { field: 'period', value: kpiForm.period, required: true },
+      { field: 'kpi_label', value: kpiForm.kpi_label, required: true },
+      { field: 'target_value', value: kpiForm.target_value, required: true },
+      { field: 'actual_value', value: kpiForm.actual_value, required: true },
+    ]);
+    if (!ok) return;
+
+    await kpiHook.runSubmit(async () => {
       const kpiKey = kpiForm.kpi_label
         .trim()
         .toLowerCase()
@@ -275,16 +324,22 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         period: kpiForm.period,
       });
       setKpiForm((f) => ({ ...f, kpi_label: '' }));
+      kpiHook.resetFormState();
       await loadExecutiveData();
       showToast('Department KPI target saved.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleUpsertBudget = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = budgetHook.validateFields([
+      { field: 'period', value: budgetForm.period, required: true },
+      { field: 'allocated_budget_kes', value: budgetForm.allocated_budget_kes, required: true },
+      { field: 'actual_expenditure_kes', value: budgetForm.actual_expenditure_kes, required: true },
+    ]);
+    if (!ok) return;
+
+    await budgetHook.runSubmit(async () => {
       await api.upsertCeoBudget({
         department_code: budgetForm.department_code,
         period: budgetForm.period,
@@ -293,16 +348,22 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         notes: budgetForm.notes,
       });
       setBudgetForm((f) => ({ ...f, allocated_budget_kes: '', actual_expenditure_kes: '0', notes: '' }));
+      budgetHook.resetFormState();
       await loadExecutiveData();
       showToast('Department budget updated.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = taskHook.validateFields([
+      { field: 'title', value: taskForm.title, required: true },
+      { field: 'deadline', value: taskForm.deadline, required: true },
+      { field: 'description', value: taskForm.description, required: true },
+    ]);
+    if (!ok) return;
+
+    await taskHook.runSubmit(async () => {
       await api.createCeoTask({
         title: taskForm.title,
         description: taskForm.description,
@@ -312,16 +373,22 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         deadline: taskForm.deadline,
       });
       setTaskForm((f) => ({ ...f, title: '', description: '' }));
+      taskHook.resetFormState();
       await loadExecutiveData();
       showToast('Executive directive assigned to Department Head.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleCreateDecision = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = decisionHook.validateFields([
+      { field: 'title', value: decisionForm.title, required: true },
+      { field: 'summary', value: decisionForm.summary, required: true },
+      { field: 'rationale', value: decisionForm.rationale, required: true },
+    ]);
+    if (!ok) return;
+
+    await decisionHook.runSubmit(async () => {
       await api.createCeoDecision({
         title: decisionForm.title,
         category: decisionForm.category,
@@ -341,16 +408,22 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         summary: '',
         rationale: '',
       });
+      decisionHook.resetFormState();
       await loadExecutiveData();
       showToast('Executive decision recorded in governance ledger.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleCreateRisk = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = riskHook.validateFields([
+      { field: 'title', value: riskForm.title, required: true },
+      { field: 'description', value: riskForm.description, required: true },
+      { field: 'mitigation_plan', value: riskForm.mitigation_plan, required: true },
+    ]);
+    if (!ok) return;
+
+    await riskHook.runSubmit(async () => {
       await api.createCeoRisk({
         category: riskForm.category,
         department_code: (riskForm.department_code || undefined) as KlinikDepartmentCode | undefined,
@@ -371,11 +444,10 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         owner_name: '',
         mitigation_plan: '',
       });
+      riskHook.resetFormState();
       await loadExecutiveData();
       showToast('Enterprise risk logged.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleUpdateRiskStatus = async (id: string, status: CeoEnterpriseRiskItem['status']) => {
@@ -384,14 +456,21 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
       await loadExecutiveData();
       showToast('Risk register status updated.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleReviewReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewingReport) return;
-    try {
+    const ok = reviewHook.validateFields([
+      { field: 'ceo_review_notes', value: reviewForm.ceo_review_notes, required: true },
+    ]);
+    if (!ok) return;
+
+    await reviewHook.runSubmit(async () => {
       await api.reviewCeoReport(reviewingReport.id, {
         status: reviewForm.status,
         ceo_review_notes: reviewForm.ceo_review_notes,
@@ -405,11 +484,10 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
         create_capa_task: false,
         capa_deadline: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
       });
+      reviewHook.resetFormState();
       await loadExecutiveData();
       showToast('Department report reviewed and feedback dispatched.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   if (loading && !dashboard) {
@@ -778,56 +856,81 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
             </div>
           </div>
 
-          <form onSubmit={handleCreateBusinessUnit} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs max-w-3xl">
+          <form
+            ref={buHook.formRef}
+            noValidate
+            onSubmit={handleCreateBusinessUnit}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs max-w-3xl"
+          >
             <div>
               <h3 className="text-sm font-semibold text-slate-900">Register New Klinik Group Business Unit</h3>
               <p className="text-xs text-slate-500">Extend portfolio tracking dynamically without modifying platform RBAC.</p>
             </div>
+            <FormBannerError message={buHook.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Unit Code *</label>
                 <input
                   type="text"
-                  required
+                  name="code"
                   placeholder="e.g. klinik_diagnostics"
                   value={buForm.code}
-                  onChange={(e) => setBuForm((f) => ({ ...f, code: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setBuForm((f) => ({ ...f, code: e.target.value }));
+                    buHook.clearFieldError('code');
+                  }}
+                  className={getInputErrorClass(
+                    buHook.fieldErrors.code,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={buHook.fieldErrors.code} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Business Unit Name *</label>
                 <input
                   type="text"
-                  required
+                  name="name"
                   placeholder="e.g. Klinik Diagnostics"
                   value={buForm.name}
-                  onChange={(e) => setBuForm((f) => ({ ...f, name: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setBuForm((f) => ({ ...f, name: e.target.value }));
+                    buHook.clearFieldError('name');
+                  }}
+                  className={getInputErrorClass(buHook.fieldErrors.name)}
                 />
+                <FormFieldError message={buHook.fieldErrors.name} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Unit Lead Name *</label>
                 <input
                   type="text"
-                  required
+                  name="unit_head_name"
                   placeholder="Executive lead"
                   value={buForm.unit_head_name}
-                  onChange={(e) => setBuForm((f) => ({ ...f, unit_head_name: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setBuForm((f) => ({ ...f, unit_head_name: e.target.value }));
+                    buHook.clearFieldError('unit_head_name');
+                  }}
+                  className={getInputErrorClass(buHook.fieldErrors.unit_head_name)}
                 />
+                <FormFieldError message={buHook.fieldErrors.unit_head_name} />
               </div>
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Description *</label>
               <input
                 type="text"
-                required
+                name="description"
                 placeholder="Commercial scope and revenue streams"
                 value={buForm.description}
-                onChange={(e) => setBuForm((f) => ({ ...f, description: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                onChange={(e) => {
+                  setBuForm((f) => ({ ...f, description: e.target.value }));
+                  buHook.clearFieldError('description');
+                }}
+                className={getInputErrorClass(buHook.fieldErrors.description)}
               />
+              <FormFieldError message={buHook.fieldErrors.description} />
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Supporting Departments</label>
@@ -854,13 +957,14 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                 })}
               </div>
             </div>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Business Unit</span>
-            </button>
+            <FormSubmitButton
+              isSubmitting={buHook.isSubmitting}
+              isSlow={buHook.isSlow}
+              label="Add Business Unit"
+              loadingLabel="Adding..."
+              icon={<Plus className="w-3.5 h-3.5" />}
+              className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+            />
           </form>
         </div>
       )}
@@ -1089,8 +1193,14 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
           </div>
 
           {/* Approve / Update Department Budget */}
-          <form onSubmit={handleUpsertBudget} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs">
+          <form
+            ref={budgetHook.formRef}
+            noValidate
+            onSubmit={handleUpsertBudget}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 text-xs"
+          >
             <h3 className="text-sm font-semibold text-slate-900">Approve / Update Departmental Budget</h3>
+            <FormBannerError message={budgetHook.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Department</label>
@@ -1110,33 +1220,54 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                 <label className="block font-medium text-slate-700 mb-1">Fiscal Period (YYYY-MM)</label>
                 <input
                   type="text"
-                  required
+                  name="period"
                   value={budgetForm.period}
-                  onChange={(e) => setBudgetForm((f) => ({ ...f, period: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setBudgetForm((f) => ({ ...f, period: e.target.value }));
+                    budgetHook.clearFieldError('period');
+                  }}
+                  className={getInputErrorClass(
+                    budgetHook.fieldErrors.period,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={budgetHook.fieldErrors.period} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Allocated Budget (KES) *</label>
                 <input
                   type="number"
+                  name="allocated_budget_kes"
                   min={0}
-                  required
                   value={budgetForm.allocated_budget_kes}
-                  onChange={(e) => setBudgetForm((f) => ({ ...f, allocated_budget_kes: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setBudgetForm((f) => ({ ...f, allocated_budget_kes: e.target.value }));
+                    budgetHook.clearFieldError('allocated_budget_kes');
+                  }}
+                  className={getInputErrorClass(
+                    budgetHook.fieldErrors.allocated_budget_kes,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={budgetHook.fieldErrors.allocated_budget_kes} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Actual Expenditure (KES) *</label>
                 <input
                   type="number"
+                  name="actual_expenditure_kes"
                   min={0}
-                  required
                   value={budgetForm.actual_expenditure_kes}
-                  onChange={(e) => setBudgetForm((f) => ({ ...f, actual_expenditure_kes: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  onChange={(e) => {
+                    setBudgetForm((f) => ({ ...f, actual_expenditure_kes: e.target.value }));
+                    budgetHook.clearFieldError('actual_expenditure_kes');
+                  }}
+                  className={getInputErrorClass(
+                    budgetHook.fieldErrors.actual_expenditure_kes,
+                    'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={budgetHook.fieldErrors.actual_expenditure_kes} />
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 items-end">
@@ -1150,12 +1281,13 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
-              <button
-                type="submit"
-                className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
-              >
-                Save Department Budget
-              </button>
+              <FormSubmitButton
+                isSubmitting={budgetHook.isSubmitting}
+                isSlow={budgetHook.isSlow}
+                label="Save Department Budget"
+                loadingLabel="Saving..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+              />
             </div>
           </form>
 
@@ -1254,8 +1386,14 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
           </div>
 
           {/* Register New Risk + Risk Ledger */}
-          <form onSubmit={handleCreateRisk} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+          <form
+            ref={riskHook.formRef}
+            noValidate
+            onSubmit={handleCreateRisk}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+          >
             <h3 className="text-sm font-semibold text-slate-900">Log Enterprise Risk to Executive Register</h3>
+            <FormBannerError message={riskHook.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Risk Category *</label>
@@ -1310,41 +1448,63 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                 <label className="block font-medium text-slate-700 mb-1">Risk Title *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={riskForm.title}
-                  onChange={(e) => setRiskForm((f) => ({ ...f, title: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setRiskForm((f) => ({ ...f, title: e.target.value }));
+                    riskHook.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(riskHook.fieldErrors.title)}
                 />
+                <FormFieldError message={riskHook.fieldErrors.title} />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="text"
-                required
-                placeholder="Detailed risk description & exposure *"
-                value={riskForm.description}
-                onChange={(e) => setRiskForm((f) => ({ ...f, description: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                placeholder="Risk Owner Name"
-                value={riskForm.owner_name}
-                onChange={(e) => setRiskForm((f) => ({ ...f, owner_name: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Mitigation control plan *"
-                value={riskForm.mitigation_plan}
-                onChange={(e) => setRiskForm((f) => ({ ...f, mitigation_plan: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
+              <div>
+                <input
+                  type="text"
+                  name="description"
+                  placeholder="Detailed risk description & exposure *"
+                  value={riskForm.description}
+                  onChange={(e) => {
+                    setRiskForm((f) => ({ ...f, description: e.target.value }));
+                    riskHook.clearFieldError('description');
+                  }}
+                  className={getInputErrorClass(riskHook.fieldErrors.description)}
+                />
+                <FormFieldError message={riskHook.fieldErrors.description} />
+              </div>
+              <div>
+                <input
+                  type="text"
+                  placeholder="Risk Owner Name"
+                  value={riskForm.owner_name}
+                  onChange={(e) => setRiskForm((f) => ({ ...f, owner_name: e.target.value }))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <input
+                  type="text"
+                  name="mitigation_plan"
+                  placeholder="Mitigation control plan *"
+                  value={riskForm.mitigation_plan}
+                  onChange={(e) => {
+                    setRiskForm((f) => ({ ...f, mitigation_plan: e.target.value }));
+                    riskHook.clearFieldError('mitigation_plan');
+                  }}
+                  className={getInputErrorClass(riskHook.fieldErrors.mitigation_plan)}
+                />
+                <FormFieldError message={riskHook.fieldErrors.mitigation_plan} />
+              </div>
             </div>
-            <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-              Record Risk Item
-            </button>
+            <FormSubmitButton
+              isSubmitting={riskHook.isSubmitting}
+              isSlow={riskHook.isSlow}
+              label="Record Risk Item"
+              loadingLabel="Recording..."
+              className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg"
+            />
           </form>
 
           {registeredRisks.length > 0 && (
@@ -1386,24 +1546,42 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
       {activeTab === 'ceo:management' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <form onSubmit={handleCreateObjective} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+            <form
+              ref={objHook.formRef}
+              noValidate
+              onSubmit={handleCreateObjective}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+            >
               <h3 className="text-sm font-semibold text-slate-900">Assign Strategic Objective to Department</h3>
-              <input
-                type="text"
-                required
-                placeholder="Strategic objective headline *"
-                value={objForm.title}
-                onChange={(e) => setObjForm((f) => ({ ...f, title: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <textarea
-                rows={2}
-                required
-                placeholder="Deliverables, milestones, and expected commercial or compliance outcome *"
-                value={objForm.description}
-                onChange={(e) => setObjForm((f) => ({ ...f, description: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
+              <FormBannerError message={objHook.fieldErrors.form} />
+              <div>
+                <input
+                  type="text"
+                  name="title"
+                  placeholder="Strategic objective headline *"
+                  value={objForm.title}
+                  onChange={(e) => {
+                    setObjForm((f) => ({ ...f, title: e.target.value }));
+                    objHook.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(objHook.fieldErrors.title)}
+                />
+                <FormFieldError message={objHook.fieldErrors.title} />
+              </div>
+              <div>
+                <textarea
+                  rows={2}
+                  name="description"
+                  placeholder="Deliverables, milestones, and expected commercial or compliance outcome *"
+                  value={objForm.description}
+                  onChange={(e) => {
+                    setObjForm((f) => ({ ...f, description: e.target.value }));
+                    objHook.clearFieldError('description');
+                  }}
+                  className={getInputErrorClass(objHook.fieldErrors.description)}
+                />
+                <FormFieldError message={objHook.fieldErrors.description} />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                 <select
                   value={objForm.department_code}
@@ -1414,47 +1592,84 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                     <option key={d.department_code} value={d.department_code}>{d.department_name}</option>
                   ))}
                 </select>
-                <input
-                  type="number"
-                  required
-                  placeholder="Target Value"
-                  value={objForm.target_value}
-                  onChange={(e) => setObjForm((f) => ({ ...f, target_value: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                />
-                <input
-                  type="date"
-                  required
-                  value={objForm.deadline}
-                  onChange={(e) => setObjForm((f) => ({ ...f, deadline: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg"
-                />
+                <div>
+                  <input
+                    type="number"
+                    name="target_value"
+                    placeholder="Target Value"
+                    value={objForm.target_value}
+                    onChange={(e) => {
+                      setObjForm((f) => ({ ...f, target_value: e.target.value }));
+                      objHook.clearFieldError('target_value');
+                    }}
+                    className={getInputErrorClass(
+                      objHook.fieldErrors.target_value,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
+                  />
+                  <FormFieldError message={objHook.fieldErrors.target_value} />
+                </div>
+                <div>
+                  <input
+                    type="date"
+                    name="deadline"
+                    value={objForm.deadline}
+                    onChange={(e) => {
+                      setObjForm((f) => ({ ...f, deadline: e.target.value }));
+                      objHook.clearFieldError('deadline');
+                    }}
+                    className={getInputErrorClass(objHook.fieldErrors.deadline)}
+                  />
+                  <FormFieldError message={objHook.fieldErrors.deadline} />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  placeholder="Target Metric (e.g. Onboarding Velocity)"
-                  value={objForm.target_metric}
-                  onChange={(e) => setObjForm((f) => ({ ...f, target_metric: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg"
-                />
-                <input
-                  type="text"
-                  required
-                  placeholder="Unit (%, Facilities, KES)"
-                  value={objForm.unit}
-                  onChange={(e) => setObjForm((f) => ({ ...f, unit: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg"
-                />
+                <div>
+                  <input
+                    type="text"
+                    name="target_metric"
+                    placeholder="Target Metric (e.g. Onboarding Velocity)"
+                    value={objForm.target_metric}
+                    onChange={(e) => {
+                      setObjForm((f) => ({ ...f, target_metric: e.target.value }));
+                      objHook.clearFieldError('target_metric');
+                    }}
+                    className={getInputErrorClass(objHook.fieldErrors.target_metric)}
+                  />
+                  <FormFieldError message={objHook.fieldErrors.target_metric} />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    name="unit"
+                    placeholder="Unit (%, Facilities, KES)"
+                    value={objForm.unit}
+                    onChange={(e) => {
+                      setObjForm((f) => ({ ...f, unit: e.target.value }));
+                      objHook.clearFieldError('unit');
+                    }}
+                    className={getInputErrorClass(objHook.fieldErrors.unit)}
+                  />
+                  <FormFieldError message={objHook.fieldErrors.unit} />
+                </div>
               </div>
-              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Assign Strategic Objective
-              </button>
+              <FormSubmitButton
+                isSubmitting={objHook.isSubmitting}
+                isSlow={objHook.isSlow}
+                label="Assign Strategic Objective"
+                loadingLabel="Assigning..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg"
+              />
             </form>
 
-            <form onSubmit={handleUpsertKpi} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+            <form
+              ref={kpiHook.formRef}
+              noValidate
+              onSubmit={handleUpsertKpi}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+            >
               <h3 className="text-sm font-semibold text-slate-900">Set Departmental KPI Target</h3>
+              <FormBannerError message={kpiHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={kpiForm.department_code}
@@ -1465,23 +1680,38 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                     <option key={d.department_code} value={d.department_code}>{d.department_name}</option>
                   ))}
                 </select>
+                <div>
+                  <input
+                    type="text"
+                    name="period"
+                    placeholder="Period (e.g. 2026-11)"
+                    value={kpiForm.period}
+                    onChange={(e) => {
+                      setKpiForm((f) => ({ ...f, period: e.target.value }));
+                      kpiHook.clearFieldError('period');
+                    }}
+                    className={getInputErrorClass(
+                      kpiHook.fieldErrors.period,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
+                  />
+                  <FormFieldError message={kpiHook.fieldErrors.period} />
+                </div>
+              </div>
+              <div>
                 <input
                   type="text"
-                  required
-                  placeholder="Period (e.g. 2026-11)"
-                  value={kpiForm.period}
-                  onChange={(e) => setKpiForm((f) => ({ ...f, period: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                  name="kpi_label"
+                  placeholder="KPI Label (e.g. On-Time Order Fulfilment SLA)"
+                  value={kpiForm.kpi_label}
+                  onChange={(e) => {
+                    setKpiForm((f) => ({ ...f, kpi_label: e.target.value }));
+                    kpiHook.clearFieldError('kpi_label');
+                  }}
+                  className={getInputErrorClass(kpiHook.fieldErrors.kpi_label)}
                 />
+                <FormFieldError message={kpiHook.fieldErrors.kpi_label} />
               </div>
-              <input
-                type="text"
-                required
-                placeholder="KPI Label (e.g. On-Time Order Fulfilment SLA)"
-                value={kpiForm.kpi_label}
-                onChange={(e) => setKpiForm((f) => ({ ...f, kpi_label: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
               <div className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
@@ -1490,26 +1720,48 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                   onChange={(e) => setKpiForm((f) => ({ ...f, unit: e.target.value }))}
                   className="px-3 py-2 border border-slate-300 rounded-lg"
                 />
-                <input
-                  type="number"
-                  required
-                  placeholder="Target Value"
-                  value={kpiForm.target_value}
-                  onChange={(e) => setKpiForm((f) => ({ ...f, target_value: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                />
-                <input
-                  type="number"
-                  required
-                  placeholder="Actual Value"
-                  value={kpiForm.actual_value}
-                  onChange={(e) => setKpiForm((f) => ({ ...f, actual_value: e.target.value }))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                />
+                <div>
+                  <input
+                    type="number"
+                    name="target_value"
+                    placeholder="Target Value"
+                    value={kpiForm.target_value}
+                    onChange={(e) => {
+                      setKpiForm((f) => ({ ...f, target_value: e.target.value }));
+                      kpiHook.clearFieldError('target_value');
+                    }}
+                    className={getInputErrorClass(
+                      kpiHook.fieldErrors.target_value,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
+                  />
+                  <FormFieldError message={kpiHook.fieldErrors.target_value} />
+                </div>
+                <div>
+                  <input
+                    type="number"
+                    name="actual_value"
+                    placeholder="Actual Value"
+                    value={kpiForm.actual_value}
+                    onChange={(e) => {
+                      setKpiForm((f) => ({ ...f, actual_value: e.target.value }));
+                      kpiHook.clearFieldError('actual_value');
+                    }}
+                    className={getInputErrorClass(
+                      kpiHook.fieldErrors.actual_value,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
+                  />
+                  <FormFieldError message={kpiHook.fieldErrors.actual_value} />
+                </div>
               </div>
-              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Save KPI Target
-              </button>
+              <FormSubmitButton
+                isSubmitting={kpiHook.isSubmitting}
+                isSlow={kpiHook.isSlow}
+                label="Save KPI Target"
+                loadingLabel="Saving..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg"
+              />
             </form>
           </div>
 
@@ -1706,18 +1958,28 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
       {/* VIEW 8: EXECUTIVE TASKS & CAPA */}
       {activeTab === 'ceo:tasks' && (
         <div className="space-y-5">
-          <form onSubmit={handleCreateTask} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+          <form
+            ref={taskHook.formRef}
+            noValidate
+            onSubmit={handleCreateTask}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+          >
             <h3 className="text-sm font-semibold text-slate-900">Issue Executive Directive / CAPA to Department Head</h3>
+            <FormBannerError message={taskHook.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
                 <label className="block font-medium text-slate-700 mb-1">Directive Title *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={taskForm.title}
-                  onChange={(e) => setTaskForm((f) => ({ ...f, title: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setTaskForm((f) => ({ ...f, title: e.target.value }));
+                    taskHook.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(taskHook.fieldErrors.title)}
                 />
+                <FormFieldError message={taskHook.fieldErrors.title} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Target Department *</label>
@@ -1743,24 +2005,39 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                     <option value="high">High</option>
                     <option value="critical">Critical</option>
                   </select>
-                  <input
-                    type="date"
-                    required
-                    value={taskForm.deadline}
-                    onChange={(e) => setTaskForm((f) => ({ ...f, deadline: e.target.value }))}
-                    className="flex-1 px-2 py-2 border border-slate-300 rounded-lg"
-                  />
+                  <div className="flex-1">
+                    <input
+                      type="date"
+                      name="deadline"
+                      value={taskForm.deadline}
+                      onChange={(e) => {
+                        setTaskForm((f) => ({ ...f, deadline: e.target.value }));
+                        taskHook.clearFieldError('deadline');
+                      }}
+                      className={getInputErrorClass(
+                        taskHook.fieldErrors.deadline,
+                        'w-full px-2 py-2 border rounded-lg focus:outline-none'
+                      )}
+                    />
+                    <FormFieldError message={taskHook.fieldErrors.deadline} />
+                  </div>
                 </div>
               </div>
             </div>
-            <textarea
-              rows={2}
-              required
-              placeholder="Required action, SLA, and reporting expectations"
-              value={taskForm.description}
-              onChange={(e) => setTaskForm((f) => ({ ...f, description: e.target.value }))}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
+            <div>
+              <textarea
+                rows={2}
+                name="description"
+                placeholder="Required action, SLA, and reporting expectations"
+                value={taskForm.description}
+                onChange={(e) => {
+                  setTaskForm((f) => ({ ...f, description: e.target.value }));
+                  taskHook.clearFieldError('description');
+                }}
+                className={getInputErrorClass(taskHook.fieldErrors.description)}
+              />
+              <FormFieldError message={taskHook.fieldErrors.description} />
+            </div>
             <div className="flex items-center justify-between gap-3">
               <select
                 value={taskForm.task_type}
@@ -1772,9 +2049,13 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                 <option value="interdepartmental_resolution">Interdepartmental Resolution</option>
                 <option value="strategy_execution">Strategy Execution</option>
               </select>
-              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Assign Executive Task
-              </button>
+              <FormSubmitButton
+                isSubmitting={taskHook.isSubmitting}
+                isSlow={taskHook.isSlow}
+                label="Assign Executive Task"
+                loadingLabel="Assigning..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg"
+              />
             </div>
           </form>
 
@@ -1815,23 +2096,33 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
       {/* VIEW 9: EXECUTIVE DECISIONS & BOARD ESCALATIONS */}
       {activeTab === 'ceo:decisions' && (
         <div className="space-y-5">
-          <form onSubmit={handleCreateDecision} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs">
+          <form
+            ref={decisionHook.formRef}
+            noValidate
+            onSubmit={handleCreateDecision}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">Record Executive Decision / Board Escalation</h3>
               <span className="font-mono text-[11px] text-slate-500">
                 CEO Delegated Limit: {formatKes(ceoProfile?.delegated_approval_limit_kes)}
               </span>
             </div>
+            <FormBannerError message={decisionHook.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
                 <label className="block font-medium text-slate-700 mb-1">Decision Title *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={decisionForm.title}
-                  onChange={(e) => setDecisionForm((f) => ({ ...f, title: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setDecisionForm((f) => ({ ...f, title: e.target.value }));
+                    decisionHook.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(decisionHook.fieldErrors.title)}
                 />
+                <FormFieldError message={decisionHook.fieldErrors.title} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Category *</label>
@@ -1864,34 +2155,50 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
               <select
                 value={decisionForm.department_code}
                 onChange={(e) => setDecisionForm((f) => ({ ...f, department_code: e.target.value }))}
-                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                className="px-3 py-2 border border-slate-300 rounded-lg bg-white h-fit"
               >
                 <option value="">Group-Wide</option>
                 {departmentsList.map((d) => (
                   <option key={d.department_code} value={d.department_code}>{d.department_name}</option>
                 ))}
               </select>
-              <input
-                type="text"
-                required
-                placeholder="Executive summary of decision *"
-                value={decisionForm.summary}
-                onChange={(e) => setDecisionForm((f) => ({ ...f, summary: e.target.value }))}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <input
-                type="text"
-                required
-                placeholder="Governance rationale *"
-                value={decisionForm.rationale}
-                onChange={(e) => setDecisionForm((f) => ({ ...f, rationale: e.target.value }))}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
-              />
+              <div>
+                <input
+                  type="text"
+                  name="summary"
+                  placeholder="Executive summary of decision *"
+                  value={decisionForm.summary}
+                  onChange={(e) => {
+                    setDecisionForm((f) => ({ ...f, summary: e.target.value }));
+                    decisionHook.clearFieldError('summary');
+                  }}
+                  className={getInputErrorClass(decisionHook.fieldErrors.summary)}
+                />
+                <FormFieldError message={decisionHook.fieldErrors.summary} />
+              </div>
+              <div>
+                <input
+                  type="text"
+                  name="rationale"
+                  placeholder="Governance rationale *"
+                  value={decisionForm.rationale}
+                  onChange={(e) => {
+                    setDecisionForm((f) => ({ ...f, rationale: e.target.value }));
+                    decisionHook.clearFieldError('rationale');
+                  }}
+                  className={getInputErrorClass(decisionHook.fieldErrors.rationale)}
+                />
+                <FormFieldError message={decisionHook.fieldErrors.rationale} />
+              </div>
             </div>
             <div className="flex items-center justify-end">
-              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Record Decision
-              </button>
+              <FormSubmitButton
+                isSubmitting={decisionHook.isSubmitting}
+                isSlow={decisionHook.isSlow}
+                label="Record Decision"
+                loadingLabel="Recording..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg"
+              />
             </div>
           </form>
 
@@ -2005,7 +2312,8 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
               <div className="font-semibold text-slate-900">{reviewingReport.title}</div>
               <div className="text-slate-600">{reviewingReport.executive_summary}</div>
             </div>
-            <form onSubmit={handleReviewReport} className="space-y-3">
+            <form ref={reviewHook.formRef} noValidate onSubmit={handleReviewReport} className="space-y-3">
+              <FormBannerError message={reviewHook.fieldErrors.form} />
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Executive Decision *</label>
                 <select
@@ -2023,12 +2331,16 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
                 <label className="block font-medium text-slate-700 mb-1">CEO Review Feedback *</label>
                 <textarea
                   rows={3}
-                  required
+                  name="ceo_review_notes"
                   value={reviewForm.ceo_review_notes}
-                  onChange={(e) => setReviewForm((f) => ({ ...f, ceo_review_notes: e.target.value }))}
+                  onChange={(e) => {
+                    setReviewForm((f) => ({ ...f, ceo_review_notes: e.target.value }));
+                    reviewHook.clearFieldError('ceo_review_notes');
+                  }}
                   placeholder="Provide executive guidance, approvals, or corrective action instructions"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(reviewHook.fieldErrors.ceo_review_notes)}
                 />
+                <FormFieldError message={reviewHook.fieldErrors.ceo_review_notes} />
               </div>
               <div className="flex items-center justify-between gap-3">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -2051,17 +2363,22 @@ export const GroupCeoPortal: React.FC<GroupCeoPortalProps> = ({ activeTab, onTab
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setReviewingReport(null)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg cursor-pointer"
+                  onClick={() => {
+                    reviewHook.resetFormState();
+                    setReviewingReport(null);
+                  }}
+                  disabled={reviewHook.isSubmitting}
+                  className="px-4 py-2 border border-slate-300 rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-                >
-                  Submit Executive Review
-                </button>
+                <FormSubmitButton
+                  isSubmitting={reviewHook.isSubmitting}
+                  isSlow={reviewHook.isSlow}
+                  label="Submit Executive Review"
+                  loadingLabel="Submitting..."
+                  className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                />
               </div>
             </form>
           </div>

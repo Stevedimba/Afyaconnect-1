@@ -43,6 +43,17 @@ import {
 } from '../../types';
 import { api } from '../../services/api';
 import { KLINIK_HANDOVER_ROUTES } from '../../data/defaultKlinikInternal';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface KlinikInternalPortalProps {
   activeTab: string;
@@ -152,8 +163,22 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
     requested_ceo_decisions: '',
   });
 
+  const leadForm = useCreateForm<
+    'organization_name' | 'contact_person' | 'contact_phone' | 'contact_email'
+  >();
+  const inspectionForm = useCreateForm<'inspection_reason'>();
+  const finReqForm = useCreateForm<'reference_code' | 'amount_kes' | 'justification'>();
+  const handoverForm = useCreateForm<'route_code' | 'subject' | 'summary'>();
+  const taskForm = useCreateForm<'title' | 'description'>();
+  const escalationForm = useCreateForm<'title' | 'description'>();
+  const announcementForm = useCreateForm<'title' | 'message'>();
+  const ceoReportSubmitForm = useCreateForm<
+    'reporting_period' | 'title' | 'executive_summary' | 'key_achievements'
+  >();
+
   const showToast = (msg: string) => {
     setToast(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -240,7 +265,7 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
         })
         .catch(() => {});
     } catch (err: any) {
-      setError(err.message || 'Failed to load Klinik internal portal.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -268,7 +293,15 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
 
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = leadForm.validateFields([
+      { field: 'organization_name', value: newLead.organization_name, required: true },
+      { field: 'contact_person', value: newLead.contact_person, required: true },
+      { field: 'contact_phone', value: newLead.contact_phone, required: true, type: 'phone' },
+      { field: 'contact_email', value: newLead.contact_email, type: 'email' },
+    ]);
+    if (!ok) return;
+
+    await leadForm.runSubmit(async () => {
       await api.createKlinikBdLead(newLead);
       setNewLead({
         lead_type: 'pharmacy',
@@ -280,11 +313,10 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
         estimated_monthly_value_kes: 15000,
         notes: '',
       });
+      leadForm.resetFormState();
       await loadWorkspace();
       showToast('Commercial lead created.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleAdvanceLeadStage = async (leadId: string, stage: KlinikCommercialLead['stage']) => {
@@ -293,7 +325,9 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       await loadWorkspace();
       showToast(`Lead updated to ${stage.replace(/_/g, ' ')}.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -303,26 +337,42 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       await loadWorkspace();
       showToast(`Practitioner credential marked ${decision.toUpperCase()}.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleRunClinicalInspection = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inspectionReason.trim()) return;
-    try {
+    const ok = inspectionForm.validateFields([
+      { field: 'inspection_reason', value: inspectionReason, required: true },
+    ]);
+    if (!ok) return;
+
+    await inspectionForm.runSubmit(async () => {
       const res = await api.getKlinikCgClinicalInspection(inspectionReason.trim());
       setInspectionRecords(res.records || []);
       await loadWorkspace();
       showToast('Clinical governance inspection logged and opened.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleSubmitFinRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = finReqForm.validateFields([
+      { field: 'reference_code', value: newFinReq.reference_code, required: true },
+      {
+        field: 'amount_kes',
+        value: newFinReq.amount_kes,
+        required: true,
+        custom: (val) => (Number(val) > 0 ? null : 'Enter a valid amount greater than 0'),
+      },
+      { field: 'justification', value: newFinReq.justification, required: true },
+    ]);
+    if (!ok) return;
+
+    await finReqForm.runSubmit(async () => {
       await api.createKlinikFinRequest({
         request_type: newFinReq.request_type,
         facility_name: newFinReq.facility_name || undefined,
@@ -331,11 +381,10 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
         justification: newFinReq.justification,
       });
       setNewFinReq({ request_type: 'refund', facility_name: '', amount_kes: '', reference_code: '', justification: '' });
+      finReqForm.resetFormState();
       await loadWorkspace();
       showToast('Financial adjustment/refund prepared and queued for separate Checker approval.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleReviewFinRequest = async (id: string, decision: 'approved' | 'rejected') => {
@@ -344,16 +393,25 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       await loadWorkspace();
       showToast(`Financial request ${decision}.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleSubmitHandover = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!context || !newHandover.route_code) return;
+    if (!context) return;
+    const ok = handoverForm.validateFields([
+      { field: 'route_code', value: newHandover.route_code, required: true },
+      { field: 'subject', value: newHandover.subject, required: true },
+      { field: 'summary', value: newHandover.summary, required: true },
+    ]);
+    if (!ok) return;
     const route = KLINIK_HANDOVER_ROUTES.find((r) => r.route_code === newHandover.route_code);
     if (!route) return;
-    try {
+
+    await handoverForm.runSubmit(async () => {
       await api.submitKlinikHandover({
         route_code: route.route_code,
         source_department: context.department.code,
@@ -364,11 +422,10 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
         priority: newHandover.priority,
       });
       setNewHandover((h) => ({ ...h, subject: '', facility_name: '', summary: '' }));
+      handoverForm.resetFormState();
       await loadWorkspace();
       showToast(`Handover dispatched to ${route.target_department.replace(/_/g, ' ')}.`);
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleUpdateHandoverStatus = async (id: string, status: KlinikCrossDeptHandover['status']) => {
@@ -377,13 +434,21 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       await loadWorkspace();
       showToast(`Handover updated to ${status.replace(/_/g, ' ')}.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = taskForm.validateFields([
+      { field: 'title', value: newTask.title, required: true },
+      { field: 'description', value: newTask.description, required: true },
+    ]);
+    if (!ok) return;
+
+    await taskForm.runSubmit(async () => {
       await api.createKlinikTask({
         title: newTask.title,
         description: newTask.description,
@@ -391,11 +456,10 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
         assigned_to_staff_id: newTask.assigned_to_staff_id || undefined,
       });
       setNewTask({ title: '', description: '', priority: 'medium', assigned_to_staff_id: '' });
+      taskForm.resetFormState();
       await loadWorkspace();
       showToast('Department task created.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleUpdateTaskStatus = async (id: string, status: KlinikDepartmentTask['status']) => {
@@ -404,32 +468,44 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       await loadWorkspace();
       showToast(`Task marked ${status.replace(/_/g, ' ')}.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleCreateEscalation = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = escalationForm.validateFields([
+      { field: 'title', value: newEscalation.title, required: true },
+      { field: 'description', value: newEscalation.description, required: true },
+    ]);
+    if (!ok) return;
+
+    await escalationForm.runSubmit(async () => {
       await api.createKlinikEscalation(newEscalation);
       setNewEscalation({ target_department: 'customer_success', title: '', description: '', severity: 'high' });
+      escalationForm.resetFormState();
       await loadWorkspace();
       showToast('Escalation submitted.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = announcementForm.validateFields([
+      { field: 'title', value: newAnnouncement.title, required: true },
+      { field: 'message', value: newAnnouncement.message, required: true },
+    ]);
+    if (!ok) return;
+
+    await announcementForm.runSubmit(async () => {
       await api.createKlinikAnnouncement(newAnnouncement);
       setNewAnnouncement({ title: '', message: '', priority: 'normal' });
+      announcementForm.resetFormState();
       await loadWorkspace();
       showToast('Department announcement posted.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleExportDeptCsv = async () => {
@@ -452,7 +528,9 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       URL.revokeObjectURL(url);
       showToast('Department report exported as CSV.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -680,8 +758,14 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
           {department.code === 'business_development' && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               {can('bd_leads', 'create') && (
-                <form onSubmit={handleCreateLead} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit">
+                <form
+                  ref={leadForm.formRef}
+                  noValidate
+                  onSubmit={handleCreateLead}
+                  className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit"
+                >
                   <h3 className="text-sm font-semibold text-slate-900">Register Commercial Lead / Partnership</h3>
+                  <FormBannerError message={leadForm.fieldErrors.form} />
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Lead Type</label>
                     <select
@@ -699,32 +783,45 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                     <label className="block font-medium text-slate-700 mb-1">Organisation Name *</label>
                     <input
                       type="text"
-                      required
+                      name="organization_name"
                       value={newLead.organization_name}
-                      onChange={(e) => setNewLead((l) => ({ ...l, organization_name: e.target.value }))}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      onChange={(e) => {
+                        setNewLead((l) => ({ ...l, organization_name: e.target.value }));
+                        leadForm.clearFieldError('organization_name');
+                      }}
+                      className={getInputErrorClass(leadForm.fieldErrors.organization_name)}
                     />
+                    <FormFieldError message={leadForm.fieldErrors.organization_name} />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">Contact Person *</label>
                       <input
                         type="text"
-                        required
+                        name="contact_person"
                         value={newLead.contact_person}
-                        onChange={(e) => setNewLead((l) => ({ ...l, contact_person: e.target.value }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                        onChange={(e) => {
+                          setNewLead((l) => ({ ...l, contact_person: e.target.value }));
+                          leadForm.clearFieldError('contact_person');
+                        }}
+                        className={getInputErrorClass(leadForm.fieldErrors.contact_person)}
                       />
+                      <FormFieldError message={leadForm.fieldErrors.contact_person} />
                     </div>
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">Phone *</label>
                       <input
                         type="text"
-                        required
+                        name="contact_phone"
+                        placeholder="0712 345 678"
                         value={newLead.contact_phone}
-                        onChange={(e) => setNewLead((l) => ({ ...l, contact_phone: e.target.value }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                        onChange={(e) => {
+                          setNewLead((l) => ({ ...l, contact_phone: e.target.value }));
+                          leadForm.clearFieldError('contact_phone');
+                        }}
+                        className={getInputErrorClass(leadForm.fieldErrors.contact_phone)}
                       />
+                      <FormFieldError message={leadForm.fieldErrors.contact_phone} />
                     </div>
                   </div>
                   <div>
@@ -737,9 +834,15 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
                     />
                   </div>
-                  <button type="submit" className="w-full py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
-                    Save Commercial Lead
-                  </button>
+                  <div className="w-full [&>div]:items-stretch">
+                    <FormSubmitButton
+                      isSubmitting={leadForm.isSubmitting}
+                      isSlow={leadForm.isSlow}
+                      label="Save Commercial Lead"
+                      loadingLabel="Saving..."
+                      className="w-full py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                    />
+                  </div>
                 </form>
               )}
 
@@ -975,18 +1078,29 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                   <p className="text-slate-600">
                     All access to de-identified clinical quality records requires an explicit documented justification reason and is logged in the immutable audit trail.
                   </p>
-                  <form onSubmit={handleRunClinicalInspection} className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={inspectionReason}
-                      onChange={(e) => setInspectionReason(e.target.value)}
-                      placeholder="Documented investigation / audit reference & justification..."
-                      className="flex-1 px-3 py-2 border border-slate-300 rounded-lg"
+                  <FormBannerError message={inspectionForm.fieldErrors.form} />
+                  <form ref={inspectionForm.formRef} noValidate onSubmit={handleRunClinicalInspection} className="flex flex-col sm:flex-row gap-2 items-start">
+                    <div className="flex-1 w-full">
+                      <input
+                        type="text"
+                        name="inspection_reason"
+                        value={inspectionReason}
+                        onChange={(e) => {
+                          setInspectionReason(e.target.value);
+                          inspectionForm.clearFieldError('inspection_reason');
+                        }}
+                        placeholder="Documented investigation / audit reference & justification..."
+                        className={getInputErrorClass(inspectionForm.fieldErrors.inspection_reason)}
+                      />
+                      <FormFieldError message={inspectionForm.fieldErrors.inspection_reason} />
+                    </div>
+                    <FormSubmitButton
+                      isSubmitting={inspectionForm.isSubmitting}
+                      isSlow={inspectionForm.isSlow}
+                      label="Log & Inspect"
+                      loadingLabel="Inspecting..."
+                      className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg whitespace-nowrap"
                     />
-                    <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer whitespace-nowrap">
-                      Log &amp; Inspect
-                    </button>
                   </form>
                   {inspectionRecords && (
                     <div className="pt-2 text-[11px] text-slate-600">
@@ -1026,11 +1140,17 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 {can('fin_refunds_adjustments', 'create') && (
-                  <form onSubmit={handleSubmitFinRequest} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit">
+                  <form
+                    ref={finReqForm.formRef}
+                    noValidate
+                    onSubmit={handleSubmitFinRequest}
+                    className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit"
+                  >
                     <h3 className="text-sm font-semibold text-slate-900">Prepare Refund / Financial Adjustment (Maker)</h3>
                     <p className="text-[11px] text-slate-500">
                       Maker-Checker enforced: the officer who prepares a request cannot approve or execute it.
                     </p>
+                    <FormBannerError message={finReqForm.fieldErrors.form} />
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">Request Type</label>
                       <select
@@ -1048,37 +1168,61 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                       <label className="block font-medium text-slate-700 mb-1">Reference Code *</label>
                       <input
                         type="text"
-                        required
+                        name="reference_code"
                         placeholder="e.g. REF-2026-0041"
                         value={newFinReq.reference_code}
-                        onChange={(e) => setNewFinReq((f) => ({ ...f, reference_code: e.target.value }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                        onChange={(e) => {
+                          setNewFinReq((f) => ({ ...f, reference_code: e.target.value }));
+                          finReqForm.clearFieldError('reference_code');
+                        }}
+                        className={getInputErrorClass(
+                          finReqForm.fieldErrors.reference_code,
+                          'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                        )}
                       />
+                      <FormFieldError message={finReqForm.fieldErrors.reference_code} />
                     </div>
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">Amount (KES) *</label>
                       <input
                         type="number"
-                        required
+                        name="amount_kes"
                         min={1}
                         value={newFinReq.amount_kes}
-                        onChange={(e) => setNewFinReq((f) => ({ ...f, amount_kes: e.target.value }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                        onChange={(e) => {
+                          setNewFinReq((f) => ({ ...f, amount_kes: e.target.value }));
+                          finReqForm.clearFieldError('amount_kes');
+                        }}
+                        className={getInputErrorClass(
+                          finReqForm.fieldErrors.amount_kes,
+                          'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                        )}
                       />
+                      <FormFieldError message={finReqForm.fieldErrors.amount_kes} />
                     </div>
                     <div>
                       <label className="block font-medium text-slate-700 mb-1">Justification *</label>
                       <textarea
                         rows={2}
-                        required
+                        name="justification"
                         value={newFinReq.justification}
-                        onChange={(e) => setNewFinReq((f) => ({ ...f, justification: e.target.value }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                        onChange={(e) => {
+                          setNewFinReq((f) => ({ ...f, justification: e.target.value }));
+                          finReqForm.clearFieldError('justification');
+                        }}
+                        className={getInputErrorClass(finReqForm.fieldErrors.justification)}
+                      />
+                      <FormFieldError message={finReqForm.fieldErrors.justification} />
+                    </div>
+                    <div className="w-full [&>div]:items-stretch">
+                      <FormSubmitButton
+                        isSubmitting={finReqForm.isSubmitting}
+                        isSlow={finReqForm.isSlow}
+                        label="Submit for Checker Approval"
+                        loadingLabel="Submitting..."
+                        className="w-full py-2 font-semibold text-white bg-slate-900 rounded-lg"
                       />
                     </div>
-                    <button type="submit" className="w-full py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                      Submit for Checker Approval
-                    </button>
                   </form>
                 )}
 
@@ -1154,29 +1298,44 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       {activeTab === 'klinik:handovers' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {can('dept_handovers', 'submit') && outboundRoutes.length > 0 && (
-            <form onSubmit={handleSubmitHandover} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit">
+            <form
+              ref={handoverForm.formRef}
+              noValidate
+              onSubmit={handleSubmitHandover}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit"
+            >
               <h3 className="text-sm font-semibold text-slate-900">Submit Outbound Handover</h3>
+              <FormBannerError message={handoverForm.fieldErrors.form} />
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Collaboration Route *</label>
                 <select
+                  name="route_code"
                   value={newHandover.route_code}
-                  onChange={(e) => setNewHandover((h) => ({ ...h, route_code: e.target.value as any }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setNewHandover((h) => ({ ...h, route_code: e.target.value as any }));
+                    handoverForm.clearFieldError('route_code');
+                  }}
+                  className={getInputErrorClass(handoverForm.fieldErrors.route_code)}
                 >
                   {outboundRoutes.map((r) => (
                     <option key={r.route_code} value={r.route_code}>{r.label}</option>
                   ))}
                 </select>
+                <FormFieldError message={handoverForm.fieldErrors.route_code} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Subject *</label>
                 <input
                   type="text"
-                  required
+                  name="subject"
                   value={newHandover.subject}
-                  onChange={(e) => setNewHandover((h) => ({ ...h, subject: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setNewHandover((h) => ({ ...h, subject: e.target.value }));
+                    handoverForm.clearFieldError('subject');
+                  }}
+                  className={getInputErrorClass(handoverForm.fieldErrors.subject)}
                 />
+                <FormFieldError message={handoverForm.fieldErrors.subject} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Facility / Order Reference</label>
@@ -1191,15 +1350,25 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                 <label className="block font-medium text-slate-700 mb-1">Handover Summary *</label>
                 <textarea
                   rows={3}
-                  required
+                  name="summary"
                   value={newHandover.summary}
-                  onChange={(e) => setNewHandover((h) => ({ ...h, summary: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setNewHandover((h) => ({ ...h, summary: e.target.value }));
+                    handoverForm.clearFieldError('summary');
+                  }}
+                  className={getInputErrorClass(handoverForm.fieldErrors.summary)}
+                />
+                <FormFieldError message={handoverForm.fieldErrors.summary} />
+              </div>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={handoverForm.isSubmitting}
+                  isSlow={handoverForm.isSlow}
+                  label="Submit Handover"
+                  loadingLabel="Submitting..."
+                  className="w-full py-2 font-semibold text-white bg-slate-900 rounded-lg"
                 />
               </div>
-              <button type="submit" className="w-full py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Submit Handover
-              </button>
             </form>
           )}
 
@@ -1244,27 +1413,41 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       {activeTab === 'klinik:tasks' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {can('dept_tasks', 'create') && (
-            <form onSubmit={handleCreateTask} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit">
+            <form
+              ref={taskForm.formRef}
+              noValidate
+              onSubmit={handleCreateTask}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit"
+            >
               <h3 className="text-sm font-semibold text-slate-900">Assign Department Task</h3>
+              <FormBannerError message={taskForm.fieldErrors.form} />
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Task Title *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={newTask.title}
-                  onChange={(e) => setNewTask((t) => ({ ...t, title: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setNewTask((t) => ({ ...t, title: e.target.value }));
+                    taskForm.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(taskForm.fieldErrors.title)}
                 />
+                <FormFieldError message={taskForm.fieldErrors.title} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Description *</label>
                 <textarea
                   rows={2}
-                  required
+                  name="description"
                   value={newTask.description}
-                  onChange={(e) => setNewTask((t) => ({ ...t, description: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setNewTask((t) => ({ ...t, description: e.target.value }));
+                    taskForm.clearFieldError('description');
+                  }}
+                  className={getInputErrorClass(taskForm.fieldErrors.description)}
                 />
+                <FormFieldError message={taskForm.fieldErrors.description} />
               </div>
               {isHead && teamMembers.length > 0 && (
                 <div>
@@ -1279,9 +1462,15 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                   </select>
                 </div>
               )}
-              <button type="submit" className="w-full py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Create Task
-              </button>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={taskForm.isSubmitting}
+                  isSlow={taskForm.isSlow}
+                  label="Create Task"
+                  loadingLabel="Creating..."
+                  className="w-full py-2 font-semibold text-white bg-slate-900 rounded-lg"
+                />
+              </div>
             </form>
           )}
           <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -1321,8 +1510,14 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
       {activeTab === 'klinik:escalations' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {can('dept_escalations', 'create') && (
-            <form onSubmit={handleCreateEscalation} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit">
+            <form
+              ref={escalationForm.formRef}
+              noValidate
+              onSubmit={handleCreateEscalation}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs h-fit"
+            >
               <h3 className="text-sm font-semibold text-slate-900">Raise Inter-Department Escalation</h3>
+              <FormBannerError message={escalationForm.fieldErrors.form} />
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Target Department *</label>
                 <select
@@ -1342,25 +1537,39 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                 <label className="block font-medium text-slate-700 mb-1">Title *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={newEscalation.title}
-                  onChange={(e) => setNewEscalation((es) => ({ ...es, title: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setNewEscalation((es) => ({ ...es, title: e.target.value }));
+                    escalationForm.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(escalationForm.fieldErrors.title)}
                 />
+                <FormFieldError message={escalationForm.fieldErrors.title} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Description *</label>
                 <textarea
                   rows={3}
-                  required
+                  name="description"
                   value={newEscalation.description}
-                  onChange={(e) => setNewEscalation((es) => ({ ...es, description: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    setNewEscalation((es) => ({ ...es, description: e.target.value }));
+                    escalationForm.clearFieldError('description');
+                  }}
+                  className={getInputErrorClass(escalationForm.fieldErrors.description)}
+                />
+                <FormFieldError message={escalationForm.fieldErrors.description} />
+              </div>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={escalationForm.isSubmitting}
+                  isSlow={escalationForm.isSlow}
+                  label="Dispatch Escalation"
+                  loadingLabel="Dispatching..."
+                  className="w-full py-2 font-semibold text-white bg-rose-700 rounded-lg"
                 />
               </div>
-              <button type="submit" className="w-full py-2 font-semibold text-white bg-rose-700 rounded-lg cursor-pointer">
-                Dispatch Escalation
-              </button>
             </form>
           )}
           <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -1425,27 +1634,49 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
           </div>
 
           {can('dept_team_management', 'assign') && (
-            <form onSubmit={handleCreateAnnouncement} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs max-w-xl">
+            <form
+              ref={announcementForm.formRef}
+              noValidate
+              onSubmit={handleCreateAnnouncement}
+              className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs max-w-xl"
+            >
               <h3 className="text-sm font-semibold text-slate-900">Post {department.name} Announcement</h3>
-              <input
-                type="text"
-                required
-                placeholder="Announcement headline"
-                value={newAnnouncement.title}
-                onChange={(e) => setNewAnnouncement((a) => ({ ...a, title: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+              <FormBannerError message={announcementForm.fieldErrors.form} />
+              <div>
+                <input
+                  type="text"
+                  name="title"
+                  placeholder="Announcement headline"
+                  value={newAnnouncement.title}
+                  onChange={(e) => {
+                    setNewAnnouncement((a) => ({ ...a, title: e.target.value }));
+                    announcementForm.clearFieldError('title');
+                  }}
+                  className={getInputErrorClass(announcementForm.fieldErrors.title)}
+                />
+                <FormFieldError message={announcementForm.fieldErrors.title} />
+              </div>
+              <div>
+                <textarea
+                  rows={2}
+                  name="message"
+                  placeholder="Announcement details for your team..."
+                  value={newAnnouncement.message}
+                  onChange={(e) => {
+                    setNewAnnouncement((a) => ({ ...a, message: e.target.value }));
+                    announcementForm.clearFieldError('message');
+                  }}
+                  className={getInputErrorClass(announcementForm.fieldErrors.message)}
+                />
+                <FormFieldError message={announcementForm.fieldErrors.message} />
+              </div>
+              <FormSubmitButton
+                isSubmitting={announcementForm.isSubmitting}
+                isSlow={announcementForm.isSlow}
+                label="Publish to Team"
+                loadingLabel="Publishing..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg"
               />
-              <textarea
-                rows={2}
-                required
-                placeholder="Announcement details for your team..."
-                value={newAnnouncement.message}
-                onChange={(e) => setNewAnnouncement((a) => ({ ...a, message: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 rounded-lg cursor-pointer">
-                Publish to Team
-              </button>
             </form>
           )}
         </div>
@@ -1594,9 +1825,18 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
           {/* Submit Mandatory Report Form */}
           {isHead ? (
             <form
+              ref={ceoReportSubmitForm.formRef}
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
-                try {
+                const ok = ceoReportSubmitForm.validateFields([
+                  { field: 'reporting_period', value: ceoReportForm.reporting_period, required: true },
+                  { field: 'title', value: ceoReportForm.title, required: true },
+                  { field: 'executive_summary', value: ceoReportForm.executive_summary, required: true },
+                  { field: 'key_achievements', value: ceoReportForm.key_achievements, required: true },
+                ]);
+                if (!ok) return;
+                await ceoReportSubmitForm.runSubmit(async () => {
                   await api.submitCeoReport({
                     report_type: ceoReportForm.report_type,
                     reporting_period: ceoReportForm.reporting_period,
@@ -1618,15 +1858,15 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                     interdepartmental_issues: '',
                     requested_ceo_decisions: '',
                   }));
+                  ceoReportSubmitForm.resetFormState();
                   await loadWorkspace();
                   showToast('Mandatory report submitted directly to CEO – Klinik Group.');
-                } catch (err: any) {
-                  setError(err.message);
-                }
+                });
               }}
               className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 text-xs"
             >
               <h4 className="text-sm font-semibold text-slate-900">Submit Mandatory Report to CEO – Klinik Group</h4>
+              <FormBannerError message={ceoReportSubmitForm.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Report Type *</label>
@@ -1646,41 +1886,64 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                   <label className="block font-medium text-slate-700 mb-1">Reporting Period *</label>
                   <input
                     type="text"
-                    required
+                    name="reporting_period"
                     value={ceoReportForm.reporting_period}
-                    onChange={(e) => setCeoReportForm((f) => ({ ...f, reporting_period: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      setCeoReportForm((f) => ({ ...f, reporting_period: e.target.value }));
+                      ceoReportSubmitForm.clearFieldError('reporting_period');
+                    }}
+                    className={getInputErrorClass(
+                      ceoReportSubmitForm.fieldErrors.reporting_period,
+                      'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={ceoReportSubmitForm.fieldErrors.reporting_period} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Report Title *</label>
                   <input
                     type="text"
-                    required
+                    name="title"
                     placeholder="e.g. Week 47 Operational & SLA Summary"
                     value={ceoReportForm.title}
-                    onChange={(e) => setCeoReportForm((f) => ({ ...f, title: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      setCeoReportForm((f) => ({ ...f, title: e.target.value }));
+                      ceoReportSubmitForm.clearFieldError('title');
+                    }}
+                    className={getInputErrorClass(ceoReportSubmitForm.fieldErrors.title)}
                   />
+                  <FormFieldError message={ceoReportSubmitForm.fieldErrors.title} />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Executive Summary *"
-                  value={ceoReportForm.executive_summary}
-                  onChange={(e) => setCeoReportForm((f) => ({ ...f, executive_summary: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Key Achievements & Milestones *"
-                  value={ceoReportForm.key_achievements}
-                  onChange={(e) => setCeoReportForm((f) => ({ ...f, key_achievements: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
+                <div>
+                  <textarea
+                    rows={2}
+                    name="executive_summary"
+                    placeholder="Executive Summary *"
+                    value={ceoReportForm.executive_summary}
+                    onChange={(e) => {
+                      setCeoReportForm((f) => ({ ...f, executive_summary: e.target.value }));
+                      ceoReportSubmitForm.clearFieldError('executive_summary');
+                    }}
+                    className={getInputErrorClass(ceoReportSubmitForm.fieldErrors.executive_summary)}
+                  />
+                  <FormFieldError message={ceoReportSubmitForm.fieldErrors.executive_summary} />
+                </div>
+                <div>
+                  <textarea
+                    rows={2}
+                    name="key_achievements"
+                    placeholder="Key Achievements & Milestones *"
+                    value={ceoReportForm.key_achievements}
+                    onChange={(e) => {
+                      setCeoReportForm((f) => ({ ...f, key_achievements: e.target.value }));
+                      ceoReportSubmitForm.clearFieldError('key_achievements');
+                    }}
+                    className={getInputErrorClass(ceoReportSubmitForm.fieldErrors.key_achievements)}
+                  />
+                  <FormFieldError message={ceoReportSubmitForm.fieldErrors.key_achievements} />
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <input
@@ -1721,9 +1984,13 @@ export const KlinikInternalPortal: React.FC<KlinikInternalPortalProps> = ({
                 onChange={(e) => setCeoReportForm((f) => ({ ...f, interdepartmental_issues: e.target.value }))}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
               />
-              <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
-                Submit Report to Group CEO
-              </button>
+              <FormSubmitButton
+                isSubmitting={ceoReportSubmitForm.isSubmitting}
+                isSlow={ceoReportSubmitForm.isSlow}
+                label="Submit Report to Group CEO"
+                loadingLabel="Submitting..."
+                className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+              />
             </form>
           ) : (
             <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-4 text-xs">

@@ -19,6 +19,13 @@ import {
   PharmacyTenant,
 } from '../../types';
 import { api, getSession } from '../../services/api';
+import { sanitizeFriendlyErrorMessage, useCreateForm } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 function getAuthHeaders(): Record<string, string> {
   const s = getSession();
@@ -65,7 +72,7 @@ export const MinorSafeguardingReviewPanel: React.FC<TabProps> = ({ onToast }) =>
       const res = await api.getComplianceMinorConsents();
       setRecords(res.minor_consents || []);
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to load minor consent records.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -88,7 +95,7 @@ export const MinorSafeguardingReviewPanel: React.FC<TabProps> = ({ onToast }) =>
       onToast('success', `Minor safeguarding consent updated to ${decision}.`);
       await loadMinors();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to review minor consent.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -221,6 +228,10 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
   const [delNotes, setDelNotes] = useState('');
   const [holdConflictBanner, setHoldConflictBanner] = useState<string | null>(null);
 
+  const ruleForm = useCreateForm<'retention_period_value' | 'backup_expiry_days' | 'statutory_basis'>();
+  const holdForm = useCreateForm<'holdRecordId' | 'holdReason'>();
+  const disposalForm = useCreateForm<'delRecordId'>();
+
   const loadAll = async () => {
     setLoading(true);
     try {
@@ -233,7 +244,7 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
       setHolds(hRes.holds || []);
       setCerts(cRes.certificates || []);
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to load retention matrix and legal holds.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -246,8 +257,24 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
   const handleSaveRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRule) return;
-    setSavingId(editingRule.id);
-    try {
+    const ok = ruleForm.validateFields([
+      {
+        field: 'retention_period_value',
+        value: editingRule.retention_period_value,
+        required: true,
+        custom: (v) => (Number(v) < 1 ? 'Must be at least 1' : null),
+      },
+      {
+        field: 'backup_expiry_days',
+        value: editingRule.backup_expiry_days,
+        required: true,
+        custom: (v) => (Number(v) < 1 ? 'Must be at least 1 day' : null),
+      },
+      { field: 'statutory_basis', value: editingRule.statutory_basis, required: true },
+    ]);
+    if (!ok) return;
+
+    await ruleForm.runSubmit(async () => {
       await api.updateRetentionRule(editingRule.id, {
         retention_period_value: Number(editingRule.retention_period_value),
         retention_period_unit: editingRule.retention_period_unit,
@@ -258,19 +285,20 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
       });
       onToast('success', `Updated retention rule ${editingRule.category_code}.`);
       setEditingRule(null);
+      ruleForm.resetFormState();
       await loadAll();
-    } catch (err: any) {
-      onToast('error', err.message || 'Failed to update retention rule.');
-    } finally {
-      setSavingId(null);
-    }
+    });
   };
 
   const handlePlaceHold = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!holdRecordId.trim() || !holdReason.trim()) return;
-    setSavingId('place-hold');
-    try {
+    const ok = holdForm.validateFields([
+      { field: 'holdRecordId', value: holdRecordId, required: true },
+      { field: 'holdReason', value: holdReason, required: true },
+    ]);
+    if (!ok) return;
+
+    await holdForm.runSubmit(async () => {
       await api.placeLegalHold({
         category_code: holdCategory,
         target_record_type: holdRecordType,
@@ -284,12 +312,9 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
       setHoldSubjectId('');
       setHoldReason('');
       setHoldCaseRef('');
+      holdForm.resetFormState();
       await loadAll();
-    } catch (err: any) {
-      onToast('error', err.message || 'Failed to place legal hold.');
-    } finally {
-      setSavingId(null);
-    }
+    });
   };
 
   const handleReleaseHold = async (holdId: string) => {
@@ -300,7 +325,7 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
       setHoldConflictBanner(null);
       await loadAll();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to release legal hold.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -308,28 +333,35 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
 
   const handleExecuteDisposal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!delRecordId.trim()) return;
-    setSavingId('execute-disposal');
+    const ok = disposalForm.validateFields([
+      { field: 'delRecordId', value: delRecordId, required: true },
+    ]);
+    if (!ok) return;
+
     setHoldConflictBanner(null);
-    try {
-      const res = await api.executeRecordDeletion({
-        category_code: delCategory,
-        target_record_type: delRecordType,
-        target_record_id: delRecordId.trim(),
-        subject_id: delSubjectId.trim() || undefined,
-        notes: delNotes.trim() || 'Scheduled retention disposal executed',
-      });
-      onToast('success', `Disposal certified: ${res.certificate?.certificate_number}`);
-      setDelRecordId('');
-      setDelSubjectId('');
-      setDelNotes('');
-      await loadAll();
-    } catch (err: any) {
-      setHoldConflictBanner(err.message);
-      onToast('error', err.message || 'Deletion blocked or failed.');
-    } finally {
-      setSavingId(null);
-    }
+    await disposalForm.runSubmit(
+      async () => {
+        const res = await api.executeRecordDeletion({
+          category_code: delCategory,
+          target_record_type: delRecordType,
+          target_record_id: delRecordId.trim(),
+          subject_id: delSubjectId.trim() || undefined,
+          notes: delNotes.trim() || 'Scheduled retention disposal executed',
+        });
+        onToast('success', `Disposal certified: ${res.certificate?.certificate_number}`);
+        setDelRecordId('');
+        setDelSubjectId('');
+        setDelNotes('');
+        disposalForm.resetFormState();
+        await loadAll();
+      },
+      {
+        onError: (mapped) => {
+          setHoldConflictBanner(mapped.message);
+          disposalForm.setFieldError('form', mapped.message);
+        },
+      }
+    );
   };
 
   return (
@@ -411,22 +443,30 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
         </div>
 
         {editingRule && (
-          <form onSubmit={handleSaveRule} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <form ref={ruleForm.formRef} onSubmit={handleSaveRule} noValidate className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="font-bold text-slate-900">
               Configure Retention Rule — {editingRule.category_code} ({editingRule.category_name})
             </div>
+            <FormBannerError message={ruleForm.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Period Value</label>
                 <input
                   type="number"
+                  name="retention_period_value"
                   min={1}
                   value={editingRule.retention_period_value}
-                  onChange={(e) =>
-                    setEditingRule({ ...editingRule, retention_period_value: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+                  onChange={(e) => {
+                    setEditingRule({ ...editingRule, retention_period_value: Number(e.target.value) });
+                    ruleForm.clearFieldError('retention_period_value');
+                  }}
+                  className={getInputErrorClass(
+                    ruleForm.fieldErrors.retention_period_value,
+                    'w-full px-3 py-1.5 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={ruleForm.fieldErrors.retention_period_value} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Unit</label>
@@ -471,39 +511,58 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                 <label className="block font-semibold text-slate-700 mb-1">Backup Expiry (Days)</label>
                 <input
                   type="number"
+                  name="backup_expiry_days"
                   min={1}
                   value={editingRule.backup_expiry_days}
-                  onChange={(e) =>
-                    setEditingRule({ ...editingRule, backup_expiry_days: Number(e.target.value) })
-                  }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+                  onChange={(e) => {
+                    setEditingRule({ ...editingRule, backup_expiry_days: Number(e.target.value) });
+                    ruleForm.clearFieldError('backup_expiry_days');
+                  }}
+                  className={getInputErrorClass(
+                    ruleForm.fieldErrors.backup_expiry_days,
+                    'w-full px-3 py-1.5 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={ruleForm.fieldErrors.backup_expiry_days} />
               </div>
               <div className="sm:col-span-3 lg:col-span-5">
                 <label className="block font-semibold text-slate-700 mb-1">Kenyan Statutory Basis</label>
                 <input
                   type="text"
+                  name="statutory_basis"
                   value={editingRule.statutory_basis}
-                  onChange={(e) => setEditingRule({ ...editingRule, statutory_basis: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setEditingRule({ ...editingRule, statutory_basis: e.target.value });
+                    ruleForm.clearFieldError('statutory_basis');
+                  }}
+                  className={getInputErrorClass(
+                    ruleForm.fieldErrors.statutory_basis,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={ruleForm.fieldErrors.statutory_basis} />
               </div>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setEditingRule(null)}
+                onClick={() => {
+                  ruleForm.resetFormState();
+                  setEditingRule(null);
+                }}
                 className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg font-semibold cursor-pointer"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={savingId === editingRule.id}
-                className="px-4 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Save Retention Rule
-              </button>
+              <FormSubmitButton
+                isSubmitting={ruleForm.isSubmitting}
+                isSlow={ruleForm.isSlow}
+                label="Save Retention Rule"
+                loadingLabel="Saving..."
+                className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+              />
             </div>
           </form>
         )}
@@ -523,8 +582,9 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
             </p>
           </div>
 
-          <form onSubmit={handlePlaceHold} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <form ref={holdForm.formRef} onSubmit={handlePlaceHold} noValidate className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
             <div className="font-semibold text-slate-900">Place New Legal Hold</div>
+            <FormBannerError message={holdForm.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <select
                 value={holdCategory}
@@ -537,14 +597,24 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                   </option>
                 ))}
               </select>
-              <input
-                type="text"
-                required
-                value={holdRecordId}
-                onChange={(e) => setHoldRecordId(e.target.value)}
-                placeholder="Target Record ID * (e.g. note-123)"
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
-              />
+              <div>
+                <input
+                  type="text"
+                  name="holdRecordId"
+                  value={holdRecordId}
+                  onChange={(e) => {
+                    setHoldRecordId(e.target.value);
+                    holdForm.clearFieldError('holdRecordId');
+                  }}
+                  placeholder="Target Record ID * (e.g. note-123)"
+                  className={getInputErrorClass(
+                    holdForm.fieldErrors.holdRecordId,
+                    'w-full px-2.5 py-1.5 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={holdForm.fieldErrors.holdRecordId} />
+              </div>
               <input
                 type="text"
                 value={holdRecordType}
@@ -559,14 +629,24 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                 placeholder="Patient / Facility ID (optional)"
                 className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
               />
-              <input
-                type="text"
-                required
-                value={holdReason}
-                onChange={(e) => setHoldReason(e.target.value)}
-                placeholder="Statutory / Investigation Reason *"
-                className="sm:col-span-2 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-              />
+              <div className="sm:col-span-2">
+                <input
+                  type="text"
+                  name="holdReason"
+                  value={holdReason}
+                  onChange={(e) => {
+                    setHoldReason(e.target.value);
+                    holdForm.clearFieldError('holdReason');
+                  }}
+                  placeholder="Statutory / Investigation Reason *"
+                  className={getInputErrorClass(
+                    holdForm.fieldErrors.holdReason,
+                    'w-full px-2.5 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={holdForm.fieldErrors.holdReason} />
+              </div>
               <input
                 type="text"
                 value={holdCaseRef}
@@ -575,13 +655,13 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                 className="sm:col-span-2 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
               />
             </div>
-            <button
-              type="submit"
-              disabled={savingId === 'place-hold'}
-              className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
-            >
-              Place Legal Hold
-            </button>
+            <FormSubmitButton
+              isSubmitting={holdForm.isSubmitting}
+              isSlow={holdForm.isSlow}
+              label="Place Legal Hold"
+              loadingLabel="Placing Hold..."
+              className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold whitespace-nowrap"
+            />
           </form>
 
           <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -635,8 +715,9 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
             </div>
           )}
 
-          <form onSubmit={handleExecuteDisposal} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <form ref={disposalForm.formRef} onSubmit={handleExecuteDisposal} noValidate className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
             <div className="font-semibold text-slate-900">Execute Certified Disposal</div>
+            <FormBannerError message={disposalForm.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <select
                 value={delCategory}
@@ -649,14 +730,24 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                   </option>
                 ))}
               </select>
-              <input
-                type="text"
-                required
-                value={delRecordId}
-                onChange={(e) => setDelRecordId(e.target.value)}
-                placeholder="Target Record ID * (e.g. note-123)"
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
-              />
+              <div>
+                <input
+                  type="text"
+                  name="delRecordId"
+                  value={delRecordId}
+                  onChange={(e) => {
+                    setDelRecordId(e.target.value);
+                    disposalForm.clearFieldError('delRecordId');
+                  }}
+                  placeholder="Target Record ID * (e.g. note-123)"
+                  className={getInputErrorClass(
+                    disposalForm.fieldErrors.delRecordId,
+                    'w-full px-2.5 py-1.5 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
+                />
+                <FormFieldError message={disposalForm.fieldErrors.delRecordId} />
+              </div>
               <input
                 type="text"
                 value={delRecordType}
@@ -679,13 +770,13 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                 className="sm:col-span-2 px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
               />
             </div>
-            <button
-              type="submit"
-              disabled={savingId === 'execute-disposal'}
-              className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold cursor-pointer whitespace-nowrap"
-            >
-              Execute Disposal &amp; Issue Certificate
-            </button>
+            <FormSubmitButton
+              isSubmitting={disposalForm.isSubmitting}
+              isSlow={disposalForm.isSlow}
+              label="Execute Disposal & Issue Certificate"
+              loadingLabel="Processing..."
+              className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold whitespace-nowrap"
+            />
           </form>
 
           <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -711,7 +802,7 @@ export const RetentionHoldsAndCertificatesPanel: React.FC<TabProps> = ({ onToast
                       downloadCompliancePdf(
                         api.getDeletionCertificatePdfUrl(c.id),
                         `${c.certificate_number}.pdf`
-                      ).catch((e) => onToast('error', e.message))
+                      ).catch((e) => onToast('error', sanitizeFriendlyErrorMessage(e?.message)))
                     }
                     className="px-2.5 py-1 border border-slate-300 bg-white hover:bg-slate-50 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
@@ -751,6 +842,7 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
   // Per-incident inputs
   const [containmentNote, setContainmentNote] = useState<Record<string, string>>({});
   const [odpcRefInput, setOdpcRefInput] = useState<Record<string, string>>({});
+  const breachForm = useCreateForm<'title' | 'description'>();
 
   const loadBreaches = async () => {
     setLoading(true);
@@ -758,7 +850,7 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
       const res = await api.getDataBreaches();
       setBreaches(res.breaches || []);
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to load data breach register.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -770,9 +862,13 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
 
   const handleReportBreach = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim()) return;
-    setSavingId('report-breach');
-    try {
+    const ok = breachForm.validateFields([
+      { field: 'title', value: title, required: true },
+      { field: 'description', value: description, required: true },
+    ]);
+    if (!ok) return;
+
+    await breachForm.runSubmit(async () => {
       const res = await api.reportDataBreach({
         title: title.trim(),
         description: description.trim(),
@@ -787,12 +883,9 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
       setShowForm(false);
       setTitle('');
       setDescription('');
+      breachForm.resetFormState();
       await loadBreaches();
-    } catch (err: any) {
-      onToast('error', err.message || 'Failed to log breach incident.');
-    } finally {
-      setSavingId(null);
-    }
+    });
   };
 
   const handleLogContainment = async (inc: DataBreachIncident) => {
@@ -807,7 +900,7 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
       setContainmentNote({ ...containmentNote, [inc.id]: '' });
       await loadBreaches();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to update containment.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -848,22 +941,31 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
       </div>
 
       {showForm && (
-        <form onSubmit={handleReportBreach} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+        <form ref={breachForm.formRef} onSubmit={handleReportBreach} noValidate className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
           <div className="font-bold text-slate-900 flex items-center gap-1.5">
             <ShieldAlert className="w-4 h-4 text-rose-600" />
             <span>Log Personal Data Breach Incident (Starts 24h / 48h / 72h SLAs)</span>
           </div>
+          <FormBannerError message={breachForm.fieldErrors.form} />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
               <label className="block font-semibold text-slate-700 mb-1">Incident Title *</label>
               <input
                 type="text"
-                required
+                name="title"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  breachForm.clearFieldError('title');
+                }}
                 placeholder="e.g. Misdirected consultation summary attachment"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                className={getInputErrorClass(
+                  breachForm.fieldErrors.title,
+                  'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               />
+              <FormFieldError message={breachForm.fieldErrors.title} />
             </div>
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Severity</label>
@@ -924,12 +1026,20 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
             <div className="sm:col-span-3">
               <label className="block font-semibold text-slate-700 mb-1">Description &amp; Scope *</label>
               <textarea
+                name="description"
                 rows={2}
-                required
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  breachForm.clearFieldError('description');
+                }}
+                className={getInputErrorClass(
+                  breachForm.fieldErrors.description,
+                  'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                  'border-slate-300 bg-white'
+                )}
               />
+              <FormFieldError message={breachForm.fieldErrors.description} />
             </div>
           </div>
           <div className="flex flex-wrap gap-4">
@@ -953,18 +1063,21 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={() => {
+                breachForm.resetFormState();
+                setShowForm(false);
+              }}
               className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg font-semibold cursor-pointer"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={savingId === 'report-breach'}
-              className="px-4 py-1.5 bg-rose-700 text-white rounded-lg font-semibold cursor-pointer"
-            >
-              Submit Breach &amp; Start SLAs
-            </button>
+            <FormSubmitButton
+              isSubmitting={breachForm.isSubmitting}
+              isSlow={breachForm.isSlow}
+              label="Submit Breach & Start SLAs"
+              loadingLabel="Logging Breach..."
+              className="px-4 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-semibold"
+            />
           </div>
         </form>
       )}
@@ -1049,6 +1162,8 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
                         await api.notifyBreachProvider(inc.id, '48h Processor-to-Controller breach notice dispatched');
                         onToast('success', `48h Provider notice dispatched for ${inc.incident_reference}.`);
                         await loadBreaches();
+                      } catch (err: any) {
+                        onToast('error', sanitizeFriendlyErrorMessage(err?.message));
                       } finally {
                         setSavingId(null);
                       }
@@ -1074,6 +1189,8 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
                         await api.notifyBreachOdpc(inc.id, odpcRefInput[inc.id]?.trim() || undefined);
                         onToast('success', `72h ODPC s.43 filing recorded for ${inc.incident_reference}.`);
                         await loadBreaches();
+                      } catch (err: any) {
+                        onToast('error', sanitizeFriendlyErrorMessage(err?.message));
                       } finally {
                         setSavingId(null);
                       }
@@ -1092,6 +1209,8 @@ export const DataBreachRegisterTab: React.FC<BreachProps> = ({ pharmacies, onToa
                         await api.notifyBreachPatients(inc.id, 'SMS + In-App Security Notice');
                         onToast('success', `Patient advisory recorded for ${inc.incident_reference}.`);
                         await loadBreaches();
+                      } catch (err: any) {
+                        onToast('error', sanitizeFriendlyErrorMessage(err?.message));
                       } finally {
                         setSavingId(null);
                       }

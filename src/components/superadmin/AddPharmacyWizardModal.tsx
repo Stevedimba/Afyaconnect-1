@@ -34,6 +34,18 @@ import {
 import { api, mapFacilityRowToTenant } from '../../services/api';
 import { supabase, isSupabaseConfigured } from '../../services/supabaseClient';
 import { KENYA_COUNTIES } from '../../data/kenyaLocations';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface AddPharmacyWizardModalProps {
   isOpen: boolean;
@@ -41,20 +53,30 @@ interface AddPharmacyWizardModalProps {
   onSuccess: (pharmacy: PharmacyTenant) => void;
 }
 
+type WizardField =
+  | 'pharmacy_name'
+  | 'pharmacy_phone'
+  | 'pharmacy_email'
+  | 'admin_name'
+  | 'admin_email'
+  | 'admin_phone';
+
 export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
 }) => {
   const [currentStep, setCurrentStep] = useState<number>(1);
-  const [saving, setSaving] = useState(false);
   const [providers, setProviders] = useState<CommunicationProviderInfo[]>([]);
+  const form = useCreateForm<WizardField>({
+    identifierLabel: 'Registration / Licence Number',
+  });
 
   // Step 1: Pharmacy Details
   const [pharmacyName, setPharmacyName] = useState('');
   const [regNumber, setRegNumber] = useState('');
   const [county, setCounty] = useState('Nairobi County');
-  const [pharmacyPhone, setPharmacyPhone] = useState('+254 7');
+  const [pharmacyPhone, setPharmacyPhone] = useState('');
   const [pharmacyEmail, setPharmacyEmail] = useState('');
   const [address, setAddress] = useState('');
   const [subscriptionPlan, setSubscriptionPlan] = useState<SubscriptionPlan>('standard');
@@ -62,7 +84,7 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
   // Step 2: Administrator
   const [adminName, setAdminName] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
-  const [adminPhone, setAdminPhone] = useState('+254 7');
+  const [adminPhone, setAdminPhone] = useState('');
   const [adminRole, setAdminRole] = useState('Supervising Pharmacist');
   const [mfaEnforced, setMfaEnforced] = useState(true);
 
@@ -108,9 +130,10 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      form.resetFormState();
       loadDefaultsAndProviders();
     }
-  }, [isOpen]);
+  }, [isOpen, form.resetFormState]);
 
   useEffect(() => {
     checkCompatibility();
@@ -194,19 +217,46 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
     }
   };
 
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [idempotencyKey] = useState<string>(() => `idem-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`);
 
+  const handleClose = () => {
+    if (form.isSubmitting) return;
+    form.resetFormState();
+    onClose();
+  };
+
+  const validateStep1 = (): boolean => {
+    const cleanEmail = pharmacyEmail.trim().toLowerCase();
+    const cleanPhone = pharmacyPhone.trim();
+    return form.validateFields([
+      { field: 'pharmacy_name', value: pharmacyName, required: true },
+      ...(cleanPhone ? [{ field: 'pharmacy_phone' as const, value: cleanPhone, type: 'phone' as const }] : []),
+      ...(cleanEmail ? [{ field: 'pharmacy_email' as const, value: cleanEmail, type: 'email' as const }] : []),
+    ]);
+  };
+
+  const validateStep2 = (): boolean => {
+    const cleanAdminPhone = adminPhone.trim();
+    return form.validateFields([
+      { field: 'admin_name', value: adminName, required: true },
+      { field: 'admin_email', value: adminEmail.trim().toLowerCase(), required: true, type: 'email' },
+      ...(cleanAdminPhone ? [{ field: 'admin_phone' as const, value: cleanAdminPhone, type: 'phone' as const }] : []),
+    ]);
+  };
+
   const handleActivatePharmacy = async () => {
-    if (!pharmacyName.trim() || !adminName.trim() || !adminEmail.trim()) {
-      setErrorMessage('Please complete all required pharmacy and administrator details.');
+    if (form.isSubmitting) return;
+
+    if (!validateStep1()) {
       setCurrentStep(1);
       return;
     }
+    if (!validateStep2()) {
+      setCurrentStep(2);
+      return;
+    }
 
-    setSaving(true);
-    setErrorMessage(null);
-    try {
+    await form.runSubmit(async () => {
       const payload = {
         _idempotency_key: idempotencyKey,
         name: pharmacyName.trim(),
@@ -289,18 +339,31 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
         const trimmedAdminPhone = adminPhone.trim() || pharmacyPhone.trim() || '+254700000000';
         const trimmedFacilityPhone = pharmacyPhone.trim() || trimmedAdminPhone;
 
+        const profileDup = await checkProfileDuplicatesInSupabase({
+          phone: adminPhone.trim() || pharmacyPhone.trim() || undefined,
+          email: trimmedAdminEmail,
+          roleFilter: 'any',
+        });
+        if (profileDup.duplicateField) {
+          const targetField: WizardField =
+            profileDup.duplicateField === 'email'
+              ? 'admin_email'
+              : adminPhone.trim()
+              ? 'admin_phone'
+              : 'pharmacy_phone';
+          setCurrentStep(targetField === 'pharmacy_phone' ? 1 : 2);
+          const dupErr: any = new Error(profileDup.message || FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+          dupErr.field = targetField;
+          dupErr.code = profileDup.duplicateField === 'phone' ? 'DUPLICATE_PHONE' : 'DUPLICATE_EMAIL';
+          throw dupErr;
+        }
+
         // 1. Check duplicates directly against Supabase public.facilities and public.facility_users
         const { data: existingFacs, error: dupFacErr } = await supabase
           .from('facilities')
           .select('id, facility_code, name, county, registration_number');
-        console.log('[ACTIVATE PHARMACY] Duplicate check on public.facilities:', {
-          rowCount: existingFacs?.length ?? 0,
-          error: dupFacErr,
-        });
         if (dupFacErr) {
-          throw new Error(
-            `Supabase error checking public.facilities (${dupFacErr.code || 'ERROR'}): ${dupFacErr.message}`
-          );
+          throw dupFacErr;
         }
 
         const dupFacName = (existingFacs || []).find(
@@ -312,31 +375,30 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
             f.county.trim().toLowerCase() === county.trim().toLowerCase()
         );
         if (dupFacName) {
-          console.log('[ACTIVATE PHARMACY] Duplicate matched in table: public.facilities (name+county)', dupFacName);
-          throw new Error(
-            `A pharmacy with name "${trimmedName}" is already registered in ${county} (${dupFacName.facility_code || dupFacName.id}).`
+          setCurrentStep(1);
+          const dupErr: any = new Error(
+            `A pharmacy named "${trimmedName}" is already registered in ${county}.`
           );
+          dupErr.field = 'pharmacy_name';
+          throw dupErr;
         }
 
         const { data: existingFacUsers, error: dupUserErr } = await supabase
           .from('facility_users')
           .select('id, facility_id, user_id, email');
-        console.log('[ACTIVATE PHARMACY] Duplicate check on public.facility_users:', {
-          rowCount: existingFacUsers?.length ?? 0,
-          error: dupUserErr,
-        });
         if (dupUserErr) {
-          throw new Error(
-            `Supabase error checking public.facility_users (${dupUserErr.code || 'ERROR'}): ${dupUserErr.message}`
-          );
+          throw dupUserErr;
         }
 
         const dupUser = (existingFacUsers || []).find(
           (u: any) => u && typeof u.email === 'string' && u.email.trim().toLowerCase() === trimmedAdminEmail
         );
         if (dupUser) {
-          console.log('[ACTIVATE PHARMACY] Duplicate matched in table: public.facility_users (email)', dupUser);
-          throw new Error(`User account with email "${trimmedAdminEmail}" is already registered on the platform.`);
+          setCurrentStep(2);
+          const dupErr: any = new Error(FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+          dupErr.field = 'admin_email';
+          dupErr.code = 'DUPLICATE_EMAIL';
+          throw dupErr;
         }
 
         const existingCodes = new Set((existingFacs || []).map((f: any) => f.facility_code).filter(Boolean));
@@ -397,18 +459,8 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
           .select()
           .single();
 
-        console.log('[ACTIVATE PHARMACY] supabase.from("facilities").insert result:', {
-          data: insertedFacility,
-          error: facilityError,
-        });
-
         if (facilityError || !insertedFacility) {
-          console.error('[ACTIVATE PHARMACY] facilities insert failed:', facilityError);
-          throw new Error(
-            facilityError
-              ? `Supabase facilities insert failed (${facilityError.code || 'ERROR'}): ${facilityError.message}${facilityError.details ? ' — ' + facilityError.details : ''}${facilityError.hint ? ' (' + facilityError.hint + ')' : ''}`
-              : 'Supabase facilities insert returned no row (check RLS policies on public.facilities).'
-          );
+          throw facilityError || new Error(FRIENDLY_FORM_ERRORS.UNKNOWN);
         }
 
         // 3. REAL Supabase INSERT into public.facility_users linked to insertedFacility.id
@@ -429,35 +481,24 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
           .select()
           .single();
 
-        console.log('[ACTIVATE PHARMACY] supabase.from("facility_users").insert result:', {
-          data: insertedFacilityUser,
-          error: userError,
-        });
-
         if (userError || !insertedFacilityUser) {
-          console.error('[ACTIVATE PHARMACY] facility_users insert failed:', userError);
-          throw new Error(
-            userError
-              ? `Facility saved (${insertedFacility.id}), but Supabase facility_users insert failed (${userError.code || 'ERROR'}): ${userError.message}${userError.details ? ' — ' + userError.details : ''}${userError.hint ? ' (' + userError.hint + ')' : ''}`
-              : 'Supabase facility_users insert returned no row (check RLS policies on public.facility_users).'
-          );
+          throw userError || new Error(FRIENDLY_FORM_ERRORS.UNKNOWN);
         }
 
         const mappedPharmacy = mapFacilityRowToTenant(insertedFacility);
+        emitAppToast(`Pharmacy ${mappedPharmacy.name} created successfully`, 'success');
         onSuccess(mappedPharmacy);
+        form.resetFormState();
         onClose();
         return;
       }
 
       const result = await api.onboardPharmacy(payload);
+      emitAppToast(`Pharmacy ${result.pharmacy.name} created successfully`, 'success');
       onSuccess(result.pharmacy);
+      form.resetFormState();
       onClose();
-    } catch (err: any) {
-      console.error('[AddPharmacyWizard] Activation failed:', err);
-      setErrorMessage(err.message || 'Activation failed: Unable to save pharmacy to database.');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   if (!isOpen) return null;
@@ -495,8 +536,10 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            type="button"
+            onClick={handleClose}
+            disabled={form.isSubmitting}
+            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
@@ -544,25 +587,8 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
         </div>
 
         {/* Modal Body / Current Step Content */}
-        <div className="flex-1 overflow-y-auto p-6 text-xs text-slate-700">
-          {errorMessage && (
-            <div className="mb-4 max-w-2xl mx-auto p-3.5 bg-rose-50 border border-rose-300 rounded-xl text-rose-800 flex items-start justify-between gap-3 animate-in fade-in">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />
-                <div>
-                  <div className="font-bold text-rose-900">Database Registration Error</div>
-                  <div className="text-xs text-rose-700 mt-0.5">{errorMessage}</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setErrorMessage(null)}
-                className="text-rose-500 hover:text-rose-800 p-1 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+        <div ref={form.formRef as any} className="flex-1 overflow-y-auto p-6 text-xs text-slate-700">
+          <FormBannerError message={form.fieldErrors.form} className="mb-4 max-w-2xl mx-auto" />
 
           {/* STEP 1: Pharmacy Details */}
           {currentStep === 1 && (
@@ -580,13 +606,20 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
                     Pharmacy Legal Trade Name <span className="text-red-500">*</span>
                   </label>
                   <input
+                    name="pharmacy_name"
                     type="text"
-                    required
                     placeholder="e.g. Acacia Family Chemist Ltd"
                     value={pharmacyName}
-                    onChange={(e) => setPharmacyName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium focus:ring-2 focus:ring-slate-900 focus:outline-hidden"
+                    onChange={(e) => {
+                      setPharmacyName(e.target.value);
+                      form.clearFieldError('pharmacy_name');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.pharmacy_name,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-medium focus:ring-2 focus:ring-slate-900 focus:outline-hidden'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.pharmacy_name} />
                 </div>
 
                 <div>
@@ -618,23 +651,39 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Official Telephone Number</label>
                   <input
+                    name="pharmacy_phone"
                     type="text"
-                    placeholder="+254 712 000 000"
+                    placeholder="0712 345 678 or +254712345678"
                     value={pharmacyPhone}
-                    onChange={(e) => setPharmacyPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+                    onChange={(e) => {
+                      setPharmacyPhone(e.target.value);
+                      form.clearFieldError('pharmacy_phone');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.pharmacy_phone,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.pharmacy_phone} />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Official Pharmacy Email</label>
                   <input
+                    name="pharmacy_email"
                     type="email"
                     placeholder="info@acaciachemist.co.ke"
                     value={pharmacyEmail}
-                    onChange={(e) => setPharmacyEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setPharmacyEmail(e.target.value);
+                      form.clearFieldError('pharmacy_email');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.pharmacy_email,
+                      'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.pharmacy_email} />
                 </div>
 
                 <div className="sm:col-span-2">
@@ -695,13 +744,20 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
                     Supervising Pharmacist / Admin Name <span className="text-red-500">*</span>
                   </label>
                   <input
+                    name="admin_name"
                     type="text"
-                    required
                     placeholder="e.g. Pharm. Dennis Kipyego"
                     value={adminName}
-                    onChange={(e) => setAdminName(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium"
+                    onChange={(e) => {
+                      setAdminName(e.target.value);
+                      form.clearFieldError('admin_name');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.admin_name,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-medium focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.admin_name} />
                 </div>
 
                 <div>
@@ -709,24 +765,39 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
                     Admin Work Email <span className="text-red-500">*</span>
                   </label>
                   <input
+                    name="admin_email"
                     type="email"
-                    required
                     placeholder="dennis@acaciachemist.co.ke"
                     value={adminEmail}
-                    onChange={(e) => setAdminEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                    onChange={(e) => {
+                      setAdminEmail(e.target.value);
+                      form.clearFieldError('admin_email');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.admin_email,
+                      'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.admin_email} />
                 </div>
 
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Admin Mobile (MFA & Alerts)</label>
                   <input
+                    name="admin_phone"
                     type="text"
-                    placeholder="+254 722 345 678"
+                    placeholder="0722 345 678 or +254722345678"
                     value={adminPhone}
-                    onChange={(e) => setAdminPhone(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+                    onChange={(e) => {
+                      setAdminPhone(e.target.value);
+                      form.clearFieldError('admin_phone');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.admin_phone,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.admin_phone} />
                 </div>
 
                 <div className="sm:col-span-2">
@@ -1427,7 +1498,7 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
         <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
           <button
             type="button"
-            disabled={currentStep === 1 || saving}
+            disabled={currentStep === 1 || form.isSubmitting}
             onClick={() => setCurrentStep((prev) => Math.max(1, prev - 1))}
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 cursor-pointer"
           >
@@ -1442,33 +1513,33 @@ export const AddPharmacyWizardModal: React.FC<AddPharmacyWizardModalProps> = ({
           {currentStep < 8 ? (
             <button
               type="button"
+              disabled={form.isSubmitting}
               onClick={() => {
-                setErrorMessage(null);
-                if (currentStep === 1 && !pharmacyName.trim()) {
-                  setErrorMessage('Please enter a pharmacy name to continue.');
+                form.clearAllErrors();
+                if (currentStep === 1 && !validateStep1()) {
                   return;
                 }
-                if (currentStep === 2 && (!adminName.trim() || !adminEmail.trim())) {
-                  setErrorMessage('Please enter administrator name and email.');
+                if (currentStep === 2 && !validateStep2()) {
                   return;
                 }
                 setCurrentStep((prev) => Math.min(8, prev + 1));
               }}
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
             >
               <span>Continue</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           ) : (
-            <button
+            <FormSubmitButton
               type="button"
-              disabled={saving}
+              isSubmitting={form.isSubmitting}
+              isSlow={form.isSlow}
               onClick={handleActivatePharmacy}
-              className="flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{saving ? 'Activating Pharmacy...' : 'ACTIVATE PHARMACY'}</span>
-            </button>
+              label="ACTIVATE PHARMACY"
+              loadingLabel="Creating..."
+              icon={<CheckCircle2 className="w-4 h-4" />}
+              className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm"
+            />
           )}
         </div>
       </div>

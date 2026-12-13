@@ -17,6 +17,13 @@ import {
 } from 'lucide-react';
 import { CustomerProfile, ClinicalRecordShare, UserSession } from '../../types';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerHealthRecordsViewProps {
   customer: CustomerProfile | null;
@@ -39,7 +46,7 @@ export const CustomerHealthRecordsView: React.FC<CustomerHealthRecordsViewProps>
   const [shareVitals, setShareVitals] = useState(true);
   const [shareAllergies, setShareAllergies] = useState(true);
   const [copySuccess, setCopySuccess] = useState<string | null>(null);
-  const [isCreatingShare, setIsCreatingShare] = useState(false);
+  const shareForm = useCreateForm<'recipientName' | 'sections'>();
 
   useEffect(() => {
     loadShares();
@@ -56,19 +63,28 @@ export const CustomerHealthRecordsView: React.FC<CustomerHealthRecordsViewProps>
 
   const handleCreateShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!recipientName.trim()) return;
+    const sharedSections: string[] = [];
+    if (shareDiagnoses) sharedSections.push('Medical Conditions & Diagnoses');
+    if (sharePrescriptions) sharedSections.push('Prescription & Medication History');
+    if (shareVitals) sharedSections.push('Clinical Vitals & BP Trends');
+    if (shareAllergies) sharedSections.push('Known Allergies & Sensitivities');
 
-    setIsCreatingShare(true);
-    try {
-      const sharedSections = [];
-      if (shareDiagnoses) sharedSections.push('Medical Conditions & Diagnoses');
-      if (sharePrescriptions) sharedSections.push('Prescription & Medication History');
-      if (shareVitals) sharedSections.push('Clinical Vitals & BP Trends');
-      if (shareAllergies) sharedSections.push('Known Allergies & Sensitivities');
+    const valid = shareForm.validateFields([
+      { field: 'recipientName', value: recipientName, required: true },
+      {
+        field: 'sections',
+        value: sharedSections.length > 0 ? 'ok' : '',
+        required: true,
+        requiredMessage: 'Select at least one health record section to share',
+      },
+    ]);
+    if (!valid) return;
 
+    await shareForm.runSubmit(async () => {
+      const targetName = recipientName.trim();
       const newShare = await api.createCustomerRecordShare({
         customer_id: currentUser.id,
-        recipient_name: recipientName.trim(),
+        recipient_name: targetName,
         recipient_role: recipientRole,
         duration_days: durationDays,
         shared_sections: sharedSections,
@@ -77,19 +93,18 @@ export const CustomerHealthRecordsView: React.FC<CustomerHealthRecordsViewProps>
       setShares((prev) => [newShare, ...prev]);
       setIsShareModalOpen(false);
       setRecipientName('');
-    } catch (err) {
-      console.error('Failed to create share link:', err);
-    } finally {
-      setIsCreatingShare(false);
-    }
+      shareForm.resetFormState();
+      emitAppToast(`Health record share created for ${targetName}`, 'success');
+    });
   };
 
   const handleRevoke = async (shareId: string) => {
     try {
       await api.revokeCustomerRecordShare(shareId);
       setShares((prev) => prev.filter((s) => s.id !== shareId));
-    } catch (err) {
-      console.error('Failed to revoke share:', err);
+      emitAppToast('Record share access revoked successfully', 'success');
+    } catch (err: any) {
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message, err?.status), 'error');
     }
   };
 
@@ -154,7 +169,10 @@ Valid for clinical consultations and verified dispensary cross-referencing.
             <span>Download Summary</span>
           </button>
           <button
-            onClick={() => setIsShareModalOpen(true)}
+            onClick={() => {
+              shareForm.resetFormState();
+              setIsShareModalOpen(true);
+            }}
             className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
@@ -302,19 +320,24 @@ Valid for clinical consultations and verified dispensary cross-referencing.
               Secure Clinical Information Sharing
             </h3>
 
-            <form onSubmit={handleCreateShare} className="space-y-3.5">
+            <form ref={shareForm.formRef} noValidate onSubmit={handleCreateShare} className="space-y-3.5">
+              <FormBannerError message={shareForm.fieldErrors.form} />
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Healthcare Professional or Clinic Name
+                  Healthcare Professional or Clinic Name *
                 </label>
                 <input
+                  name="recipientName"
                   type="text"
                   value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
+                  onChange={(e) => {
+                    setRecipientName(e.target.value);
+                    shareForm.clearFieldError('recipientName');
+                  }}
                   placeholder="e.g. Dr. Jane Kamau or Aga Khan Hospital"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                  required
+                  className={getInputErrorClass(shareForm.fieldErrors.recipientName)}
                 />
+                <FormFieldError message={shareForm.fieldErrors.recipientName} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -354,7 +377,10 @@ Valid for clinical consultations and verified dispensary cross-referencing.
                     <input
                       type="checkbox"
                       checked={shareDiagnoses}
-                      onChange={(e) => setShareDiagnoses(e.target.checked)}
+                      onChange={(e) => {
+                        setShareDiagnoses(e.target.checked);
+                        shareForm.clearFieldError('sections');
+                      }}
                       className="w-4 h-4 rounded text-emerald-600"
                     />
                     <span>Medical Conditions &amp; Diagnoses</span>
@@ -363,7 +389,10 @@ Valid for clinical consultations and verified dispensary cross-referencing.
                     <input
                       type="checkbox"
                       checked={sharePrescriptions}
-                      onChange={(e) => setSharePrescriptions(e.target.checked)}
+                      onChange={(e) => {
+                        setSharePrescriptions(e.target.checked);
+                        shareForm.clearFieldError('sections');
+                      }}
                       className="w-4 h-4 rounded text-emerald-600"
                     />
                     <span>Prescription &amp; Medication History</span>
@@ -372,7 +401,10 @@ Valid for clinical consultations and verified dispensary cross-referencing.
                     <input
                       type="checkbox"
                       checked={shareVitals}
-                      onChange={(e) => setShareVitals(e.target.checked)}
+                      onChange={(e) => {
+                        setShareVitals(e.target.checked);
+                        shareForm.clearFieldError('sections');
+                      }}
                       className="w-4 h-4 rounded text-emerald-600"
                     />
                     <span>Blood Pressure &amp; Clinical Vitals Trends</span>
@@ -381,29 +413,38 @@ Valid for clinical consultations and verified dispensary cross-referencing.
                     <input
                       type="checkbox"
                       checked={shareAllergies}
-                      onChange={(e) => setShareAllergies(e.target.checked)}
+                      onChange={(e) => {
+                        setShareAllergies(e.target.checked);
+                        shareForm.clearFieldError('sections');
+                      }}
                       className="w-4 h-4 rounded text-emerald-600"
                     />
                     <span>Known Drug Allergies</span>
                   </label>
                 </div>
+                <FormFieldError message={shareForm.fieldErrors.sections} />
               </div>
 
               <div className="pt-2 flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsShareModalOpen(false)}
-                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs"
+                  onClick={() => {
+                    shareForm.resetFormState();
+                    setIsShareModalOpen(false);
+                  }}
+                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isCreatingShare}
-                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-lg text-xs"
-                >
-                  {isCreatingShare ? 'Generating...' : 'Generate Access Passcode'}
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={shareForm.isSubmitting}
+                    isSlow={shareForm.isSlow}
+                    label="Generate Access Passcode"
+                    loadingLabel="Generating..."
+                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs"
+                  />
+                </div>
               </div>
             </form>
           </div>

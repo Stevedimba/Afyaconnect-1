@@ -25,6 +25,17 @@ import {
 } from 'lucide-react';
 import { TelephonyCallRecord, PharmacyTelephonyConfig, PatientRecord } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CallHistoryViewProps {
   pharmacyId?: string;
@@ -62,7 +73,7 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
   const [editingCall, setEditingCall] = useState<TelephonyCallRecord | null>(null);
   const [followUpNotes, setFollowUpNotes] = useState('');
   const [nextAction, setNextAction] = useState('');
-  const [savingNotes, setSavingNotes] = useState(false);
+  const followUpFormHook = useCreateForm<'followUpNotes' | 'nextAction'>();
 
   // Audio playback state
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
@@ -118,16 +129,28 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
       setPage(1);
       await loadCalls();
     } catch (err: any) {
-      setSyncFeedback(`Sync failed: ${err.message}`);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setSyncFeedback(`Sync failed: ${msg}`);
+      emitAppToast(msg, 'error');
     } finally {
       setIsSyncing(false);
     }
   };
 
-  const handleSaveFollowUp = async () => {
-    if (!editingCall || !followUpNotes.trim()) return;
-    try {
-      setSavingNotes(true);
+  const handleSaveFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCall) return;
+    const ok = followUpFormHook.validateFields([
+      {
+        field: 'followUpNotes',
+        value: followUpNotes,
+        required: true,
+        requiredMessage: 'This field is required',
+      },
+    ]);
+    if (!ok) return;
+
+    await followUpFormHook.runSubmit(async () => {
       await api.updateCallFollowUp(editingCall.id, {
         notes: followUpNotes.trim(),
         next_action: nextAction.trim(),
@@ -136,12 +159,10 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
       setEditingCall(null);
       setFollowUpNotes('');
       setNextAction('');
+      followUpFormHook.resetFormState();
+      emitAppToast('Clinical follow-up note saved.', 'success');
       await loadCalls();
-    } catch (err: any) {
-      alert(`Error saving follow-up: ${err.message}`);
-    } finally {
-      setSavingNotes(false);
-    }
+    });
   };
 
   const handleToggleAudio = (url: string) => {
@@ -233,7 +254,7 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
 
       {/* Filter & Search Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-        <form onSubmit={handleSearchSubmit} className="flex flex-col md:flex-row gap-3">
+        <form onSubmit={handleSearchSubmit} noValidate className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
@@ -461,6 +482,7 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
                           setEditingCall(call);
                           setFollowUpNotes(call.follow_up_notes || '');
                           setNextAction(call.follow_up_action || '');
+                          followUpFormHook.resetFormState();
                         }}
                         className="p-1 rounded hover:bg-slate-100 text-slate-600"
                         title="Add/Edit Clinical Follow-up Note"
@@ -529,18 +551,28 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
               </button>
             </div>
 
-            <div className="space-y-3">
+            <form ref={followUpFormHook.formRef} onSubmit={handleSaveFollowUp} noValidate className="space-y-3">
+              <FormBannerError message={followUpFormHook.fieldErrors.form} />
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Clinical Consultation Notes <span className="text-rose-500">*</span>
                 </label>
                 <textarea
+                  name="followUpNotes"
                   rows={4}
                   value={followUpNotes}
-                  onChange={(e) => setFollowUpNotes(e.target.value)}
+                  onChange={(e) => {
+                    setFollowUpNotes(e.target.value);
+                    followUpFormHook.clearFieldError('followUpNotes');
+                  }}
                   placeholder="Document medication counseling points, patient reported symptoms, adherence confirmation..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                  className={getInputErrorClass(
+                    followUpFormHook.fieldErrors.followUpNotes,
+                    'w-full px-3 py-2 border rounded-lg text-xs outline-none',
+                    'border-slate-300 focus:ring-2 focus:ring-blue-500'
+                  )}
                 />
+                <FormFieldError message={followUpFormHook.fieldErrors.followUpNotes} />
               </div>
 
               <div>
@@ -548,6 +580,7 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
                   Next Action Required
                 </label>
                 <input
+                  name="nextAction"
                   type="text"
                   value={nextAction}
                   onChange={(e) => setNextAction(e.target.value)}
@@ -555,23 +588,27 @@ export const CallHistoryView: React.FC<CallHistoryViewProps> = ({
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                onClick={() => setEditingCall(null)}
-                className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveFollowUp}
-                disabled={savingNotes || !followUpNotes.trim()}
-                className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {savingNotes ? 'Saving...' : 'Save Follow-up Note'}
-              </button>
-            </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCall(null);
+                    followUpFormHook.resetFormState();
+                  }}
+                  className="px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <FormSubmitButton
+                  isSubmitting={followUpFormHook.isSubmitting}
+                  isSlow={followUpFormHook.isSlow}
+                  label="Save Follow-up Note"
+                  loadingLabel="Saving..."
+                  className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}

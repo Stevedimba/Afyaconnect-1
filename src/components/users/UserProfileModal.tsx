@@ -31,6 +31,17 @@ import { UserSession, PharmacyTenant, SubscriptionTier } from '../../types';
 import { api } from '../../services/api';
 import { ArrowRight, Zap, Loader2 } from 'lucide-react';
 import { CommunicationPreferencesPanel } from '../common/CommunicationPreferencesPanel';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -55,13 +66,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onLogout,
   onTriggerFirstLoginPrompt,
 }) => {
+  const passwordHook = useCreateForm<'new_password' | 'confirm_password'>();
   const [activeTab, setActiveTab] = useState<'profile' | 'password' | 'preferences' | 'session'>('profile');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Self-service package change state for Pharmacy Admin
   const [selectedTier, setSelectedTier] = useState<SubscriptionTier>(
@@ -116,7 +126,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       }
       setTimeout(() => setPackageSuccessMessage(null), 5000);
     } catch (err: any) {
-      alert(`Failed to change package: ${err.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setIsChangingPackage(false);
     }
@@ -180,29 +190,28 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (newPassword.length < 6) {
-      setErrorMessage('New password must be at least 6 characters long.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setErrorMessage('Passwords do not match.');
-      return;
-    }
+    const ok = passwordHook.validateFields([
+      { field: 'new_password', value: newPassword, required: true, type: 'password', minLength: 6 },
+      {
+        field: 'confirm_password',
+        value: confirmPassword,
+        required: true,
+        custom: (v) => (String(v || '') !== newPassword ? 'Passwords do not match' : null),
+      },
+    ]);
+    if (!ok) return;
 
-    try {
-      setIsSubmitting(true);
+    await passwordHook.runSubmit(async () => {
       const res = await api.changePassword(newPassword);
-      setSuccessMessage(res.message || 'Password changed successfully!');
+      const msg = res.message || 'Password updated successfully';
+      setSuccessMessage(msg);
+      emitAppToast(msg, 'success');
       setNewPassword('');
       setConfirmPassword('');
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to update password');
-    } finally {
-      setIsSubmitting(false);
-    }
+      passwordHook.resetFormState();
+    });
   };
 
   const handleSavePreferences = () => {
@@ -258,7 +267,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 onClick={() => {
                   setActiveTab(tab.id);
                   setSuccessMessage(null);
-                  setErrorMessage(null);
+                  passwordHook.resetFormState();
                 }}
                 className={`py-3 px-3.5 sm:px-4 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 min-h-[44px] touch-manipulation ${
                   isTabActive
@@ -639,7 +648,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
 
           {activeTab === 'password' && (
-            <form onSubmit={handleChangePassword} className="space-y-4 text-xs">
+            <form ref={passwordHook.formRef} onSubmit={handleChangePassword} noValidate className="space-y-4 text-xs">
               {successMessage && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -647,23 +656,24 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 </div>
               )}
 
-              {errorMessage && (
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
+              <FormBannerError message={passwordHook.fieldErrors.form} />
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">New Password</label>
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="new_password"
                     value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    onChange={(e) => {
+                      passwordHook.clearFieldError('new_password');
+                      setNewPassword(e.target.value);
+                    }}
                     placeholder="Enter new password (min. 6 chars)"
-                    className="w-full px-3.5 py-2.5 pr-11 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]"
-                    required
+                    className={getInputErrorClass(
+                      passwordHook.fieldErrors.new_password,
+                      'w-full px-3.5 py-2.5 pr-11 border rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]'
+                    )}
                   />
                   <button
                     type="button"
@@ -674,6 +684,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                <FormFieldError message={passwordHook.fieldErrors.new_password} />
 
                 {newPassword && (
                   <div className="mt-2 space-y-1">
@@ -701,12 +712,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <label className="block text-slate-700 font-semibold mb-1">Confirm New Password</label>
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  name="confirm_password"
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    passwordHook.clearFieldError('confirm_password');
+                    setConfirmPassword(e.target.value);
+                  }}
                   placeholder="Repeat new password"
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]"
-                  required
+                  className={getInputErrorClass(
+                    passwordHook.fieldErrors.confirm_password,
+                    'w-full px-3.5 py-2.5 border rounded-xl focus:ring-2 focus:ring-slate-900 focus:outline-none text-base sm:text-xs min-h-[44px]'
+                  )}
                 />
+                <FormFieldError message={passwordHook.fieldErrors.confirm_password} />
               </div>
 
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 space-y-2">
@@ -760,13 +778,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting || !newPassword}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl disabled:opacity-50 transition-colors cursor-pointer min-h-[42px] shadow-xs"
-                >
-                  {isSubmitting ? 'Updating Password...' : 'Update Password'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={passwordHook.isSubmitting}
+                  isSlow={passwordHook.isSlow}
+                  label="Update Password"
+                  loadingLabel="Saving..."
+                  className="w-full sm:w-auto px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition-colors cursor-pointer min-h-[42px] shadow-xs"
+                />
               </div>
             </form>
           )}

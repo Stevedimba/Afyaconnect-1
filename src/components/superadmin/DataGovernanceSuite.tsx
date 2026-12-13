@@ -18,6 +18,17 @@ import {
 } from 'lucide-react';
 import { DataSubjectRequest, PrivilegedExportLog, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
+import {
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface DataGovernanceSuiteProps {
   pharmacies: PharmacyTenant[];
@@ -35,7 +46,7 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
   const [exportPurpose, setExportPurpose] = useState('');
   const [exportFormat, setExportFormat] = useState<'fhir_json' | 'csv'>('fhir_json');
   const [exportAnonymised, setExportAnonymised] = useState(true);
-  const [exporting, setExporting] = useState(false);
+  const exportForm = useCreateForm<'exportTenantId' | 'exportPurpose'>();
 
   useEffect(() => {
     loadData();
@@ -50,8 +61,9 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
       ]);
       setDsrList(dsr);
       setExportsList(exp);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load governance data', err);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     } finally {
       setLoading(false);
     }
@@ -61,21 +73,29 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
     try {
       await api.fulfillDataSubjectRequest(id);
       await loadData();
-      alert('Data Subject Request fulfilled and evidence hash recorded.');
+      emitAppToast('Data Subject Request fulfilled and evidence hash recorded.', 'success');
     } catch (err: any) {
-      alert(`Failed: ${err.message}`);
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message), 'error');
     }
   };
 
   const handleExecuteExport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!exportPurpose || exportPurpose.trim().length < 10) {
-      alert('A rigorous statutory purpose (minimum 10 characters) is required under the Kenya Data Protection Act.');
-      return;
-    }
+    const ok = exportForm.validateFields([
+      { field: 'exportTenantId', value: exportTenantId, required: true },
+      {
+        field: 'exportPurpose',
+        value: exportPurpose,
+        required: true,
+        custom: (val) =>
+          String(val || '').trim().length < 10
+            ? 'Please enter a statutory purpose (at least 10 characters)'
+            : null,
+      },
+    ]);
+    if (!ok) return;
 
-    try {
-      setExporting(true);
+    await exportForm.runSubmit(async () => {
       const res = await api.executePrivilegedExport({
         tenant_id: exportTenantId,
         purpose_justification: exportPurpose.trim(),
@@ -85,13 +105,13 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
 
       setShowExportModal(false);
       setExportPurpose('');
+      exportForm.resetFormState();
       await loadData();
-      alert(`Privileged Export successful!\nCryptographic Signature: ${res.export.signature_hash}\nAudit Event logged with CRITICAL severity.`);
-    } catch (err: any) {
-      alert(`Export failed: ${err.message}`);
-    } finally {
-      setExporting(false);
-    }
+      emitAppToast(
+        `Privileged export completed (Signature: ${res.export.signature_hash.slice(0, 12)}...)`,
+        'success'
+      );
+    });
   };
 
   return (
@@ -111,7 +131,10 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
         </div>
 
         <button
-          onClick={() => setShowExportModal(true)}
+          onClick={() => {
+            exportForm.resetFormState();
+            setShowExportModal(true);
+          }}
           className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg cursor-pointer transition-colors shadow-2xs self-start sm:self-auto shrink-0"
         >
           <Lock className="w-3.5 h-3.5" />
@@ -416,7 +439,7 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
       {showExportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <form onSubmit={handleExecuteExport}>
+            <form ref={exportForm.formRef} onSubmit={handleExecuteExport} noValidate>
               <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Lock className="w-4 h-4 text-amber-400" />
@@ -426,7 +449,10 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowExportModal(false)}
+                  onClick={() => {
+                    exportForm.resetFormState();
+                    setShowExportModal(false);
+                  }}
                   className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -434,6 +460,8 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
               </div>
 
               <div className="p-6 space-y-4 text-xs">
+                <FormBannerError message={exportForm.fieldErrors.form} />
+
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 space-y-1">
                   <div className="font-bold">Privileged Action — Statutory Clearance Mandatory</div>
                   <p className="text-[11px] leading-relaxed">
@@ -446,16 +474,26 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
                     Target Pharmacy Tenant Scope *
                   </label>
                   <select
+                    name="exportTenantId"
                     value={exportTenantId}
-                    onChange={(e) => setExportTenantId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium text-slate-900"
+                    onChange={(e) => {
+                      setExportTenantId(e.target.value);
+                      exportForm.clearFieldError('exportTenantId');
+                    }}
+                    className={getInputErrorClass(
+                      exportForm.fieldErrors.exportTenantId,
+                      'w-full px-3 py-2 border rounded-lg font-medium text-slate-900 focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   >
+                    <option value="">Select pharmacy tenant...</option>
                     {pharmacies.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} ({p.pharmacy_code})
                       </option>
                     ))}
                   </select>
+                  <FormFieldError message={exportForm.fieldErrors.exportTenantId} />
                 </div>
 
                 <div>
@@ -463,13 +501,21 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
                     Statutory Purpose & Justification * (Min 10 characters)
                   </label>
                   <textarea
+                    name="exportPurpose"
                     rows={3}
                     value={exportPurpose}
-                    onChange={(e) => setExportPurpose(e.target.value)}
-                    required
+                    onChange={(e) => {
+                      setExportPurpose(e.target.value);
+                      exportForm.clearFieldError('exportPurpose');
+                    }}
                     placeholder="Specify precise legal/clinical reason (e.g. PPB regulatory compliance audit request #PPB-AUD-2026-9)..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 font-sans"
+                    className={getInputErrorClass(
+                      exportForm.fieldErrors.exportPurpose,
+                      'w-full px-3 py-2 border rounded-lg text-slate-900 font-sans focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   />
+                  <FormFieldError message={exportForm.fieldErrors.exportPurpose} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
@@ -503,18 +549,21 @@ export const DataGovernanceSuite: React.FC<DataGovernanceSuiteProps> = ({ pharma
               <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowExportModal(false)}
+                  onClick={() => {
+                    exportForm.resetFormState();
+                    setShowExportModal(false);
+                  }}
                   className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={exporting}
-                  className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg cursor-pointer transition-colors shadow-2xs disabled:opacity-50"
-                >
-                  {exporting ? 'Generating Signature...' : 'Authorize & Sign Export'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={exportForm.isSubmitting}
+                  isSlow={exportForm.isSlow}
+                  label="Authorize & Sign Export"
+                  loadingLabel="Generating Signature..."
+                  className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-2xs"
+                />
               </div>
             </form>
           </div>

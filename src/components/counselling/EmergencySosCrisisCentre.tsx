@@ -23,6 +23,18 @@ import {
   UserSession,
 } from '../../types';
 import { api } from '../../services/api';
+import {
+  emitAppToast,
+  isValidKenyanPhone,
+  sanitizeFriendlyErrorMessage,
+  useCreateForm,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 const INTERVENTIONS: SosInterventionOption[] = [
   'Contacted counsellor',
@@ -122,8 +134,25 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
   });
   const [managerReviewNotes, setManagerReviewNotes] = useState<Record<string, string>>({});
 
+  const dispatchFormHook = useCreateForm<'service_name'>();
+  const interventionFormHook = useCreateForm<'notes'>();
+  const disclosureFormHook = useCreateForm<
+    | 'recipient_name'
+    | 'recipient_relationship_or_agency'
+    | 'emergency_justification'
+    | 'information_shared_summary'
+    | 'safeguard_perpetrator_check_confirmed'
+  >();
+  const followUpFormHook = useCreateForm<'client_wellbeing_follow_up' | 'clinical_review_summary'>();
+  const closureFormHook = useCreateForm<'follow_up_requirements' | 'closure_note'>();
+  const protocolFormHook = useCreateForm<'protocol_version'>();
+  const configFormHook = useCreateForm<
+    'primary_clinical_manager_phone' | 'secondary_clinical_manager_phone'
+  >();
+
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 5000);
   };
 
@@ -161,7 +190,9 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
           .catch(() => setAnalytics(null));
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to load crisis operations.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setLoading(false);
     }
@@ -185,25 +216,48 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
       notify(message);
       await loadCrisisData();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Action failed.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!config) return;
-    await runIncidentAction(
-      () => api.updateCounsellingCrisisConfig(facilityId, config),
-      'Crisis escalation configuration saved.'
-    );
+    const valid = configFormHook.validateFields([
+      {
+        field: 'primary_clinical_manager_phone',
+        value: config.primary_clinical_manager_phone || '',
+        custom: (v) => (v.trim() && !isValidKenyanPhone(v) ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678' : null),
+      },
+      {
+        field: 'secondary_clinical_manager_phone',
+        value: config.secondary_clinical_manager_phone || '',
+        custom: (v) => (v.trim() && !isValidKenyanPhone(v) ? 'Enter a valid Kenyan phone number, e.g. 0712 345 678' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    await configFormHook.runSubmit(async () => {
+      await api.updateCounsellingCrisisConfig(facilityId, config);
+      notify('Crisis escalation configuration saved.');
+      await loadCrisisData();
+    });
   };
 
   const handleApproveProtocol = async (e: React.FormEvent) => {
     e.preventDefault();
-    await runIncidentAction(
-      () => api.approveCounsellingCrisisProtocol(facilityId, protocolSignForm),
-      'Clinical Governance Protocol approval recorded.'
-    );
+    const valid = protocolFormHook.validateFields([
+      { field: 'protocol_version', value: protocolSignForm.protocol_version, required: true },
+    ]);
+    if (!valid) return;
+
+    await protocolFormHook.runSubmit(async () => {
+      await api.approveCounsellingCrisisProtocol(facilityId, protocolSignForm);
+      notify('Clinical Governance Protocol approval recorded.');
+      await loadCrisisData();
+    });
   };
 
   const handleDownloadCsv = async () => {
@@ -219,7 +273,9 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
       link.remove();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'CSV export failed.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(friendly);
+      emitAppToast(friendly, 'error');
     }
   };
 
@@ -309,9 +365,7 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
         </button>
       </div>
 
-      {errorMsg && (
-        <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg text-rose-900 font-semibold">{errorMsg}</div>
-      )}
+      <FormBannerError message={errorMsg} onDismiss={() => setErrorMsg(null)} />
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg text-emerald-900 font-semibold flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-700" />
@@ -542,35 +596,59 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                 {/* External Dispatch Confirmation (Separate from Calling!) */}
                 {isClinicalManager && selectedIncident.status !== 'closed' && (
                   <form
-                    onSubmit={(e) => {
+                    ref={dispatchFormHook.formRef}
+                    noValidate
+                    onSubmit={async (e) => {
                       e.preventDefault();
-                      runIncidentAction(
-                        () => api.confirmCounsellingSosExternalDispatch(facilityId, selectedIncident.id, dispatchForm),
-                        'External emergency dispatch confirmed separately.'
-                      );
+                      const valid = dispatchFormHook.validateFields([
+                        { field: 'service_name', value: dispatchForm.service_name, required: true },
+                      ]);
+                      if (!valid) return;
+                      await dispatchFormHook.runSubmit(async () => {
+                        await api.confirmCounsellingSosExternalDispatch(facilityId, selectedIncident.id, dispatchForm);
+                        notify('External emergency dispatch confirmed separately.');
+                        await loadCrisisData();
+                      });
                     }}
                     className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5"
                   >
                     <h4 className="font-bold text-slate-900">
                       Independent External Dispatch Confirmation (Distinct from Calling 922 / 999 / 112)
                     </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <input
-                        required
-                        value={dispatchForm.service_name}
-                        onChange={(e) => setDispatchForm({ ...dispatchForm, service_name: e.target.value })}
-                        placeholder="Service Name (e.g., SHA Ambulance 922)"
-                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                      />
+                    <FormBannerError
+                      message={dispatchFormHook.fieldErrors.form}
+                      onDismiss={() => dispatchFormHook.clearFieldError('form')}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-start">
+                      <div>
+                        <input
+                          name="service_name"
+                          value={dispatchForm.service_name}
+                          onChange={(e) => {
+                            setDispatchForm({ ...dispatchForm, service_name: e.target.value });
+                            dispatchFormHook.clearFieldError('service_name');
+                          }}
+                          placeholder="Service Name (e.g., SHA Ambulance 922)"
+                          className={getInputErrorClass(
+                            Boolean(dispatchFormHook.fieldErrors.service_name),
+                            'w-full px-2.5 py-1.5 border rounded-lg'
+                          )}
+                        />
+                        <FormFieldError message={dispatchFormHook.fieldErrors.service_name} />
+                      </div>
                       <input
                         value={dispatchForm.dispatch_reference}
                         onChange={(e) => setDispatchForm({ ...dispatchForm, dispatch_reference: e.target.value })}
                         placeholder="Dispatch / OB Reference"
                         className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
                       />
-                      <button type="submit" className="px-3 py-1.5 bg-emerald-700 text-white rounded-lg font-bold cursor-pointer">
-                        Confirm External Response
-                      </button>
+                      <FormSubmitButton
+                        isSubmitting={dispatchFormHook.isSubmitting}
+                        isSlow={dispatchFormHook.isSlow}
+                        label="Confirm External Response"
+                        loadingLabel="Confirming..."
+                        className="px-3 py-1.5 bg-emerald-700 text-white rounded-lg font-bold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                      />
                     </div>
                   </form>
                 )}
@@ -580,45 +658,72 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                   <h4 className="font-bold text-slate-900">Recorded Interventions &amp; Outcomes ({selectedIncident.interventions?.length || 0})</h4>
                   {selectedIncident.status !== 'closed' && (
                     <form
-                      onSubmit={(e) => {
+                      ref={interventionFormHook.formRef}
+                      noValidate
+                      onSubmit={async (e) => {
                         e.preventDefault();
-                        runIncidentAction(
-                          () => api.addCounsellingSosIntervention(facilityId, selectedIncident.id, interventionForm),
-                          'Clinical intervention recorded.'
-                        );
-                        setInterventionForm({ ...interventionForm, notes: '' });
+                        const valid = interventionFormHook.validateFields([
+                          { field: 'notes', value: interventionForm.notes, required: true },
+                        ]);
+                        if (!valid) return;
+                        await interventionFormHook.runSubmit(async () => {
+                          await api.addCounsellingSosIntervention(facilityId, selectedIncident.id, interventionForm);
+                          notify('Clinical intervention recorded.');
+                          setInterventionForm({ ...interventionForm, notes: '' });
+                          interventionFormHook.resetFormState();
+                          await loadCrisisData();
+                        });
                       }}
-                      className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                      className="space-y-2"
                     >
-                      <select
-                        value={interventionForm.intervention_type}
-                        onChange={(e) => setInterventionForm({ ...interventionForm, intervention_type: e.target.value as SosInterventionOption })}
-                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                      >
-                        {INTERVENTIONS.map((opt) => (
-                          <option key={opt} value={opt}>{opt}</option>
-                        ))}
-                      </select>
-                      <select
-                        value={interventionForm.outcome}
-                        onChange={(e) => setInterventionForm({ ...interventionForm, outcome: e.target.value as SosEmergencyOutcomeOption })}
-                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                      >
-                        {OUTCOMES.map((opt) => (
-                          <option key={opt} value={opt}>{opt}</option>
-                        ))}
-                      </select>
-                      <div className="flex gap-2">
-                        <input
-                          required
-                          value={interventionForm.notes}
-                          onChange={(e) => setInterventionForm({ ...interventionForm, notes: e.target.value })}
-                          placeholder="Action details..."
-                          className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                        />
-                        <button type="submit" className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                          Add
-                        </button>
+                      <FormBannerError
+                        message={interventionFormHook.fieldErrors.form}
+                        onDismiss={() => interventionFormHook.clearFieldError('form')}
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-start">
+                        <select
+                          value={interventionForm.intervention_type}
+                          onChange={(e) => setInterventionForm({ ...interventionForm, intervention_type: e.target.value as SosInterventionOption })}
+                          className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        >
+                          {INTERVENTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={interventionForm.outcome}
+                          onChange={(e) => setInterventionForm({ ...interventionForm, outcome: e.target.value as SosEmergencyOutcomeOption })}
+                          className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                        >
+                          {OUTCOMES.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                        <div className="flex gap-2 items-start">
+                          <div className="flex-1">
+                            <input
+                              name="notes"
+                              value={interventionForm.notes}
+                              onChange={(e) => {
+                                setInterventionForm({ ...interventionForm, notes: e.target.value });
+                                interventionFormHook.clearFieldError('notes');
+                              }}
+                              placeholder="Action details..."
+                              className={getInputErrorClass(
+                                Boolean(interventionFormHook.fieldErrors.notes),
+                                'w-full px-2.5 py-1.5 border rounded-lg'
+                              )}
+                            />
+                            <FormFieldError message={interventionFormHook.fieldErrors.notes} />
+                          </div>
+                          <FormSubmitButton
+                            isSubmitting={interventionFormHook.isSubmitting}
+                            isSlow={interventionFormHook.isSlow}
+                            label="Add"
+                            loadingLabel="Adding..."
+                            className="px-3 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                          />
+                        </div>
                       </div>
                     </form>
                   )}
@@ -642,78 +747,153 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                   </h4>
                   {selectedIncident.status !== 'closed' && (
                     <form
-                      onSubmit={(e) => {
+                      ref={disclosureFormHook.formRef}
+                      noValidate
+                      onSubmit={async (e) => {
                         e.preventDefault();
-                        runIncidentAction(
-                          () => api.recordCounsellingSosDisclosure(facilityId, selectedIncident.id, disclosureForm),
-                          'Emergency disclosure logged cleanly.'
-                        );
-                        setDisclosureForm({
-                          recipient_name: '',
-                          recipient_relationship_or_agency: '',
-                          recipient_contact: '',
-                          consent_obtained: false,
-                          emergency_justification: '',
-                          information_shared_summary: '',
-                          safeguard_perpetrator_check_confirmed: false,
+                        const valid = disclosureFormHook.validateFields([
+                          { field: 'recipient_name', value: disclosureForm.recipient_name, required: true },
+                          {
+                            field: 'recipient_relationship_or_agency',
+                            value: disclosureForm.recipient_relationship_or_agency,
+                            required: true,
+                          },
+                          {
+                            field: 'emergency_justification',
+                            value: disclosureForm.emergency_justification,
+                            required: true,
+                          },
+                          {
+                            field: 'information_shared_summary',
+                            value: disclosureForm.information_shared_summary,
+                            required: true,
+                          },
+                          {
+                            field: 'safeguard_perpetrator_check_confirmed',
+                            value: disclosureForm.safeguard_perpetrator_check_confirmed ? 'yes' : '',
+                            custom: (v) =>
+                              v !== 'yes' ? 'Confirm the safeguarding check before recording emergency disclosure.' : null,
+                          },
+                        ]);
+                        if (!valid) return;
+                        await disclosureFormHook.runSubmit(async () => {
+                          await api.recordCounsellingSosDisclosure(facilityId, selectedIncident.id, disclosureForm);
+                          notify('Emergency disclosure logged cleanly.');
+                          setDisclosureForm({
+                            recipient_name: '',
+                            recipient_relationship_or_agency: '',
+                            recipient_contact: '',
+                            consent_obtained: false,
+                            emergency_justification: '',
+                            information_shared_summary: '',
+                            safeguard_perpetrator_check_confirmed: false,
+                          });
+                          disclosureFormHook.resetFormState();
+                          await loadCrisisData();
                         });
                       }}
                       className="space-y-2 p-3 bg-slate-50 rounded-lg border border-slate-200"
                     >
+                      <FormBannerError
+                        message={disclosureFormHook.fieldErrors.form}
+                        onDismiss={() => disclosureFormHook.clearFieldError('form')}
+                      />
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <input
-                          required
-                          value={disclosureForm.recipient_name}
-                          onChange={(e) => setDisclosureForm({ ...disclosureForm, recipient_name: e.target.value })}
-                          placeholder="Recipient Name *"
-                          className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
-                        />
-                        <input
-                          required
-                          value={disclosureForm.recipient_relationship_or_agency}
-                          onChange={(e) =>
-                            setDisclosureForm({ ...disclosureForm, recipient_relationship_or_agency: e.target.value })
-                          }
-                          placeholder="Relationship / Emergency Agency *"
-                          className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
-                        />
+                        <div>
+                          <input
+                            name="recipient_name"
+                            value={disclosureForm.recipient_name}
+                            onChange={(e) => {
+                              setDisclosureForm({ ...disclosureForm, recipient_name: e.target.value });
+                              disclosureFormHook.clearFieldError('recipient_name');
+                            }}
+                            placeholder="Recipient Name *"
+                            className={getInputErrorClass(
+                              Boolean(disclosureFormHook.fieldErrors.recipient_name),
+                              'w-full px-2.5 py-1.5 border rounded bg-white'
+                            )}
+                          />
+                          <FormFieldError message={disclosureFormHook.fieldErrors.recipient_name} />
+                        </div>
+                        <div>
+                          <input
+                            name="recipient_relationship_or_agency"
+                            value={disclosureForm.recipient_relationship_or_agency}
+                            onChange={(e) => {
+                              setDisclosureForm({ ...disclosureForm, recipient_relationship_or_agency: e.target.value });
+                              disclosureFormHook.clearFieldError('recipient_relationship_or_agency');
+                            }}
+                            placeholder="Relationship / Emergency Agency *"
+                            className={getInputErrorClass(
+                              Boolean(disclosureFormHook.fieldErrors.recipient_relationship_or_agency),
+                              'w-full px-2.5 py-1.5 border rounded bg-white'
+                            )}
+                          />
+                          <FormFieldError message={disclosureFormHook.fieldErrors.recipient_relationship_or_agency} />
+                        </div>
                         <input
                           value={disclosureForm.recipient_contact}
                           onChange={(e) => setDisclosureForm({ ...disclosureForm, recipient_contact: e.target.value })}
                           placeholder="Contact Phone"
-                          className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                          className="px-2.5 py-1.5 border border-slate-300 rounded bg-white h-fit"
                         />
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input
-                          required
-                          value={disclosureForm.emergency_justification}
-                          onChange={(e) => setDisclosureForm({ ...disclosureForm, emergency_justification: e.target.value })}
-                          placeholder="Emergency Justification (imminent life/safety exception) *"
-                          className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
-                        />
-                        <input
-                          required
-                          value={disclosureForm.information_shared_summary}
-                          onChange={(e) => setDisclosureForm({ ...disclosureForm, information_shared_summary: e.target.value })}
-                          placeholder="Minimum necessary info disclosed *"
-                          className="px-2.5 py-1.5 border border-slate-300 rounded bg-white"
-                        />
+                        <div>
+                          <input
+                            name="emergency_justification"
+                            value={disclosureForm.emergency_justification}
+                            onChange={(e) => {
+                              setDisclosureForm({ ...disclosureForm, emergency_justification: e.target.value });
+                              disclosureFormHook.clearFieldError('emergency_justification');
+                            }}
+                            placeholder="Emergency Justification (imminent life/safety exception) *"
+                            className={getInputErrorClass(
+                              Boolean(disclosureFormHook.fieldErrors.emergency_justification),
+                              'w-full px-2.5 py-1.5 border rounded bg-white'
+                            )}
+                          />
+                          <FormFieldError message={disclosureFormHook.fieldErrors.emergency_justification} />
+                        </div>
+                        <div>
+                          <input
+                            name="information_shared_summary"
+                            value={disclosureForm.information_shared_summary}
+                            onChange={(e) => {
+                              setDisclosureForm({ ...disclosureForm, information_shared_summary: e.target.value });
+                              disclosureFormHook.clearFieldError('information_shared_summary');
+                            }}
+                            placeholder="Minimum necessary info disclosed *"
+                            className={getInputErrorClass(
+                              Boolean(disclosureFormHook.fieldErrors.information_shared_summary),
+                              'w-full px-2.5 py-1.5 border rounded bg-white'
+                            )}
+                          />
+                          <FormFieldError message={disclosureFormHook.fieldErrors.information_shared_summary} />
+                        </div>
                       </div>
-                      <label className="flex items-center gap-2 font-semibold text-amber-900">
-                        <input
-                          required
-                          type="checkbox"
-                          checked={disclosureForm.safeguard_perpetrator_check_confirmed}
-                          onChange={(e) =>
-                            setDisclosureForm({ ...disclosureForm, safeguard_perpetrator_check_confirmed: e.target.checked })
-                          }
-                        />
-                        <span>Confirmed safeguarding check: recipient is NOT an alleged perpetrator or source of harm *</span>
-                      </label>
-                      <button type="submit" className="px-3 py-1.5 bg-slate-900 text-white rounded font-semibold cursor-pointer">
-                        Record Emergency Disclosure
-                      </button>
+                      <div>
+                        <label className="flex items-center gap-2 font-semibold text-amber-900">
+                          <input
+                            name="safeguard_perpetrator_check_confirmed"
+                            type="checkbox"
+                            checked={disclosureForm.safeguard_perpetrator_check_confirmed}
+                            onChange={(e) => {
+                              setDisclosureForm({ ...disclosureForm, safeguard_perpetrator_check_confirmed: e.target.checked });
+                              disclosureFormHook.clearFieldError('safeguard_perpetrator_check_confirmed');
+                            }}
+                          />
+                          <span>Confirmed safeguarding check: recipient is NOT an alleged perpetrator or source of harm *</span>
+                        </label>
+                        <FormFieldError message={disclosureFormHook.fieldErrors.safeguard_perpetrator_check_confirmed} />
+                      </div>
+                      <FormSubmitButton
+                        isSubmitting={disclosureFormHook.isSubmitting}
+                        isSlow={disclosureFormHook.isSlow}
+                        label="Record Emergency Disclosure"
+                        loadingLabel="Recording..."
+                        className="px-3 py-1.5 bg-slate-900 text-white rounded font-semibold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                      />
                     </form>
                   )}
                   {(selectedIncident.emergency_disclosures || []).map((d: any) => (
@@ -729,33 +909,63 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
 
                 {/* Post-Incident Follow-Up & Postvention */}
                 <form
-                  onSubmit={(e) => {
+                  ref={followUpFormHook.formRef}
+                  noValidate
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    runIncidentAction(
-                      () => api.saveCounsellingSosFollowUp(facilityId, selectedIncident.id, followUpForm),
-                      'Post-incident follow-up & reminder saved.'
-                    );
+                    const valid = followUpFormHook.validateFields([
+                      { field: 'client_wellbeing_follow_up', value: followUpForm.client_wellbeing_follow_up, required: true },
+                      { field: 'clinical_review_summary', value: followUpForm.clinical_review_summary, required: true },
+                    ]);
+                    if (!valid) return;
+                    await followUpFormHook.runSubmit(async () => {
+                      await api.saveCounsellingSosFollowUp(facilityId, selectedIncident.id, followUpForm);
+                      notify('Post-incident follow-up & reminder saved.');
+                      await loadCrisisData();
+                    });
                   }}
                   className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5"
                 >
                   <h4 className="font-bold text-slate-900">Post-Incident Follow-Up &amp; Postvention Continuity</h4>
+                  <FormBannerError
+                    message={followUpFormHook.fieldErrors.form}
+                    onDismiss={() => followUpFormHook.clearFieldError('form')}
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <textarea
-                      required
-                      rows={2}
-                      value={followUpForm.client_wellbeing_follow_up}
-                      onChange={(e) => setFollowUpForm({ ...followUpForm, client_wellbeing_follow_up: e.target.value })}
-                      placeholder="Client wellbeing follow-up summary *"
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                    />
-                    <textarea
-                      required
-                      rows={2}
-                      value={followUpForm.clinical_review_summary}
-                      onChange={(e) => setFollowUpForm({ ...followUpForm, clinical_review_summary: e.target.value })}
-                      placeholder="Clinical review & debrief summary *"
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
-                    />
+                    <div>
+                      <textarea
+                        name="client_wellbeing_follow_up"
+                        rows={2}
+                        value={followUpForm.client_wellbeing_follow_up}
+                        onChange={(e) => {
+                          setFollowUpForm({ ...followUpForm, client_wellbeing_follow_up: e.target.value });
+                          followUpFormHook.clearFieldError('client_wellbeing_follow_up');
+                        }}
+                        placeholder="Client wellbeing follow-up summary *"
+                        className={getInputErrorClass(
+                          Boolean(followUpFormHook.fieldErrors.client_wellbeing_follow_up),
+                          'w-full px-2.5 py-1.5 border rounded-lg'
+                        )}
+                      />
+                      <FormFieldError message={followUpFormHook.fieldErrors.client_wellbeing_follow_up} />
+                    </div>
+                    <div>
+                      <textarea
+                        name="clinical_review_summary"
+                        rows={2}
+                        value={followUpForm.clinical_review_summary}
+                        onChange={(e) => {
+                          setFollowUpForm({ ...followUpForm, clinical_review_summary: e.target.value });
+                          followUpFormHook.clearFieldError('clinical_review_summary');
+                        }}
+                        placeholder="Clinical review & debrief summary *"
+                        className={getInputErrorClass(
+                          Boolean(followUpFormHook.fieldErrors.clinical_review_summary),
+                          'w-full px-2.5 py-1.5 border rounded-lg'
+                        )}
+                      />
+                      <FormFieldError message={followUpFormHook.fieldErrors.clinical_review_summary} />
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <select
@@ -781,20 +991,33 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                       className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
                     />
                   </div>
-                  <button type="submit" className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer">
-                    Save Post-Incident Follow-Up
-                  </button>
+                  <FormSubmitButton
+                    isSubmitting={followUpFormHook.isSubmitting}
+                    isSlow={followUpFormHook.isSlow}
+                    label="Save Post-Incident Follow-Up"
+                    loadingLabel="Saving..."
+                    className="px-3.5 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+                  />
                 </form>
 
                 {/* Clinical Manager Closure Gate */}
                 {isClinicalManager && selectedIncident.status !== 'closed' && (
                   <form
-                    onSubmit={(e) => {
+                    ref={closureFormHook.formRef}
+                    noValidate
+                    onSubmit={async (e) => {
                       e.preventDefault();
-                      runIncidentAction(
-                        () => api.closeCounsellingSosIncident(facilityId, selectedIncident.id, closureForm),
-                        `SOS ${selectedIncident.incident_reference} formally closed.`
-                      );
+                      const valid = closureFormHook.validateFields([
+                        { field: 'follow_up_requirements', value: closureForm.follow_up_requirements, required: true },
+                        { field: 'closure_note', value: closureForm.closure_note, required: true },
+                      ]);
+                      if (!valid) return;
+                      await closureFormHook.runSubmit(async () => {
+                        await api.closeCounsellingSosIncident(facilityId, selectedIncident.id, closureForm);
+                        notify(`SOS ${selectedIncident.incident_reference} formally closed.`);
+                        closureFormHook.resetFormState();
+                        await loadCrisisData();
+                      });
                     }}
                     className="bg-slate-50 border border-slate-300 rounded-xl p-4 space-y-2.5"
                   >
@@ -802,6 +1025,10 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                       <ShieldCheck className="w-4 h-4 text-emerald-700" />
                       <span>Clinical Manager Closure Gate (Mandatory Fields Enforced)</span>
                     </h4>
+                    <FormBannerError
+                      message={closureFormHook.fieldErrors.form}
+                      onDismiss={() => closureFormHook.clearFieldError('form')}
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
                         value={closureForm.incident_outcome}
@@ -819,24 +1046,46 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                         className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
                       />
                     </div>
-                    <input
-                      required
-                      value={closureForm.follow_up_requirements}
-                      onChange={(e) => setClosureForm({ ...closureForm, follow_up_requirements: e.target.value })}
-                      placeholder="Mandatory Follow-Up Requirements *"
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                    <div>
+                      <input
+                        name="follow_up_requirements"
+                        value={closureForm.follow_up_requirements}
+                        onChange={(e) => {
+                          setClosureForm({ ...closureForm, follow_up_requirements: e.target.value });
+                          closureFormHook.clearFieldError('follow_up_requirements');
+                        }}
+                        placeholder="Mandatory Follow-Up Requirements *"
+                        className={getInputErrorClass(
+                          Boolean(closureFormHook.fieldErrors.follow_up_requirements),
+                          'w-full px-2.5 py-1.5 border rounded-lg bg-white'
+                        )}
+                      />
+                      <FormFieldError message={closureFormHook.fieldErrors.follow_up_requirements} />
+                    </div>
+                    <div>
+                      <textarea
+                        name="closure_note"
+                        rows={2}
+                        value={closureForm.closure_note}
+                        onChange={(e) => {
+                          setClosureForm({ ...closureForm, closure_note: e.target.value });
+                          closureFormHook.clearFieldError('closure_note');
+                        }}
+                        placeholder="Mandatory Formal Closure Justification & Clinical Sign-Off Note *"
+                        className={getInputErrorClass(
+                          Boolean(closureFormHook.fieldErrors.closure_note),
+                          'w-full px-2.5 py-1.5 border rounded-lg bg-white'
+                        )}
+                      />
+                      <FormFieldError message={closureFormHook.fieldErrors.closure_note} />
+                    </div>
+                    <FormSubmitButton
+                      isSubmitting={closureFormHook.isSubmitting}
+                      isSlow={closureFormHook.isSlow}
+                      label="Formally Close SOS Incident"
+                      loadingLabel="Closing..."
+                      className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
                     />
-                    <textarea
-                      required
-                      rows={2}
-                      value={closureForm.closure_note}
-                      onChange={(e) => setClosureForm({ ...closureForm, closure_note: e.target.value })}
-                      placeholder="Mandatory Formal Closure Justification & Clinical Sign-Off Note *"
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
-                    />
-                    <button type="submit" className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold cursor-pointer">
-                      Formally Close SOS Incident
-                    </button>
                   </form>
                 )}
               </div>
@@ -966,11 +1215,20 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
             </div>
           )}
 
-          <form onSubmit={handleApproveProtocol} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <form
+            ref={protocolFormHook.formRef}
+            noValidate
+            onSubmit={handleApproveProtocol}
+            className="bg-white border border-slate-200 rounded-xl p-5 space-y-3"
+          >
             <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
               <UserCheck className="w-4 h-4 text-emerald-700" />
               <span>Clinical Governance Officer — Suicide &amp; Crisis Protocol Sign-Off</span>
             </h4>
+            <FormBannerError
+              message={protocolFormHook.fieldErrors.form}
+              onDismiss={() => protocolFormHook.clearFieldError('form')}
+            />
             {config?.protocol_approval?.approved && (
               <p className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 font-semibold">
                 Approved ({config.protocol_approval.protocol_version}) by {config.protocol_approval.approved_by_name} on{' '}
@@ -978,36 +1236,58 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
               </p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                required
-                value={protocolSignForm.protocol_version}
-                onChange={(e) => setProtocolSignForm({ ...protocolSignForm, protocol_version: e.target.value })}
-                placeholder="Protocol Version"
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
-              />
+              <div>
+                <input
+                  name="protocol_version"
+                  value={protocolSignForm.protocol_version}
+                  onChange={(e) => {
+                    setProtocolSignForm({ ...protocolSignForm, protocol_version: e.target.value });
+                    protocolFormHook.clearFieldError('protocol_version');
+                  }}
+                  placeholder="Protocol Version"
+                  className={getInputErrorClass(
+                    Boolean(protocolFormHook.fieldErrors.protocol_version),
+                    'w-full px-2.5 py-1.5 border rounded-lg'
+                  )}
+                />
+                <FormFieldError message={protocolFormHook.fieldErrors.protocol_version} />
+              </div>
               <input
                 value={protocolSignForm.governance_notes}
                 onChange={(e) => setProtocolSignForm({ ...protocolSignForm, governance_notes: e.target.value })}
                 placeholder="Governance sign-off notes"
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                className="px-2.5 py-1.5 border border-slate-300 rounded-lg h-fit"
               />
             </div>
-            <button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-lg font-bold cursor-pointer">
-              Approve &amp; Sign Crisis Protocol
-            </button>
+            <FormSubmitButton
+              isSubmitting={protocolFormHook.isSubmitting}
+              isSlow={protocolFormHook.isSlow}
+              label="Approve & Sign Crisis Protocol"
+              loadingLabel="Signing..."
+              className="px-4 py-2 bg-emerald-700 text-white rounded-lg font-bold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+            />
           </form>
         </div>
       )}
 
       {/* TAB 4: ESCALATION & CHANNEL SETTINGS (CENTRE ADMIN + CLINICAL MANAGER) */}
       {subTab === 'settings' && config && (
-        <form onSubmit={handleSaveConfig} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+        <form
+          ref={configFormHook.formRef}
+          noValidate
+          onSubmit={handleSaveConfig}
+          className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+        >
           <div>
             <h3 className="font-bold text-slate-900 text-sm">SOS Escalation Routing &amp; Channel Configuration</h3>
             <p className="text-slate-500">
               Configure Primary &amp; Secondary Clinical Managers, Clinical Governance Officer, SLA escalation timeout, and delivery channels.
             </p>
           </div>
+          <FormBannerError
+            message={configFormHook.fieldErrors.form}
+            onDismiss={() => configFormHook.clearFieldError('form')}
+          />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-semibold mb-1">Primary Clinical Manager</label>
@@ -1033,11 +1313,19 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                 ))}
               </select>
               <input
+                name="primary_clinical_manager_phone"
                 value={config.primary_clinical_manager_phone || ''}
-                onChange={(e) => setConfig({ ...config, primary_clinical_manager_phone: e.target.value })}
+                onChange={(e) => {
+                  setConfig({ ...config, primary_clinical_manager_phone: e.target.value });
+                  configFormHook.clearFieldError('primary_clinical_manager_phone');
+                }}
                 placeholder="Primary Manager Phone"
-                className="w-full mt-1.5 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                className={getInputErrorClass(
+                  Boolean(configFormHook.fieldErrors.primary_clinical_manager_phone),
+                  'w-full mt-1.5 px-2.5 py-1.5 border rounded-lg'
+                )}
               />
+              <FormFieldError message={configFormHook.fieldErrors.primary_clinical_manager_phone} />
             </div>
 
             <div>
@@ -1063,11 +1351,19 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
                 ))}
               </select>
               <input
+                name="secondary_clinical_manager_phone"
                 value={config.secondary_clinical_manager_phone || ''}
-                onChange={(e) => setConfig({ ...config, secondary_clinical_manager_phone: e.target.value })}
+                onChange={(e) => {
+                  setConfig({ ...config, secondary_clinical_manager_phone: e.target.value });
+                  configFormHook.clearFieldError('secondary_clinical_manager_phone');
+                }}
                 placeholder="Secondary Manager Phone"
-                className="w-full mt-1.5 px-2.5 py-1.5 border border-slate-300 rounded-lg"
+                className={getInputErrorClass(
+                  Boolean(configFormHook.fieldErrors.secondary_clinical_manager_phone),
+                  'w-full mt-1.5 px-2.5 py-1.5 border rounded-lg'
+                )}
               />
+              <FormFieldError message={configFormHook.fieldErrors.secondary_clinical_manager_phone} />
             </div>
 
             <div>
@@ -1121,9 +1417,13 @@ export const EmergencySosCrisisCentre: React.FC<EmergencySosCrisisCentreProps> =
             ))}
           </div>
 
-          <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg font-bold cursor-pointer">
-            Save Escalation Configuration
-          </button>
+          <FormSubmitButton
+            isSubmitting={configFormHook.isSubmitting}
+            isSlow={configFormHook.isSlow}
+            label="Save Escalation Configuration"
+            loadingLabel="Saving..."
+            className="px-4 py-2 bg-slate-900 text-white rounded-lg font-bold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60"
+          />
         </form>
       )}
     </div>

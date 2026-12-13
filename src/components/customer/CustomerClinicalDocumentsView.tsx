@@ -24,6 +24,17 @@ import {
 import { api } from '../../services/api';
 import { ClinicalDocumentType } from '../../types';
 import { ClinicalDocumentViewModal } from '../clinical/ClinicalDocumentViewModal';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerClinicalDocumentsViewProps {
   customerId: string;
@@ -114,6 +125,10 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
   const [notifySmsWhatsapp, setNotifySmsWhatsapp] = useState(true);
   const [submittingToPractitioner, setSubmittingToPractitioner] = useState(false);
 
+  const partnerFormHook = useCreateForm<'partner' | 'deliveryAddress' | 'consentChecked'>();
+  const offlineFormHook = useCreateForm<'serviceDate' | 'externalFacilityName' | 'files'>();
+  const practitionerFormHook = useCreateForm<'patientQuestion'>();
+
   const loadDocuments = async () => {
     setLoading(true);
     setError(null);
@@ -121,7 +136,7 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
       const res = await api.getPatientClinicalDocuments(customerId);
       setDocuments(res.documents || []);
     } catch (err: any) {
-      setError(err.message || 'Unable to load your clinical documents.');
+      setError(sanitizeFriendlyErrorMessage(err?.message) || 'Unable to load your clinical documents.');
     } finally {
       setLoading(false);
     }
@@ -142,7 +157,7 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
       });
       setPartners(res.facilities || []);
     } catch (err: any) {
-      setError(err.message || 'Unable to search partner facilities.');
+      setError(sanitizeFriendlyErrorMessage(err?.message) || 'Unable to search partner facilities.');
     } finally {
       setPartnersLoading(false);
     }
@@ -207,17 +222,25 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
       setFeedback(`Downloaded ${doc.document_reference} PDF.`);
       loadDocuments();
     } catch (err: any) {
-      setError(err.message || 'Unable to download PDF.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Unable to download PDF.';
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleArchiveToggle = async (doc: any) => {
     try {
       await api.trackClinicalDocumentEvent(doc.id, doc.archived_by_patient ? 'unarchive' : 'archive', customerId);
-      setFeedback(doc.archived_by_patient ? `Restored ${doc.document_reference} to active list.` : `Archived ${doc.document_reference}.`);
+      const msg = doc.archived_by_patient
+        ? `Restored ${doc.document_reference} to active list.`
+        : `Archived ${doc.document_reference}.`;
+      setFeedback(msg);
+      emitAppToast(msg, 'success');
       loadDocuments();
     } catch (err: any) {
-      setError(err.message || 'Could not update archive status.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Could not update archive status.';
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -230,33 +253,60 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
     setPartnerNotes('');
     setConsentChecked(false);
     setPartnerSearch('');
+    partnerFormHook.resetFormState();
   };
 
   const handleSubmitPartner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!partnerModalDoc || !selectedPartnerId || !consentChecked) return;
+    if (!partnerModalDoc) return;
+
+    const ok = partnerFormHook.validateFields([
+      {
+        field: 'partner',
+        value: selectedPartnerId,
+        required: true,
+        requiredMessage: 'Please select a partner facility.',
+      },
+      ...(fulfilmentMode === 'delivery'
+        ? [
+            {
+              field: 'deliveryAddress' as const,
+              value: deliveryAddress,
+              required: true,
+            },
+          ]
+        : []),
+      {
+        field: 'consentChecked',
+        value: consentChecked,
+        custom: (val) => (!val ? 'Please confirm patient consent before submitting.' : null),
+      },
+    ]);
+    if (!ok) return;
+
     setSubmittingPartner(true);
     setError(null);
     try {
-      const res = await api.submitClinicalDocumentToPartner(
-        partnerModalDoc.id,
-        {
-          target_facility_id: selectedPartnerId,
-          target_practitioner_id: selectedPractitionerId || undefined,
-          consent_granted: true,
-          fulfilment_mode: fulfilmentMode,
-          delivery_address: fulfilmentMode === 'delivery' ? deliveryAddress : undefined,
-          patient_notes: partnerNotes || undefined,
-        },
-        customerId
-      );
-      setFeedback(
-        `Submitted ${partnerModalDoc.document_reference} securely to partner facility (Tracking ID: ${res.submission.tracking_id}).`
-      );
-      setPartnerModalDoc(null);
-      loadDocuments();
-    } catch (err: any) {
-      setError(err.message || 'Could not submit clinical document to partner facility.');
+      await partnerFormHook.runSubmit(async () => {
+        const res = await api.submitClinicalDocumentToPartner(
+          partnerModalDoc.id,
+          {
+            target_facility_id: selectedPartnerId,
+            target_practitioner_id: selectedPractitionerId || undefined,
+            consent_granted: true,
+            fulfilment_mode: fulfilmentMode,
+            delivery_address: fulfilmentMode === 'delivery' ? deliveryAddress.trim() : undefined,
+            patient_notes: partnerNotes || undefined,
+          },
+          customerId
+        );
+        const msg = `Submitted ${partnerModalDoc.document_reference} securely to partner facility (Tracking ID: ${res.submission.tracking_id}).`;
+        setFeedback(msg);
+        emitAppToast(msg, 'success');
+        setPartnerModalDoc(null);
+        partnerFormHook.resetFormState();
+        loadDocuments();
+      });
     } finally {
       setSubmittingPartner(false);
     }
@@ -265,10 +315,14 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
   const handleRevokeConsent = async (submissionId: string) => {
     try {
       await api.revokeClinicalSubmissionConsent(submissionId, customerId);
-      setFeedback('Partner facility access consent revoked immediately.');
+      const msg = 'Partner facility access consent revoked immediately.';
+      setFeedback(msg);
+      emitAppToast(msg, 'success');
       loadDocuments();
     } catch (err: any) {
-      setError(err.message || 'Could not revoke consent.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message) || 'Could not revoke consent.';
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -288,12 +342,14 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
     setUploadedFiles([]);
     setUploadStepConfirm(false);
     setUploadError(null);
+    offlineFormHook.resetFormState();
   };
 
   const handleResultFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
     setUploadError(null);
+    offlineFormHook.clearFieldError('files');
     const allowedExt = ['.pdf', '.jpg', '.jpeg', '.png'];
     const parsed: Array<{ file_name: string; mime_type: string; data_base64: string; size_bytes: number }> = [];
 
@@ -301,11 +357,15 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
       const file = fileList[i];
       const lower = file.name.toLowerCase();
       if (!allowedExt.some((ext) => lower.endsWith(ext))) {
-        setUploadError(`File "${file.name}" is not supported. Only PDF, JPG, JPEG, and PNG files are accepted.`);
+        const msg = `File "${file.name}" is not supported. Only PDF, JPG, JPEG, and PNG files are accepted.`;
+        setUploadError(msg);
+        offlineFormHook.setFieldError('files', msg);
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        setUploadError(`File "${file.name}" exceeds the 15MB size limit.`);
+        const msg = `File "${file.name}" exceeds the 15MB size limit.`;
+        setUploadError(msg);
+        offlineFormHook.setFieldError('files', msg);
         return;
       }
       const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -327,42 +387,54 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
   const handleSubmitOfflineResults = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!offlineModalDoc) return;
-    if (uploadedFiles.length === 0) {
-      setUploadError('Please attach at least one PDF, JPG, JPEG, or PNG result file.');
-      return;
-    }
+
+    const ok = offlineFormHook.validateFields([
+      { field: 'serviceDate', value: serviceDate, required: true },
+      { field: 'externalFacilityName', value: externalFacilityName, required: true },
+      {
+        field: 'files',
+        value: uploadedFiles.length > 0 ? 'ok' : '',
+        required: true,
+        requiredMessage: 'Please attach at least one PDF, JPG, JPEG, or PNG result file.',
+      },
+    ]);
+    if (!ok) return;
+
     if (!uploadStepConfirm) {
       setUploadStepConfirm(true);
       return;
     }
+
     setSubmittingUpload(true);
     setUploadError(null);
     try {
-      const res = await api.uploadOfflineClinicalResults(
-        offlineModalDoc.id,
-        {
-          result_document_type: resultDocType,
-          external_facility_name: externalFacilityName,
-          service_date: serviceDate,
-          external_practitioner_name: externalPractitionerName || undefined,
-          patient_comments: patientComments || undefined,
-          confirmed_submission: true,
-          files: uploadedFiles.map((f) => ({ file_name: f.file_name, mime_type: f.mime_type, data_base64: f.data_base64 })),
-        },
-        customerId
-      );
-      setOfflineModalDoc(null);
-      setFeedback(
-        `Results uploaded as PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT. Now click "Send Results to My Practitioner" to alert ${offlineModalDoc.practitioner_name}.`
-      );
-      await loadDocuments();
-      // Immediately offer to send results directly to the prescribing/referring practitioner
-      setSendPractitionerModal({ doc: offlineModalDoc, upload: res.upload });
-      setPatientQuestion('');
-      setFollowUpRequested(false);
-      setInterpretationRequested(true);
-    } catch (err: any) {
-      setUploadError(err.message || 'Upload failed. Verify your file is a valid PDF, JPG, or PNG.');
+      await offlineFormHook.runSubmit(async () => {
+        const res = await api.uploadOfflineClinicalResults(
+          offlineModalDoc.id,
+          {
+            result_document_type: resultDocType,
+            external_facility_name: externalFacilityName.trim(),
+            service_date: serviceDate,
+            external_practitioner_name: externalPractitionerName || undefined,
+            patient_comments: patientComments || undefined,
+            confirmed_submission: true,
+            files: uploadedFiles.map((f) => ({ file_name: f.file_name, mime_type: f.mime_type, data_base64: f.data_base64 })),
+          },
+          customerId
+        );
+        setOfflineModalDoc(null);
+        offlineFormHook.resetFormState();
+        const msg = `Results uploaded as PATIENT-SUBMITTED / EXTERNAL FACILITY DOCUMENT. Now click "Send Results to My Practitioner" to alert ${offlineModalDoc.practitioner_name}.`;
+        setFeedback(msg);
+        emitAppToast('External results uploaded successfully.', 'success');
+        await loadDocuments();
+        // Immediately offer to send results directly to the prescribing/referring practitioner
+        setSendPractitionerModal({ doc: offlineModalDoc, upload: res.upload });
+        setPatientQuestion('');
+        setFollowUpRequested(false);
+        setInterpretationRequested(true);
+        practitionerFormHook.resetFormState();
+      });
     } finally {
       setSubmittingUpload(false);
     }
@@ -374,21 +446,24 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
     setSubmittingToPractitioner(true);
     setError(null);
     try {
-      const res = await api.sendResultsToPractitioner(
-        sendPractitionerModal.upload.id,
-        {
-          patient_question: patientQuestion || undefined,
-          follow_up_requested: followUpRequested,
-          interpretation_requested: interpretationRequested,
-          notify_sms_whatsapp: notifySmsWhatsapp,
-        },
-        customerId
-      );
-      setFeedback(`${res.status_display} — ${sendPractitionerModal.doc.practitioner_name} has been notified.`);
-      setSendPractitionerModal(null);
-      loadDocuments();
-    } catch (err: any) {
-      setError(err.message || 'Could not send results to your practitioner.');
+      await practitionerFormHook.runSubmit(async () => {
+        const res = await api.sendResultsToPractitioner(
+          sendPractitionerModal.upload.id,
+          {
+            patient_question: patientQuestion || undefined,
+            follow_up_requested: followUpRequested,
+            interpretation_requested: interpretationRequested,
+            notify_sms_whatsapp: notifySmsWhatsapp,
+          },
+          customerId
+        );
+        const msg = `${res.status_display} — ${sendPractitionerModal.doc.practitioner_name} has been notified.`;
+        setFeedback(msg);
+        emitAppToast(msg, 'success');
+        setSendPractitionerModal(null);
+        practitionerFormHook.resetFormState();
+        loadDocuments();
+      });
     } finally {
       setSubmittingToPractitioner(false);
     }
@@ -712,7 +787,8 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
               </button>
             </div>
 
-            <form onSubmit={handleSubmitPartner} className="flex-1 overflow-y-auto p-5 space-y-4">
+            <form ref={partnerFormHook.formRef} onSubmit={handleSubmitPartner} noValidate className="flex-1 overflow-y-auto p-5 space-y-4">
+              <FormBannerError message={partnerFormHook.fieldErrors.form} />
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="relative sm:col-span-2">
                   <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -744,11 +820,25 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                   Searching eligible partner facilities...
                 </div>
               ) : partners.length === 0 ? (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-600">
+                <div
+                  data-field="partner"
+                  tabIndex={-1}
+                  className={getInputErrorClass(
+                    Boolean(partnerFormHook.fieldErrors.partner),
+                    'rounded-lg border p-6 text-center text-xs text-slate-600',
+                    'border-slate-200 bg-slate-50'
+                  )}
+                >
                   No matching registered facilities found for this search. You can always use "Get Service Outside AfyaConnect" with any provider of your choice.
                 </div>
               ) : (
-                <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                <div
+                  data-field="partner"
+                  tabIndex={-1}
+                  className={`max-h-60 space-y-2 overflow-y-auto pr-1 rounded-xl ${
+                    partnerFormHook.fieldErrors.partner ? 'ring-1 ring-rose-500 p-1' : ''
+                  }`}
+                >
                   {partners.map((fac) => {
                     const selected = selectedPartnerId === fac.id;
                     return (
@@ -757,6 +847,7 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                         onClick={() => {
                           setSelectedPartnerId(fac.id);
                           setSelectedPractitionerId('');
+                          partnerFormHook.clearFieldError('partner');
                         }}
                         className={`cursor-pointer rounded-xl border p-3.5 transition-colors ${
                           selected ? 'border-emerald-700 bg-emerald-50/70' : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -783,6 +874,7 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                   })}
                 </div>
               )}
+              <FormFieldError message={partnerFormHook.fieldErrors.partner} />
 
               {selectedPartnerId && (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -791,7 +883,10 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                       <label className="block text-xs font-semibold text-slate-700">Preferred Service Mode</label>
                       <select
                         value={fulfilmentMode}
-                        onChange={(e) => setFulfilmentMode(e.target.value as any)}
+                        onChange={(e) => {
+                          setFulfilmentMode(e.target.value as any);
+                          partnerFormHook.clearFieldError('deliveryAddress');
+                        }}
                         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                       >
                         {partnerModalDoc.document_type === 'medication_prescription' ? (
@@ -809,14 +904,22 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                     </div>
                     {fulfilmentMode === 'delivery' && (
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700">Delivery Address</label>
+                        <label className="block text-xs font-semibold text-slate-700">Delivery Address *</label>
                         <input
+                          name="deliveryAddress"
                           type="text"
                           value={deliveryAddress}
-                          onChange={(e) => setDeliveryAddress(e.target.value)}
+                          onChange={(e) => {
+                            setDeliveryAddress(e.target.value);
+                            partnerFormHook.clearFieldError('deliveryAddress');
+                          }}
                           placeholder="Estate, street, building..."
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          className={getInputErrorClass(
+                            Boolean(partnerFormHook.fieldErrors.deliveryAddress),
+                            'mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none'
+                          )}
                         />
+                        <FormFieldError message={partnerFormHook.fieldErrors.deliveryAddress} />
                       </div>
                     )}
                   </div>
@@ -832,18 +935,31 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                     />
                   </div>
 
-                  <label className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-white p-3 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={consentChecked}
-                      onChange={(e) => setConsentChecked(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                    />
-                    <span>
-                      <strong>Explicit Patient Consent (Kenya DPA 2019):</strong> I consent to securely share only this{' '}
-                      {getDocumentTypeLabel(partnerModalDoc.document_type)} ({partnerModalDoc.document_reference}) with the selected partner facility. Unrelated consultation notes remain private, and I may revoke consent prior to fulfilment. Sending does not automatically confirm an appointment until the facility responds.
-                    </span>
-                  </label>
+                  <div>
+                    <label
+                      className={`flex items-start gap-2.5 rounded-lg border p-3 text-xs text-slate-700 ${
+                        partnerFormHook.fieldErrors.consentChecked
+                          ? 'border-rose-500 bg-rose-50/40'
+                          : 'border-emerald-200 bg-white'
+                      }`}
+                    >
+                      <input
+                        name="consentChecked"
+                        type="checkbox"
+                        checked={consentChecked}
+                        onChange={(e) => {
+                          setConsentChecked(e.target.checked);
+                          partnerFormHook.clearFieldError('consentChecked');
+                        }}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                      />
+                      <span>
+                        <strong>Explicit Patient Consent (Kenya DPA 2019):</strong> I consent to securely share only this{' '}
+                        {getDocumentTypeLabel(partnerModalDoc.document_type)} ({partnerModalDoc.document_reference}) with the selected partner facility. Unrelated consultation notes remain private, and I may revoke consent prior to fulfilment. Sending does not automatically confirm an appointment until the facility responds.
+                      </span>
+                    </label>
+                    <FormFieldError message={partnerFormHook.fieldErrors.consentChecked} />
+                  </div>
                 </div>
               )}
 
@@ -855,14 +971,14 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={!selectedPartnerId || !consentChecked || submittingPartner}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                >
-                  {submittingPartner ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  Submit Document to Partner Facility
-                </button>
+                <FormSubmitButton
+                  isSubmitting={partnerFormHook.isSubmitting || submittingPartner}
+                  isSlow={partnerFormHook.isSlow}
+                  label="Submit Document to Partner Facility"
+                  loadingLabel="Submitting..."
+                  icon={<Send className="h-4 w-4" />}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                />
               </div>
             </form>
           </div>
@@ -889,7 +1005,7 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
               </button>
             </div>
 
-            <form onSubmit={handleSubmitOfflineResults} className="flex-1 overflow-y-auto p-5 space-y-4">
+            <form ref={offlineFormHook.formRef} onSubmit={handleSubmitOfflineResults} noValidate className="flex-1 overflow-y-auto p-5 space-y-4">
               {/* Step 1: Download & Use Any External Provider */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
                 <div className="max-w-md space-y-0.5">
@@ -907,11 +1023,7 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                 </button>
               </div>
 
-              {uploadError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-                  {uploadError}
-                </div>
-              )}
+              <FormBannerError message={offlineFormHook.fieldErrors.form || uploadError} />
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -931,23 +1043,37 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">Date of Investigation / Service *</label>
                   <input
+                    name="serviceDate"
                     type="date"
-                    required
                     value={serviceDate}
-                    onChange={(e) => setServiceDate(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    onChange={(e) => {
+                      setServiceDate(e.target.value);
+                      offlineFormHook.clearFieldError('serviceDate');
+                    }}
+                    className={getInputErrorClass(
+                      Boolean(offlineFormHook.fieldErrors.serviceDate),
+                      'mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={offlineFormHook.fieldErrors.serviceDate} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">External Facility / Provider Name *</label>
                   <input
+                    name="externalFacilityName"
                     type="text"
-                    required
                     value={externalFacilityName}
-                    onChange={(e) => setExternalFacilityName(e.target.value)}
+                    onChange={(e) => {
+                      setExternalFacilityName(e.target.value);
+                      offlineFormHook.clearFieldError('externalFacilityName');
+                    }}
                     placeholder="e.g. Lancet Kenya / Nairobi Hospital"
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className={getInputErrorClass(
+                      Boolean(offlineFormHook.fieldErrors.externalFacilityName),
+                      'mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={offlineFormHook.fieldErrors.externalFacilityName} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">External Practitioner Name (Optional)</label>
@@ -975,12 +1101,19 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Upload Result File(s) — PDF, JPG, JPEG, PNG *</label>
                 <input
+                  name="files"
+                  data-field="files"
                   type="file"
                   multiple
                   accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                   onChange={handleResultFileChange}
-                  className="mt-1 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-700"
+                  className={getInputErrorClass(
+                    Boolean(offlineFormHook.fieldErrors.files),
+                    'mt-1 block w-full rounded-lg border border-dashed p-3 text-xs text-slate-700',
+                    'border-slate-300 bg-slate-50'
+                  )}
                 />
+                <FormFieldError message={offlineFormHook.fieldErrors.files} />
                 {uploadedFiles.length > 0 && (
                   <div className="mt-2 space-y-1.5">
                     {uploadedFiles.map((f, idx) => (
@@ -1022,14 +1155,14 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submittingUpload || uploadedFiles.length === 0 || !externalFacilityName.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                >
-                  {submittingUpload ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                  {uploadStepConfirm ? 'Confirm & Save External Results' : 'Review & Upload Results'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={offlineFormHook.isSubmitting || submittingUpload}
+                  isSlow={offlineFormHook.isSlow}
+                  label={uploadStepConfirm ? 'Confirm & Save External Results' : 'Review & Upload Results'}
+                  loadingLabel="Uploading..."
+                  icon={<Upload className="h-4 w-4" />}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                />
               </div>
             </form>
           </div>
@@ -1056,7 +1189,8 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
               </button>
             </div>
 
-            <form onSubmit={handleSendToPractitioner} className="space-y-4 p-5 text-xs">
+            <form ref={practitionerFormHook.formRef} onSubmit={handleSendToPractitioner} noValidate className="space-y-4 p-5 text-xs">
+              <FormBannerError message={practitionerFormHook.fieldErrors.form} />
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <p className="font-semibold text-slate-900">
                   Linked Consultation: {sendPractitionerModal.doc.appointment_number || sendPractitionerModal.doc.consultation_id}
@@ -1069,9 +1203,13 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
               <div>
                 <label className="block font-semibold text-slate-700">Message or Question for {sendPractitionerModal.doc.practitioner_name}</label>
                 <textarea
+                  name="patientQuestion"
                   rows={3}
                   value={patientQuestion}
-                  onChange={(e) => setPatientQuestion(e.target.value)}
+                  onChange={(e) => {
+                    setPatientQuestion(e.target.value);
+                    practitionerFormHook.clearFieldError('patientQuestion');
+                  }}
                   placeholder="Ask your practitioner to help interpret these results or advise on next steps..."
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 />
@@ -1115,14 +1253,14 @@ export const CustomerClinicalDocumentsView: React.FC<CustomerClinicalDocumentsVi
                 >
                   Later
                 </button>
-                <button
-                  type="submit"
-                  disabled={submittingToPractitioner}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                >
-                  {submittingToPractitioner ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                  Send Results to My Practitioner
-                </button>
+                <FormSubmitButton
+                  isSubmitting={practitionerFormHook.isSubmitting || submittingToPractitioner}
+                  isSlow={practitionerFormHook.isSlow}
+                  label="Send Results to My Practitioner"
+                  loadingLabel="Sending..."
+                  icon={<ShieldCheck className="h-4 w-4" />}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800"
+                />
               </div>
             </form>
           </div>

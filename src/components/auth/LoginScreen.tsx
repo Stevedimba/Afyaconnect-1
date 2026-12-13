@@ -35,6 +35,20 @@ import {
   splitFullName,
 } from '../../services/supabaseClient';
 import { BotDefenseGuard, HoneypotFields, useBotDefense } from './BotDefenseGuard';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  isValidEmail,
+  isValidKenyanPhone,
+  checkProfileDuplicatesInSupabase,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 const PharmacySelfSignUpModal = lazy(() =>
   import('./PharmacySelfSignUpModal').then((m) => ({ default: m.PharmacySelfSignUpModal }))
@@ -86,7 +100,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
     return true;
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isSelfSignUpOpen, setIsSelfSignUpOpen] = useState(false);
   const [rejectedPharmacy, setRejectedPharmacy] = useState<PharmacyTenant | null>(null);
@@ -110,7 +123,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
     return true;
   });
-  const [isCourierSubmitting, setIsCourierSubmitting] = useState(false);
   const [courierError, setCourierError] = useState<string | null>(null);
   const [detectedStaffAccount, setDetectedStaffAccount] = useState<{ identifier: string; message: string; recommended_portal?: string } | null>(null);
 
@@ -131,7 +143,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [courierInviteOperatingArea, setCourierInviteOperatingArea] = useState('Nairobi County');
   const [courierInvitePassword, setCourierInvitePassword] = useState('');
   const [courierInviteConfirmPassword, setCourierInviteConfirmPassword] = useState('');
-  const [courierInviteLoading, setCourierInviteLoading] = useState(false);
   const [courierInviteError, setCourierInviteError] = useState<string | null>(null);
 
   // Legal & Privacy Modals
@@ -145,7 +156,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
   const [resetStep, setResetStep] = useState<'request' | 'confirm' | 'done'>('request');
-  const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [resetSuccessMsg, setResetSuccessMsg] = useState<string | null>(null);
   const [resetDevToken, setResetDevToken] = useState<string | null>(null);
@@ -162,7 +172,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [showInviteConfirmPassword, setShowInviteConfirmPassword] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
-  const [inviteLoading, setInviteLoading] = useState(false);
 
   const [mfaChallenge, setMfaChallenge] = useState<{
     mfa_challenge_id: string;
@@ -172,7 +181,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   } | null>(null);
   const [mfaOtpInput, setMfaOtpInput] = useState('');
   const [mfaError, setMfaError] = useState<string | null>(null);
-  const [mfaSubmitting, setMfaSubmitting] = useState(false);
+
+  const facilityForm = useCreateForm<'email' | 'password'>();
+  const courierForm = useCreateForm<'courierInput' | 'courierPassword'>();
+  const resetReqForm = useCreateForm<'resetEmail'>();
+  const resetConfForm = useCreateForm<'resetToken' | 'resetNewPassword' | 'resetConfirmPassword'>();
+  const inviteVerifyForm = useCreateForm<'inviteToken'>();
+  const inviteAcceptForm = useCreateForm<'invitePassword' | 'inviteConfirmPassword'>();
+  const mfaForm = useCreateForm<'mfaOtpInput'>();
+  const courierInviteVerifyForm = useCreateForm<'courierInviteEmail' | 'courierInviteToken'>();
+  const courierInviteRegForm = useCreateForm<
+    'courierInviteFullName' | 'courierInvitePhone' | 'courierInvitePassword' | 'courierInviteConfirmPassword'
+  >();
 
   const openPasswordResetModal = (portal: 'facility' | 'courier') => {
     setResetModalPortal(portal);
@@ -184,164 +204,196 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setResetError(null);
     setResetSuccessMsg(null);
     setResetDevToken(null);
+    resetReqForm.resetFormState();
+    resetConfForm.resetFormState();
   };
 
   const handleRequestPasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetEmail.trim()) {
-      setResetError('Please enter your registered email address.');
-      return;
-    }
-    setResetLoading(true);
     setResetError(null);
-    try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const res = await api.requestFacilityPasswordReset(resetEmail.trim(), bot_defense);
-      setResetSuccessMsg(res.message);
-      setResetDevToken(res.devToken || null);
-      setResetStep('confirm');
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      setResetError(err.message || 'Unable to process password reset request.');
-    } finally {
-      setResetLoading(false);
-    }
+    const valid = resetReqForm.validateFields([
+      { field: 'resetEmail', value: resetEmail, required: true, type: 'email' },
+    ]);
+    if (!valid) return;
+
+    await resetReqForm.runSubmit(
+      async () => {
+        const bot_defense = await botDefense.consumeAndRefreshPayload();
+        const res = await api.requestFacilityPasswordReset(resetEmail.trim(), bot_defense);
+        setResetSuccessMsg(res.message);
+        setResetDevToken(res.devToken || null);
+        setResetStep('confirm');
+        emitAppToast('Verification token sent to your email', 'success');
+      },
+      {
+        showErrorToast: true,
+        onError: (mapped) => {
+          botDefense.handleAuthError({ message: mapped.message });
+          setResetError(mapped.message);
+        },
+      }
+    );
   };
 
   const handleConfirmPasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetToken.trim()) {
-      setResetError('Please enter the verification token sent to your account.');
-      return;
-    }
-    if (resetNewPassword.length < 6) {
-      setResetError('Password must be at least 6 characters long.');
-      return;
-    }
-    if (resetNewPassword !== resetConfirmPassword) {
-      setResetError('Passwords do not match.');
-      return;
-    }
-    setResetLoading(true);
     setResetError(null);
-    try {
-      const bot_defense = await botDefense.consumeAndRefreshPayload();
-      const res = await api.resetFacilityPassword({
-        email: resetEmail.trim(),
-        reset_token: resetToken.trim(),
-        new_password: resetNewPassword,
-        bot_defense,
-      });
-      setResetSuccessMsg(res.message);
-      setResetStep('done');
-    } catch (err: any) {
-      botDefense.handleAuthError(err);
-      setResetError(err.message || 'Failed to update password. Please verify your token.');
-    } finally {
-      setResetLoading(false);
-    }
+    const valid = resetConfForm.validateFields([
+      { field: 'resetToken', value: resetToken, required: true },
+      { field: 'resetNewPassword', value: resetNewPassword, required: true, type: 'password', minLength: 6 },
+      {
+        field: 'resetConfirmPassword',
+        value: resetConfirmPassword,
+        required: true,
+        custom: (val) => (val !== resetNewPassword ? 'Passwords do not match' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    await resetConfForm.runSubmit(
+      async () => {
+        const bot_defense = await botDefense.consumeAndRefreshPayload();
+        const res = await api.resetFacilityPassword({
+          email: resetEmail.trim(),
+          reset_token: resetToken.trim(),
+          new_password: resetNewPassword,
+          bot_defense,
+        });
+        setResetSuccessMsg(res.message);
+        setResetStep('done');
+        emitAppToast('Password updated successfully', 'success');
+      },
+      {
+        showErrorToast: true,
+        onError: (mapped) => {
+          botDefense.handleAuthError({ message: mapped.message });
+          setResetError(mapped.message);
+        },
+      }
+    );
   };
 
   const handleCourierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isCourierSubmitting) return;
-    setIsCourierSubmitting(true);
     setCourierError(null);
     setDetectedStaffAccount(null);
 
-    try {
-      await hydrateSupabaseFromServerConfig();
-      if (!supabase) {
-        throw new Error('Supabase Auth is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
-      }
+    const valid = courierForm.validateFields([
+      {
+        field: 'courierInput',
+        value: courierInput,
+        required: true,
+        custom: (val) => {
+          const s = String(val || '').trim();
+          if (!s) return null;
+          if (s.includes('@')) return isValidEmail(s) ? null : FRIENDLY_FORM_ERRORS.INVALID_EMAIL;
+          return isValidKenyanPhone(s) ? null : FRIENDLY_FORM_ERRORS.INVALID_EMAIL;
+        },
+      },
+      { field: 'courierPassword', value: courierPassword, required: true },
+    ]);
+    if (!valid) return;
 
-      const rawId = courierInput.trim();
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
-        rawId.includes('@')
-          ? { email: rawId.toLowerCase(), password: courierPassword }
-          : { phone: rawId, password: courierPassword }
-      );
-
-      if (authError) {
-        setCourierError(authError.message);
-        return;
-      }
-
-      if (!authData?.session || !authData?.user) {
-        clearSession();
-        setCourierError('Authentication failed: no active session returned.');
-        return;
-      }
-
-      const { data: profileRow, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authData.user.id)
-        .single();
-
-      if (profileError || !profileRow) {
-        await supabase.auth.signOut().catch(() => {});
-        clearSession();
-        setCourierError(profileError?.message || 'Unable to load account profile from public.profiles.');
-        return;
-      }
-
-      const profileType = String(profileRow.profile_type || '').trim().toLowerCase();
-      const rawRole = String(profileRow.role || '').trim().toLowerCase();
-      if (profileType !== 'courier' && rawRole !== 'courier') {
-        await supabase.auth.signOut().catch(() => {});
-        clearSession();
-        if (profileType === 'patient' || rawRole === 'patient') {
-          setDetectedStaffAccount({
-            identifier: rawId,
-            message: 'This account is a Patient account, not a Courier account.',
-            recommended_portal: 'patient',
-          });
-        } else {
-          setDetectedStaffAccount({
-            identifier: rawId,
-            message: 'This account is not a Courier account.',
-            recommended_portal: 'facility',
-          });
+    await courierForm.runSubmit(
+      async () => {
+        await hydrateSupabaseFromServerConfig();
+        if (!supabase) {
+          throw new Error('Authentication service is currently unavailable. Please try again shortly.');
         }
-        return;
-      }
 
-      const fullName =
-        [profileRow.first_name, profileRow.last_name].filter(Boolean).join(' ').trim() ||
-        String(profileRow.full_name || '').trim() ||
-        String(authData.user.user_metadata?.full_name || '').trim() ||
-        (authData.user.email ? authData.user.email.split('@')[0] : 'AfyaConnect Courier');
+        const rawId = courierInput.trim();
+        const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
+          rawId.includes('@')
+            ? { email: rawId.toLowerCase(), password: courierPassword }
+            : { phone: rawId, password: courierPassword }
+        );
 
-      const userSession: UserSession = {
-        id: authData.user.id,
-        pharmacy_id: 'all',
-        name: fullName,
-        email: profileRow.email || authData.user.email || rawId.toLowerCase(),
-        role: 'courier',
-        phone: profileRow.phone || authData.user.phone || '',
-        status: 'active',
-        mfa_enabled: false,
-        last_login: new Date().toISOString(),
-        created_at: profileRow.created_at || authData.user.created_at || new Date().toISOString(),
-      };
-
-      setSession(userSession, rememberCourier, undefined, authData.session.access_token);
-
-      if (typeof window !== 'undefined') {
-        if (rememberCourier) {
-          localStorage.setItem('afyaconnect_remember_courier_id', rawId);
-        } else {
-          localStorage.removeItem('afyaconnect_remember_courier_id');
+        if (authError) {
+          setCourierError(sanitizeFriendlyErrorMessage(authError.message));
+          return;
         }
-      }
 
-      onLogin(userSession);
-    } catch (err: any) {
-      setCourierError(err?.message || 'Courier sign-in failed.');
-    } finally {
-      setIsCourierSubmitting(false);
-    }
+        if (!authData?.session || !authData?.user) {
+          clearSession();
+          setCourierError('Unable to verify your credentials. Please try again.');
+          return;
+        }
+
+        const { data: profileRow, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authData.user.id)
+          .single();
+
+        if (profileError || !profileRow) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          setCourierError(
+            sanitizeFriendlyErrorMessage(profileError?.message) ||
+              'Unable to load courier account profile.'
+          );
+          return;
+        }
+
+        const profileType = String(profileRow.profile_type || '').trim().toLowerCase();
+        const rawRole = String(profileRow.role || '').trim().toLowerCase();
+        if (profileType !== 'courier' && rawRole !== 'courier') {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          if (profileType === 'patient' || rawRole === 'patient') {
+            setDetectedStaffAccount({
+              identifier: rawId,
+              message: 'This account is a Patient account, not a Courier account.',
+              recommended_portal: 'patient',
+            });
+          } else {
+            setDetectedStaffAccount({
+              identifier: rawId,
+              message: 'This account is not a Courier account.',
+              recommended_portal: 'facility',
+            });
+          }
+          return;
+        }
+
+        const fullName =
+          [profileRow.first_name, profileRow.last_name].filter(Boolean).join(' ').trim() ||
+          String(profileRow.full_name || '').trim() ||
+          String(authData.user.user_metadata?.full_name || '').trim() ||
+          (authData.user.email ? authData.user.email.split('@')[0] : 'AfyaConnect Courier');
+
+        const userSession: UserSession = {
+          id: authData.user.id,
+          pharmacy_id: 'all',
+          name: fullName,
+          email: profileRow.email || authData.user.email || rawId.toLowerCase(),
+          role: 'courier',
+          phone: profileRow.phone || authData.user.phone || '',
+          status: 'active',
+          mfa_enabled: false,
+          last_login: new Date().toISOString(),
+          created_at: profileRow.created_at || authData.user.created_at || new Date().toISOString(),
+        };
+
+        setSession(userSession, rememberCourier, undefined, authData.session.access_token);
+
+        if (typeof window !== 'undefined') {
+          if (rememberCourier) {
+            localStorage.setItem('afyaconnect_remember_courier_id', rawId);
+          } else {
+            localStorage.removeItem('afyaconnect_remember_courier_id');
+          }
+        }
+
+        onLogin(userSession);
+      },
+      {
+        showErrorToast: false,
+        onError: (mapped) => {
+          setCourierError(mapped.message);
+        },
+      }
+    );
   };
 
   // Customer Auth Modal state
@@ -350,8 +402,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const handleFacilitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
-    setIsSubmitting(true);
     setLoginError(null);
     setRejectedPharmacy(null);
     setRejectionFeedback(null);
@@ -359,43 +409,63 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setDetectedCourierAccount(null);
     setDetectedFacilityRedirect(null);
 
-    try {
-      await hydrateSupabaseFromServerConfig();
-      if (!supabase) {
-        throw new Error('Supabase Auth is not configured. Please check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
-      }
+    const valid = facilityForm.validateFields([
+      {
+        field: 'email',
+        value: emailInput,
+        required: true,
+        custom: (val) => {
+          const s = String(val || '').trim();
+          if (!s) return null;
+          if (s.includes('@')) return isValidEmail(s) ? null : FRIENDLY_FORM_ERRORS.INVALID_EMAIL;
+          return isValidKenyanPhone(s) ? null : FRIENDLY_FORM_ERRORS.INVALID_EMAIL;
+        },
+      },
+      { field: 'password', value: passwordInput, required: true },
+    ]);
+    if (!valid) return;
 
-      const rawId = emailInput.trim();
-      // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
-        rawId.includes('@')
-          ? { email: rawId.toLowerCase(), password: passwordInput }
-          : { phone: rawId, password: passwordInput }
-      );
+    await facilityForm.runSubmit(
+      async () => {
+        await hydrateSupabaseFromServerConfig();
+        if (!supabase) {
+          throw new Error('Authentication service is currently unavailable. Please try again shortly.');
+        }
 
-      if (authError) {
-        setLoginError(authError.message);
-        return;
-      }
+        const rawId = emailInput.trim();
+        // 1. Call Supabase Auth signInWithPassword FIRST — nothing else before it
+        const { data: authData, error: authError } = await supabase.auth.signInWithPassword(
+          rawId.includes('@')
+            ? { email: rawId.toLowerCase(), password: passwordInput }
+            : { phone: rawId, password: passwordInput }
+        );
 
-      if (!authData?.session || !authData?.user) {
-        setLoginError('Authentication failed: no active session returned.');
-        return;
-      }
+        if (authError) {
+          setLoginError(sanitizeFriendlyErrorMessage(authError.message));
+          return;
+        }
 
-      // 2. AFTER successful auth, fetch public.profiles WHERE id = auth.uid()
-      const { data: profileRow, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authData.user.id)
-        .single();
+        if (!authData?.session || !authData?.user) {
+          setLoginError('Unable to verify your credentials. Please try again.');
+          return;
+        }
 
-      if (profileError || !profileRow) {
-        await supabase.auth.signOut().catch(() => {});
-        clearSession();
-        setLoginError(profileError?.message || 'Unable to load account profile from public.profiles.');
-        return;
-      }
+        // 2. AFTER successful auth, fetch public.profiles WHERE id = auth.uid()
+        const { data: profileRow, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authData.user.id)
+          .single();
+
+        if (profileError || !profileRow) {
+          await supabase.auth.signOut().catch(() => {});
+          clearSession();
+          setLoginError(
+            sanitizeFriendlyErrorMessage(profileError?.message) ||
+              'Unable to load your account profile. Please contact support.'
+          );
+          return;
+        }
 
       const profileType = String(profileRow.profile_type || '').trim().toLowerCase();
       const rawRole = String(profileRow.role || '').trim();
@@ -579,12 +649,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         }
       }
 
-      onLogin(userSession);
-    } catch (err: any) {
-      setLoginError(err?.message || 'Authentication failed.');
-    } finally {
-      setIsSubmitting(false);
-    }
+        onLogin(userSession);
+      },
+      {
+        showErrorToast: false,
+        onError: (mapped) => {
+          setLoginError(mapped.message);
+        },
+      }
+    );
   };
 
   const openCustomerAuth = (mode: 'login-password' | 'login-otp' | 'register' | 'forgot-password') => {
@@ -843,7 +916,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               {/* Login Form */}
-              <form onSubmit={handleFacilitySubmit} className="space-y-4 mt-5">
+              <form ref={facilityForm.formRef} noValidate onSubmit={handleFacilitySubmit} className="space-y-4 mt-5">
                 <div>
                   <label htmlFor="facility-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     {activePortalDoor === 'superadmin'
@@ -854,10 +927,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     <input
                       id="facility-email"
+                      name="email"
                       type="email"
                       value={emailInput}
                       onChange={(e) => {
                         setEmailInput(e.target.value);
+                        facilityForm.clearFieldError('email');
+                        setLoginError(null);
                         if (detectedPatientAccount) setDetectedPatientAccount(null);
                         if (detectedFacilityRedirect) setDetectedFacilityRedirect(null);
                       }}
@@ -866,16 +942,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           ? 'staff@klinik.co.ke'
                           : 'admin@pharmacy.co.ke'
                       }
-                      className={`w-full min-h-[44px] pl-10 pr-3.5 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none ${
-                        activePortalDoor === 'superadmin'
-                          ? 'focus:border-amber-600 focus:ring-amber-500/20'
-                          : 'focus:border-red-600 focus:ring-red-600/20'
-                      }`}
-                      required
+                      className={getInputErrorClass(
+                        facilityForm.fieldErrors.email,
+                        `w-full min-h-[44px] pl-10 pr-3.5 py-2.5 border rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none`,
+                        `border-slate-300 ${
+                          activePortalDoor === 'superadmin'
+                            ? 'focus:border-amber-600 focus:ring-amber-500/20'
+                            : 'focus:border-red-600 focus:ring-red-600/20'
+                        }`
+                      )}
                       autoComplete="username"
                       autoFocus
                     />
                   </div>
+                  <FormFieldError message={facilityForm.fieldErrors.email} />
                 </div>
 
                 <div>
@@ -895,10 +975,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <Key className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
                     <input
                       id="facility-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
                       value={passwordInput}
                       onChange={(e) => {
                         setPasswordInput(e.target.value);
+                        facilityForm.clearFieldError('password');
+                        setLoginError(null);
                         if (detectedPatientAccount) setDetectedPatientAccount(null);
                         if (detectedFacilityRedirect) setDetectedFacilityRedirect(null);
                       }}
@@ -907,12 +990,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           ? 'Enter your Klinik staff password'
                           : 'Enter staff password'
                       }
-                      className={`w-full min-h-[44px] pl-10 pr-11 py-2.5 border border-slate-300 rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none ${
-                        activePortalDoor === 'superadmin'
-                          ? 'focus:border-amber-600 focus:ring-amber-500/20'
-                          : 'focus:border-red-600 focus:ring-red-600/20'
-                      }`}
-                      required
+                      className={getInputErrorClass(
+                        facilityForm.fieldErrors.password,
+                        `w-full min-h-[44px] pl-10 pr-11 py-2.5 border rounded-lg text-slate-900 text-sm focus:ring-2 focus:outline-none`,
+                        `border-slate-300 ${
+                          activePortalDoor === 'superadmin'
+                            ? 'focus:border-amber-600 focus:ring-amber-500/20'
+                            : 'focus:border-red-600 focus:ring-red-600/20'
+                        }`
+                      )}
                       autoComplete="current-password"
                     />
                     <button
@@ -924,6 +1010,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                  <FormFieldError message={facilityForm.fieldErrors.password} />
                 </div>
 
                 <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -941,24 +1028,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <HoneypotFields controller={botDefense} />
                 <BotDefenseGuard controller={botDefense} />
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                  className={`w-full min-h-[44px] py-3 px-4 disabled:opacity-60 font-semibold rounded-lg transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-sm ${
-                    activePortalDoor === 'superadmin'
-                      ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-bold shadow-amber-950/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500'
-                      : 'bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white shadow-red-950/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600'
-                  }`}
-                >
-                  <span>
-                    {isSubmitting
-                      ? 'Authenticating...'
-                      : activePortalDoor === 'superadmin'
-                        ? 'Sign In to Klinik Staff Portal'
-                        : 'Sign In to Facility Workspace'}
-                  </span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={facilityForm.isSubmitting}
+                    isSlow={facilityForm.isSlow}
+                    disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                    label={activePortalDoor === 'superadmin' ? 'Sign In to Klinik Staff Portal' : 'Sign In to Facility Workspace'}
+                    loadingLabel="Authenticating..."
+                    icon={<ArrowRight className="w-4 h-4" />}
+                    className={`w-full min-h-[44px] py-3 px-4 font-semibold rounded-lg shadow-md text-sm ${
+                      activePortalDoor === 'superadmin'
+                        ? 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-bold shadow-amber-950/30'
+                        : 'bg-gradient-to-r from-red-600 via-rose-600 to-red-700 hover:from-red-500 hover:to-rose-500 text-white shadow-red-950/40'
+                    }`}
+                  />
+                </div>
               </form>
 
               {/* Bottom Actions */}
@@ -1117,7 +1201,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               {/* Login Form */}
-              <form onSubmit={handleCourierSubmit} className="space-y-4 pt-4">
+              <form ref={courierForm.formRef} noValidate onSubmit={handleCourierSubmit} className="space-y-4 pt-4">
                 <div>
                   <label htmlFor="courier-identifier" className="block text-xs font-semibold text-slate-700 mb-1">
                     Registered Courier Email Address *
@@ -1126,15 +1210,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <Truck className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
                     <input
                       id="courier-identifier"
+                      name="courierInput"
                       type="email"
-                      required
                       value={courierInput}
-                      onChange={(e) => setCourierInput(e.target.value)}
+                      onChange={(e) => {
+                        setCourierInput(e.target.value);
+                        courierForm.clearFieldError('courierInput');
+                        setCourierError(null);
+                      }}
                       placeholder="rider@fleet.co.ke"
-                      className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-medium text-slate-900"
+                      className={getInputErrorClass(
+                        courierForm.fieldErrors.courierInput,
+                        'w-full min-h-[44px] pl-9 pr-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 font-medium text-slate-900',
+                        'border-slate-300 focus:ring-emerald-500 focus:border-transparent'
+                      )}
                       autoComplete="email"
                     />
                   </div>
+                  <FormFieldError message={courierForm.fieldErrors.courierInput} />
                   <span className="text-[11px] text-slate-500 mt-1 block">
                     Sign in with your Supabase courier email and password.
                   </span>
@@ -1157,12 +1250,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <Key className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
                     <input
                       id="courier-password"
+                      name="courierPassword"
                       type={showCourierPassword ? 'text' : 'password'}
-                      required
                       value={courierPassword}
-                      onChange={(e) => setCourierPassword(e.target.value)}
+                      onChange={(e) => {
+                        setCourierPassword(e.target.value);
+                        courierForm.clearFieldError('courierPassword');
+                        setCourierError(null);
+                      }}
                       placeholder="••••••••••••"
-                      className="w-full min-h-[44px] pl-9 pr-11 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono text-slate-900"
+                      className={getInputErrorClass(
+                        courierForm.fieldErrors.courierPassword,
+                        'w-full min-h-[44px] pl-9 pr-11 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 font-mono text-slate-900',
+                        'border-slate-300 focus:ring-emerald-500 focus:border-transparent'
+                      )}
                       autoComplete="current-password"
                     />
                     <button
@@ -1174,6 +1275,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       {showCourierPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                  <FormFieldError message={courierForm.fieldErrors.courierPassword} />
                 </div>
 
                 <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -1191,14 +1293,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <HoneypotFields controller={botDefense} />
                 <BotDefenseGuard controller={botDefense} />
 
-                <button
-                  type="submit"
-                  disabled={isCourierSubmitting || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs mt-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
-                >
-                  <span>{isCourierSubmitting ? 'Authenticating Courier...' : 'Sign in to Courier Workspace'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="w-full [&>div]:items-stretch mt-2">
+                  <FormSubmitButton
+                    isSubmitting={courierForm.isSubmitting}
+                    isSlow={courierForm.isSlow}
+                    disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                    label="Sign in to Courier Workspace"
+                    loadingLabel="Authenticating Courier..."
+                    icon={<ArrowRight className="w-4 h-4" />}
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg text-sm shadow-xs"
+                  />
+                </div>
               </form>
 
               {/* Bottom Actions */}
@@ -1597,62 +1702,91 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               {resetStep === 'request' && (
-                <form onSubmit={handleRequestPasswordReset} className="space-y-4">
+                <form ref={resetReqForm.formRef} noValidate onSubmit={handleRequestPasswordReset} className="space-y-4">
                   <div>
                     <label htmlFor="reset-email-input" className="block font-semibold text-slate-700 mb-1.5">
-                      Registered Email Address
+                      Registered Email Address *
                     </label>
                     <input
                       id="reset-email-input"
+                      name="resetEmail"
                       type="email"
-                      required
                       value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
+                      onChange={(e) => {
+                        setResetEmail(e.target.value);
+                        resetReqForm.clearFieldError('resetEmail');
+                        setResetError(null);
+                      }}
                       placeholder={resetModalPortal === 'facility' ? 'pharmacist@pharmacy.co.ke' : 'rider@fleet.co.ke'}
-                      className="w-full min-h-[44px] px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+                      className={getInputErrorClass(
+                        resetReqForm.fieldErrors.resetEmail,
+                        'w-full min-h-[44px] px-3.5 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2',
+                        'border-slate-300 focus:ring-slate-400'
+                      )}
                     />
+                    <FormFieldError message={resetReqForm.fieldErrors.resetEmail} />
                   </div>
                   <HoneypotFields controller={botDefense} />
                   <BotDefenseGuard controller={botDefense} />
-                  <button
-                    type="submit"
-                    disabled={resetLoading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                    className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm cursor-pointer disabled:opacity-60 ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
-                  >
-                    {resetLoading ? 'Sending Reset Token...' : 'Request Reset Token'}
-                  </button>
+                  <div className="w-full [&>div]:items-stretch">
+                    <FormSubmitButton
+                      isSubmitting={resetReqForm.isSubmitting}
+                      isSlow={resetReqForm.isSlow}
+                      disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                      label="Request Reset Token"
+                      loadingLabel="Sending Reset Token..."
+                      className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+                    />
+                  </div>
                 </form>
               )}
 
               {resetStep === 'confirm' && (
-                <form onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
+                <form ref={resetConfForm.formRef} noValidate onSubmit={handleConfirmPasswordReset} className="space-y-3.5">
                   <div>
                     <label htmlFor="reset-token-input" className="block font-semibold text-slate-700 mb-1">
-                      Reset Verification Token
+                      Reset Verification Token *
                     </label>
                     <input
                       id="reset-token-input"
+                      name="resetToken"
                       type="text"
-                      required
                       value={resetToken}
-                      onChange={(e) => setResetToken(e.target.value)}
+                      onChange={(e) => {
+                        setResetToken(e.target.value);
+                        resetConfForm.clearFieldError('resetToken');
+                        setResetError(null);
+                      }}
                       placeholder="RST-..."
-                      className="w-full min-h-[42px] px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                      className={getInputErrorClass(
+                        resetConfForm.fieldErrors.resetToken,
+                        'w-full min-h-[42px] px-3 py-2 border rounded-lg font-mono text-xs focus:outline-none focus:ring-2',
+                        'border-slate-300 focus:ring-slate-400'
+                      )}
                     />
+                    <FormFieldError message={resetConfForm.fieldErrors.resetToken} />
                   </div>
                   <div>
                     <label htmlFor="reset-new-password" className="block font-semibold text-slate-700 mb-1">
-                      New Password (min 6 characters)
+                      New Password (min 6 characters) *
                     </label>
                     <div className="relative">
                       <input
                         id="reset-new-password"
+                        name="resetNewPassword"
                         type={showResetPassword ? 'text' : 'password'}
-                        required
                         value={resetNewPassword}
-                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        onChange={(e) => {
+                          setResetNewPassword(e.target.value);
+                          resetConfForm.clearFieldError('resetNewPassword');
+                          setResetError(null);
+                        }}
                         placeholder="••••••••"
-                        className="w-full min-h-[42px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                        className={getInputErrorClass(
+                          resetConfForm.fieldErrors.resetNewPassword,
+                          'w-full min-h-[42px] pl-3 pr-10 py-2 border rounded-lg text-xs focus:outline-none focus:ring-2',
+                          'border-slate-300 focus:ring-slate-400'
+                        )}
                       />
                       <button
                         type="button"
@@ -1663,20 +1797,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
+                    <FormFieldError message={resetConfForm.fieldErrors.resetNewPassword} />
                   </div>
                   <div>
                     <label htmlFor="reset-confirm-password" className="block font-semibold text-slate-700 mb-1">
-                      Confirm New Password
+                      Confirm New Password *
                     </label>
                     <div className="relative">
                       <input
                         id="reset-confirm-password"
+                        name="resetConfirmPassword"
                         type={showResetConfirmPassword ? 'text' : 'password'}
-                        required
                         value={resetConfirmPassword}
-                        onChange={(e) => setResetConfirmPassword(e.target.value)}
+                        onChange={(e) => {
+                          setResetConfirmPassword(e.target.value);
+                          resetConfForm.clearFieldError('resetConfirmPassword');
+                          setResetError(null);
+                        }}
                         placeholder="••••••••"
-                        className="w-full min-h-[42px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-400"
+                        className={getInputErrorClass(
+                          resetConfForm.fieldErrors.resetConfirmPassword,
+                          'w-full min-h-[42px] pl-3 pr-10 py-2 border rounded-lg text-xs focus:outline-none focus:ring-2',
+                          'border-slate-300 focus:ring-slate-400'
+                        )}
                       />
                       <button
                         type="button"
@@ -1687,14 +1830,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         {showResetConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
+                    <FormFieldError message={resetConfForm.fieldErrors.resetConfirmPassword} />
                   </div>
-                  <button
-                    type="submit"
-                    disabled={resetLoading}
-                    className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm cursor-pointer disabled:opacity-60 ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
-                  >
-                    {resetLoading ? 'Updating Password...' : 'Confirm Password Reset'}
-                  </button>
+                  <div className="w-full [&>div]:items-stretch">
+                    <FormSubmitButton
+                      isSubmitting={resetConfForm.isSubmitting}
+                      isSlow={resetConfForm.isSlow}
+                      label="Confirm Password Reset"
+                      loadingLabel="Updating Password..."
+                      className={`w-full min-h-[44px] py-2.5 px-4 text-white font-semibold rounded-lg text-sm ${resetModalPortal === 'facility' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+                    />
+                  </div>
                 </form>
               )}
 
@@ -1785,69 +1931,97 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             {!inviteDetails ? (
               <form
+                ref={inviteVerifyForm.formRef}
+                noValidate
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  setInviteLoading(true);
                   setInviteError(null);
-                  try {
-                    const res = await api.verifyKlinikInvitation(inviteToken.trim());
-                    setInviteDetails(res);
-                  } catch (err: any) {
-                    setInviteError(err.message);
-                  } finally {
-                    setInviteLoading(false);
-                  }
+                  const valid = inviteVerifyForm.validateFields([
+                    { field: 'inviteToken', value: inviteToken, required: true },
+                  ]);
+                  if (!valid) return;
+                  await inviteVerifyForm.runSubmit(
+                    async () => {
+                      const res = await api.verifyKlinikInvitation(inviteToken.trim());
+                      setInviteDetails(res);
+                    },
+                    {
+                      onError: (mapped) => setInviteError(mapped.message),
+                    }
+                  );
                 }}
                 className="space-y-3 text-xs"
               >
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Invitation / Recovery Token *</label>
                   <input
+                    name="inviteToken"
                     type="text"
-                    required
                     value={inviteToken}
-                    onChange={(e) => setInviteToken(e.target.value)}
+                    onChange={(e) => {
+                      setInviteToken(e.target.value);
+                      inviteVerifyForm.clearFieldError('inviteToken');
+                      setInviteError(null);
+                    }}
                     placeholder="KINV-... or KREC-..."
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono text-sm"
+                    className={getInputErrorClass(
+                      inviteVerifyForm.fieldErrors.inviteToken,
+                      'w-full min-h-[44px] px-3 py-2 border rounded-lg font-mono text-sm focus:outline-none'
+                    )}
+                  />
+                  <FormFieldError message={inviteVerifyForm.fieldErrors.inviteToken} />
+                </div>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={inviteVerifyForm.isSubmitting}
+                    isSlow={inviteVerifyForm.isSlow}
+                    label="Verify Invitation Token"
+                    loadingLabel="Verifying Token..."
+                    className="w-full min-h-[44px] py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={inviteLoading}
-                  className="w-full min-h-[44px] py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer"
-                >
-                  {inviteLoading ? 'Verifying Token...' : 'Verify Invitation Token'}
-                </button>
               </form>
             ) : (
               <form
+                ref={inviteAcceptForm.formRef}
+                noValidate
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (invitePassword !== inviteConfirmPassword) {
-                    setInviteError('Passwords do not match.');
-                    return;
-                  }
-                  setInviteLoading(true);
                   setInviteError(null);
-                  try {
-                    const bot_defense = await botDefense.consumeAndRefreshPayload();
-                    const res = await api.acceptKlinikInvitation({
-                      invitation_token: inviteToken.trim(),
-                      official_email: inviteDetails.official_email,
-                      new_password: invitePassword,
-                      bot_defense,
-                    });
-                    setInviteSuccess(res.message);
-                    setEmailInput(inviteDetails.official_email);
-                    setTimeout(() => {
-                      setShowInviteModal(false);
-                    }, 1200);
-                  } catch (err: any) {
-                    botDefense.handleAuthError(err);
-                    setInviteError(err.message);
-                  } finally {
-                    setInviteLoading(false);
-                  }
+                  const valid = inviteAcceptForm.validateFields([
+                    { field: 'invitePassword', value: invitePassword, required: true, type: 'password', minLength: 8 },
+                    {
+                      field: 'inviteConfirmPassword',
+                      value: inviteConfirmPassword,
+                      required: true,
+                      custom: (val) => (val !== invitePassword ? 'Passwords do not match' : null),
+                    },
+                  ]);
+                  if (!valid) return;
+
+                  await inviteAcceptForm.runSubmit(
+                    async () => {
+                      const bot_defense = await botDefense.consumeAndRefreshPayload();
+                      const res = await api.acceptKlinikInvitation({
+                        invitation_token: inviteToken.trim(),
+                        official_email: inviteDetails.official_email,
+                        new_password: invitePassword,
+                        bot_defense,
+                      });
+                      setInviteSuccess(res.message);
+                      setEmailInput(inviteDetails.official_email);
+                      emitAppToast('Klinik staff account activated successfully', 'success');
+                      setTimeout(() => {
+                        setShowInviteModal(false);
+                      }, 1200);
+                    },
+                    {
+                      onError: (mapped) => {
+                        botDefense.handleAuthError({ message: mapped.message });
+                        setInviteError(mapped.message);
+                      },
+                    }
+                  );
                 }}
                 className="space-y-3 text-xs"
               >
@@ -1860,11 +2034,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   <label className="block font-semibold text-slate-700 mb-1">Strong Password (min 8 chars, upper, lower, digit, symbol) *</label>
                   <div className="relative">
                     <input
+                      name="invitePassword"
                       type={showInvitePassword ? 'text' : 'password'}
-                      required
                       value={invitePassword}
-                      onChange={(e) => setInvitePassword(e.target.value)}
-                      className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-sm"
+                      onChange={(e) => {
+                        setInvitePassword(e.target.value);
+                        inviteAcceptForm.clearFieldError('invitePassword');
+                        setInviteError(null);
+                      }}
+                      className={getInputErrorClass(
+                        inviteAcceptForm.fieldErrors.invitePassword,
+                        'w-full min-h-[44px] pl-3 pr-10 py-2 border rounded-lg text-sm focus:outline-none'
+                      )}
                     />
                     <button
                       type="button"
@@ -1875,16 +2056,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       {showInvitePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                  <FormFieldError message={inviteAcceptForm.fieldErrors.invitePassword} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Confirm Strong Password *</label>
                   <div className="relative">
                     <input
+                      name="inviteConfirmPassword"
                       type={showInviteConfirmPassword ? 'text' : 'password'}
-                      required
                       value={inviteConfirmPassword}
-                      onChange={(e) => setInviteConfirmPassword(e.target.value)}
-                      className="w-full min-h-[44px] pl-3 pr-10 py-2 border border-slate-300 rounded-lg text-sm"
+                      onChange={(e) => {
+                        setInviteConfirmPassword(e.target.value);
+                        inviteAcceptForm.clearFieldError('inviteConfirmPassword');
+                        setInviteError(null);
+                      }}
+                      className={getInputErrorClass(
+                        inviteAcceptForm.fieldErrors.inviteConfirmPassword,
+                        'w-full min-h-[44px] pl-3 pr-10 py-2 border rounded-lg text-sm focus:outline-none'
+                      )}
                     />
                     <button
                       type="button"
@@ -1895,16 +2084,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       {showInviteConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
+                  <FormFieldError message={inviteAcceptForm.fieldErrors.inviteConfirmPassword} />
                 </div>
                 <HoneypotFields controller={botDefense} />
                 <BotDefenseGuard controller={botDefense} />
-                <button
-                  type="submit"
-                  disabled={inviteLoading || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                  className="w-full min-h-[44px] py-2.5 bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-                >
-                  {inviteLoading ? 'Activating Account...' : 'Activate & Set Password'}
-                </button>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={inviteAcceptForm.isSubmitting}
+                    isSlow={inviteAcceptForm.isSlow}
+                    disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                    label="Activate & Set Password"
+                    loadingLabel="Activating Account..."
+                    className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg text-xs"
+                  />
+                </div>
               </form>
             )}
           </div>
@@ -1939,49 +2132,69 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">{mfaError}</div>
             )}
             <form
+              ref={mfaForm.formRef}
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
-                setMfaSubmitting(true);
                 setMfaError(null);
-                try {
-                  const bot_defense = await botDefense.consumeAndRefreshPayload();
-                  const verified = await api.verifyKlinikMfa({
-                    mfa_challenge_id: mfaChallenge.mfa_challenge_id,
-                    otp_code: mfaOtpInput,
-                    rememberMe: rememberFacility,
-                    bot_defense,
-                  });
-                  setMfaChallenge(null);
-                  onLogin(verified.user);
-                } catch (err: any) {
-                  botDefense.handleAuthError(err);
-                  setMfaError(err.message);
-                } finally {
-                  setMfaSubmitting(false);
-                }
+                const valid = mfaForm.validateFields([
+                  { field: 'mfaOtpInput', value: mfaOtpInput, required: true },
+                ]);
+                if (!valid) return;
+
+                await mfaForm.runSubmit(
+                  async () => {
+                    const bot_defense = await botDefense.consumeAndRefreshPayload();
+                    const verified = await api.verifyKlinikMfa({
+                      mfa_challenge_id: mfaChallenge.mfa_challenge_id,
+                      otp_code: mfaOtpInput,
+                      rememberMe: rememberFacility,
+                      bot_defense,
+                    });
+                    setMfaChallenge(null);
+                    onLogin(verified.user);
+                  },
+                  {
+                    onError: (mapped) => {
+                      botDefense.handleAuthError({ message: mapped.message });
+                      setMfaError(mapped.message);
+                    },
+                  }
+                );
               }}
               className="space-y-3 text-xs"
             >
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">6-Digit Authenticator OTP *</label>
                 <input
+                  name="mfaOtpInput"
                   type="text"
-                  required
                   value={mfaOtpInput}
-                  onChange={(e) => setMfaOtpInput(e.target.value)}
+                  onChange={(e) => {
+                    setMfaOtpInput(e.target.value);
+                    mfaForm.clearFieldError('mfaOtpInput');
+                    setMfaError(null);
+                  }}
                   placeholder="Enter 6-digit OTP"
-                  className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono tracking-widest text-center text-base"
+                  className={getInputErrorClass(
+                    mfaForm.fieldErrors.mfaOtpInput,
+                    'w-full min-h-[44px] px-3 py-2 border rounded-lg font-mono tracking-widest text-center text-base focus:outline-none'
+                  )}
                 />
+                <FormFieldError message={mfaForm.fieldErrors.mfaOtpInput} />
               </div>
               <HoneypotFields controller={botDefense} />
               <BotDefenseGuard controller={botDefense} />
-              <button
-                type="submit"
-                disabled={mfaSubmitting || (botDefense.status === 'locked' && botDefense.lockCountdown > 0)}
-                className="w-full min-h-[44px] py-2.5 bg-slate-900 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                {mfaSubmitting ? 'Verifying...' : 'Verify & Sign In'}
-              </button>
+              <div className="w-full [&>div]:items-stretch">
+                <FormSubmitButton
+                  isSubmitting={mfaForm.isSubmitting}
+                  isSlow={mfaForm.isSlow}
+                  disabled={botDefense.status === 'locked' && botDefense.lockCountdown > 0}
+                  label="Verify & Sign In"
+                  loadingLabel="Verifying..."
+                  className="w-full min-h-[44px] py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg text-xs"
+                />
+              </div>
             </form>
           </div>
         </div>
@@ -2015,134 +2228,175 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
             {!courierInviteVerified ? (
               <form
+                ref={courierInviteVerifyForm.formRef}
+                noValidate
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setCourierInviteError(null);
-                  const cleanEmail = courierInviteEmail.trim().toLowerCase();
-                  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-                    setCourierInviteError('Please enter your invited courier email address.');
-                    return;
-                  }
-                  setCourierInviteLoading(true);
-                  try {
-                    const check = await api.verifyCourierInvite({
-                      email: cleanEmail,
-                      invite_token: courierInviteToken.trim() || undefined,
-                    });
-                    if (!check.valid) {
-                      setCourierInviteError('Invitation & Fleet Clearance Required');
-                      return;
+                  const valid = courierInviteVerifyForm.validateFields([
+                    { field: 'courierInviteEmail', value: courierInviteEmail, required: true, type: 'email' },
+                  ]);
+                  if (!valid) return;
+
+                  await courierInviteVerifyForm.runSubmit(
+                    async () => {
+                      const cleanEmail = courierInviteEmail.trim().toLowerCase();
+                      const check = await api.verifyCourierInvite({
+                        email: cleanEmail,
+                        invite_token: courierInviteToken.trim() || undefined,
+                      });
+                      if (!check.valid) {
+                        setCourierInviteError('Invitation & Fleet Clearance Required');
+                        return;
+                      }
+                      setCourierInviteVerified(check.invite || { email: cleanEmail });
+                    },
+                    {
+                      onError: (mapped) => setCourierInviteError(mapped.message),
                     }
-                    setCourierInviteVerified(check.invite || { email: cleanEmail });
-                  } catch (err: any) {
-                    setCourierInviteError(err.message || 'Invitation & Fleet Clearance Required');
-                  } finally {
-                    setCourierInviteLoading(false);
-                  }
+                  );
                 }}
                 className="space-y-3 text-xs"
               >
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Invited Courier Email *</label>
                   <input
+                    name="courierInviteEmail"
                     type="email"
-                    required
                     value={courierInviteEmail}
-                    onChange={(e) => setCourierInviteEmail(e.target.value)}
+                    onChange={(e) => {
+                      setCourierInviteEmail(e.target.value);
+                      courierInviteVerifyForm.clearFieldError('courierInviteEmail');
+                      setCourierInviteError(null);
+                    }}
                     placeholder="rider@fleet.co.ke"
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(
+                      courierInviteVerifyForm.fieldErrors.courierInviteEmail,
+                      'w-full min-h-[44px] px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={courierInviteVerifyForm.fieldErrors.courierInviteEmail} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Invite Token / Clearance Code (if provided)</label>
                   <input
+                    name="courierInviteToken"
                     type="text"
                     value={courierInviteToken}
-                    onChange={(e) => setCourierInviteToken(e.target.value)}
+                    onChange={(e) => {
+                      setCourierInviteToken(e.target.value);
+                      courierInviteVerifyForm.clearFieldError('courierInviteToken');
+                    }}
                     placeholder="e.g. FLEET-INV-XXXX"
                     className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={courierInviteLoading}
-                  className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-                >
-                  {courierInviteLoading ? 'Checking courier_invites...' : 'Verify Fleet Clearance'}
-                </button>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={courierInviteVerifyForm.isSubmitting}
+                    isSlow={courierInviteVerifyForm.isSlow}
+                    label="Verify Fleet Clearance"
+                    loadingLabel="Checking fleet invite..."
+                    className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg text-xs"
+                  />
+                </div>
               </form>
             ) : (
               <form
+                ref={courierInviteRegForm.formRef}
+                noValidate
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setCourierInviteError(null);
                   const cleanEmail = courierInviteEmail.trim().toLowerCase();
-                  if (!courierInviteFullName.trim()) {
-                    setCourierInviteError('Full legal name is required.');
-                    return;
-                  }
-                  if (!courierInvitePhone.trim() || courierInvitePhone.replace(/\D/g, '').length < 9) {
-                    setCourierInviteError('A valid Kenyan mobile phone number (+254) is required.');
-                    return;
-                  }
-                  if (courierInvitePassword.length < 6) {
-                    setCourierInviteError('Password must be at least 6 characters.');
-                    return;
-                  }
-                  if (courierInvitePassword !== courierInviteConfirmPassword) {
-                    setCourierInviteError('Passwords do not match.');
-                    return;
-                  }
+                  const valid = courierInviteRegForm.validateFields([
+                    { field: 'courierInviteFullName', value: courierInviteFullName, required: true },
+                    { field: 'courierInvitePhone', value: courierInvitePhone, required: true, type: 'phone' },
+                    { field: 'courierInvitePassword', value: courierInvitePassword, required: true, type: 'password', minLength: 6 },
+                    {
+                      field: 'courierInviteConfirmPassword',
+                      value: courierInviteConfirmPassword,
+                      required: true,
+                      custom: (val) => (val !== courierInvitePassword ? 'Passwords do not match' : null),
+                    },
+                  ]);
+                  if (!valid) return;
 
-                  setCourierInviteLoading(true);
-                  try {
-                    const inviteCheck = await api.verifyCourierInvite({
-                      email: cleanEmail,
-                      phone: courierInvitePhone.trim(),
-                      invite_token: courierInviteToken.trim() || undefined,
-                    });
-                    if (!inviteCheck.valid) {
-                      setCourierInviteError('Invitation & Fleet Clearance Required');
-                      setCourierInviteVerified(null);
-                      return;
-                    }
-
-                    const { first_name, last_name } = splitFullName(courierInviteFullName.trim());
-
-                    // Server creates Auth user via Supabase Admin API with app_metadata (`role: 'courier'`, `courier_id`, etc.)
-                    const result = await api.registerCourierWithInvite({
-                      full_name: courierInviteFullName.trim(),
-                      first_name,
-                      last_name,
-                      email: cleanEmail,
-                      phone: courierInvitePhone.trim(),
-                      password: courierInvitePassword,
-                      invite_token: courierInviteToken.trim() || undefined,
-                      vehicle_type: courierInviteVehicleType,
-                      vehicle_registration: courierInviteVehicleReg.trim() || undefined,
-                      operating_area: courierInviteOperatingArea.trim() || undefined,
-                    });
-
-                    let supabaseAccessToken = (result as any).supabase_access_token as string | undefined;
-                    const sbStatus = await hydrateSupabaseFromServerConfig();
-                    if (sbStatus.configured && supabase) {
-                      const { data: signInData } = await supabase.auth.signInWithPassword({
+                  await courierInviteRegForm.runSubmit(
+                    async () => {
+                      const dup = await checkProfileDuplicatesInSupabase({
+                        phone: courierInvitePhone.trim(),
                         email: cleanEmail,
-                        password: courierInvitePassword,
+                        roleFilter: 'courier',
                       });
-                      if (signInData?.session?.access_token) {
-                        supabaseAccessToken = signInData.session.access_token;
+                      if (dup.duplicateField === 'phone') {
+                        courierInviteRegForm.failField(
+                          'courierInvitePhone',
+                          'This phone number is already registered to another courier. Please use a different number or search for the existing courier.'
+                        );
+                        return;
                       }
-                    }
+                      if (dup.duplicateField === 'email') {
+                        setCourierInviteError(FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+                        emitAppToast(FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL, 'error');
+                        return;
+                      }
 
-                    setSession(result.user, true, result.token, supabaseAccessToken);
-                    setShowCourierInviteModal(false);
-                    onLogin(result.user);
-                  } catch (err: any) {
-                    setCourierInviteError(err.message || 'Courier activation failed');
-                  } finally {
-                    setCourierInviteLoading(false);
-                  }
+                      const inviteCheck = await api.verifyCourierInvite({
+                        email: cleanEmail,
+                        phone: courierInvitePhone.trim(),
+                        invite_token: courierInviteToken.trim() || undefined,
+                      });
+                      if (!inviteCheck.valid) {
+                        setCourierInviteError('Invitation & Fleet Clearance Required');
+                        setCourierInviteVerified(null);
+                        return;
+                      }
+
+                      const { first_name, last_name } = splitFullName(courierInviteFullName.trim());
+
+                      // Server creates Auth user via Supabase Admin API with app_metadata (`role: 'courier'`, `courier_id`, etc.)
+                      const result = await api.registerCourierWithInvite({
+                        full_name: courierInviteFullName.trim(),
+                        first_name,
+                        last_name,
+                        email: cleanEmail,
+                        phone: courierInvitePhone.trim(),
+                        password: courierInvitePassword,
+                        invite_token: courierInviteToken.trim() || undefined,
+                        vehicle_type: courierInviteVehicleType,
+                        vehicle_registration: courierInviteVehicleReg.trim() || undefined,
+                        operating_area: courierInviteOperatingArea.trim() || undefined,
+                      });
+
+                      let supabaseAccessToken = (result as any).supabase_access_token as string | undefined;
+                      const sbStatus = await hydrateSupabaseFromServerConfig();
+                      if (sbStatus.configured && supabase) {
+                        const { data: signInData } = await supabase.auth.signInWithPassword({
+                          email: cleanEmail,
+                          password: courierInvitePassword,
+                        });
+                        if (signInData?.session?.access_token) {
+                          supabaseAccessToken = signInData.session.access_token;
+                        }
+                      }
+
+                      setSession(result.user, true, result.token, supabaseAccessToken);
+                      setShowCourierInviteModal(false);
+                      emitAppToast(`Courier ${courierInviteFullName.trim()} activated successfully`, 'success');
+                      onLogin(result.user);
+                    },
+                    {
+                      onError: (mapped) => {
+                        if (mapped.field === 'phone') {
+                          courierInviteRegForm.setFieldError('courierInvitePhone', mapped.message);
+                          courierInviteRegForm.focusField('courierInvitePhone');
+                        } else {
+                          setCourierInviteError(mapped.message);
+                        }
+                      },
+                    }
+                  );
                 }}
                 className="space-y-3 text-xs"
               >
@@ -2153,24 +2407,40 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Full Legal Name *</label>
                   <input
+                    name="courierInviteFullName"
                     type="text"
-                    required
                     value={courierInviteFullName}
-                    onChange={(e) => setCourierInviteFullName(e.target.value)}
+                    onChange={(e) => {
+                      setCourierInviteFullName(e.target.value);
+                      courierInviteRegForm.clearFieldError('courierInviteFullName');
+                      setCourierInviteError(null);
+                    }}
                     placeholder="e.g. Brian Otieno"
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(
+                      courierInviteRegForm.fieldErrors.courierInviteFullName,
+                      'w-full min-h-[44px] px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={courierInviteRegForm.fieldErrors.courierInviteFullName} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Mobile Phone (+254) *</label>
                   <input
+                    name="courierInvitePhone"
                     type="tel"
-                    required
                     value={courierInvitePhone}
-                    onChange={(e) => setCourierInvitePhone(e.target.value)}
+                    onChange={(e) => {
+                      setCourierInvitePhone(e.target.value);
+                      courierInviteRegForm.clearFieldError('courierInvitePhone');
+                      setCourierInviteError(null);
+                    }}
                     placeholder="+254 712 345 678"
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    className={getInputErrorClass(
+                      courierInviteRegForm.fieldErrors.courierInvitePhone,
+                      'w-full min-h-[44px] px-3 py-2 border rounded-lg font-mono focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={courierInviteRegForm.fieldErrors.courierInvitePhone} />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -2209,32 +2479,50 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Set Password *</label>
                   <input
+                    name="courierInvitePassword"
                     type="password"
-                    required
                     value={courierInvitePassword}
-                    onChange={(e) => setCourierInvitePassword(e.target.value)}
+                    onChange={(e) => {
+                      setCourierInvitePassword(e.target.value);
+                      courierInviteRegForm.clearFieldError('courierInvitePassword');
+                      setCourierInviteError(null);
+                    }}
                     placeholder="Minimum 6 characters"
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(
+                      courierInviteRegForm.fieldErrors.courierInvitePassword,
+                      'w-full min-h-[44px] px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={courierInviteRegForm.fieldErrors.courierInvitePassword} />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Confirm Password *</label>
                   <input
+                    name="courierInviteConfirmPassword"
                     type="password"
-                    required
                     value={courierInviteConfirmPassword}
-                    onChange={(e) => setCourierInviteConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      setCourierInviteConfirmPassword(e.target.value);
+                      courierInviteRegForm.clearFieldError('courierInviteConfirmPassword');
+                      setCourierInviteError(null);
+                    }}
                     placeholder="Re-enter password"
-                    className="w-full min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg"
+                    className={getInputErrorClass(
+                      courierInviteRegForm.fieldErrors.courierInviteConfirmPassword,
+                      'w-full min-h-[44px] px-3 py-2 border rounded-lg focus:outline-none'
+                    )}
+                  />
+                  <FormFieldError message={courierInviteRegForm.fieldErrors.courierInviteConfirmPassword} />
+                </div>
+                <div className="w-full [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={courierInviteRegForm.isSubmitting}
+                    isSlow={courierInviteRegForm.isSlow}
+                    label="Complete Courier Registration"
+                    loadingLabel="Activating Courier Account..."
+                    className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg text-xs"
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={courierInviteLoading}
-                  className="w-full min-h-[44px] py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-                >
-                  {courierInviteLoading ? 'Activating Courier Account...' : 'Complete Courier Registration'}
-                </button>
               </form>
             )}
           </div>

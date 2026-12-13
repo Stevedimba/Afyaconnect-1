@@ -22,6 +22,13 @@ import {
   SubProcessorRecord,
 } from '../../types';
 import { api, getSession } from '../../services/api';
+import { sanitizeFriendlyErrorMessage, useCreateForm } from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 function getAuthHeaders(): Record<string, string> {
   const s = getSession();
@@ -72,6 +79,9 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
   const [editingRow, setEditingRow] = useState<DataProcessingRoleMatrixRow | null>(null);
   // Decision resolution note
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
+  const matrixForm = useCreateForm<
+    'controller_entity' | 'processor_entity' | 'lawful_basis_dpa2019' | 'retention_category_code'
+  >();
 
   const loadAll = async () => {
     setLoading(true);
@@ -100,8 +110,15 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
   const handleSaveMatrixRow = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRow) return;
-    setSavingId(editingRow.id);
-    try {
+    const ok = matrixForm.validateFields([
+      { field: 'controller_entity', value: editingRow.controller_entity, required: true },
+      { field: 'processor_entity', value: editingRow.processor_entity, required: true },
+      { field: 'lawful_basis_dpa2019', value: editingRow.lawful_basis_dpa2019, required: true },
+      { field: 'retention_category_code', value: editingRow.retention_category_code, required: true },
+    ]);
+    if (!ok) return;
+
+    await matrixForm.runSubmit(async () => {
       await api.updateResponsibilityMatrixRow(editingRow.id, {
         role_classification: editingRow.role_classification,
         controller_entity: editingRow.controller_entity,
@@ -112,12 +129,9 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
       });
       onToast('success', `Updated Data Processing Role row ${editingRow.activity_code}.`);
       setEditingRow(null);
+      matrixForm.resetFormState();
       await loadAll();
-    } catch (err: any) {
-      onToast('error', err.message || 'Failed to update responsibility matrix.');
-    } finally {
-      setSavingId(null);
-    }
+    });
   };
 
   const handleUpdateDpiaStatus = async (dpia: DPIARecord, status: DPIARecord['status']) => {
@@ -127,7 +141,7 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
       onToast('success', `DPIA ${dpia.dpia_reference} updated to ${status}.`);
       await loadAll();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to update DPIA.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -144,7 +158,7 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
       onToast('success', `Updated legal decision ${dec.decision_code}.`);
       await loadAll();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to update legal decision.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -187,7 +201,7 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
               downloadComplianceFile(
                 api.getComplianceDashboardPdfUrl(),
                 'AfyaConnect-Compliance-Summary.pdf'
-              ).catch((e) => onToast('error', e.message))
+              ).catch((e) => onToast('error', sanitizeFriendlyErrorMessage(e?.message)))
             }
             className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -200,7 +214,7 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
               downloadComplianceFile(
                 api.getComplianceDashboardExcelUrl(),
                 'AfyaConnect-Compliance-Register.xls'
-              ).catch((e) => onToast('error', e.message))
+              ).catch((e) => onToast('error', sanitizeFriendlyErrorMessage(e?.message)))
             }
             className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -346,10 +360,11 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
         </div>
 
         {editingRow && (
-          <form onSubmit={handleSaveMatrixRow} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <form ref={matrixForm.formRef} onSubmit={handleSaveMatrixRow} noValidate className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="font-bold text-slate-900">
               Edit Activity {editingRow.activity_code} — {editingRow.activity_name}
             </div>
+            <FormBannerError message={matrixForm.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Role Classification</label>
@@ -368,54 +383,93 @@ export const DataProtectionOverviewTab: React.FC<OverviewProps> = ({ onToast }) 
                 <label className="block font-semibold text-slate-700 mb-1">Controller Entity</label>
                 <input
                   type="text"
+                  name="controller_entity"
                   value={editingRow.controller_entity}
-                  onChange={(e) => setEditingRow({ ...editingRow, controller_entity: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setEditingRow({ ...editingRow, controller_entity: e.target.value });
+                    matrixForm.clearFieldError('controller_entity');
+                  }}
+                  className={getInputErrorClass(
+                    matrixForm.fieldErrors.controller_entity,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={matrixForm.fieldErrors.controller_entity} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Processor Entity</label>
                 <input
                   type="text"
+                  name="processor_entity"
                   value={editingRow.processor_entity}
-                  onChange={(e) => setEditingRow({ ...editingRow, processor_entity: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setEditingRow({ ...editingRow, processor_entity: e.target.value });
+                    matrixForm.clearFieldError('processor_entity');
+                  }}
+                  className={getInputErrorClass(
+                    matrixForm.fieldErrors.processor_entity,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={matrixForm.fieldErrors.processor_entity} />
               </div>
               <div className="sm:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">Lawful Basis (Kenya DPA 2019)</label>
                 <input
                   type="text"
+                  name="lawful_basis_dpa2019"
                   value={editingRow.lawful_basis_dpa2019}
-                  onChange={(e) => setEditingRow({ ...editingRow, lawful_basis_dpa2019: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setEditingRow({ ...editingRow, lawful_basis_dpa2019: e.target.value });
+                    matrixForm.clearFieldError('lawful_basis_dpa2019');
+                  }}
+                  className={getInputErrorClass(
+                    matrixForm.fieldErrors.lawful_basis_dpa2019,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={matrixForm.fieldErrors.lawful_basis_dpa2019} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Retention Category Code</label>
                 <input
                   type="text"
+                  name="retention_category_code"
                   value={editingRow.retention_category_code}
-                  onChange={(e) => setEditingRow({ ...editingRow, retention_category_code: e.target.value })}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+                  onChange={(e) => {
+                    setEditingRow({ ...editingRow, retention_category_code: e.target.value });
+                    matrixForm.clearFieldError('retention_category_code');
+                  }}
+                  className={getInputErrorClass(
+                    matrixForm.fieldErrors.retention_category_code,
+                    'w-full px-3 py-1.5 border rounded-lg font-mono focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={matrixForm.fieldErrors.retention_category_code} />
               </div>
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setEditingRow(null)}
+                onClick={() => {
+                  matrixForm.resetFormState();
+                  setEditingRow(null);
+                }}
                 className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg text-slate-700 font-semibold cursor-pointer"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={savingId === editingRow.id}
-                className="px-4 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Save Role Mapping
-              </button>
+              <FormSubmitButton
+                isSubmitting={matrixForm.isSubmitting}
+                isSlow={matrixForm.isSlow}
+                label="Save Role Mapping"
+                loadingLabel="Saving..."
+                className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+              />
             </div>
           </form>
         )}
@@ -532,6 +586,7 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
   const [spIdentifiable, setSpIdentifiable] = useState(false);
   const [spSafeguard, setSpSafeguard] = useState('Section 48 DPA 2019 Standard Safeguards & Encryption');
   const [spStatus, setSpStatus] = useState<SubProcessorRecord['dpa_execution_status']>('pending_dpa_execution');
+  const spForm = useCreateForm<'spVendor' | 'spPurpose' | 'spRegion'>();
 
   const loadData = async () => {
     setLoading(true);
@@ -544,7 +599,7 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
       setSubProcessors(spRes.sub_processors || []);
       if (spRes.version) setSubProcVersion(spRes.version);
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to load Provider DPAs and Sub-processors.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -564,7 +619,7 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
       onToast('success', `Facility DPA updated to ${status}. Enforcement gate updated immediately.`);
       await loadData();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to update DPA status.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -585,7 +640,7 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
       onToast('success', `Security control ${controlId} set to ${nextState}.`);
       await loadData();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to update security control.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -593,9 +648,14 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
 
   const handleCreateSubProcessor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!spVendor.trim() || !spPurpose.trim() || !spRegion.trim()) return;
-    setSavingId('add-sp');
-    try {
+    const ok = spForm.validateFields([
+      { field: 'spVendor', value: spVendor, required: true },
+      { field: 'spPurpose', value: spPurpose, required: true },
+      { field: 'spRegion', value: spRegion, required: true },
+    ]);
+    if (!ok) return;
+
+    await spForm.runSubmit(async () => {
       const res = await api.createComplianceSubProcessor({
         vendor_name: spVendor.trim(),
         service_purpose: spPurpose.trim(),
@@ -613,12 +673,9 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
       setSpVendor('');
       setSpPurpose('');
       setSpRegion('');
+      spForm.resetFormState();
       await loadData();
-    } catch (err: any) {
-      onToast('error', err.message || 'Failed to add sub-processor.');
-    } finally {
-      setSavingId(null);
-    }
+    });
   };
 
   const handleUpdateSubProcessorStatus = async (
@@ -631,7 +688,7 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
       onToast('success', `Sub-processor "${sp.vendor_name}" status updated & active facilities notified.`);
       await loadData();
     } catch (err: any) {
-      onToast('error', err.message || 'Failed to update sub-processor.');
+      onToast('error', sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setSavingId(null);
     }
@@ -700,7 +757,7 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
                         downloadComplianceFile(
                           api.getProviderDpaPdfUrl(dpa.facility_id),
                           `${dpa.dpa_reference}.pdf`
-                        ).catch((e) => onToast('error', e.message))
+                        ).catch((e) => onToast('error', sanitizeFriendlyErrorMessage(e?.message)))
                       }
                       className="px-3 py-1.5 border border-slate-300 bg-white hover:bg-slate-50 rounded-lg font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
@@ -841,41 +898,66 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
         </div>
 
         {showAddSp && (
-          <form onSubmit={handleCreateSubProcessor} className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+          <form ref={spForm.formRef} onSubmit={handleCreateSubProcessor} noValidate className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="font-bold text-slate-900">Register New Schedule 1 Sub-processor</div>
+            <FormBannerError message={spForm.fieldErrors.form} />
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Vendor Legal / Service Name *</label>
                 <input
                   type="text"
-                  required
+                  name="spVendor"
                   value={spVendor}
-                  onChange={(e) => setSpVendor(e.target.value)}
+                  onChange={(e) => {
+                    setSpVendor(e.target.value);
+                    spForm.clearFieldError('spVendor');
+                  }}
                   placeholder="e.g. Safaricom Daraja Gateway"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  className={getInputErrorClass(
+                    spForm.fieldErrors.spVendor,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={spForm.fieldErrors.spVendor} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Processing Purpose *</label>
                 <input
                   type="text"
-                  required
+                  name="spPurpose"
                   value={spPurpose}
-                  onChange={(e) => setSpPurpose(e.target.value)}
+                  onChange={(e) => {
+                    setSpPurpose(e.target.value);
+                    spForm.clearFieldError('spPurpose');
+                  }}
                   placeholder="e.g. M-Pesa STK Push Settlement"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  className={getInputErrorClass(
+                    spForm.fieldErrors.spPurpose,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={spForm.fieldErrors.spPurpose} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Hosting Country / Region *</label>
                 <input
                   type="text"
-                  required
+                  name="spRegion"
                   value={spRegion}
-                  onChange={(e) => setSpRegion(e.target.value)}
+                  onChange={(e) => {
+                    setSpRegion(e.target.value);
+                    spForm.clearFieldError('spRegion');
+                  }}
                   placeholder="e.g. Republic of Kenya / EU"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  className={getInputErrorClass(
+                    spForm.fieldErrors.spRegion,
+                    'w-full px-3 py-1.5 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={spForm.fieldErrors.spRegion} />
               </div>
               <div className="sm:col-span-2">
                 <label className="block font-semibold text-slate-700 mb-1">Section 48 Transfer Safeguard</label>
@@ -921,18 +1003,21 @@ export const ProviderDpasAndSubProcessorsTab: React.FC<OverviewProps> = ({ onToa
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowAddSp(false)}
+                onClick={() => {
+                  spForm.resetFormState();
+                  setShowAddSp(false);
+                }}
                 className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg font-semibold cursor-pointer"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={savingId === 'add-sp'}
-                className="px-4 py-1.5 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-              >
-                Save &amp; Notify Active DPAs
-              </button>
+              <FormSubmitButton
+                isSubmitting={spForm.isSubmitting}
+                isSlow={spForm.isSlow}
+                label="Save & Notify Active DPAs"
+                loadingLabel="Saving..."
+                className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+              />
             </div>
           </form>
         )}

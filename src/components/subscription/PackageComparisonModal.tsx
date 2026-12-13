@@ -15,6 +15,17 @@ import {
 } from 'lucide-react';
 import { SubscriptionTier, PackageDefinition } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PackageComparisonModalProps {
   isOpen: boolean;
@@ -42,6 +53,9 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   const [upgradeTxDate, setUpgradeTxDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [upgradePayerPhone, setUpgradePayerPhone] = useState<string>('');
   const [upgradePayerName, setUpgradePayerName] = useState<string>('');
+  const [pendingDowngradePlan, setPendingDowngradePlan] = useState<SubscriptionTier | null>(null);
+  const [modalNotice, setModalNotice] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
+  const upgradeFormHook = useCreateForm<'upgradeTxRef' | 'upgradePayerPhone'>();
 
   useEffect(() => {
     let active = true;
@@ -90,49 +104,61 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
   const premiumPatients = packages?.premium?.limits ? `${packages.premium.limits.max_patient_records.toLocaleString()}+ Patients` : '25,000+ Patients';
 
   const handleSelectPlan = async (plan: SubscriptionTier) => {
+    setModalNotice(null);
     if (plan === currentPlan) {
-      alert(`Your pharmacy is already on the AfyaCare ${plan.toUpperCase()} package.`);
+      const msg = `Your pharmacy is already on the AfyaCare ${plan.toUpperCase()} package.`;
+      setModalNotice({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
       return;
     }
 
     const isDowngrade = (currentPlan === 'premium' && plan !== 'premium') || (currentPlan === 'standard' && plan === 'basic');
 
     if (isDowngrade) {
-      if (!confirm(`Schedule downgrade to AfyaCare ${plan.toUpperCase()}?\nYour current features and limits will remain 100% active until your current billing cycle expires.`)) {
-        return;
-      }
-      try {
-        setUpdating(plan);
-        const res = await api.requestSubscriptionDowngrade(pharmacyId, {
-          target_plan: plan,
-          reason: 'Requested via package comparison modal',
-        });
-        alert(res.message || `Downgrade to AfyaCare ${plan.toUpperCase()} successfully scheduled.`);
-        if (onPlanChanged) onPlanChanged(plan);
-        onClose();
-      } catch (e: any) {
-        alert(`Downgrade scheduling error: ${e.message}`);
-      } finally {
-        setUpdating(null);
-      }
+      setPendingDowngradePlan(plan);
     } else {
-      // For upgrades: open payment verification step
+      setPendingDowngradePlan(null);
+      upgradeFormHook.resetFormState();
       setSelectedUpgradePlan(plan);
+    }
+  };
+
+  const handleConfirmDowngrade = async () => {
+    if (!pendingDowngradePlan) return;
+    const plan = pendingDowngradePlan;
+    setModalNotice(null);
+    try {
+      setUpdating(plan);
+      const res = await api.requestSubscriptionDowngrade(pharmacyId, {
+        target_plan: plan,
+        reason: 'Requested via package comparison modal',
+      });
+      emitAppToast(res.message || `Downgrade to AfyaCare ${plan.toUpperCase()} successfully scheduled.`, 'success');
+      setPendingDowngradePlan(null);
+      if (onPlanChanged) onPlanChanged(plan);
+      onClose();
+    } catch (e: any) {
+      const msg = sanitizeFriendlyErrorMessage(e?.message);
+      setModalNotice({ type: 'error', message: msg });
+      emitAppToast(msg, 'error');
+    } finally {
+      setUpdating(null);
     }
   };
 
   const handleExecuteUpgradePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUpgradePlan) return;
-    if (!upgradeTxRef.trim()) {
-      alert('Please enter your M-Pesa transaction code or bank transfer reference.');
-      return;
-    }
+
+    const valid = upgradeFormHook.validateFields([
+      { field: 'upgradeTxRef', value: upgradeTxRef, required: true },
+      { field: 'upgradePayerPhone', value: upgradePayerPhone, type: 'phone' },
+    ]);
+    if (!valid) return;
 
     const cost = getCostForPlan(selectedUpgradePlan, upgradeBillingCycle);
 
-    try {
-      setUpdating(selectedUpgradePlan);
+    await upgradeFormHook.runSubmit(async () => {
       const res = await api.requestSubscriptionUpgrade(pharmacyId, {
         target_plan: selectedUpgradePlan,
         billing_cycle: upgradeBillingCycle,
@@ -144,17 +170,16 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
         payer_name: upgradePayerName.trim() || undefined,
       });
 
-      alert(
-        res.message ||
-        `Upgrade request to AfyaCare ${selectedUpgradePlan.toUpperCase()} submitted!\n\nStatus: PENDING_APPROVAL\nReference: ${upgradeTxRef.trim().toUpperCase()}\n\nYour request is queued for Super Admin payment audit. Your current package remains 100% active until approval.`
+      emitAppToast(
+        res.message || `Upgrade request to AfyaCare ${selectedUpgradePlan.toUpperCase()} submitted for review!`,
+        'success'
       );
+      setUpgradeTxRef('');
+      setUpgradePayerPhone('');
+      upgradeFormHook.resetFormState();
       if (onPlanChanged) onPlanChanged(selectedUpgradePlan);
       onClose();
-    } catch (e: any) {
-      alert(`Upgrade request failed: ${e.message}`);
-    } finally {
-      setUpdating(null);
-    }
+    });
   };
 
   const rows: {
@@ -296,10 +321,44 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
           </span>
         </div>
 
+        {/* Modal Notice & Pending Downgrade Inline Confirmation */}
+        {modalNotice && (
+          <div className="px-4 sm:px-6 pt-3 shrink-0">
+            <FormBannerError message={modalNotice.message} />
+          </div>
+        )}
+
+        {pendingDowngradePlan && (
+          <div className="px-4 sm:px-6 py-3 bg-blue-50 border-b border-blue-200 text-xs text-blue-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+            <div>
+              <strong>Schedule downgrade to AfyaCare {pendingDowngradePlan.toUpperCase()}?</strong>{' '}
+              Your current features and limits remain 100% active until your current billing cycle expires.
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPendingDowngradePlan(null)}
+                className="px-3 py-1.5 border border-slate-300 bg-white rounded-lg font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updating !== null}
+                onClick={handleConfirmDowngrade}
+                className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
+              >
+                {updating ? 'Scheduling...' : 'Confirm Scheduled Downgrade'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Selected Upgrade Plan Payment Form Modal/Drawer */}
         {selectedUpgradePlan && (
           <div className="p-4 sm:p-6 bg-emerald-50/70 border-b border-emerald-200 shrink-0 animate-in fade-in">
-            <form onSubmit={handleExecuteUpgradePayment} className="space-y-4 max-w-2xl mx-auto">
+            <form ref={upgradeFormHook.formRef} noValidate onSubmit={handleExecuteUpgradePayment} className="space-y-4 max-w-2xl mx-auto">
+              <FormBannerError message={upgradeFormHook.fieldErrors.form} />
               <div className="flex items-center justify-between border-b border-emerald-200 pb-3">
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-5 h-5 text-emerald-700" />
@@ -309,7 +368,10 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedUpgradePlan(null)}
+                  onClick={() => {
+                    upgradeFormHook.resetFormState();
+                    setSelectedUpgradePlan(null);
+                  }}
                   className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -487,25 +549,42 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
                     Transaction Code / Reference <span className="text-red-500">*</span>
                   </label>
                   <input
+                    name="upgradeTxRef"
                     type="text"
                     placeholder={upgradePaymentMethod === 'SASAPAY_MPESA' ? 'e.g. QHJ8991XYZ' : 'e.g. FT262991000'}
                     value={upgradeTxRef}
-                    onChange={(e) => setUpgradeTxRef(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900"
-                    required
+                    onChange={(e) => {
+                      setUpgradeTxRef(e.target.value.toUpperCase());
+                      upgradeFormHook.clearFieldError('upgradeTxRef');
+                    }}
+                    className={getInputErrorClass(
+                      upgradeFormHook.fieldErrors.upgradeTxRef,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none',
+                      'bg-white border-emerald-300'
+                    )}
                   />
+                  <FormFieldError message={upgradeFormHook.fieldErrors.upgradeTxRef} />
                 </div>
                 <div>
                   <label className="block text-slate-700 font-medium text-xs mb-1">
                     Payer Phone / Mobile
                   </label>
                   <input
+                    name="upgradePayerPhone"
                     type="text"
                     placeholder="07XX XXX XXX"
                     value={upgradePayerPhone}
-                    onChange={(e) => setUpgradePayerPhone(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
+                    onChange={(e) => {
+                      setUpgradePayerPhone(e.target.value);
+                      upgradeFormHook.clearFieldError('upgradePayerPhone');
+                    }}
+                    className={getInputErrorClass(
+                      upgradeFormHook.fieldErrors.upgradePayerPhone,
+                      'w-full px-3 py-2 border rounded-lg text-xs text-slate-900 focus:outline-none',
+                      'bg-white border-slate-300'
+                    )}
                   />
+                  <FormFieldError message={upgradeFormHook.fieldErrors.upgradePayerPhone} />
                 </div>
               </div>
 
@@ -521,23 +600,22 @@ export const PackageComparisonModal: React.FC<PackageComparisonModalProps> = ({
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedUpgradePlan(null)}
+                  onClick={() => {
+                    upgradeFormHook.resetFormState();
+                    setSelectedUpgradePlan(null);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={updating !== null}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>
-                    {updating !== null
-                      ? 'Submitting to Super Admin...'
-                      : `Submit Payment Reference for Super Admin Approval`}
-                  </span>
-                </button>
+                <FormSubmitButton
+                  isSubmitting={upgradeFormHook.isSubmitting}
+                  isSlow={upgradeFormHook.isSlow}
+                  label="Submit Payment Reference for Super Admin Approval"
+                  loadingLabel="Submitting..."
+                  icon={<Zap className="w-3.5 h-3.5" />}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs"
+                />
               </div>
             </form>
           </div>

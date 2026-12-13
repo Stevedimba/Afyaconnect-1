@@ -45,6 +45,13 @@ import {
   deriveAuthoritativeLifecycleState,
   getCustomerLifecycleBadgeClass,
 } from '../../utils/orderLifecycle';
+import { useCreateForm, emitAppToast, sanitizeFriendlyErrorMessage } from '../../hooks/useCreateForm';
+import {
+  FormFieldError,
+  FormBannerError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerOrdersViewProps {
   currentUser: UserSession;
@@ -87,7 +94,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
   const [returnDescription, setReturnDescription] = useState<string>('');
   const [returnEvidenceUrls, setReturnEvidenceUrls] = useState<string[]>([]);
   const [returnEvidenceNames, setReturnEvidenceNames] = useState<string[]>([]);
-  const [isSubmittingReturn, setIsSubmittingReturn] = useState<boolean>(false);
+  const returnForm = useCreateForm<'returnDescription'>();
   const [returnReplyInputs, setReturnReplyInputs] = useState<Record<string, string>>({});
   const [escalatingId, setEscalatingId] = useState<string | null>(null);
   const [escalationReason, setEscalationReason] = useState<string>('');
@@ -154,7 +161,9 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       setOrderReplyNotice(`Response submitted to pharmacist. Status updated to Patient Responded.`);
       setTimeout(() => setOrderReplyNotice(null), 5000);
     } catch (err: any) {
-      console.error('Order clarification failed:', err);
+      const friendly = sanitizeFriendlyErrorMessage(err?.message, err?.status);
+      setOrderErrorNotice(friendly);
+      emitAppToast(friendly, 'error');
     } finally {
       setIsSubmittingOrderReply(false);
     }
@@ -220,10 +229,22 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedOrder || returnDescription.trim().length < 5) return;
-    setIsSubmittingReturn(true);
+    if (!selectedOrder) return;
+    const ok = returnForm.validateFields([
+      {
+        field: 'returnDescription',
+        value: returnDescription,
+        required: true,
+        custom: (v) =>
+          String(v || '').trim().length < 5
+            ? 'Please enter at least 5 characters describing the issue'
+            : null,
+      },
+    ]);
+    if (!ok) return;
+
     setOrderErrorNotice(null);
-    try {
+    await returnForm.runSubmit(async () => {
       const totalKes = selectedOrder.total_amount ?? (selectedOrder as any).total_kes ?? 0;
       const res = await api.submitReturnRequest({
         order_id: selectedOrder.id,
@@ -247,15 +268,12 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       setReturnDescription('');
       setReturnEvidenceUrls([]);
       setReturnEvidenceNames([]);
-      setOrderReplyNotice(
-        `Return / issue report ${res.returnRequest.return_code} submitted successfully. The dispensing pharmacy has been alerted.`
-      );
+      returnForm.resetFormState();
+      const successMsg = `Return / issue report ${res.returnRequest.return_code} submitted successfully.`;
+      setOrderReplyNotice(`${successMsg} The dispensing pharmacy has been alerted.`);
+      emitAppToast(successMsg, 'success');
       setTimeout(() => setOrderReplyNotice(null), 6000);
-    } catch (err: any) {
-      setOrderErrorNotice(err.message || 'Failed to submit return or issue report.');
-    } finally {
-      setIsSubmittingReturn(false);
-    }
+    });
   };
 
   const getPharmacyName = (id: string) => {
@@ -287,7 +305,9 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       setOtpStatusNotice(`Delivery Confirmation OTP (${res.delivery_otp}) is ready. Share it with your rider upon receiving your sealed package.`);
       setTimeout(() => setOtpStatusNotice(null), 6000);
     } catch (err: any) {
-      setOrderErrorNotice(err.message || 'Failed to generate Delivery Confirmation OTP.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message, err?.status);
+      setOrderErrorNotice(friendly);
+      emitAppToast(friendly, 'error');
       setTimeout(() => setOrderErrorNotice(null), 5000);
     } finally {
       setIsGeneratingOtp(false);
@@ -304,7 +324,9 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
       setOtpStatusNotice(`In-Store Pickup PIN (${res.pickup_code}) generated. Present this code at the pharmacy counter.`);
       setTimeout(() => setOtpStatusNotice(null), 6000);
     } catch (err: any) {
-      setOrderErrorNotice(err.message || 'Failed to generate In-Store Pickup PIN.');
+      const friendly = sanitizeFriendlyErrorMessage(err?.message, err?.status);
+      setOrderErrorNotice(friendly);
+      emitAppToast(friendly, 'error');
       setTimeout(() => setOrderErrorNotice(null), 5000);
     } finally {
       setIsGeneratingOtp(false);
@@ -320,8 +342,9 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
         feedback: ratingFeedback,
       });
       setRatingSuccess(true);
-    } catch (err) {
-      console.error('Failed to submit courier rating:', err);
+      emitAppToast('Courier rating submitted successfully', 'success');
+    } catch (err: any) {
+      emitAppToast(sanitizeFriendlyErrorMessage(err?.message, err?.status), 'error');
     } finally {
       setIsSubmittingRating(false);
     }
@@ -443,6 +466,7 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
                       setReturnDescription('');
                       setReturnEvidenceUrls([]);
                       setReturnEvidenceNames([]);
+                      returnForm.resetFormState();
                       setShowReturnModal(true);
                     }}
                     className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -1257,7 +1281,8 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
               </p>
             </div>
 
-            <form onSubmit={handleSubmitReturn} className="space-y-3 text-xs">
+            <form ref={returnForm.formRef} noValidate onSubmit={handleSubmitReturn} className="space-y-3 text-xs">
+              <FormBannerError message={returnForm.fieldErrors.form} />
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Issue / Return Category *</label>
                 <select
@@ -1296,13 +1321,17 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Description of Issue *</label>
                 <textarea
+                  name="returnDescription"
                   rows={3}
-                  required
                   value={returnDescription}
-                  onChange={(e) => setReturnDescription(e.target.value)}
+                  onChange={(e) => {
+                    setReturnDescription(e.target.value);
+                    returnForm.clearFieldError('returnDescription');
+                  }}
                   placeholder="Describe what happened, batch number if visible, or missing items..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                  className={getInputErrorClass(returnForm.fieldErrors.returnDescription)}
                 />
+                <FormFieldError message={returnForm.fieldErrors.returnDescription} />
               </div>
 
               <div>
@@ -1326,18 +1355,21 @@ export const CustomerOrdersView: React.FC<CustomerOrdersViewProps> = ({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowReturnModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg"
+                  onClick={() => {
+                    returnForm.resetFormState();
+                    setShowReturnModal(false);
+                  }}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingReturn || returnDescription.trim().length < 5}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
-                >
-                  {isSubmittingReturn ? 'Submitting...' : 'Submit Return / Issue'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={returnForm.isSubmitting}
+                  isSlow={returnForm.isSlow}
+                  label="Submit Return / Issue"
+                  loadingLabel="Submitting..."
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg text-xs"
+                />
               </div>
             </form>
           </div>

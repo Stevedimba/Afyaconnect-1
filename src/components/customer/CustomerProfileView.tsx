@@ -32,6 +32,17 @@ import {
   splitFullName,
 } from '../../services/supabaseClient';
 import { PatientPrivacyRightsCentre } from './PatientPrivacyRightsCentre';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface CustomerProfileViewProps {
   customer: CustomerProfile | null;
@@ -86,9 +97,11 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
   // Status & Feedback
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const availableProfileColumnsRef = useRef<Set<string> | null>(null);
+
+  const profileForm = useCreateForm<'fullName' | 'phone' | 'email' | 'emergencyPhone'>();
+  const dependantForm = useCreateForm<'depName' | 'depConsent'>();
 
   // Privacy, Consents & DSR State
   const [consents, setConsents] = useState<UserConsentRecord[]>([]);
@@ -292,9 +305,16 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
+    const isValid = profileForm.validateFields([
+      { field: 'fullName', value: fullName, required: true },
+      { field: 'phone', value: phone, required: true, type: 'phone' },
+      { field: 'email', value: email, type: 'email' },
+      { field: 'emergencyPhone', value: emergencyPhone, type: 'phone' },
+    ]);
+    if (!isValid) return;
+
     setFeedback(null);
-    try {
+    await profileForm.runSubmit(async () => {
       const sbStatus = await hydrateSupabaseFromServerConfig();
       if (!sbStatus.configured || !supabase) {
         throw new Error('Supabase is not configured. Profile changes must be saved to public.profiles.');
@@ -465,19 +485,14 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
       applyProfileRowToForm(updatedRow, updated);
       onProfileUpdated(updated);
-      setFeedback({
-        type: 'success',
-        message:
-          missingSchemaCols.length > 0
-            ? `Profile Saved (skipped columns missing in public.profiles: ${missingSchemaCols.join(', ')})`
-            : 'Profile Saved',
-      });
+      const savedMsg =
+        missingSchemaCols.length > 0
+          ? `Profile saved (some optional fields were skipped)`
+          : 'Profile saved successfully';
+      emitAppToast(savedMsg, 'success');
+      setFeedback({ type: 'success', message: savedMsg });
       setTimeout(() => setFeedback(null), 5000);
-    } catch (err: any) {
-      setFeedback({ type: 'error', message: err?.message || 'Failed to save profile' });
-    } finally {
-      setIsSaving(false);
-    }
+    });
   };
 
   const handleAddAllergy = () => {
@@ -502,17 +517,27 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
   const handleSaveDependant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!depName.trim()) return;
+    const isValid = dependantForm.validateFields([
+      { field: 'depName', value: depName, required: true },
+      {
+        field: 'depConsent',
+        value: depConsent ? 'yes' : '',
+        required: true,
+        requiredMessage: 'Please confirm legal guardian/caregiver authorization to proceed.',
+      },
+    ]);
+    if (!isValid) return;
 
-    try {
+    await dependantForm.runSubmit(async () => {
+      const cleanName = depName.trim();
       const newDep = await api.addCustomerDependant({
         customer_id: currentUser.id,
-        full_name: depName.trim(),
+        full_name: cleanName,
         relationship: depRel,
         dob: depDob,
         gender: depGender,
-        allergies: depAllergies ? depAllergies.split(',').map((s) => s.trim()) : [],
-        chronic_conditions: depChronic ? depChronic.split(',').map((s) => s.trim()) : [],
+        allergies: depAllergies ? depAllergies.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        chronic_conditions: depChronic ? depChronic.split(',').map((s) => s.trim()).filter(Boolean) : [],
         guardian_consent: depConsent,
       });
 
@@ -521,9 +546,9 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
       setDepName('');
       setDepAllergies('');
       setDepChronic('');
-    } catch (err) {
-      console.error('Failed to add dependant:', err);
-    }
+      dependantForm.resetFormState();
+      emitAppToast(`Dependant ${cleanName} created successfully`, 'success');
+    });
   };
 
   return (
@@ -602,21 +627,26 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
       {/* SECTION 1: PERSONAL INFORMATION */}
       {activeSection === 'personal' && (
-        <form onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4 max-w-3xl">
+        <form ref={profileForm.formRef} noValidate onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4 max-w-3xl">
           <h3 className="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">
             Personal &amp; Contact Details
           </h3>
+          <FormBannerError message={profileForm.fieldErrors.form} />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Full Legal Name</label>
               <input
                 type="text"
+                name="fullName"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                required
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  profileForm.clearFieldError('fullName');
+                }}
+                className={getInputErrorClass(profileForm.fieldErrors.fullName, 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none', 'border-slate-300 bg-white')}
               />
+              <FormFieldError message={profileForm.fieldErrors.fullName} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">National ID / Passport</label>
@@ -635,20 +665,29 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number (+254)</label>
               <input
                 type="tel"
+                name="phone"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
-                required
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  profileForm.clearFieldError('phone');
+                }}
+                className={getInputErrorClass(profileForm.fieldErrors.phone, 'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none', 'border-slate-300 bg-white')}
               />
+              <FormFieldError message={profileForm.fieldErrors.phone} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
               <input
                 type="email"
+                name="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  profileForm.clearFieldError('email');
+                }}
+                className={getInputErrorClass(profileForm.fieldErrors.email, 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none', 'border-slate-300 bg-white')}
               />
+              <FormFieldError message={profileForm.fieldErrors.email} />
             </div>
           </div>
 
@@ -725,34 +764,40 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Contact Phone</label>
                 <input
                   type="tel"
+                  name="emergencyPhone"
                   value={emergencyPhone}
-                  onChange={(e) => setEmergencyPhone(e.target.value)}
+                  onChange={(e) => {
+                    setEmergencyPhone(e.target.value);
+                    profileForm.clearFieldError('emergencyPhone');
+                  }}
                   placeholder="+254 700 000 000"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+                  className={getInputErrorClass(profileForm.fieldErrors.emergencyPhone, 'w-full px-3 py-2 border rounded-lg text-xs font-mono focus:outline-none', 'border-slate-300 bg-white')}
                 />
+                <FormFieldError message={profileForm.fieldErrors.emergencyPhone} />
               </div>
             </div>
           </div>
 
-          <div className="pt-4">
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Save className="w-4 h-4" />
-              <span>{isSaving ? 'Saving...' : 'Save Personal Details'}</span>
-            </button>
+          <div className="pt-4 flex justify-start [&>div]:items-start">
+            <FormSubmitButton
+              isSubmitting={profileForm.isSubmitting}
+              isSlow={profileForm.isSlow}
+              label="Save Personal Details"
+              loadingLabel="Saving..."
+              icon={<Save className="w-4 h-4" />}
+              className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-xs"
+            />
           </div>
         </form>
       )}
 
       {/* SECTION 2: CLINICAL & INSURANCE */}
       {activeSection === 'clinical' && (
-        <form onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5 max-w-3xl">
+        <form noValidate onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5 max-w-3xl">
           <h3 className="font-bold text-slate-900 text-sm pb-2 border-b border-slate-100">
             Clinical Alerts &amp; Healthcare Insurance
           </h3>
+          <FormBannerError message={profileForm.fieldErrors.form} />
 
           {/* Allergies Builder */}
           <div>
@@ -892,15 +937,15 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
             </div>
           </div>
 
-          <div className="pt-4">
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl text-xs transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <Save className="w-4 h-4" />
-              <span>{isSaving ? 'Saving...' : 'Save Clinical Profile'}</span>
-            </button>
+          <div className="pt-4 flex justify-start [&>div]:items-start">
+            <FormSubmitButton
+              isSubmitting={profileForm.isSubmitting}
+              isSlow={profileForm.isSlow}
+              label="Save Clinical Profile"
+              loadingLabel="Saving..."
+              icon={<Save className="w-4 h-4" />}
+              className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-xs"
+            />
           </div>
         </form>
       )}
@@ -914,7 +959,10 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
             </h3>
             <button
               type="button"
-              onClick={() => setShowAddDependantModal(true)}
+              onClick={() => {
+                dependantForm.resetFormState();
+                setShowAddDependantModal(true);
+              }}
               className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
@@ -980,17 +1028,22 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
               Add Family Member / Dependant
             </h3>
 
-            <form onSubmit={handleSaveDependant} className="space-y-3.5">
+            <form ref={dependantForm.formRef} noValidate onSubmit={handleSaveDependant} className="space-y-3.5">
+              <FormBannerError message={dependantForm.fieldErrors.form} />
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Full Legal Name</label>
                 <input
                   type="text"
+                  name="depName"
                   value={depName}
-                  onChange={(e) => setDepName(e.target.value)}
+                  onChange={(e) => {
+                    setDepName(e.target.value);
+                    dependantForm.clearFieldError('depName');
+                  }}
                   placeholder="e.g. Brian Mwangi"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                  required
+                  className={getInputErrorClass(dependantForm.fieldErrors.depName, 'w-full px-3 py-2 border rounded-lg text-xs focus:outline-none', 'border-slate-300 bg-white')}
                 />
+                <FormFieldError message={dependantForm.fieldErrors.depName} />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1040,33 +1093,43 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 />
               </div>
 
-              <label className="flex items-start gap-2 text-xs text-slate-600 pt-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={depConsent}
-                  onChange={(e) => setDepConsent(e.target.checked)}
-                  className="w-4 h-4 rounded text-emerald-600 mt-0.5"
-                  required
-                />
-                <span>
-                  I confirm I am the legal guardian/caregiver authorized to manage prescriptions and healthcare on behalf of this dependant under Kenya ODPC regulations.
-                </span>
-              </label>
+              <div>
+                <label className="flex items-start gap-2 text-xs text-slate-600 pt-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="depConsent"
+                    checked={depConsent}
+                    onChange={(e) => {
+                      setDepConsent(e.target.checked);
+                      dependantForm.clearFieldError('depConsent');
+                    }}
+                    className="w-4 h-4 rounded text-emerald-600 mt-0.5"
+                  />
+                  <span>
+                    I confirm I am the legal guardian/caregiver authorized to manage prescriptions and healthcare on behalf of this dependant under Kenya ODPC regulations.
+                  </span>
+                </label>
+                <FormFieldError message={dependantForm.fieldErrors.depConsent} />
+              </div>
 
               <div className="pt-3 flex gap-2">
                 <button
                   type="button"
+                  disabled={dependantForm.isSubmitting}
                   onClick={() => setShowAddDependantModal(false)}
-                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs"
+                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs"
-                >
-                  Save Dependant
-                </button>
+                <div className="flex-1 [&>div]:items-stretch">
+                  <FormSubmitButton
+                    isSubmitting={dependantForm.isSubmitting}
+                    isSlow={dependantForm.isSlow}
+                    label="Save Dependant"
+                    loadingLabel="Saving..."
+                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs"
+                  />
+                </div>
               </div>
             </form>
           </div>

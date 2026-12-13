@@ -48,6 +48,20 @@ import {
   KLINIK_MODULE_CATALOG,
   KLINIK_PERMISSION_ACTIONS,
 } from '../../data/defaultKlinikInternal';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  phonesMatchKenyan,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 type AdminSubTab =
   | 'overview'
@@ -58,6 +72,23 @@ type AdminSubTab =
   | 'audit';
 
 export const KlinikStaffDepartmentsAdminView: React.FC = () => {
+  const createStaffHook = useCreateForm<'full_name' | 'employee_id' | 'official_email' | 'phone' | 'job_title'>({
+    identifierLabel: 'Employee ID',
+  });
+  const editStaffHook = useCreateForm<'full_name' | 'official_email' | 'phone' | 'job_title'>({
+    identifierLabel: 'Employee ID',
+  });
+  const transferHook = useCreateForm<'target_department_code' | 'new_job_title' | 'reason'>();
+  const ceoHook = useCreateForm<'full_name' | 'official_email' | 'phone' | 'employee_id' | 'password'>({
+    identifierLabel: 'Employee ID',
+  });
+  const deptHook = useCreateForm<'code' | 'name' | 'mandate'>({
+    identifierLabel: 'Department Code',
+  });
+  const handoverHook = useCreateForm<'subject' | 'summary'>();
+  const escalationHook = useCreateForm<'title' | 'description'>();
+  const announcementHook = useCreateForm<'title' | 'message'>();
+
   const [subTab, setSubTab] = useState<AdminSubTab>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +230,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToast(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -248,7 +280,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       setAuditLogs(audRes.logs || []);
       setCeoStatus(ceoRes);
     } catch (err: any) {
-      setError(err.message || 'Failed to load Klinik staff and department governance data.');
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -267,7 +299,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       });
       setConsolidatedReport(rep);
     } catch (err: any) {
-      setError(err.message);
+      setError(sanitizeFriendlyErrorMessage(err?.message));
     }
   };
 
@@ -318,14 +350,49 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = createStaffHook.validateFields([
+      { field: 'full_name', value: createForm.full_name, required: true },
+      { field: 'employee_id', value: createForm.employee_id, required: true },
+      { field: 'official_email', value: createForm.official_email, required: true, type: 'email' },
+      { field: 'phone', value: createForm.phone, required: true, type: 'phone' },
+      { field: 'job_title', value: createForm.job_title, required: true },
+    ]);
+    if (!ok) return;
+
+    const cleanEmpId = createForm.employee_id.trim().toLowerCase();
+    const cleanEmail = createForm.official_email.trim().toLowerCase();
+    const cleanPhone = createForm.phone.trim();
+
+    if (staffList.some((s) => (s.employee_id || '').trim().toLowerCase() === cleanEmpId)) {
+      createStaffHook.failField('employee_id', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Employee ID'));
+      return;
+    }
+    if (staffList.some((s) => (s.official_email || '').trim().toLowerCase() === cleanEmail)) {
+      createStaffHook.failField('official_email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+      return;
+    }
+    if (staffList.some((s) => phonesMatchKenyan(s.phone, cleanPhone))) {
+      createStaffHook.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+
+    await createStaffHook.runSubmit(async () => {
+      const dup = await checkProfileDuplicatesInSupabase({ phone: cleanPhone, email: cleanEmail });
+      if (dup.duplicateField) {
+        const targetField = dup.duplicateField === 'email' ? 'official_email' : 'phone';
+        createStaffHook.setFieldError(targetField, dup.message || FRIENDLY_FORM_ERRORS.UNKNOWN);
+        createStaffHook.focusField(targetField);
+        emitAppToast(dup.message || FRIENDLY_FORM_ERRORS.UNKNOWN, 'error');
+        return;
+      }
+
       const res = await api.createKlinikStaff({
-        full_name: createForm.full_name,
-        official_email: createForm.official_email,
-        phone: createForm.phone,
-        employee_id: createForm.employee_id,
+        full_name: createForm.full_name.trim(),
+        official_email: cleanEmail,
+        phone: cleanPhone,
+        employee_id: createForm.employee_id.trim(),
         department_code: createForm.department_code,
-        job_title: createForm.job_title,
+        job_title: createForm.job_title.trim(),
         permission_level: createForm.permission_level,
         reporting_manager_id: createForm.reporting_manager_id || undefined,
         profile_photo_url: createForm.profile_photo_url || undefined,
@@ -333,6 +400,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         initial_status: createForm.initial_status,
       });
       setShowCreateModal(false);
+      createStaffHook.resetFormState();
       setCreatedTokenInfo({
         title: 'Internal Staff Account Created & Invitation Issued',
         email: res.staff.official_email,
@@ -353,13 +421,12 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         initial_status: 'invited',
       });
       await loadAll();
-      showToast(`Created staff account for ${res.staff.full_name} (${res.staff.employee_id})`);
-    } catch (err: any) {
-      setError(err.message);
-    }
+      showToast(`Staff ${res.staff.full_name} created successfully`);
+    });
   };
 
   const openEditModal = (s: KlinikInternalStaffProfile) => {
+    editStaffHook.resetFormState();
     setEditTarget(s);
     setEditForm({
       full_name: s.full_name,
@@ -406,19 +473,42 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
   const handleSaveStaffEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTarget) return;
-    try {
+    const ok = editStaffHook.validateFields([
+      { field: 'full_name', value: editForm.full_name, required: true },
+      { field: 'official_email', value: editForm.official_email, required: true, type: 'email' },
+      { field: 'phone', value: editForm.phone, required: true, type: 'phone' },
+      { field: 'job_title', value: editForm.job_title, required: true },
+    ]);
+    if (!ok) return;
+
+    const cleanEmail = editForm.official_email.trim().toLowerCase();
+    const cleanPhone = editForm.phone.trim();
+    if (staffList.some((s) => s.id !== editTarget.id && (s.official_email || '').trim().toLowerCase() === cleanEmail)) {
+      editStaffHook.failField('official_email', FRIENDLY_FORM_ERRORS.DUPLICATE_EMAIL);
+      return;
+    }
+    if (staffList.some((s) => s.id !== editTarget.id && phonesMatchKenyan(s.phone, cleanPhone))) {
+      editStaffHook.failField('phone', FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+      return;
+    }
+
+    await editStaffHook.runSubmit(async () => {
+      const savedName = editForm.full_name.trim();
       await api.updateKlinikStaff(editTarget.id, {
         ...editForm,
+        full_name: savedName,
+        official_email: cleanEmail,
+        phone: cleanPhone,
+        job_title: editForm.job_title.trim(),
         reporting_manager_id: editForm.reporting_manager_id || null,
         profile_photo_url: editForm.profile_photo_url || null,
         custom_permissions: editCustomPerms,
       });
       setEditTarget(null);
+      editStaffHook.resetFormState();
       await loadAll();
-      showToast(`Updated profile & permissions for ${editForm.full_name}`);
-    } catch (err: any) {
-      setError(err.message);
-    }
+      showToast(`Staff ${savedName} updated successfully`);
+    });
   };
 
   const handleGrantTempResponsibility = async () => {
@@ -436,7 +526,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast('Temporary time-bound responsibility granted.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -448,21 +540,27 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast('Temporary responsibility revoked.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleTransferStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!transferTarget) return;
-    try {
+    const ok = transferHook.validateFields([
+      { field: 'target_department_code', value: transferForm.target_department_code, required: true },
+    ]);
+    if (!ok) return;
+
+    await transferHook.runSubmit(async () => {
       const res = await api.transferKlinikStaff(transferTarget.id, transferForm);
       setTransferTarget(null);
+      transferHook.resetFormState();
       await loadAll();
-      showToast(res.message);
-    } catch (err: any) {
-      setError(err.message);
-    }
+      showToast(res.message || 'Staff transfer completed successfully');
+    });
   };
 
   const handleStatusChange = async (s: KlinikInternalStaffProfile, nextStatus: 'active' | 'suspended' | 'deactivated') => {
@@ -471,7 +569,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast(`${s.full_name} account is now ${nextStatus.toUpperCase()}. Active sessions terminated.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -487,7 +587,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast(`Password recovery initiated for ${s.full_name}. Prior sessions revoked.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -497,7 +599,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast('Department head updated.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -524,7 +628,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast('Department role permission matrix updated.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -547,48 +653,75 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       URL.revokeObjectURL(url);
       showToast(`Exported ${kind === 'staff' ? 'staff directory' : 'departmental report'} CSV.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleSubmitHandover = async (e: React.FormEvent) => {
     e.preventDefault();
+    const ok = handoverHook.validateFields([
+      { field: 'subject', value: handoverForm.subject, required: true },
+      { field: 'summary', value: handoverForm.summary, required: true },
+    ]);
+    if (!ok) return;
+
     const routeMeta = KLINIK_HANDOVER_ROUTES.find((r) => r.route_code === handoverForm.route_code);
     if (!routeMeta) return;
-    try {
+
+    await handoverHook.runSubmit(async () => {
       await api.submitKlinikHandover({
         route_code: handoverForm.route_code,
         source_department: routeMeta.source_department,
         target_department: routeMeta.target_department,
-        subject: handoverForm.subject,
-        summary: handoverForm.summary,
-        facility_name: handoverForm.facility_name || undefined,
+        subject: handoverForm.subject.trim(),
+        summary: handoverForm.summary.trim(),
+        facility_name: handoverForm.facility_name.trim() || undefined,
         priority: handoverForm.priority,
       });
       setHandoverForm({ route_code: 'bd_to_cs', subject: '', summary: '', facility_name: '', priority: 'medium' });
+      handoverHook.resetFormState();
       await loadAll();
       showToast('Cross-department handover submitted & target department notified.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleSubmitAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await api.createKlinikAnnouncement(announcementForm);
+    const ok = announcementHook.validateFields([
+      { field: 'title', value: announcementForm.title, required: true },
+      { field: 'message', value: announcementForm.message, required: true },
+    ]);
+    if (!ok) return;
+
+    await announcementHook.runSubmit(async () => {
+      await api.createKlinikAnnouncement({
+        ...announcementForm,
+        title: announcementForm.title.trim(),
+        message: announcementForm.message.trim(),
+      });
       setAnnouncementForm({ department_code: 'all', title: '', message: '', priority: 'normal' });
+      announcementHook.resetFormState();
       await loadAll();
       showToast('Department announcement published.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleSubmitEscalation = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await api.createKlinikEscalation(escalationForm);
+    const ok = escalationHook.validateFields([
+      { field: 'title', value: escalationForm.title, required: true },
+      { field: 'description', value: escalationForm.description, required: true },
+    ]);
+    if (!ok) return;
+
+    await escalationHook.runSubmit(async () => {
+      await api.createKlinikEscalation({
+        ...escalationForm,
+        title: escalationForm.title.trim(),
+        description: escalationForm.description.trim(),
+      });
       setEscalationForm({
         source_department: 'clinical_governance',
         target_department: 'pharmacy_operations',
@@ -596,11 +729,10 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         description: '',
         severity: 'high',
       });
+      escalationHook.resetFormState();
       await loadAll();
       showToast('Escalation dispatched.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+    });
   };
 
   const handleFilePhotoUpload = (file: File | null, target: 'create' | 'edit') => {
@@ -616,9 +748,42 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
 
   const handleAppointCeo = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      await api.assignGroupCeo(ceoForm);
+    const ok = ceoHook.validateFields([
+      { field: 'full_name', value: ceoForm.full_name, required: true },
+      { field: 'official_email', value: ceoForm.official_email, required: true, type: 'email' },
+      { field: 'phone', value: ceoForm.phone, required: true, type: 'phone' },
+      {
+        field: 'password',
+        value: ceoForm.password,
+        required: true,
+        custom: (v) =>
+          String(v || '').trim().length < 8 ? 'Password must be at least 8 characters' : null,
+      },
+    ]);
+    if (!ok) return;
+
+    const cleanEmail = ceoForm.official_email.trim().toLowerCase();
+    const cleanPhone = ceoForm.phone.trim();
+
+    await ceoHook.runSubmit(async () => {
+      const dup = await checkProfileDuplicatesInSupabase({ phone: cleanPhone, email: cleanEmail });
+      if (dup.duplicateField) {
+        const targetField = dup.duplicateField === 'email' ? 'official_email' : 'phone';
+        ceoHook.setFieldError(targetField, dup.message || FRIENDLY_FORM_ERRORS.UNKNOWN);
+        ceoHook.focusField(targetField);
+        emitAppToast(dup.message || FRIENDLY_FORM_ERRORS.UNKNOWN, 'error');
+        return;
+      }
+
+      const ceoName = ceoForm.full_name.trim();
+      await api.assignGroupCeo({
+        ...ceoForm,
+        full_name: ceoName,
+        official_email: cleanEmail,
+        phone: cleanPhone,
+      });
       setShowCeoModal(false);
+      ceoHook.resetFormState();
       setCeoForm({
         full_name: '',
         official_email: '',
@@ -630,10 +795,8 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         delegated_approval_limit_kes: 2500000,
       });
       await loadAll();
-      showToast('CEO – Klinik Group appointed and all Department Heads linked to CEO reporting line.');
-    } catch (err: any) {
-      setError(err.message);
-    }
+      showToast(`Group CEO ${ceoName} appointed successfully`);
+    });
   };
 
   const handleToggleCeoStatus = async (ceoId: string, status: 'active' | 'suspended' | 'deactivated') => {
@@ -642,7 +805,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast(`CEO – Klinik Group account status updated to ${status}.`);
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -654,29 +819,48 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
       await loadAll();
       showToast('CEO credentials reset and active executive sessions revoked.');
     } catch (err: any) {
-      setError(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setError(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
+    const ok = deptHook.validateFields([
+      { field: 'code', value: deptForm.code, required: true },
+      { field: 'name', value: deptForm.name, required: true },
+      { field: 'mandate', value: deptForm.mandate, required: true },
+    ]);
+    if (!ok) return;
+
+    const cleanCode = deptForm.code.trim().toLowerCase();
+    const cleanName = deptForm.name.trim().toLowerCase();
+    if (departments.some((d) => (d.code || '').trim().toLowerCase() === cleanCode)) {
+      deptHook.failField('code', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Department Code'));
+      return;
+    }
+    if (departments.some((d) => (d.name || '').trim().toLowerCase() === cleanName)) {
+      deptHook.failField('name', FRIENDLY_FORM_ERRORS.duplicateIdentifier('Department Name'));
+      return;
+    }
+
+    await deptHook.runSubmit(async () => {
       const res = await api.createKlinikDepartment({
-        code: deptForm.code,
-        name: deptForm.name,
-        mandate: deptForm.mandate,
+        code: deptForm.code.trim(),
+        name: deptForm.name.trim(),
+        mandate: deptForm.mandate.trim(),
         responsibilities: deptForm.responsibilities.split('\n').map((s) => s.trim()).filter(Boolean),
         restrictions: deptForm.restrictions.split('\n').map((s) => s.trim()).filter(Boolean),
         monthly_budget_kes: Number(deptForm.monthly_budget_kes || 500000),
       });
       setShowDeptModal(false);
+      deptHook.resetFormState();
       setDeptForm({ code: '', name: '', mandate: '', responsibilities: '', restrictions: '', monthly_budget_kes: 500000 });
       await loadAll();
       setSelectedDeptCode(res.department.code);
-      showToast(`Department '${res.department.name}' added and linked to CEO reporting line.`);
-    } catch (err: any) {
-      setError(err.message);
-    }
+      showToast(`Department ${res.department.name} created successfully`);
+    });
   };
 
   const activeDepartment = departments.find((d) => d.code === selectedDeptCode);
@@ -704,7 +888,10 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => {
+              createStaffHook.resetFormState();
+              setShowCreateModal(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -846,7 +1033,10 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowCeoModal(true)}
+                onClick={() => {
+                  ceoHook.resetFormState();
+                  setShowCeoModal(true);
+                }}
                 className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 {ceoStatus?.active_ceo ? 'Update / Reappoint Group CEO' : 'Appoint CEO – Klinik Group'}
@@ -1087,6 +1277,7 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => {
+                              transferHook.resetFormState();
                               setTransferTarget(s);
                               setTransferForm({
                                 target_department_code: s.department_code === 'business_development' ? 'customer_success' : 'business_development',
@@ -1164,7 +1355,10 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={() => setShowDeptModal(true)}
+                onClick={() => {
+                  deptHook.resetFormState();
+                  setShowDeptModal(true);
+                }}
                 className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3 h-3" />
@@ -1324,8 +1518,9 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
         <div className="space-y-5">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             {/* Submit Cross-Dept Handover */}
-            <form onSubmit={handleSubmitHandover} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <form ref={handoverHook.formRef} onSubmit={handleSubmitHandover} noValidate className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
               <h3 className="text-sm font-semibold text-slate-900">Submit Cross-Department Handover</h3>
+              <FormBannerError message={handoverHook.fieldErrors.form} />
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Handover Route *</label>
                 <select
@@ -1342,12 +1537,16 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Subject *</label>
                 <input
                   type="text"
-                  required
+                  name="subject"
                   value={handoverForm.subject}
-                  onChange={(e) => setHandoverForm((f) => ({ ...f, subject: e.target.value }))}
+                  onChange={(e) => {
+                    handoverHook.clearFieldError('subject');
+                    setHandoverForm((f) => ({ ...f, subject: e.target.value }));
+                  }}
                   placeholder="e.g. Onboard Nairobi Central Pharmacy"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(Boolean(handoverHook.fieldErrors.subject), 'w-full px-3 py-2 text-xs border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={handoverHook.fieldErrors.subject} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Facility / Order Ref</label>
@@ -1363,24 +1562,30 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Summary *</label>
                 <textarea
                   rows={2}
-                  required
+                  name="summary"
                   value={handoverForm.summary}
-                  onChange={(e) => setHandoverForm((f) => ({ ...f, summary: e.target.value }))}
+                  onChange={(e) => {
+                    handoverHook.clearFieldError('summary');
+                    setHandoverForm((f) => ({ ...f, summary: e.target.value }));
+                  }}
                   placeholder="Describe action required by receiving department..."
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(Boolean(handoverHook.fieldErrors.summary), 'w-full px-3 py-2 text-xs border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={handoverHook.fieldErrors.summary} />
               </div>
-              <button
-                type="submit"
+              <FormSubmitButton
+                isSubmitting={handoverHook.isSubmitting}
+                isSlow={handoverHook.isSlow}
+                label="Dispatch Handover"
+                loadingLabel="Saving..."
                 className="w-full py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-              >
-                Dispatch Handover
-              </button>
+              />
             </form>
 
             {/* Raise Escalation */}
-            <form onSubmit={handleSubmitEscalation} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <form ref={escalationHook.formRef} onSubmit={handleSubmitEscalation} noValidate className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
               <h3 className="text-sm font-semibold text-slate-900">Dispatch Departmental Escalation</h3>
+              <FormBannerError message={escalationHook.fieldErrors.form} />
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">From Dept</label>
@@ -1407,34 +1612,44 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Escalation Title *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={escalationForm.title}
-                  onChange={(e) => setEscalationForm((f) => ({ ...f, title: e.target.value }))}
+                  onChange={(e) => {
+                    escalationHook.clearFieldError('title');
+                    setEscalationForm((f) => ({ ...f, title: e.target.value }));
+                  }}
                   placeholder="e.g. Urgent SLA breach / Safety review"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  className={getInputErrorClass(Boolean(escalationHook.fieldErrors.title), 'w-full px-3 py-2 text-xs border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={escalationHook.fieldErrors.title} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Description *</label>
                 <textarea
                   rows={2}
-                  required
+                  name="description"
                   value={escalationForm.description}
-                  onChange={(e) => setEscalationForm((f) => ({ ...f, description: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    escalationHook.clearFieldError('description');
+                    setEscalationForm((f) => ({ ...f, description: e.target.value }));
+                  }}
+                  className={getInputErrorClass(Boolean(escalationHook.fieldErrors.description), 'w-full px-3 py-2 text-xs border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={escalationHook.fieldErrors.description} />
               </div>
-              <button
-                type="submit"
+              <FormSubmitButton
+                isSubmitting={escalationHook.isSubmitting}
+                isSlow={escalationHook.isSlow}
+                label="Raise Escalation"
+                loadingLabel="Saving..."
                 className="w-full py-2 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer"
-              >
-                Raise Escalation
-              </button>
+              />
             </form>
 
             {/* Department Announcements */}
-            <form onSubmit={handleSubmitAnnouncement} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <form ref={announcementHook.formRef} onSubmit={handleSubmitAnnouncement} noValidate className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
               <h3 className="text-sm font-semibold text-slate-900">Publish Internal Announcement</h3>
+              <FormBannerError message={announcementHook.fieldErrors.form} />
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Audience</label>
                 <select
@@ -1450,28 +1665,37 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Headline *</label>
                 <input
                   type="text"
-                  required
+                  name="title"
                   value={announcementForm.title}
-                  onChange={(e) => setAnnouncementForm((f) => ({ ...f, title: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    announcementHook.clearFieldError('title');
+                    setAnnouncementForm((f) => ({ ...f, title: e.target.value }));
+                  }}
+                  className={getInputErrorClass(Boolean(announcementHook.fieldErrors.title), 'w-full px-3 py-2 text-xs border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={announcementHook.fieldErrors.title} />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">Message *</label>
                 <textarea
                   rows={2}
-                  required
+                  name="message"
                   value={announcementForm.message}
-                  onChange={(e) => setAnnouncementForm((f) => ({ ...f, message: e.target.value }))}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    announcementHook.clearFieldError('message');
+                    setAnnouncementForm((f) => ({ ...f, message: e.target.value }));
+                  }}
+                  className={getInputErrorClass(Boolean(announcementHook.fieldErrors.message), 'w-full px-3 py-2 text-xs border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={announcementHook.fieldErrors.message} />
               </div>
-              <button
-                type="submit"
+              <FormSubmitButton
+                isSubmitting={announcementHook.isSubmitting}
+                isSlow={announcementHook.isSlow}
+                label="Publish Announcement"
+                loadingLabel="Saving..."
                 className="w-full py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
-              >
-                Publish Announcement
-              </button>
+              />
             </form>
           </div>
 
@@ -1782,50 +2006,67 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleCreateStaff} className="space-y-3 text-xs">
+            <form ref={createStaffHook.formRef} onSubmit={handleCreateStaff} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={createStaffHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Full Name *</label>
                   <input
                     type="text"
-                    required
+                    name="full_name"
                     value={createForm.full_name}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, full_name: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      createStaffHook.clearFieldError('full_name');
+                      setCreateForm((f) => ({ ...f, full_name: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(createStaffHook.fieldErrors.full_name), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={createStaffHook.fieldErrors.full_name} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Employee ID (Unique) *</label>
                   <input
                     type="text"
-                    required
+                    name="employee_id"
                     placeholder="e.g. KLK-EMP-102"
                     value={createForm.employee_id}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, employee_id: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      createStaffHook.clearFieldError('employee_id');
+                      setCreateForm((f) => ({ ...f, employee_id: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(createStaffHook.fieldErrors.employee_id), 'w-full px-3 py-2 border border-slate-300 rounded-lg font-mono')}
                   />
+                  <FormFieldError message={createStaffHook.fieldErrors.employee_id} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Official Klinik Email *</label>
                   <input
                     type="email"
-                    required
+                    name="official_email"
                     placeholder="name@klinik.co.ke"
                     value={createForm.official_email}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, official_email: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      createStaffHook.clearFieldError('official_email');
+                      setCreateForm((f) => ({ ...f, official_email: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(createStaffHook.fieldErrors.official_email), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={createStaffHook.fieldErrors.official_email} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Phone Number *</label>
                   <input
                     type="tel"
-                    required
+                    name="phone"
                     placeholder="+254 712 000 000"
                     value={createForm.phone}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, phone: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      createStaffHook.clearFieldError('phone');
+                      setCreateForm((f) => ({ ...f, phone: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(createStaffHook.fieldErrors.phone), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={createStaffHook.fieldErrors.phone} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Department *</label>
@@ -1853,12 +2094,16 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                   <label className="block font-medium text-slate-700 mb-1">Job Title (Flexible Role) *</label>
                   <input
                     type="text"
-                    required
+                    name="job_title"
                     placeholder="e.g. Regional Growth Lead / Compliance Auditor"
                     value={createForm.job_title}
-                    onChange={(e) => setCreateForm((f) => ({ ...f, job_title: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      createStaffHook.clearFieldError('job_title');
+                      setCreateForm((f) => ({ ...f, job_title: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(createStaffHook.fieldErrors.job_title), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={createStaffHook.fieldErrors.job_title} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Reporting Manager</label>
@@ -1903,12 +2148,13 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
+                <FormSubmitButton
+                  isSubmitting={createStaffHook.isSubmitting}
+                  isSlow={createStaffHook.isSlow}
+                  label="Create & Issue Invitation"
+                  loadingLabel="Creating..."
                   className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-                >
-                  Create &amp; Issue Invitation
-                </button>
+                />
               </div>
             </form>
           </div>
@@ -1931,47 +2177,64 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveStaffEdit} className="space-y-4 text-xs">
+            <form ref={editStaffHook.formRef} onSubmit={handleSaveStaffEdit} noValidate className="space-y-4 text-xs">
+              <FormBannerError message={editStaffHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Full Name</label>
                   <input
                     type="text"
-                    required
+                    name="full_name"
                     value={editForm.full_name}
-                    onChange={(e) => setEditForm((f) => ({ ...f, full_name: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editStaffHook.clearFieldError('full_name');
+                      setEditForm((f) => ({ ...f, full_name: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(editStaffHook.fieldErrors.full_name), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={editStaffHook.fieldErrors.full_name} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Official Email</label>
                   <input
                     type="email"
-                    required
+                    name="official_email"
                     value={editForm.official_email}
-                    onChange={(e) => setEditForm((f) => ({ ...f, official_email: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editStaffHook.clearFieldError('official_email');
+                      setEditForm((f) => ({ ...f, official_email: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(editStaffHook.fieldErrors.official_email), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={editStaffHook.fieldErrors.official_email} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Phone</label>
                   <input
                     type="text"
-                    required
+                    name="phone"
                     value={editForm.phone}
-                    onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editStaffHook.clearFieldError('phone');
+                      setEditForm((f) => ({ ...f, phone: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(editStaffHook.fieldErrors.phone), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={editStaffHook.fieldErrors.phone} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Job Title</label>
                   <input
                     type="text"
-                    required
+                    name="job_title"
                     value={editForm.job_title}
-                    onChange={(e) => setEditForm((f) => ({ ...f, job_title: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      editStaffHook.clearFieldError('job_title');
+                      setEditForm((f) => ({ ...f, job_title: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(editStaffHook.fieldErrors.job_title), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={editStaffHook.fieldErrors.job_title} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Permission Level</label>
@@ -2044,12 +2307,13 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 >
                   Close
                 </button>
-                <button
-                  type="submit"
+                <FormSubmitButton
+                  isSubmitting={editStaffHook.isSubmitting}
+                  isSlow={editStaffHook.isSlow}
+                  label="Save Profile & Permissions"
+                  loadingLabel="Saving..."
                   className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-                >
-                  Save Profile &amp; Permissions
-                </button>
+                />
               </div>
             </form>
 
@@ -2141,16 +2405,22 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
             <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900">
               Transferring departments automatically revokes all previous departmental permissions, custom grants, temporary delegations, and active sessions.
             </div>
-            <form onSubmit={handleTransferStaff} className="space-y-3 text-xs">
+            <form ref={transferHook.formRef} onSubmit={handleTransferStaff} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={transferHook.fieldErrors.form} />
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Target Department *</label>
                 <select
+                  name="target_department_code"
                   value={transferForm.target_department_code}
-                  onChange={(e) => setTransferForm((f) => ({ ...f, target_department_code: e.target.value as KlinikDepartmentCode }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    transferHook.clearFieldError('target_department_code');
+                    setTransferForm((f) => ({ ...f, target_department_code: e.target.value as KlinikDepartmentCode }));
+                  }}
+                  className={getInputErrorClass(Boolean(transferHook.fieldErrors.target_department_code), 'w-full px-3 py-2 border border-slate-300 rounded-lg bg-white')}
                 >
                   {departments.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
                 </select>
+                <FormFieldError message={transferHook.fieldErrors.target_department_code} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">New Permission Level</label>
@@ -2168,8 +2438,12 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <label className="block font-medium text-slate-700 mb-1">New Job Title</label>
                 <input
                   type="text"
+                  name="new_job_title"
                   value={transferForm.new_job_title}
-                  onChange={(e) => setTransferForm((f) => ({ ...f, new_job_title: e.target.value }))}
+                  onChange={(e) => {
+                    transferHook.clearFieldError('new_job_title');
+                    setTransferForm((f) => ({ ...f, new_job_title: e.target.value }));
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
               </div>
@@ -2177,8 +2451,12 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <label className="block font-medium text-slate-700 mb-1">Transfer Reason</label>
                 <input
                   type="text"
+                  name="reason"
                   value={transferForm.reason}
-                  onChange={(e) => setTransferForm((f) => ({ ...f, reason: e.target.value }))}
+                  onChange={(e) => {
+                    transferHook.clearFieldError('reason');
+                    setTransferForm((f) => ({ ...f, reason: e.target.value }));
+                  }}
                   placeholder="Optional operational rationale"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                 />
@@ -2191,12 +2469,13 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
+                <FormSubmitButton
+                  isSubmitting={transferHook.isSubmitting}
+                  isSlow={transferHook.isSlow}
+                  label="Confirm Transfer"
+                  loadingLabel="Saving..."
                   className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
-                >
-                  Confirm Transfer
-                </button>
+                />
               </div>
             </form>
           </div>
@@ -2217,58 +2496,80 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
             <p className="text-xs text-slate-600">
               This role sits above all Klinik Department Heads and business units. SuperAdmin manages appointment, suspension, and password resets; executive governance and reporting belong strictly to the appointed CEO.
             </p>
-            <form onSubmit={handleAppointCeo} className="space-y-3 text-xs">
+            <form ref={ceoHook.formRef} onSubmit={handleAppointCeo} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={ceoHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Full Name *</label>
                   <input
                     type="text"
-                    required
+                    name="full_name"
                     value={ceoForm.full_name}
-                    onChange={(e) => setCeoForm((f) => ({ ...f, full_name: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      ceoHook.clearFieldError('full_name');
+                      setCeoForm((f) => ({ ...f, full_name: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(ceoHook.fieldErrors.full_name), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={ceoHook.fieldErrors.full_name} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Official Email *</label>
                   <input
                     type="email"
-                    required
+                    name="official_email"
                     value={ceoForm.official_email}
-                    onChange={(e) => setCeoForm((f) => ({ ...f, official_email: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      ceoHook.clearFieldError('official_email');
+                      setCeoForm((f) => ({ ...f, official_email: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(ceoHook.fieldErrors.official_email), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={ceoHook.fieldErrors.official_email} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Phone *</label>
                   <input
                     type="tel"
-                    required
+                    name="phone"
                     value={ceoForm.phone}
-                    onChange={(e) => setCeoForm((f) => ({ ...f, phone: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      ceoHook.clearFieldError('phone');
+                      setCeoForm((f) => ({ ...f, phone: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(ceoHook.fieldErrors.phone), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={ceoHook.fieldErrors.phone} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Employee ID</label>
                   <input
                     type="text"
+                    name="employee_id"
                     placeholder="Auto-generated if empty"
                     value={ceoForm.employee_id}
-                    onChange={(e) => setCeoForm((f) => ({ ...f, employee_id: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      ceoHook.clearFieldError('employee_id');
+                      setCeoForm((f) => ({ ...f, employee_id: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(ceoHook.fieldErrors.employee_id), 'w-full px-3 py-2 border border-slate-300 rounded-lg font-mono')}
                   />
+                  <FormFieldError message={ceoHook.fieldErrors.employee_id} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Strong Password *</label>
                   <input
                     type="password"
-                    required
+                    name="password"
                     placeholder="Min 8 chars, mixed case, digit & symbol"
                     value={ceoForm.password}
-                    onChange={(e) => setCeoForm((f) => ({ ...f, password: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      ceoHook.clearFieldError('password');
+                      setCeoForm((f) => ({ ...f, password: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(ceoHook.fieldErrors.password), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={ceoHook.fieldErrors.password} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Delegated Limit (KES)</label>
@@ -2303,9 +2604,13 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <button type="button" onClick={() => setShowCeoModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
-                  Confirm CEO Appointment
-                </button>
+                <FormSubmitButton
+                  isSubmitting={ceoHook.isSubmitting}
+                  isSlow={ceoHook.isSlow}
+                  label="Confirm CEO Appointment"
+                  loadingLabel="Saving..."
+                  className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                />
               </div>
             </form>
           </div>
@@ -2324,40 +2629,53 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateDepartment} className="space-y-3 text-xs">
+            <form ref={deptHook.formRef} onSubmit={handleCreateDepartment} noValidate className="space-y-3 text-xs">
+              <FormBannerError message={deptHook.fieldErrors.form} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Department Code *</label>
                   <input
                     type="text"
-                    required
+                    name="code"
                     placeholder="e.g. legal_compliance"
                     value={deptForm.code}
-                    onChange={(e) => setDeptForm((f) => ({ ...f, code: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                    onChange={(e) => {
+                      deptHook.clearFieldError('code');
+                      setDeptForm((f) => ({ ...f, code: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(deptHook.fieldErrors.code), 'w-full px-3 py-2 border border-slate-300 rounded-lg font-mono')}
                   />
+                  <FormFieldError message={deptHook.fieldErrors.code} />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Department Name *</label>
                   <input
                     type="text"
-                    required
+                    name="name"
                     placeholder="e.g. Legal & Regulatory Affairs"
                     value={deptForm.name}
-                    onChange={(e) => setDeptForm((f) => ({ ...f, name: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      deptHook.clearFieldError('name');
+                      setDeptForm((f) => ({ ...f, name: e.target.value }));
+                    }}
+                    className={getInputErrorClass(Boolean(deptHook.fieldErrors.name), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                   />
+                  <FormFieldError message={deptHook.fieldErrors.name} />
                 </div>
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Mandate *</label>
                 <input
                   type="text"
-                  required
+                  name="mandate"
                   value={deptForm.mandate}
-                  onChange={(e) => setDeptForm((f) => ({ ...f, mandate: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  onChange={(e) => {
+                    deptHook.clearFieldError('mandate');
+                    setDeptForm((f) => ({ ...f, mandate: e.target.value }));
+                  }}
+                  className={getInputErrorClass(Boolean(deptHook.fieldErrors.mandate), 'w-full px-3 py-2 border border-slate-300 rounded-lg')}
                 />
+                <FormFieldError message={deptHook.fieldErrors.mandate} />
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Responsibilities (one per line)</label>
@@ -2382,9 +2700,13 @@ export const KlinikStaffDepartmentsAdminView: React.FC = () => {
                 <button type="button" onClick={() => setShowDeptModal(false)} className="px-4 py-2 border border-slate-300 rounded-lg cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer">
-                  Create Department
-                </button>
+                <FormSubmitButton
+                  isSubmitting={deptHook.isSubmitting}
+                  isSlow={deptHook.isSlow}
+                  label="Create Department"
+                  loadingLabel="Creating..."
+                  className="px-4 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                />
               </div>
             </form>
           </div>

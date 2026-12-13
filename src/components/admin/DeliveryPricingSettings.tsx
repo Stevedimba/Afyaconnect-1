@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { DeliveryPricingConfig, PharmacyTenant, UserSession } from '../../types';
 import { api } from '../../services/api';
+import { emitAppToast, sanitizeFriendlyErrorMessage, useCreateForm } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface DeliveryPricingSettingsProps {
   currentUser: UserSession;
@@ -44,9 +46,10 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
   });
 
   const [loading, setLoading] = useState<boolean>(true);
-  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const pricingForm = useCreateForm<'base_fee_kes' | 'per_km_rate_kes' | 'maximum_radius_km'>();
 
   // Live test distance calculator
   const [testDistance, setTestDistance] = useState<number>(5.5);
@@ -59,6 +62,7 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
   const loadPricing = async () => {
     setLoading(true);
     setErrorMessage(null);
+    pricingForm.clearAllErrors();
     try {
       const targetPhId = selectedTarget === 'default' ? undefined : selectedTarget;
       const res = await api.getDeliveryPricing(targetPhId);
@@ -66,7 +70,7 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
         setConfig(res.pricing);
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to load delivery pricing configuration.');
+      setErrorMessage(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -74,23 +78,53 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
-    try {
+
+    const ok = pricingForm.validateFields([
+      {
+        field: 'base_fee_kes',
+        value: String(config.base_fee_kes ?? ''),
+        required: true,
+        custom: () =>
+          Number.isFinite(config.base_fee_kes) && config.base_fee_kes >= 0
+            ? null
+            : 'Base delivery fee must be 0 or greater.',
+      },
+      {
+        field: 'per_km_rate_kes',
+        value: String(config.per_km_rate_kes ?? ''),
+        required: true,
+        custom: () =>
+          Number.isFinite(config.per_km_rate_kes) && config.per_km_rate_kes >= 0
+            ? null
+            : 'Cost per kilometre must be 0 or greater.',
+      },
+      {
+        field: 'maximum_radius_km',
+        value: String(config.maximum_radius_km ?? ''),
+        required: true,
+        custom: () =>
+          Number.isFinite(config.maximum_radius_km) &&
+          config.maximum_radius_km >= 1 &&
+          config.maximum_radius_km <= 100
+            ? null
+            : 'Maximum radius must be between 1 and 100 km.',
+      },
+    ]);
+    if (!ok) return;
+
+    await pricingForm.runSubmit(async () => {
       const res = await api.updateDeliveryPricing(selectedTarget, config, currentUser.name);
       setConfig(res.pricing);
-      setStatusMessage(
+      const msg =
         selectedTarget === 'default'
           ? 'Platform default delivery rates updated and propagated successfully.'
-          : 'Facility delivery pricing engine updated successfully.'
-      );
+          : 'Facility delivery pricing engine updated successfully.';
+      setStatusMessage(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setStatusMessage(null), 4000);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to save delivery pricing.');
-    } finally {
-      setIsSaving(false);
-    }
+    });
   };
 
   // Live calculation preview
@@ -157,10 +191,7 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
         </div>
       )}
       {errorMessage && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-900 rounded-xl text-xs flex items-center gap-2 animate-in fade-in">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
+        <FormBannerError message={errorMessage} />
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -191,7 +222,9 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
             </label>
           </div>
 
-          <form onSubmit={handleSave} className="space-y-4">
+          <form ref={pricingForm.formRef} onSubmit={handleSave} noValidate className="space-y-4">
+            <FormBannerError message={pricingForm.fieldErrors.form} />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -200,14 +233,22 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs font-mono text-slate-400">KES</span>
                   <input
+                    name="base_fee_kes"
                     type="number"
                     min={0}
                     value={config.base_fee_kes}
-                    onChange={(e) => setConfig({ ...config, base_fee_kes: Number(e.target.value) })}
-                    className="w-full pl-12 pr-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                    required
+                    onChange={(e) => {
+                      pricingForm.clearFieldError('base_fee_kes');
+                      setConfig({ ...config, base_fee_kes: Number(e.target.value) });
+                    }}
+                    className={getInputErrorClass(
+                      pricingForm.fieldErrors.base_fee_kes,
+                      'w-full pl-12 pr-3 py-2 border rounded-xl text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1',
+                      'border-slate-300 bg-white focus:ring-slate-900'
+                    )}
                   />
                 </div>
+                <FormFieldError message={pricingForm.fieldErrors.base_fee_kes} />
                 <p className="text-[10px] text-slate-400 mt-0.5">Fixed initial dispatch charge</p>
               </div>
 
@@ -218,14 +259,22 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
                 <div className="relative">
                   <span className="absolute left-3 top-2.5 text-xs font-mono text-slate-400">KES</span>
                   <input
+                    name="per_km_rate_kes"
                     type="number"
                     min={0}
                     value={config.per_km_rate_kes}
-                    onChange={(e) => setConfig({ ...config, per_km_rate_kes: Number(e.target.value) })}
-                    className="w-full pl-12 pr-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                    required
+                    onChange={(e) => {
+                      pricingForm.clearFieldError('per_km_rate_kes');
+                      setConfig({ ...config, per_km_rate_kes: Number(e.target.value) });
+                    }}
+                    className={getInputErrorClass(
+                      pricingForm.fieldErrors.per_km_rate_kes,
+                      'w-full pl-12 pr-3 py-2 border rounded-xl text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1',
+                      'border-slate-300 bg-white focus:ring-slate-900'
+                    )}
                   />
                 </div>
+                <FormFieldError message={pricingForm.fieldErrors.per_km_rate_kes} />
                 <p className="text-[10px] text-slate-400 mt-0.5">Multiplier applied per chargeable km</p>
               </div>
             </div>
@@ -274,16 +323,24 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
                 </label>
                 <div className="relative">
                   <input
+                    name="maximum_radius_km"
                     type="number"
                     min={1}
                     max={100}
                     value={config.maximum_radius_km}
-                    onChange={(e) => setConfig({ ...config, maximum_radius_km: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                    required
+                    onChange={(e) => {
+                      pricingForm.clearFieldError('maximum_radius_km');
+                      setConfig({ ...config, maximum_radius_km: Number(e.target.value) });
+                    }}
+                    className={getInputErrorClass(
+                      pricingForm.fieldErrors.maximum_radius_km,
+                      'w-full px-3 py-2 border rounded-xl text-xs font-mono text-slate-900 focus:outline-none focus:ring-1',
+                      'border-slate-300 bg-white focus:ring-slate-900'
+                    )}
                   />
                   <span className="absolute right-3 top-2.5 text-xs text-slate-400">KM</span>
                 </div>
+                <FormFieldError message={pricingForm.fieldErrors.maximum_radius_km} />
                 <p className="text-[10px] text-slate-400 mt-0.5">Deliveries beyond this require special arrangement</p>
               </div>
 
@@ -312,14 +369,15 @@ export const DeliveryPricingSettings: React.FC<DeliveryPricingSettingsProps> = (
                 {config.updated_at ? new Date(config.updated_at).toLocaleString() : 'System default'}
               </span>
 
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
-              >
-                <Save className="w-4 h-4" />
-                <span>{isSaving ? 'Saving Engine Settings...' : 'Save Pricing Parameters'}</span>
-              </button>
+              <FormSubmitButton
+                isSubmitting={pricingForm.isSubmitting}
+                isSlow={pricingForm.isSlow}
+                disabled={loading}
+                label="Save Pricing Parameters"
+                loadingLabel="Saving..."
+                icon={<Save className="w-4 h-4" />}
+                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs shadow-sm"
+              />
             </div>
           </form>
         </div>

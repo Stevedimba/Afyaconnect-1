@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { UserSession, PharmacyTenant } from '../../types';
 import { api } from '../../services/api';
+import { useCreateForm, emitAppToast } from '../../hooks/useCreateForm';
+import { FormBannerError, FormFieldError, FormSubmitButton, getInputErrorClass } from '../common/FormError';
 
 interface ResetAdminPasswordModalProps {
   isOpen: boolean;
@@ -48,9 +50,8 @@ export const ResetAdminPasswordModal: React.FC<ResetAdminPasswordModalProps> = (
   const [reason, setReason] = useState('SuperAdmin credential recovery & authorization reset');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterRole, setFilterRole] = useState<'all' | 'admin' | 'staff'>('admin');
-  const [loading, setLoading] = useState(false);
   const [fetchingUsers, setFetchingUsers] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const resetForm = useCreateForm<'custom_password' | 'user_select'>();
   const [result, setResult] = useState<{
     user: UserSession;
     newPassword: string;
@@ -61,7 +62,7 @@ export const ResetAdminPasswordModal: React.FC<ResetAdminPasswordModalProps> = (
 
   useEffect(() => {
     if (isOpen) {
-      setError(null);
+      resetForm.resetFormState();
       setResult(null);
       setCopied(false);
       setCustomPassword('');
@@ -110,20 +111,28 @@ export const ResetAdminPasswordModal: React.FC<ResetAdminPasswordModalProps> = (
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedUser) {
-      setError('Please select an administrator or staff member');
-      return;
-    }
+    const isValid = resetForm.validateFields([
+      {
+        field: 'user_select',
+        value: selectedUser?.id || '',
+        required: true,
+        requiredMessage: 'Please select an administrator or staff member',
+      },
+      ...(passwordMode === 'custom'
+        ? [
+            {
+              field: 'custom_password' as const,
+              value: customPassword,
+              required: true,
+              type: 'password' as const,
+              minLength: 6,
+            },
+          ]
+        : []),
+    ]);
+    if (!isValid || !selectedUser) return;
 
-    if (passwordMode === 'custom' && customPassword.trim().length < 6) {
-      setError('Custom password must be at least 6 characters');
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
+    await resetForm.runSubmit(async () => {
       const payloadPassword = passwordMode === 'custom' ? customPassword.trim() : undefined;
       const res = await api.resetUserPassword(selectedUser.id, payloadPassword, requireChangeOnLogin, reason);
 
@@ -142,15 +151,12 @@ export const ResetAdminPasswordModal: React.FC<ResetAdminPasswordModalProps> = (
         pharmacyName: pharmName,
         resetAt: new Date().toLocaleTimeString(),
       });
+      emitAppToast(`Password reset for ${selectedUser.name} successfully`, 'success');
 
       if (onSuccess) {
         onSuccess(updatedUser);
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to reset administrator password');
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   const copyCredentialsSlip = () => {
@@ -234,12 +240,7 @@ Notice: Share securely with authorized administrator only.`;
 
         {/* Content Body */}
         <div className="p-5 overflow-y-auto flex-1 space-y-4">
-          {error && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          <FormBannerError message={resetForm.fieldErrors.form || resetForm.fieldErrors.user_select} />
 
           {result ? (
             /* SUCCESS STATE: Credentials Slip */
@@ -348,7 +349,7 @@ Notice: Share securely with authorized administrator only.`;
             </div>
           ) : (
             /* RESET FORM */
-            <form onSubmit={handleReset} className="space-y-4 text-xs font-sans">
+            <form ref={resetForm.formRef} noValidate onSubmit={handleReset} className="space-y-4 text-xs font-sans">
               {/* Select Target Administrator */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -537,11 +538,18 @@ Notice: Share securely with authorized administrator only.`;
                     <div className="relative">
                       <input
                         type={showPassword ? 'text' : 'password'}
+                        name="custom_password"
                         value={customPassword}
-                        onChange={(e) => setCustomPassword(e.target.value)}
+                        onChange={(e) => {
+                          setCustomPassword(e.target.value);
+                          resetForm.clearFieldError('custom_password');
+                        }}
                         placeholder="e.g. AfyaCareAdmin#2026"
-                        required
-                        className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 pr-9"
+                        className={getInputErrorClass(
+                          resetForm.fieldErrors.custom_password,
+                          'w-full px-3 py-2 text-xs font-mono border rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-900 pr-9',
+                          'bg-white border-slate-300'
+                        )}
                       />
                       <button
                         type="button"
@@ -551,6 +559,7 @@ Notice: Share securely with authorized administrator only.`;
                         {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
                     </div>
+                    <FormFieldError message={resetForm.fieldErrors.custom_password} />
                   </div>
                 )}
               </div>
@@ -588,27 +597,20 @@ Notice: Share securely with authorized administrator only.`;
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-h-[42px] sm:min-h-0 text-center"
+                  disabled={resetForm.isSubmitting}
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer min-h-[42px] sm:min-h-0 text-center disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={loading || !selectedUser}
-                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs min-h-[44px] sm:min-h-0"
-                >
-                  {loading ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Resetting Password...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Reset Administrator Password</span>
-                    </>
-                  )}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={resetForm.isSubmitting}
+                  isSlow={resetForm.isSlow}
+                  disabled={!selectedUser}
+                  label="Reset Administrator Password"
+                  loadingLabel="Resetting Password..."
+                  icon={<Lock className="w-3.5 h-3.5" />}
+                  className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs min-h-[44px] sm:min-h-0"
+                />
               </div>
             </form>
           )}

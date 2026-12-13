@@ -19,10 +19,21 @@ import {
   Check,
   Plus,
   Stethoscope,
-  UserCheck,
 } from 'lucide-react';
 import { PatientRecord, ChronicCondition, UserSession } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  checkProfileDuplicatesInSupabase,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface PatientFormModalProps {
   isOpen: boolean;
@@ -121,9 +132,9 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
   const [whatsappConsent, setWhatsappConsent] = useState(true);
   const [clinicalProcessingConsent, setClinicalProcessingConsent] = useState(true);
 
-  // UX State
-  const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const form = useCreateForm<'name' | 'phone' | 'email' | 'emergency_phone'>({
+    identifierLabel: 'Patient Number',
+  });
   const [activeSection, setActiveSection] = useState<'demographics' | 'clinical' | 'emergency' | 'consent'>('demographics');
 
   // Load pharmacy staff for assignment dropdowns
@@ -212,10 +223,16 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
       setWhatsappConsent(true);
       setClinicalProcessingConsent(true);
     }
-    setErrorMessage(null);
-  }, [mode, patient, isOpen, currentUserName, currentUserId, isClinicianRole]);
+    form.resetFormState();
+    setActiveSection('demographics');
+  }, [mode, patient, isOpen, currentUserName, currentUserId, isClinicianRole, form.resetFormState]);
 
   if (!isOpen) return null;
+
+  const handleClose = () => {
+    form.resetFormState();
+    onClose();
+  };
 
   const toggleCondition = (cond: string) => {
     setSelectedConditions((prev) =>
@@ -256,111 +273,155 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
+    if (form.isSubmitting) return;
 
-    if (!name.trim()) {
-      setErrorMessage('Patient full name is mandatory.');
+    const cleanName = name.trim();
+    const cleanPhone = phone.trim() === '+254 7' ? '' : phone.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmergencyPhone =
+      emergencyPhone.trim() === '+254 7' ? '' : emergencyPhone.trim();
+
+    const demoValid = form.validateFields([
+      { field: 'name', value: cleanName, required: true },
+      { field: 'phone', value: cleanPhone, required: true, type: 'phone' },
+      ...(cleanEmail ? [{ field: 'email' as const, value: cleanEmail, type: 'email' as const }] : []),
+    ]);
+
+    if (!demoValid) {
       setActiveSection('demographics');
       return;
     }
 
-    if (!phone.trim() || phone.trim() === '+254 7') {
-      setErrorMessage('Valid Kenyan mobile phone number is required.');
-      setActiveSection('demographics');
-      return;
+    if (cleanEmergencyPhone) {
+      const emValid = form.validateFields([
+        { field: 'emergency_phone', value: cleanEmergencyPhone, type: 'phone' },
+      ]);
+      if (!emValid) {
+        setActiveSection('emergency');
+        return;
+      }
     }
 
-    setSaving(true);
-    try {
-      const finalAllergies = isNkda
-        ? ['NKDA (No known drug allergies)']
-        : selectedAllergies;
-
-      const conditionObjects: ChronicCondition[] = selectedConditions.map((cName, idx) => ({
-        id: `cond-${Date.now()}-${idx}`,
-        pharmacy_id: pharmacyId,
-        patient_id: patient?.id || `pt-temp-${idx}`,
-        condition_name: cName,
-        icd_code: cName.includes('Hypertension') ? 'I10' : cName.includes('Diabetes') ? 'E11.9' : 'R69',
-        severity: 'moderate' as const,
-        diagnosed_date: '2024-01-10',
-        status: 'Under active monitoring',
-        notes: 'Targeting therapeutic adherence and blood pressure/glycemic control',
-      }));
-
-      // Determine lead clinician assignment
-      let finalClinicianId = assignedPharmacistId;
-      let finalClinicianName = assignedPharmacist;
-
-      if (isClinicianRole && mode === 'add') {
-        // Patient onboarded by pharmacist/pharmtech automatically falls under their care!
-        finalClinicianId = currentUserId || '';
-        finalClinicianName = currentUserName;
-      } else if (isAdmin && assignedPharmacistId) {
-        const matchedClinician = pharmacyStaff.find((u) => u.id === assignedPharmacistId);
-        if (matchedClinician) {
-          finalClinicianName = matchedClinician.name;
+    await form.runSubmit(
+      async () => {
+        if (mode === 'add') {
+          const dup = await checkProfileDuplicatesInSupabase({
+            phone: cleanPhone,
+            email: cleanEmail || undefined,
+            roleFilter: 'any',
+          });
+          if (dup.duplicateField) {
+            const dupErr: any = new Error(dup.message || FRIENDLY_FORM_ERRORS.DUPLICATE_PHONE);
+            dupErr.field = dup.duplicateField;
+            dupErr.code = dup.duplicateField === 'phone' ? 'DUPLICATE_PHONE' : 'DUPLICATE_EMAIL';
+            throw dupErr;
+          }
         }
-      }
 
-      // Determine assistant assignment
-      let finalAssistantName = assignedAssistantName;
-      if (assignedAssistantId) {
-        const matchedAssistant = pharmacyStaff.find((u) => u.id === assignedAssistantId);
-        if (matchedAssistant) {
-          finalAssistantName = matchedAssistant.name;
+        const finalAllergies = isNkda
+          ? ['NKDA (No known drug allergies)']
+          : selectedAllergies;
+
+        const conditionObjects: ChronicCondition[] = selectedConditions.map((cName, idx) => ({
+          id: `cond-${Date.now()}-${idx}`,
+          pharmacy_id: pharmacyId,
+          patient_id: patient?.id || `pt-temp-${idx}`,
+          condition_name: cName,
+          icd_code: cName.includes('Hypertension') ? 'I10' : cName.includes('Diabetes') ? 'E11.9' : 'R69',
+          severity: 'moderate' as const,
+          diagnosed_date: '2024-01-10',
+          status: 'Under active monitoring',
+          notes: 'Targeting therapeutic adherence and blood pressure/glycemic control',
+        }));
+
+        let finalClinicianId = assignedPharmacistId;
+        let finalClinicianName = assignedPharmacist;
+
+        if (isClinicianRole && mode === 'add') {
+          finalClinicianId = currentUserId || '';
+          finalClinicianName = currentUserName;
+        } else if (isAdmin && assignedPharmacistId) {
+          const matchedClinician = pharmacyStaff.find((u) => u.id === assignedPharmacistId);
+          if (matchedClinician) {
+            finalClinicianName = matchedClinician.name;
+          }
         }
-      }
 
-      const payload: Partial<PatientRecord> = {
-        name: name.trim(),
-        dob,
-        gender,
-        phone: phone.trim(),
-        email: email.trim(),
-        address: address.trim(),
-        pharmacy_id: pharmacyId, // STRICTLY LOCKED TO CURRENT PHARMACY
-        emergency_contact: {
-          name: emergencyName.trim(),
-          relationship: emergencyRel,
-          phone: emergencyPhone.trim(),
+        let finalAssistantName = assignedAssistantName;
+        if (assignedAssistantId) {
+          const matchedAssistant = pharmacyStaff.find((u) => u.id === assignedAssistantId);
+          if (matchedAssistant) {
+            finalAssistantName = matchedAssistant.name;
+          }
+        }
+
+        const payload: Partial<PatientRecord> = {
+          name: cleanName,
+          dob,
+          gender,
+          phone: cleanPhone,
+          email: cleanEmail,
+          address: address.trim(),
+          pharmacy_id: pharmacyId,
+          emergency_contact: {
+            name: emergencyName.trim(),
+            relationship: emergencyRel,
+            phone: cleanEmergencyPhone,
+          },
+          chronic_conditions: conditionObjects,
+          allergies: finalAllergies,
+          assigned_pharmacist_id: finalClinicianId || undefined,
+          assigned_pharmacist_name: finalClinicianName || undefined,
+          assigned_assistant_id: assignedAssistantId || undefined,
+          assigned_assistant_name: finalAssistantName || undefined,
+          sponsor_id: sponsor,
+          status,
+          consent: {
+            privacy_notice_acknowledged: clinicalProcessingConsent,
+            healthcare_processing: clinicalProcessingConsent,
+            sms_consent: smsConsent,
+            whatsapp_consent: whatsappConsent,
+            sponsor_consent: sponsor !== 'Self-Pay / Cash Out-of-Pocket',
+            consent_date: new Date().toISOString(),
+            version: 'v2.1-KE-ODPC-COMPLIANT',
+            captured_by: `${currentUserName} (${currentUserRole})`,
+          },
+        };
+
+        let savedRecord: PatientRecord;
+        if (mode === 'add') {
+          savedRecord = await api.createPatient(payload);
+        } else {
+          if (!patient?.id) throw new Error(FRIENDLY_FORM_ERRORS.UNKNOWN);
+          savedRecord = await api.updatePatient(patient.id, payload);
+        }
+
+        emitAppToast(
+          mode === 'add'
+            ? `Patient ${savedRecord.name || cleanName} created successfully`
+            : `Patient ${savedRecord.name || cleanName} updated successfully`,
+          'success'
+        );
+        onSaved(savedRecord);
+        form.resetFormState();
+        onClose();
+      },
+      {
+        onError: (mapped) => {
+          if (mapped.field === 'name' || mapped.field === 'phone' || mapped.field === 'email') {
+            setActiveSection('demographics');
+            form.setFieldErrors({ [mapped.field]: mapped.message });
+            form.focusField(mapped.field);
+          } else if (mapped.field === 'emergency_phone') {
+            setActiveSection('emergency');
+            form.setFieldErrors({ emergency_phone: mapped.message });
+            form.focusField('emergency_phone');
+          } else {
+            form.setFieldErrors({ form: mapped.message });
+          }
         },
-        chronic_conditions: conditionObjects,
-        allergies: finalAllergies,
-        assigned_pharmacist_id: finalClinicianId || undefined,
-        assigned_pharmacist_name: finalClinicianName || undefined,
-        assigned_assistant_id: assignedAssistantId || undefined,
-        assigned_assistant_name: finalAssistantName || undefined,
-        sponsor_id: sponsor,
-        status,
-        consent: {
-          privacy_notice_acknowledged: clinicalProcessingConsent,
-          healthcare_processing: clinicalProcessingConsent,
-          sms_consent: smsConsent,
-          whatsapp_consent: whatsappConsent,
-          sponsor_consent: sponsor !== 'Self-Pay / Cash Out-of-Pocket',
-          consent_date: new Date().toISOString(),
-          version: 'v2.1-KE-ODPC-COMPLIANT',
-          captured_by: `${currentUserName} (${currentUserRole})`,
-        },
-      };
-
-      let savedRecord: PatientRecord;
-      if (mode === 'add') {
-        savedRecord = await api.createPatient(payload);
-      } else {
-        if (!patient?.id) throw new Error('Patient ID missing for update');
-        savedRecord = await api.updatePatient(patient.id, payload);
       }
-
-      onSaved(savedRecord);
-      onClose();
-    } catch (err: any) {
-      console.error('Save patient error:', err);
-      setErrorMessage(err.message || 'Failed to save patient. Verify facility authorization.');
-    } finally {
-      setSaving(false);
-    }
+    );
   };
 
   return (
@@ -388,7 +449,8 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
             </div>
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            onClick={handleClose}
             className="text-slate-400 hover:text-white p-2 rounded-lg transition-colors cursor-pointer min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
             aria-label="Close"
           >
@@ -411,10 +473,9 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
         </div>
 
         {/* Form Error Banner */}
-        {errorMessage && (
-          <div className="mx-5 mt-3 p-3 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 flex items-center gap-2 animate-shake">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{errorMessage}</span>
+        {form.fieldErrors.form && (
+          <div className="mx-5 mt-3">
+            <FormBannerError message={form.fieldErrors.form} />
           </div>
         )}
 
@@ -447,7 +508,7 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <form ref={form.formRef} onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
           {/* TAB 1: Demographics */}
           {activeSection === 'demographics' && (
             <div className="space-y-3.5 animate-in fade-in">
@@ -457,13 +518,21 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
                     Full Legal Name <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="name"
                     type="text"
-                    required
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      form.clearFieldError('name');
+                    }}
                     placeholder="e.g. Margaret Wanjiku Mwangi"
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
+                    className={getInputErrorClass(
+                      form.fieldErrors.name,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-1',
+                      'border-slate-300 bg-white focus:ring-emerald-600'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.name} />
                 </div>
 
                 <div>
@@ -496,14 +565,22 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
                     Mobile Phone (Kenya MSISDN) <span className="text-rose-500">*</span>
                   </label>
                   <input
-                    type="text"
-                    required
+                    name="phone"
+                    type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+254 712 345 678"
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      form.clearFieldError('phone');
+                    }}
+                    placeholder="0712 345 678"
+                    className={getInputErrorClass(
+                      form.fieldErrors.phone,
+                      'w-full px-3 py-2 text-xs font-mono border rounded-lg focus:outline-none focus:ring-1',
+                      'border-slate-300 bg-white focus:ring-emerald-600'
+                    )}
                   />
-                  <span className="text-[10px] text-slate-400">Used for automated refill pre-alerts & SMS receipts</span>
+                  <FormFieldError message={form.fieldErrors.phone} />
+                  <span className="text-[10px] text-slate-400">Used for automated refill pre-alerts &amp; SMS receipts</span>
                 </div>
 
                 <div>
@@ -511,12 +588,21 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
                     Email Address (Optional)
                   </label>
                   <input
+                    name="email"
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      form.clearFieldError('email');
+                    }}
                     placeholder="patient@example.com"
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-600 bg-white"
+                    className={getInputErrorClass(
+                      form.fieldErrors.email,
+                      'w-full px-3 py-2 text-xs border rounded-lg focus:outline-none focus:ring-1',
+                      'border-slate-300 bg-white focus:ring-emerald-600'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.email} />
                 </div>
 
                 <div className="sm:col-span-2">
@@ -742,12 +828,21 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
                   <div>
                     <label className="block text-slate-600 mb-1">Contact Phone</label>
                     <input
-                      type="text"
+                      name="emergency_phone"
+                      type="tel"
                       value={emergencyPhone}
-                      onChange={(e) => setEmergencyPhone(e.target.value)}
-                      placeholder="+254 7XX XXX XXX"
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      onChange={(e) => {
+                        setEmergencyPhone(e.target.value);
+                        form.clearFieldError('emergency_phone');
+                      }}
+                      placeholder="0712 345 678"
+                      className={getInputErrorClass(
+                        form.fieldErrors.emergency_phone,
+                        'w-full px-3 py-2 text-xs font-mono border rounded-lg focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
                     />
+                    <FormFieldError message={form.fieldErrors.emergency_phone} />
                   </div>
                 </div>
               </div>
@@ -959,19 +1054,20 @@ export const PatientFormModal: React.FC<PatientFormModalProps> = ({
           <div className="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer text-center min-h-[42px] sm:min-h-0"
+              onClick={handleClose}
+              disabled={form.isSubmitting}
+              className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer text-center min-h-[42px] sm:min-h-0 disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50 min-h-[44px] sm:min-h-0"
-            >
-              <Save className="w-3.5 h-3.5 shrink-0" />
-              <span>{saving ? 'Saving...' : mode === 'add' ? 'Register Patient to Pharmacy' : 'Save Patient Changes'}</span>
-            </button>
+            <FormSubmitButton
+              isSubmitting={form.isSubmitting}
+              isSlow={form.isSlow}
+              label={mode === 'add' ? 'Register Patient to Pharmacy' : 'Save Patient Changes'}
+              loadingLabel={mode === 'add' ? 'Creating...' : 'Saving...'}
+              icon={<Save className="w-3.5 h-3.5 shrink-0" />}
+              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm min-h-[44px] sm:min-h-0"
+            />
           </div>
         </form>
       </div>

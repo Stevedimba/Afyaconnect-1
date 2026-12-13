@@ -26,6 +26,17 @@ import {
   SubscriptionAuditLog,
   SubscriptionNotificationRecord,
 } from '../../types';
+import {
+  useCreateForm,
+  emitAppToast,
+  sanitizeFriendlyErrorMessage,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface FacilitySubscriptionBillingViewProps {
   facilityId: string;
@@ -90,8 +101,14 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
   const [invPayNotes, setInvPayNotes] = useState('');
   const [viewInvoice, setViewInvoice] = useState<NonPharmacySubscriptionInvoice | null>(null);
 
+  const upgradeFormHook = useCreateForm<'txAmount' | 'targetPlanCode'>();
+  const addonFormHook = useCreateForm<'addonSeats' | 'addonBranches'>();
+  const downgradeFormHook = useCreateForm<'downgradePlanCode'>();
+  const invoicePayFormHook = useCreateForm<'invPayRef' | 'invPayAmount'>();
+
   const notify = (msg: string) => {
     setSuccessMsg(msg);
+    emitAppToast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 5000);
   };
 
@@ -117,7 +134,9 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
         setTargetCycle(data.subscription.billing_cycle);
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to load subscription overview.');
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(msg);
+      emitAppToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -144,7 +163,7 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
           setTxAmount(String(res.quote?.total_due_kes ?? 0));
         }
       } catch (err: any) {
-        if (active) setErrorMsg(err.message);
+        if (active) setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
       } finally {
         if (active) setLoadingQuote(false);
       }
@@ -157,28 +176,40 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
 
   const handleSubmitUpgradeOrRenewal = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setErrorMsg(null);
-    try {
-      const res = await api.requestNonPharmacyUpgrade(facilityId, {
-        request_type: upgradeMode,
-        target_plan_code: targetPlanCode,
-        target_billing_cycle: targetCycle,
-        extra_practitioner_seats_delta: upgradeSeatsDelta,
-        extra_branches_delta: upgradeBranchesDelta,
-        payment_method: txRef.trim() ? payMethod : undefined,
-        transaction_reference: txRef.trim() || undefined,
-        amount_paid_kes: txRef.trim() ? Number(txAmount || quote?.total_due_kes || 0) : undefined,
-        evidence_notes: txNotes.trim() || undefined,
+    const rules: any[] = [];
+    if (txRef.trim()) {
+      rules.push({
+        field: 'txAmount',
+        value: txAmount,
+        required: true,
+        custom: (v: string) => (Number(v) <= 0 ? 'Enter a valid amount paid' : null),
       });
-      setShowUpgradeModal(false);
-      setTxRef('');
-      setTxNotes('');
-      notify(res.message);
-      await loadOverview();
-      onSubscriptionUpdated?.();
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    }
+    if (rules.length > 0 && !upgradeFormHook.validateFields(rules)) return;
+
+    setSubmitting(true);
+    try {
+      await upgradeFormHook.runSubmit(async () => {
+        const res = await api.requestNonPharmacyUpgrade(facilityId, {
+          request_type: upgradeMode,
+          target_plan_code: targetPlanCode,
+          target_billing_cycle: targetCycle,
+          extra_practitioner_seats_delta: upgradeSeatsDelta,
+          extra_branches_delta: upgradeBranchesDelta,
+          payment_method: txRef.trim() ? payMethod : undefined,
+          transaction_reference: txRef.trim() || undefined,
+          amount_paid_kes: txRef.trim() ? Number(txAmount || quote?.total_due_kes || 0) : undefined,
+          evidence_notes: txNotes.trim() || undefined,
+        });
+        setShowUpgradeModal(false);
+        setTxRef('');
+        setTxNotes('');
+        upgradeFormHook.resetFormState();
+        notify(res.message);
+        await loadOverview();
+        onSubscriptionUpdated?.();
+      });
     } finally {
       setSubmitting(false);
     }
@@ -186,31 +217,44 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
 
   const handlePurchaseAddons = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setErrorMsg(null);
-    try {
-      const seatRate = subscription?.extra_practitioner_unit_fee_kes ?? 500;
-      const branchRate = subscription?.extra_branch_unit_fee_kes ?? 1000;
-      const months =
-        subscription?.billing_cycle === 'annual' ? 12 : subscription?.billing_cycle === 'quarterly' ? 3 : 1;
-      const totalAddonKes = (addonSeats * seatRate + addonBranches * branchRate) * months;
+    const valid = addonFormHook.validateFields([
+      {
+        field: 'addonSeats',
+        value: addonSeats,
+        custom: () =>
+          Number(addonSeats || 0) <= 0 && Number(addonBranches || 0) <= 0
+            ? 'Select at least 1 seat or 1 branch'
+            : null,
+      },
+    ]);
+    if (!valid) return;
 
-      const res = await api.purchaseNonPharmacyAddons(facilityId, {
-        extra_practitioner_seats: addonSeats,
-        extra_branches: addonBranches,
-        payment_method: addonTxRef.trim() ? addonMethod : undefined,
-        transaction_reference: addonTxRef.trim() || undefined,
-        amount_paid_kes: addonTxRef.trim() ? totalAddonKes : undefined,
-        evidence_notes: addonNotes.trim() || undefined,
+    setSubmitting(true);
+    try {
+      await addonFormHook.runSubmit(async () => {
+        const seatRate = subscription?.extra_practitioner_unit_fee_kes ?? 500;
+        const branchRate = subscription?.extra_branch_unit_fee_kes ?? 1000;
+        const months =
+          subscription?.billing_cycle === 'annual' ? 12 : subscription?.billing_cycle === 'quarterly' ? 3 : 1;
+        const totalAddonKes = (addonSeats * seatRate + addonBranches * branchRate) * months;
+
+        const res = await api.purchaseNonPharmacyAddons(facilityId, {
+          extra_practitioner_seats: addonSeats,
+          extra_branches: addonBranches,
+          payment_method: addonTxRef.trim() ? addonMethod : undefined,
+          transaction_reference: addonTxRef.trim() || undefined,
+          amount_paid_kes: addonTxRef.trim() ? totalAddonKes : undefined,
+          evidence_notes: addonNotes.trim() || undefined,
+        });
+        setShowAddonModal(false);
+        setAddonTxRef('');
+        setAddonNotes('');
+        addonFormHook.resetFormState();
+        notify(res.message);
+        await loadOverview();
+        onSubscriptionUpdated?.();
       });
-      setShowAddonModal(false);
-      setAddonTxRef('');
-      setAddonNotes('');
-      notify(res.message);
-      await loadOverview();
-      onSubscriptionUpdated?.();
-    } catch (err: any) {
-      setErrorMsg(err.message);
     } finally {
       setSubmitting(false);
     }
@@ -218,18 +262,27 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
 
   const handleScheduleDowngrade = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setErrorMsg(null);
+    if (
+      !downgradeFormHook.validateFields([
+        { field: 'downgradePlanCode', value: downgradePlanCode, required: true },
+      ])
+    ) {
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      const res = await api.requestNonPharmacyDowngrade(facilityId, {
-        target_plan_code: downgradePlanCode,
-        target_billing_cycle: downgradeCycle,
+      await downgradeFormHook.runSubmit(async () => {
+        const res = await api.requestNonPharmacyDowngrade(facilityId, {
+          target_plan_code: downgradePlanCode,
+          target_billing_cycle: downgradeCycle,
+        });
+        setShowDowngradeModal(false);
+        downgradeFormHook.resetFormState();
+        notify(res.message);
+        await loadOverview();
       });
-      setShowDowngradeModal(false);
-      notify(res.message);
-      await loadOverview();
-    } catch (err: any) {
-      setErrorMsg(err.message);
     } finally {
       setSubmitting(false);
     }
@@ -238,23 +291,36 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
   const handleSubmitInvoicePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payInvoiceTarget) return;
-    setSubmitting(true);
     setErrorMsg(null);
+
+    const valid = invoicePayFormHook.validateFields([
+      { field: 'invPayRef', value: invPayRef, required: true },
+      {
+        field: 'invPayAmount',
+        value: invPayAmount,
+        required: true,
+        custom: (v) => (Number(v) <= 0 ? 'Enter a valid amount greater than zero' : null),
+      },
+    ]);
+    if (!valid) return;
+
+    setSubmitting(true);
     try {
-      const res = await api.submitNonPharmacyPayment(facilityId, {
-        invoice_id: payInvoiceTarget.id,
-        payment_method: invPayMethod,
-        transaction_reference: invPayRef.trim(),
-        amount_paid_kes: Number(invPayAmount) || payInvoiceTarget.balance_due_kes,
-        evidence_notes: invPayNotes.trim() || undefined,
+      await invoicePayFormHook.runSubmit(async () => {
+        const res = await api.submitNonPharmacyPayment(facilityId, {
+          invoice_id: payInvoiceTarget.id,
+          payment_method: invPayMethod,
+          transaction_reference: invPayRef.trim(),
+          amount_paid_kes: Number(invPayAmount) || payInvoiceTarget.balance_due_kes,
+          evidence_notes: invPayNotes.trim() || undefined,
+        });
+        setPayInvoiceTarget(null);
+        setInvPayRef('');
+        setInvPayNotes('');
+        invoicePayFormHook.resetFormState();
+        notify(res.message);
+        await loadOverview();
       });
-      setPayInvoiceTarget(null);
-      setInvPayRef('');
-      setInvPayNotes('');
-      notify(res.message);
-      await loadOverview();
-    } catch (err: any) {
-      setErrorMsg(err.message);
     } finally {
       setSubmitting(false);
     }
@@ -272,7 +338,9 @@ export const FacilitySubscriptionBillingView: React.FC<FacilitySubscriptionBilli
       URL.revokeObjectURL(url);
       notify('Exported facility subscription, invoices, practitioner roster & appointment summary.');
     } catch (err: any) {
-      setErrorMsg(err.message);
+      const msg = sanitizeFriendlyErrorMessage(err?.message);
+      setErrorMsg(msg);
+      emitAppToast(msg, 'error');
     }
   };
 
@@ -770,7 +838,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               </button>
             </div>
 
-            <form onSubmit={handleSubmitUpgradeOrRenewal} className="space-y-4">
+            <form ref={upgradeFormHook.formRef} noValidate onSubmit={handleSubmitUpgradeOrRenewal} className="space-y-4">
+              <FormBannerError message={upgradeFormHook.fieldErrors.form} />
               {/* Billing Cycle Selector */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-slate-800">Select Billing Cycle</span>
@@ -912,12 +981,21 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
                   <div>
                     <label className="block font-semibold mb-1">Amount Paid (KES)</label>
                     <input
+                      name="txAmount"
                       type="number"
                       min="0"
                       value={txAmount}
-                      onChange={(e) => setTxAmount(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                      onChange={(e) => {
+                        setTxAmount(e.target.value);
+                        upgradeFormHook.clearFieldError('txAmount');
+                      }}
+                      className={getInputErrorClass(
+                        upgradeFormHook.fieldErrors.txAmount,
+                        'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                        'border-slate-300 bg-white'
+                      )}
                     />
+                    <FormFieldError message={upgradeFormHook.fieldErrors.txAmount} />
                   </div>
                 </div>
                 <input
@@ -934,22 +1012,21 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowUpgradeModal(false)}
+                  onClick={() => {
+                    upgradeFormHook.resetFormState();
+                    setShowUpgradeModal(false);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  {submitting
-                    ? 'Submitting...'
-                    : txRef.trim()
-                      ? 'Submit Upgrade & Payment Reference'
-                      : 'Generate Invoice'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={upgradeFormHook.isSubmitting || submitting}
+                  isSlow={upgradeFormHook.isSlow}
+                  label={txRef.trim() ? 'Submit Upgrade & Payment Reference' : 'Generate Invoice'}
+                  loadingLabel="Submitting..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -966,29 +1043,43 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
                 Close
               </button>
             </div>
-            <form onSubmit={handlePurchaseAddons} className="space-y-3">
+            <form ref={addonFormHook.formRef} noValidate onSubmit={handlePurchaseAddons} className="space-y-3">
+              <FormBannerError message={addonFormHook.fieldErrors.form} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">
                     Extra Practitioner Seats (KES {subscription.extra_practitioner_unit_fee_kes}/mo)
                   </label>
                   <input
+                    name="addonSeats"
                     type="number"
                     min="0"
                     value={addonSeats}
-                    onChange={(e) => setAddonSeats(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                    onChange={(e) => {
+                      setAddonSeats(Math.max(0, Number(e.target.value)));
+                      addonFormHook.clearFieldError('addonSeats');
+                    }}
+                    className={getInputErrorClass(
+                      addonFormHook.fieldErrors.addonSeats,
+                      'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                      'border-slate-300 bg-white'
+                    )}
                   />
+                  <FormFieldError message={addonFormHook.fieldErrors.addonSeats} />
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">
                     Extra Branches (KES {subscription.extra_branch_unit_fee_kes}/mo)
                   </label>
                   <input
+                    name="addonBranches"
                     type="number"
                     min="0"
                     value={addonBranches}
-                    onChange={(e) => setAddonBranches(Math.max(0, Number(e.target.value)))}
+                    onChange={(e) => {
+                      setAddonBranches(Math.max(0, Number(e.target.value)));
+                      addonFormHook.clearFieldError('addonSeats');
+                    }}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
                   />
                 </div>
@@ -1045,18 +1136,21 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddonModal(false)}
+                  onClick={() => {
+                    addonFormHook.resetFormState();
+                    setShowAddonModal(false);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  {submitting ? 'Submitting...' : 'Submit Add-On Request'}
-                </button>
+                <FormSubmitButton
+                  isSubmitting={addonFormHook.isSubmitting || submitting}
+                  isSlow={addonFormHook.isSlow}
+                  label="Submit Add-On Request"
+                  loadingLabel="Submitting..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1073,7 +1167,8 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
                 Close
               </button>
             </div>
-            <form onSubmit={handleScheduleDowngrade} className="space-y-3">
+            <form ref={downgradeFormHook.formRef} noValidate onSubmit={handleScheduleDowngrade} className="space-y-3">
+              <FormBannerError message={downgradeFormHook.fieldErrors.form} />
               <p className="text-slate-600">
                 Your current <strong>{subscription.plan_name}</strong> entitlements remain active until{' '}
                 <span className="font-mono font-semibold">{subscription.renewal_date.slice(0, 10)}</span>. The downgrade applies automatically at cycle renewal.
@@ -1081,9 +1176,17 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <div>
                 <label className="block font-semibold mb-1">Target Package</label>
                 <select
+                  name="downgradePlanCode"
                   value={downgradePlanCode}
-                  onChange={(e) => setDowngradePlanCode(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  onChange={(e) => {
+                    setDowngradePlanCode(e.target.value);
+                    downgradeFormHook.clearFieldError('downgradePlanCode');
+                  }}
+                  className={getInputErrorClass(
+                    downgradeFormHook.fieldErrors.downgradePlanCode,
+                    'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 >
                   {availablePlans
                     .filter((p) => p.code !== subscription.plan_code)
@@ -1093,6 +1196,7 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
                       </option>
                     ))}
                 </select>
+                <FormFieldError message={downgradeFormHook.fieldErrors.downgradePlanCode} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Target Billing Cycle</label>
@@ -1109,18 +1213,21 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowDowngradeModal(false)}
+                  onClick={() => {
+                    downgradeFormHook.resetFormState();
+                    setShowDowngradeModal(false);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Confirm Scheduled Downgrade
-                </button>
+                <FormSubmitButton
+                  isSubmitting={downgradeFormHook.isSubmitting || submitting}
+                  isSlow={downgradeFormHook.isSlow}
+                  label="Confirm Scheduled Downgrade"
+                  loadingLabel="Scheduling..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>
@@ -1135,11 +1242,19 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <h3 className="text-base font-bold text-slate-900">
                 Submit Payment · {payInvoiceTarget.invoice_number}
               </h3>
-              <button type="button" onClick={() => setPayInvoiceTarget(null)} className="text-slate-500 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  invoicePayFormHook.resetFormState();
+                  setPayInvoiceTarget(null);
+                }}
+                className="text-slate-500 cursor-pointer"
+              >
                 Close
               </button>
             </div>
-            <form onSubmit={handleSubmitInvoicePayment} className="space-y-3">
+            <form ref={invoicePayFormHook.formRef} noValidate onSubmit={handleSubmitInvoicePayment} className="space-y-3">
+              <FormBannerError message={invoicePayFormHook.fieldErrors.form} />
               <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-950">
                 M-Pesa Paybill <strong>{paymentConfig?.mpesa_paybill?.paybill_number || '756756'}</strong> · Account{' '}
                 <strong>{paymentConfig?.mpesa_paybill?.account_number || '500467'}</strong> (Powered by SasaPay) ·{' '}
@@ -1161,23 +1276,39 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <div>
                 <label className="block font-semibold mb-1">Transaction Reference *</label>
                 <input
-                  required
+                  name="invPayRef"
                   value={invPayRef}
-                  onChange={(e) => setInvPayRef(e.target.value)}
+                  onChange={(e) => {
+                    setInvPayRef(e.target.value);
+                    invoicePayFormHook.clearFieldError('invPayRef');
+                  }}
                   placeholder="e.g. UGK5512XYZ"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono uppercase"
+                  className={getInputErrorClass(
+                    invoicePayFormHook.fieldErrors.invPayRef,
+                    'w-full px-3 py-2 border rounded-lg font-mono uppercase focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={invoicePayFormHook.fieldErrors.invPayRef} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Amount Paid (KES)</label>
                 <input
+                  name="invPayAmount"
                   type="number"
                   min="1"
-                  required
                   value={invPayAmount}
-                  onChange={(e) => setInvPayAmount(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono tabular-nums"
+                  onChange={(e) => {
+                    setInvPayAmount(e.target.value);
+                    invoicePayFormHook.clearFieldError('invPayAmount');
+                  }}
+                  className={getInputErrorClass(
+                    invoicePayFormHook.fieldErrors.invPayAmount,
+                    'w-full px-3 py-2 border rounded-lg font-mono tabular-nums focus:outline-none',
+                    'border-slate-300 bg-white'
+                  )}
                 />
+                <FormFieldError message={invoicePayFormHook.fieldErrors.invPayAmount} />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Confirmation Notes</label>
@@ -1190,18 +1321,21 @@ ${inv.discount_kes > 0 ? `<tr><td colspan="3">Discounts / Proration Credit</td><
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setPayInvoiceTarget(null)}
+                  onClick={() => {
+                    invoicePayFormHook.resetFormState();
+                    setPayInvoiceTarget(null);
+                  }}
                   className="px-4 py-2 border border-slate-300 rounded-lg font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg font-semibold cursor-pointer"
-                >
-                  Submit for Verification
-                </button>
+                <FormSubmitButton
+                  isSubmitting={invoicePayFormHook.isSubmitting || submitting}
+                  isSlow={invoicePayFormHook.isSlow}
+                  label="Submit for Verification"
+                  loadingLabel="Submitting..."
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-semibold"
+                />
               </div>
             </form>
           </div>

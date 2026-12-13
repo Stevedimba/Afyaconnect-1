@@ -1,20 +1,21 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Pill,
   X,
-  Plus,
   CheckCircle2,
-  AlertCircle,
-  Tag,
-  DollarSign,
-  Calendar,
-  Layers,
-  Sparkles,
-  Info,
-  ShieldCheck,
 } from 'lucide-react';
 import { InventoryItem, InventoryItemType, InventoryDosageForm, InventoryCategory } from '../../types';
 import { api } from '../../services/api';
+import {
+  useCreateForm,
+  emitAppToast,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 interface AddMedicineModalProps {
   isOpen: boolean;
@@ -52,6 +53,15 @@ const DOSAGE_FORMS: InventoryDosageForm[] = [
   'Effervescent Tablet',
 ];
 
+type MedicineField =
+  | 'brand_name'
+  | 'generic_name'
+  | 'current_stock'
+  | 'reorder_level'
+  | 'unit_price_kes'
+  | 'batch_number'
+  | 'expiry_date';
+
 export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
   isOpen,
   onClose,
@@ -82,9 +92,9 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
   const [storageCondition, setStorageCondition] = useState('Store below 25°C in dry place');
   const [isPrescriptionRequired, setIsPrescriptionRequired] = useState(true);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submitLockRef = useRef(false);
+  const form = useCreateForm<MedicineField>({
+    identifierLabel: 'Batch Number',
+  });
 
   const generateFreshBatchNumber = () =>
     `BATCH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
@@ -114,66 +124,80 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
     setExpiryDate(getDefaultExpiryDate());
     setStorageCondition('Store below 25°C in dry place');
     setIsPrescriptionRequired(true);
-    setError(null);
+    form.resetFormState();
   };
+
+  useEffect(() => {
+    if (isOpen) {
+      form.resetFormState();
+    }
+  }, [isOpen, form.resetFormState]);
 
   if (!isOpen) return null;
 
   const handleCloseModal = () => {
-    if (submitLockRef.current || isSubmitting) return;
+    if (form.isSubmitting) return;
     resetForm();
     onClose();
   };
 
   const handleNextOrSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitLockRef.current || isSubmitting) return;
-    setError(null);
+    if (form.isSubmitting) return;
 
     if (activeStep === 1) {
-      if (!brandName.trim()) {
-        setError('Please enter the medicine brand name (e.g., Panadol, Co-Diovan).');
-        return;
-      }
-      if (!genericName.trim()) {
-        setError('Please enter the active ingredient / generic name (e.g., Paracetamol, Valsartan).');
-        return;
-      }
+      const valid = form.validateFields([
+        { field: 'brand_name', value: brandName, required: true },
+        { field: 'generic_name', value: genericName, required: true },
+      ]);
+      if (!valid) return;
       setActiveStep(2);
       return;
     }
 
     if (activeStep === 2) {
-      const parsedStockNum = Number(currentStock === '' ? 0 : currentStock);
-      if (Number.isNaN(parsedStockNum) || parsedStockNum < 0) {
-        setError('Stock quantity cannot be negative.');
-        return;
-      }
-      if (unitPriceKes <= 0) {
-        setError('Unit selling price must be greater than zero.');
-        return;
-      }
+      const valid = form.validateFields([
+        {
+          field: 'current_stock',
+          value: currentStock,
+          required: true,
+          custom: (v) => {
+            const parsed = Number(v);
+            return Number.isNaN(parsed) || parsed < 0 ? 'Stock quantity cannot be negative.' : null;
+          },
+        },
+        {
+          field: 'reorder_level',
+          value: reorderLevel,
+          required: true,
+          custom: (v) => {
+            const parsed = Number(v);
+            return Number.isNaN(parsed) || parsed < 1 ? 'Low-stock alert level must be at least 1.' : null;
+          },
+        },
+        {
+          field: 'unit_price_kes',
+          value: unitPriceKes,
+          custom: (v) => (!v || Number(v) <= 0 ? 'Unit selling price must be greater than zero.' : null),
+        },
+      ]);
+      if (!valid) return;
       setActiveStep(3);
       return;
     }
 
     // Step 3: Final submission
-    if (!batchNumber.trim()) {
-      setError('Please provide a batch number for tracking and audits.');
-      return;
-    }
-    if (!expiryDate) {
-      setError('Please select the medicine expiry date.');
-      return;
-    }
+    const valid = form.validateFields([
+      { field: 'batch_number', value: batchNumber, required: true },
+      { field: 'expiry_date', value: expiryDate, required: true },
+    ]);
+    if (!valid) return;
 
     const finalStock = Math.max(0, Math.floor(Number(currentStock === '' ? 0 : currentStock) || 0));
     const parsedThreshold = Math.floor(Number(reorderLevel));
     const finalThreshold = Number.isFinite(parsedThreshold) && parsedThreshold > 0 ? parsedThreshold : 10;
 
-    submitLockRef.current = true;
-    setIsSubmitting(true);
-    try {
+    await form.runSubmit(async () => {
       const payload: Partial<InventoryItem> = {
         item_type: itemType,
         brand_name: brandName.trim(),
@@ -197,15 +221,11 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
       };
 
       const newItem = await api.addInventoryItem(payload);
+      emitAppToast(`Medicine ${newItem.brand_name} added to inventory successfully`, 'success');
       await Promise.resolve(onSuccess(newItem));
       resetForm();
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to add medicine to inventory');
-    } finally {
-      submitLockRef.current = false;
-      setIsSubmitting(false);
-    }
+    });
   };
 
   return (
@@ -224,7 +244,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
           </div>
           <button
             type="button"
-            disabled={isSubmitting}
+            disabled={form.isSubmitting}
             onClick={handleCloseModal}
             className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-200/50 cursor-pointer disabled:opacity-50"
           >
@@ -236,6 +256,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         <div className="grid grid-cols-3 border-b border-slate-200 text-xs font-semibold">
           <button
             type="button"
+            disabled={form.isSubmitting}
             onClick={() => setActiveStep(1)}
             className={`py-2.5 px-3 text-center transition-colors cursor-pointer border-b-2 ${
               activeStep === 1
@@ -247,6 +268,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
           </button>
           <button
             type="button"
+            disabled={form.isSubmitting}
             onClick={() => brandName.trim() && genericName.trim() && setActiveStep(2)}
             className={`py-2.5 px-3 text-center transition-colors cursor-pointer border-b-2 ${
               activeStep === 2
@@ -258,6 +280,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
           </button>
           <button
             type="button"
+            disabled={form.isSubmitting}
             onClick={() => brandName.trim() && genericName.trim() && setActiveStep(3)}
             className={`py-2.5 px-3 text-center transition-colors cursor-pointer border-b-2 ${
               activeStep === 3
@@ -270,13 +293,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleNextOrSubmit} className="p-5 space-y-4 text-xs flex-1">
-          {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+        <form ref={form.formRef} onSubmit={handleNextOrSubmit} noValidate className="p-5 space-y-4 text-xs flex-1">
+          <FormBannerError message={form.fieldErrors.form} />
 
           {/* STEP 1: Basic Medicine Information */}
           {activeStep === 1 && (
@@ -322,13 +340,20 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                   Brand Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="brand_name"
                   type="text"
                   placeholder="e.g. Co-Diovan, Amoxil, Glucophage"
                   value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-medium"
-                  required
+                  onChange={(e) => {
+                    setBrandName(e.target.value);
+                    form.clearFieldError('brand_name');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.brand_name,
+                    'w-full px-3 py-2 border rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-medium'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.brand_name} />
               </div>
 
               <div>
@@ -336,13 +361,20 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                   Generic Name / Active Ingredient <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  name="generic_name"
                   type="text"
                   placeholder="e.g. Valsartan + Hydrochlorothiazide, Amoxicillin"
                   value={genericName}
-                  onChange={(e) => setGenericName(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                  required
+                  onChange={(e) => {
+                    setGenericName(e.target.value);
+                    form.clearFieldError('generic_name');
+                  }}
+                  className={getInputErrorClass(
+                    form.fieldErrors.generic_name,
+                    'w-full px-3 py-2 border rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500'
+                  )}
                 />
+                <FormFieldError message={form.fieldErrors.generic_name} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -368,9 +400,9 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     onChange={(e) => setDosageForm(e.target.value as InventoryDosageForm)}
                     className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   >
-                    {DOSAGE_FORMS.map((form) => (
-                      <option key={form} value={form}>
-                        {form}
+                    {DOSAGE_FORMS.map((formItem) => (
+                      <option key={formItem} value={formItem}>
+                        {formItem}
                       </option>
                     ))}
                   </select>
@@ -404,6 +436,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     Opening Stock Quantity <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="current_stock"
                     type="number"
                     min="0"
                     value={currentStock}
@@ -415,10 +448,14 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                         const parsed = parseInt(raw, 10);
                         setCurrentStock(Number.isNaN(parsed) ? '' : String(Math.max(0, parsed)));
                       }
+                      form.clearFieldError('current_stock');
                     }}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900"
-                    required
+                    className={getInputErrorClass(
+                      form.fieldErrors.current_stock,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.current_stock} />
                   <p className="text-[10px] text-slate-400 mt-1">
                     Status preview:{' '}
                     {(() => {
@@ -436,6 +473,7 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     Low-Stock Alert Level <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="reorder_level"
                     type="number"
                     min="1"
                     value={reorderLevel}
@@ -447,10 +485,14 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                         const parsed = parseInt(raw, 10);
                         setReorderLevel(Number.isNaN(parsed) ? '' : String(Math.max(1, parsed)));
                       }
+                      form.clearFieldError('reorder_level');
                     }}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
-                    required
+                    className={getInputErrorClass(
+                      form.fieldErrors.reorder_level,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono text-slate-900 focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.reorder_level} />
                   <p className="text-[10px] text-slate-400 mt-1">Defaults to 10 units if left blank.</p>
                 </div>
               </div>
@@ -463,15 +505,22 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-xs font-bold text-slate-400">KES</span>
                     <input
+                      name="unit_price_kes"
                       type="number"
                       step="0.5"
                       min="1"
                       value={unitPriceKes}
-                      onChange={(e) => setUnitPriceKes(Math.max(0.5, parseFloat(e.target.value) || 1))}
-                      className="w-full pl-12 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                      required
+                      onChange={(e) => {
+                        setUnitPriceKes(Math.max(0.5, parseFloat(e.target.value) || 0));
+                        form.clearFieldError('unit_price_kes');
+                      }}
+                      className={getInputErrorClass(
+                        form.fieldErrors.unit_price_kes,
+                        'w-full pl-12 pr-3 py-2 border rounded-lg text-xs font-mono font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20'
+                      )}
                     />
                   </div>
+                  <FormFieldError message={form.fieldErrors.unit_price_kes} />
                   <p className="text-[10px] text-slate-400 mt-1">Counter retail price charged at Point of Sale (POS).</p>
                 </div>
 
@@ -517,13 +566,20 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     Batch / Lot Number <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="batch_number"
                     type="text"
                     value={batchNumber}
-                    onChange={(e) => setBatchNumber(e.target.value)}
+                    onChange={(e) => {
+                      setBatchNumber(e.target.value);
+                      form.clearFieldError('batch_number');
+                    }}
                     placeholder="e.g. BATCH-2026-004"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
-                    required
+                    className={getInputErrorClass(
+                      form.fieldErrors.batch_number,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono text-slate-900 focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.batch_number} />
                 </div>
 
                 <div>
@@ -531,12 +587,19 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
                     Expiry Date <span className="text-rose-500">*</span>
                   </label>
                   <input
+                    name="expiry_date"
                     type="date"
                     value={expiryDate}
-                    onChange={(e) => setExpiryDate(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-900"
-                    required
+                    onChange={(e) => {
+                      setExpiryDate(e.target.value);
+                      form.clearFieldError('expiry_date');
+                    }}
+                    className={getInputErrorClass(
+                      form.fieldErrors.expiry_date,
+                      'w-full px-3 py-2 border rounded-lg text-xs font-mono text-slate-900 focus:outline-none'
+                    )}
                   />
+                  <FormFieldError message={form.fieldErrors.expiry_date} />
                 </div>
               </div>
 
@@ -607,8 +670,8 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
             {activeStep > 1 ? (
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={() => setActiveStep((prev) => (prev - 1) as any)}
+                disabled={form.isSubmitting}
+                onClick={() => setActiveStep((prev) => (prev - 1) as 1 | 2 | 3)}
                 className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer disabled:opacity-50"
               >
                 Back
@@ -620,28 +683,30 @@ export const AddMedicineModal: React.FC<AddMedicineModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={form.isSubmitting}
                 onClick={handleCloseModal}
                 className="px-3.5 py-1.5 border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg font-medium cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-              >
-                {isSubmitting ? (
-                  <span>Saving...</span>
-                ) : activeStep < 3 ? (
+              {activeStep < 3 ? (
+                <button
+                  type="submit"
+                  disabled={form.isSubmitting}
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
                   <span>Continue</span>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Save Medicine to Stock</span>
-                  </>
-                )}
-              </button>
+                </button>
+              ) : (
+                <FormSubmitButton
+                  isSubmitting={form.isSubmitting}
+                  isSlow={form.isSlow}
+                  label="Save Medicine to Stock"
+                  loadingLabel="Saving..."
+                  icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold shadow-xs text-xs"
+                />
+              )}
             </div>
           </div>
         </form>

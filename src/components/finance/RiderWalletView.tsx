@@ -8,6 +8,18 @@ import {
   WalletLedgerEntry,
   WithdrawalRequest,
 } from '../../types';
+import {
+  useCreateForm,
+  sanitizeFriendlyErrorMessage,
+  emitAppToast,
+  FRIENDLY_FORM_ERRORS,
+} from '../../hooks/useCreateForm';
+import {
+  FormBannerError,
+  FormFieldError,
+  FormSubmitButton,
+  getInputErrorClass,
+} from '../common/FormError';
 
 const fmtKes = (val: number | undefined | null) =>
   `KES ${Number(val || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -39,6 +51,9 @@ export const RiderWalletView: React.FC = () => {
     requested_amount_kes: '',
   });
 
+  const withdrawFormHook = useCreateForm<'destination_id' | 'requested_amount_kes'>();
+  const destFormHook = useCreateForm<'account_name' | 'account_number'>();
+
   const loadWallet = async () => {
     setLoading(true);
     setErrorMsg(null);
@@ -50,7 +65,7 @@ export const RiderWalletView: React.FC = () => {
         setWithdrawForm((prev) => ({ ...prev, destination_id: verified.id }));
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Unable to load rider wallet.');
+      setErrorMsg(sanitizeFriendlyErrorMessage(err?.message));
     } finally {
       setLoading(false);
     }
@@ -62,41 +77,89 @@ export const RiderWalletView: React.FC = () => {
 
   const handleAddDest = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      !destFormHook.validateFields([
+        { field: 'account_name', value: destForm.account_name, required: true },
+        {
+          field: 'account_number',
+          value: destForm.account_number,
+          required: true,
+          type: destForm.channel_type === 'mpesa_phone' ? 'phone' : undefined,
+        },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
-      await api.createRiderPaymentDestination(destForm);
+    await destFormHook.runSubmit(async () => {
+      await api.createRiderPaymentDestination({
+        ...destForm,
+        account_name: destForm.account_name.trim(),
+        account_number: destForm.account_number.trim(),
+      });
       setShowDestForm(false);
+      destFormHook.resetFormState();
       setDestForm({
         channel_type: 'mpesa_phone',
         account_name: '',
         account_number: '',
         bank_or_provider_name: 'Safaricom M-Pesa',
       });
-      setSuccessMsg('Payout destination added. Awaiting Finance verification before withdrawal.');
+      const msg = 'Payout destination added. Awaiting Finance verification before withdrawal.';
+      setSuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setSuccessMsg(null), 4000);
       loadWallet();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
+    const verifiedCount = (data?.destinations || []).filter((d) => d.verification_status === 'verified').length;
+    if (
+      !withdrawFormHook.validateFields([
+        {
+          field: 'destination_id',
+          value: withdrawForm.destination_id,
+          required: true,
+          requiredMessage:
+            verifiedCount === 0
+              ? 'Add and verify a payout channel before requesting a withdrawal.'
+              : FRIENDLY_FORM_ERRORS.REQUIRED,
+        },
+        {
+          field: 'requested_amount_kes',
+          value: withdrawForm.requested_amount_kes,
+          required: true,
+          custom: (v) => {
+            const num = Number(v);
+            if (!(num > 0)) return 'Enter a valid amount greater than 0.';
+            if (data && num > data.wallet.withdrawable_balance_kes) {
+              return `Amount exceeds withdrawable balance (${fmtKes(data.wallet.withdrawable_balance_kes)}).`;
+            }
+            return null;
+          },
+        },
+      ])
+    ) {
+      return;
+    }
+
     setErrorMsg(null);
-    try {
+    await withdrawFormHook.runSubmit(async () => {
       const res = await api.submitRiderWithdrawal({
         destination_id: withdrawForm.destination_id,
         requested_amount_kes: Number(withdrawForm.requested_amount_kes),
       });
       setWithdrawForm((prev) => ({ ...prev, requested_amount_kes: '' }));
-      setSuccessMsg(
-        `Withdrawal ${res.withdrawal.withdrawal_ref} for ${fmtKes(res.withdrawal.requested_amount_kes)} reserved and submitted for approval.`
-      );
+      withdrawFormHook.resetFormState();
+      const msg = `Withdrawal ${res.withdrawal.withdrawal_ref} for ${fmtKes(res.withdrawal.requested_amount_kes)} reserved and submitted for approval.`;
+      setSuccessMsg(msg);
+      emitAppToast(msg, 'success');
       setTimeout(() => setSuccessMsg(null), 5000);
       loadWallet();
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    }
+    });
   };
 
   const handleExportCsv = () => {
@@ -216,14 +279,22 @@ export const RiderWalletView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-3 text-xs">
           <h3 className="font-bold text-white text-sm">Withdraw Earnings</h3>
-          <form onSubmit={handleWithdraw} className="space-y-3">
+          <form ref={withdrawFormHook.formRef} noValidate onSubmit={handleWithdraw} className="space-y-3">
+            <FormBannerError message={withdrawFormHook.fieldErrors.form} />
             <div>
               <label className="block text-slate-400 mb-1">Approved Payout Destination</label>
               <select
-                required
+                name="destination_id"
                 value={withdrawForm.destination_id}
-                onChange={(e) => setWithdrawForm({ ...withdrawForm, destination_id: e.target.value })}
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white"
+                onChange={(e) => {
+                  setWithdrawForm({ ...withdrawForm, destination_id: e.target.value });
+                  withdrawFormHook.clearFieldError('destination_id');
+                }}
+                className={getInputErrorClass(
+                  withdrawFormHook.fieldErrors.destination_id,
+                  'w-full px-3 py-2 border rounded-lg focus:outline-none',
+                  'bg-slate-900 border-slate-700 text-white'
+                )}
               >
                 <option value="">Select verified M-Pesa / Bank...</option>
                 {verifiedDest.map((d) => (
@@ -232,29 +303,40 @@ export const RiderWalletView: React.FC = () => {
                   </option>
                 ))}
               </select>
+              <FormFieldError message={withdrawFormHook.fieldErrors.destination_id} />
             </div>
             <div>
               <label className="block text-slate-400 mb-1">
                 Amount (KES) · Withdrawable {fmtKes(wallet.withdrawable_balance_kes)}
               </label>
               <input
+                name="requested_amount_kes"
                 type="number"
                 step="0.01"
                 min={1}
-                required
                 value={withdrawForm.requested_amount_kes}
-                onChange={(e) => setWithdrawForm({ ...withdrawForm, requested_amount_kes: e.target.value })}
+                onChange={(e) => {
+                  setWithdrawForm({ ...withdrawForm, requested_amount_kes: e.target.value });
+                  withdrawFormHook.clearFieldError('requested_amount_kes');
+                }}
                 placeholder="e.g. 500"
-                className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono"
+                className={getInputErrorClass(
+                  withdrawFormHook.fieldErrors.requested_amount_kes,
+                  'w-full px-3 py-2 border rounded-lg font-mono focus:outline-none',
+                  'bg-slate-900 border-slate-700 text-white'
+                )}
+              />
+              <FormFieldError message={withdrawFormHook.fieldErrors.requested_amount_kes} />
+            </div>
+            <div className="w-full [&>div]:items-stretch">
+              <FormSubmitButton
+                isSubmitting={withdrawFormHook.isSubmitting}
+                isSlow={withdrawFormHook.isSlow}
+                label="Submit Withdrawal Request"
+                loadingLabel="Submitting..."
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg"
               />
             </div>
-            <button
-              type="submit"
-              disabled={verifiedDest.length === 0 || wallet.withdrawable_balance_kes <= 0}
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded-lg cursor-pointer"
-            >
-              Submit Withdrawal Request
-            </button>
           </form>
 
           <div className="pt-3 border-t border-slate-800 space-y-2">
@@ -262,7 +344,10 @@ export const RiderWalletView: React.FC = () => {
               <span className="font-semibold text-slate-300">Payout Channels ({destinations.length})</span>
               <button
                 type="button"
-                onClick={() => setShowDestForm(!showDestForm)}
+                onClick={() => {
+                  destFormHook.resetFormState();
+                  setShowDestForm(!showDestForm);
+                }}
                 className="text-orange-400 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -270,24 +355,49 @@ export const RiderWalletView: React.FC = () => {
               </button>
             </div>
             {showDestForm && (
-              <form onSubmit={handleAddDest} className="space-y-2 p-3 bg-slate-900 rounded-lg border border-slate-800">
-                <input
-                  required
-                  value={destForm.account_name}
-                  onChange={(e) => setDestForm({ ...destForm, account_name: e.target.value })}
-                  placeholder="Account Holder Full Name"
-                  className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded text-white"
+              <form ref={destFormHook.formRef} noValidate onSubmit={handleAddDest} className="space-y-2 p-3 bg-slate-900 rounded-lg border border-slate-800">
+                <FormBannerError message={destFormHook.fieldErrors.form} />
+                <div>
+                  <input
+                    name="account_name"
+                    value={destForm.account_name}
+                    onChange={(e) => {
+                      setDestForm({ ...destForm, account_name: e.target.value });
+                      destFormHook.clearFieldError('account_name');
+                    }}
+                    placeholder="Account Holder Full Name"
+                    className={getInputErrorClass(
+                      destFormHook.fieldErrors.account_name,
+                      'w-full px-2.5 py-1.5 border rounded focus:outline-none',
+                      'bg-slate-950 border-slate-700 text-white'
+                    )}
+                  />
+                  <FormFieldError message={destFormHook.fieldErrors.account_name} />
+                </div>
+                <div>
+                  <input
+                    name="account_number"
+                    value={destForm.account_number}
+                    onChange={(e) => {
+                      setDestForm({ ...destForm, account_number: e.target.value });
+                      destFormHook.clearFieldError('account_number');
+                    }}
+                    placeholder="M-Pesa Phone (+2547...) or Account Number"
+                    className={getInputErrorClass(
+                      destFormHook.fieldErrors.account_number,
+                      'w-full px-2.5 py-1.5 border rounded font-mono focus:outline-none',
+                      'bg-slate-950 border-slate-700 text-white'
+                    )}
+                  />
+                  <FormFieldError message={destFormHook.fieldErrors.account_number} />
+                </div>
+                <FormSubmitButton
+                  isSubmitting={destFormHook.isSubmitting}
+                  isSlow={destFormHook.isSlow}
+                  label="Save Channel"
+                  loadingLabel="Saving..."
+                  className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded"
                 />
-                <input
-                  required
-                  value={destForm.account_number}
-                  onChange={(e) => setDestForm({ ...destForm, account_number: e.target.value })}
-                  placeholder="M-Pesa Phone (+2547...) or Account Number"
-                  className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded text-white font-mono"
-                />
-                <button type="submit" className="px-3 py-1.5 bg-orange-500 text-white font-bold rounded cursor-pointer">
-                  Save Channel
-                </button>
               </form>
             )}
             <div className="divide-y divide-slate-800/80">
