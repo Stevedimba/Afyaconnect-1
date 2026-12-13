@@ -122,18 +122,104 @@ export function ensureMarketplaceCollections() {
   }
 
   // 4. Ensure affiliated healthcare practitioners are verified & active so Professionals count is not 0
-  if (Array.isArray(db.professionals)) {
-    for (const prof of db.professionals) {
-      if (
-        prof.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
-        (prof.facility_name && /test\s+medical\s+cent/i.test(prof.facility_name))
-      ) {
-        if (prof.verification_status !== 'verified' || prof.status !== 'active') {
-          prof.verification_status = 'verified';
-          prof.status = 'active';
-          prof.verified_at = prof.verified_at || nowIso();
-          migrated = true;
-        }
+  if (!Array.isArray(db.professionals)) {
+    db.professionals = [];
+  }
+
+  let testMedFac = db.pharmacies.find((p) => isTestMedicalCenter(p));
+  if (!testMedFac) {
+    testMedFac = {
+      id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      pharmacy_code: 'AFPC-TMC-999',
+      name: 'Test Medical Center',
+      facility_type: 'professional_centre',
+      registration_number: 'AFPC/2026/9999',
+      phone: '+254 712 000000',
+      email: 'stevedimba+testmed@gmail.com',
+      county: 'Nairobi County',
+      sub_county: 'Westlands',
+      address: 'Medical Plaza, Westlands',
+      status: 'active',
+      approval_status: 'approved',
+      subscription_plan: 'professional_centre' as any,
+      communication_profile_type: 'PHARMACY_STANDARD',
+      communications: {
+        voice_enabled: true,
+        did_number: '+254 20 790 0999',
+        did_provider: 'RP Digital Phone',
+        did_provider_id: 'RP-DID-TMC',
+        voice_mode: 'shared',
+        sms_enabled: true,
+        sms_mode: 'shared',
+        sms_sender: 'AFYACARE',
+        whatsapp_enabled: false,
+        whatsapp_number: '',
+        whatsapp_mode: 'shared',
+        status: 'active',
+        usage: { sms_count: 0, whatsapp_count: 0, voice_minutes: 0, calls_count: 0, failed_count: 0 },
+      },
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    db.pharmacies.push(testMedFac);
+    migrated = true;
+  } else {
+    if (testMedFac.approval_status !== 'approved' || testMedFac.status !== 'active') {
+      testMedFac.approval_status = 'approved';
+      testMedFac.status = 'active';
+      migrated = true;
+    }
+  }
+
+  const existingProfsForTmc = db.professionals.filter(
+    (p) =>
+      p.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
+      (p.facility_name && /test\s+medical\s+cent/i.test(p.facility_name))
+  );
+
+  if (existingProfsForTmc.length === 0) {
+    const defaultGp = {
+      id: `prof-tmc-gp-${Date.now()}`,
+      facility_id: 'e332394b-09bf-462d-8089-b192c096a4dc',
+      facility_name: 'Test Medical Center',
+      category_id: 'cat-gp-doctor',
+      category_name: 'General Practitioner',
+      category_slug: 'general-practitioner',
+      full_name: 'Dr. Test Medical Practitioner, MD',
+      title: 'General Practitioner & Medical Officer',
+      bio: 'Experienced general practitioner at Test Medical Center providing primary care, chronic disease management, and tele-consultations.',
+      qualifications: ['MBChB (UON)', 'KMPDC Registered Medical Officer'],
+      registration_number: 'KMPDC/A12345/2026',
+      licensing_body: 'KMPDC',
+      years_experience: 8,
+      specializations: ['General Practice', 'Primary Care', 'Preventative Medicine'],
+      languages: ['English', 'Swahili'],
+      consultation_fee_kes: 1150,
+      physical_enabled: true,
+      phone_enabled: true,
+      video_enabled: true,
+      chat_enabled: true,
+      is_clinical_director: true,
+      verification_status: 'verified' as any,
+      status: 'active' as any,
+      email: 'stevedimba+testgp@gmail.com',
+      phone: '+254 712 000000',
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    db.professionals.unshift(defaultGp);
+    migrated = true;
+  } else {
+    for (const prof of existingProfsForTmc) {
+      if (prof.verification_status !== 'verified' || prof.status !== 'active') {
+        prof.verification_status = 'verified';
+        prof.status = 'active';
+        prof.verified_at = prof.verified_at || nowIso();
+        migrated = true;
+      }
+      if (!prof.consultation_fee_kes || prof.consultation_fee_kes === 1500) {
+        prof.consultation_fee_kes = 1150;
+        migrated = true;
       }
     }
   }
