@@ -5225,8 +5225,14 @@ facilityRouter.post('/api/consultations/appointments/:id/messages', (req: Authed
   const appt = db.consultationAppointments.find((a) => a.id === req.params.id);
   if (!appt) return res.status(404).json({ error: 'Appointment not found.' });
 
-  const isOwningCustomer = user.role === 'patient' && appt.customer_id === user.id;
-  if (!isOwningCustomer) {
+  const isParticipant =
+    (user.id && appt.customer_id === user.id) ||
+    (user.id && appt.professional_id === user.id) ||
+    (user.role === 'patient' && appt.customer_id === user.id);
+
+  const isOwningCustomer = user.id && appt.customer_id === user.id;
+
+  if (!isParticipant) {
     const auth = centreRbacEngine.authorize({
       user,
       facilityId: appt.facility_id,

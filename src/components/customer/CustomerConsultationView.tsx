@@ -464,6 +464,11 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
   };
 
   const openConsultationRoom = async (appt: ConsultationAppointment) => {
+    const paymentStatus = (appt.payment_status || '').toLowerCase();
+    if (paymentStatus === 'pending verification' || paymentStatus === 'pending_verification') {
+      emitAppToast('Room opens after payment verification', 'error');
+      return;
+    }
     setActiveAppt(appt);
     setPhoneCallResult(null);
     setLoadingSession(true);
@@ -1060,15 +1065,27 @@ export const CustomerConsultationView: React.FC<CustomerConsultationViewProps> =
                         </a>
                       )}
 
-                    {!['cancelled', 'no_show', 'payment_rejected'].includes(appt.status) && (
-                      <button
-                        type="button"
-                        onClick={() => openConsultationRoom(appt)}
-                        className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        {appt.status === 'completed' ? 'View Summary & Chat' : 'Open Consultation Room'}
-                      </button>
-                    )}
+                    {!['cancelled', 'no_show', 'payment_rejected'].includes(appt.status) && (() => {
+                      const paySt = (appt.payment_status || '').toLowerCase();
+                      const isPendingVerif = paySt === 'pending verification' || paySt === 'pending_verification';
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => openConsultationRoom(appt)}
+                          className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 ${
+                            isPendingVerif
+                              ? 'bg-amber-100 text-amber-900 border border-amber-300 cursor-not-allowed opacity-90'
+                              : 'bg-slate-900 hover:bg-slate-800 text-white cursor-pointer'
+                          }`}
+                        >
+                          {isPendingVerif
+                            ? 'Room opens after payment verification'
+                            : appt.status === 'completed'
+                            ? 'View Summary & Chat'
+                            : 'Open Consultation Room'}
+                        </button>
+                      );
+                    })()}
 
                     {appt.status === 'completed' && (() => {
                       const matchedProf = professionals.find((p) => p.id === appt.professional_id);
