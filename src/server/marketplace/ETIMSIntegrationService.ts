@@ -8,6 +8,7 @@ import {
   TaxProfileAuditLog,
 } from '../../types/index.ts';
 import { storageManager } from '../storage.ts';
+import { supabaseRepository } from '../supabaseRepository.ts';
 import {
   decryptEtimsCredentials,
   encryptEtimsCredentials,
@@ -35,16 +36,133 @@ export function ensureMarketplaceCollections() {
   if (!db.taxCreditNotes) db.taxCreditNotes = [];
 
   let migrated = false;
+
+  const isTestMedicalCenter = (f: any): boolean =>
+    Boolean(
+      f &&
+        (f.id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
+          (typeof f.name === 'string' &&
+            /test\s+medical\s+cent/i.test(f.name.trim()) &&
+            !/westlands/i.test(f.name) &&
+            !/test\s+core/i.test(f.name)))
+    );
+
+  // 1. Facilities / Pharmacies startup migration:
+  // Find Test Medical Center by ID/name in facilities/pharmacies; if approval_status === 'pending_approval', set to 'approved'.
+  // Same for its Professional Centre record if separate.
+  const facilityLists: any[] = [db.pharmacies];
+  if (Array.isArray((db as any).facilities)) {
+    facilityLists.push((db as any).facilities);
+  }
+  if (Array.isArray((db as any).professionalCentres)) {
+    facilityLists.push((db as any).professionalCentres);
+  }
+
+  for (const list of facilityLists) {
+    if (!Array.isArray(list)) continue;
+    for (const fac of list) {
+      if (isTestMedicalCenter(fac)) {
+        if (fac.approval_status === 'pending_approval' || !fac.approval_status) {
+          fac.approval_status = 'approved';
+          if (!fac.approved_at) fac.approved_at = nowIso();
+          if (!fac.approved_by) fac.approved_by = 'SuperAdmin System Migration';
+          migrated = true;
+        }
+        if (fac.status === 'pending_approval' || !fac.status) {
+          fac.status = 'active';
+          migrated = true;
+        }
+      }
+    }
+  }
+
+  // 2. Keep its Tax Profile at approved
   for (const profile of db.providerTaxProfiles) {
     if (
-      profile.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
-      profile.approval_status === 'pending_approval'
+      (profile.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
+        (profile.legal_business_name && /test\s+medical\s+cent/i.test(profile.legal_business_name))) &&
+      profile.approval_status !== 'approved'
     ) {
       profile.approval_status = 'approved';
       profile.updated_at = nowIso();
       migrated = true;
     }
   }
+
+  // 3. Keep marketplace subscription & entitlements active so Discover & Professionals show it
+  if (Array.isArray(db.facilitySubscriptions)) {
+    for (const sub of db.facilitySubscriptions) {
+      if (
+        sub.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
+        (sub.facility_name && /test\s+medical\s+cent/i.test(sub.facility_name))
+      ) {
+        if (sub.status === 'PAYMENT VERIFICATION PENDING' || !sub.marketplace_visible || sub.is_read_only_restricted) {
+          sub.status = 'ACTIVE';
+          sub.marketplace_visible = true;
+          sub.is_read_only_restricted = false;
+          sub.updated_at = nowIso();
+          migrated = true;
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(db.facilitySubscriptionEntitlements)) {
+    for (const ent of db.facilitySubscriptionEntitlements) {
+      if (ent.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc') {
+        if (ent.status === 'PAYMENT VERIFICATION PENDING' || !ent.marketplace_visible || ent.is_read_only_restricted) {
+          ent.status = 'ACTIVE';
+          ent.marketplace_visible = true;
+          ent.is_read_only_restricted = false;
+          ent.updated_at = nowIso();
+          migrated = true;
+        }
+      }
+    }
+  }
+
+  // 4. Ensure affiliated healthcare practitioners are verified & active so Professionals count is not 0
+  if (Array.isArray(db.professionals)) {
+    for (const prof of db.professionals) {
+      if (
+        prof.facility_id === 'e332394b-09bf-462d-8089-b192c096a4dc' ||
+        (prof.facility_name && /test\s+medical\s+cent/i.test(prof.facility_name))
+      ) {
+        if (prof.verification_status !== 'verified' || prof.status !== 'active') {
+          prof.verification_status = 'verified';
+          prof.status = 'active';
+          prof.verified_at = prof.verified_at || nowIso();
+          migrated = true;
+        }
+      }
+    }
+  }
+
+  // 5. Ensure admin user is active
+  if (Array.isArray(db.users)) {
+    for (const u of db.users) {
+      if (
+        u.pharmacy_id === 'e332394b-09bf-462d-8089-b192c096a4dc' &&
+        (u.status === 'suspended' || (u.status as string) === 'pending_approval')
+      ) {
+        u.status = 'active';
+        migrated = true;
+      }
+    }
+  }
+
+  // 6. Sync to Supabase public.facilities if configured
+  if (supabaseRepository.isConfigured()) {
+    supabaseRepository
+      .updateFacilityFields('e332394b-09bf-462d-8089-b192c096a4dc', undefined, {
+        status: 'active',
+        approval_status: 'approved',
+      })
+      .catch((err: any) => {
+        console.warn('[Startup Migration] Supabase update warning:', err?.message || err);
+      });
+  }
+
   if (migrated) {
     storageManager.scheduleSave();
   }

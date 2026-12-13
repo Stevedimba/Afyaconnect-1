@@ -163,6 +163,7 @@ import { financeRouter } from './src/server/financeRouter.ts';
 import { marketplaceBillingRouter } from './src/server/marketplace/marketplaceBillingRouter.ts';
 import { processVerifiedMarketplacePayment } from './src/server/marketplace/marketplaceOrchestrator.ts';
 import {
+  ensureMarketplaceCollections,
   getProviderTaxProfile,
   reviewProviderTaxProfile,
   upsertProviderTaxProfile,
@@ -456,6 +457,9 @@ export function syncDatabaseReferences() {
 
   // Initialize Klinik HQ Internal Staff & 6-Department RBAC collections
   klinikInternalEngine.ensureCollections();
+
+  // Initialize Marketplace, Tax collections and run startup migrations
+  ensureMarketplaceCollections();
 }
 
 // Initial sync on server startup
